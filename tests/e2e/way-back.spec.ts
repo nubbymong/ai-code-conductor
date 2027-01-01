@@ -538,15 +538,23 @@ async function startConfig(s: Started, which: J.Which, role: 'first' | 'second')
     }, label))
   }
   let chosen = ''
-  const asked = await until(`the account dialog for ${label}, or its start`, 40_000, async () => {
-    if (mine().length) return 'started'
-    return (await s.app.page(() => {
-      const el = document.querySelector<HTMLElement>('[data-testid="account-launch-select"]')
-      return el ? (el instanceof HTMLSelectElement ? el.value : el.dataset.account ?? '') : ''
-    }, null)) || null
-  }).catch(() => '')
+  const shown = () => s.app.page(() => {
+    const el = document.querySelector<HTMLElement>('[data-testid="account-launch-select"]')
+    return el ? (el instanceof HTMLSelectElement ? el.value : el.dataset.account ?? '') : ''
+  }, null)
+  const asked = await until(`the account dialog for ${label}, or its start`, 40_000, async () => (mine().length ? 'started' : (await shown()) || null)).catch(() => '')
   if (asked && asked !== 'started') {
     chosen = asked
+    // The new version's dialog is right from its first drawing (#977). 2.1.2
+    // and 2.1.0 draw it once with the account of the dialog before, so there
+    // the account counts once two readings in a row agree.
+    if (which !== 'new') {
+      await until(`the account dialog for ${label} to settle`, 5_000, async () => {
+        const before = chosen
+        chosen = await shown()
+        return chosen !== '' && chosen === before
+      }, 300)
+    }
     await picture(s, `dialog-${role}`)
     await must('Launch in the account dialog', 10_000, s, '[data-testid="account-launch-confirm"]')
   }

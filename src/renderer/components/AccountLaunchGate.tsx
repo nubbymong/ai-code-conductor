@@ -102,9 +102,11 @@ export default function AccountLaunchGate({ suppressed = false }: { suppressed?:
   // mounted and answers one tab after another, so the pick is kept with the
   // question it was made in (the store adds a new one for each tab that asks,
   // and never rewrites it). So a tab's dialog shows its own account from its
-  // first drawing, never the one of the tab before it.
+  // first drawing, never the one of the tab before it. A picked account that
+  // is made inactive or removed meanwhile is no pick any more.
   const [picked, setPicked] = useState<{ question: PendingAccountGate; id: string } | null>(null)
-  const selected = pending && picked?.question === pending ? picked.id : defaultSelectedId()
+  const pickStands = pending !== null && picked?.question === pending && selectableProfiles.some((p) => p.id === picked.id)
+  const selected = pickStands ? picked.id : defaultSelectedId()
 
   // After every hook, so suppression never changes the hook order.
   if (!pending || suppressed) return null

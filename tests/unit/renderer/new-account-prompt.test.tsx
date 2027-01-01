@@ -32,6 +32,30 @@ function renderComponent(ui: React.ReactElement): { container: HTMLElement; unmo
 // Import component AFTER environment is set up
 const { default: NewAccountPrompt } = await import('../../../src/renderer/components/NewAccountPrompt')
 
+describe('NewAccountPrompt, a second new account while it is open (#979)', () => {
+  it('a name typed for the first account is not there for the second', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root: Root = createRoot(container)
+    const second = vi.fn().mockResolvedValue(undefined)
+    const draw = (email: string, onAdd: (name: string) => Promise<void>) => act(() => { root.render(<NewAccountPrompt email={email} onAdd={onAdd} onDismiss={vi.fn()} />) })
+    const field = () => container.querySelector('input') as HTMLInputElement
+    draw('first@example.com', vi.fn())
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set?.call(field(), 'Work')
+      field().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(field().value).toBe('Work')
+    draw('second@example.com', second)
+    expect(container.textContent).toContain('second@example.com')
+    expect(field().value).toBe('')
+    await act(async () => { Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Add account')!.click() })
+    expect(second).toHaveBeenCalledWith('')
+    act(() => root.unmount())
+    container.remove()
+  })
+})
+
 describe('NewAccountPrompt', () => {
   let unmount: () => void
 

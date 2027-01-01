@@ -24,6 +24,7 @@ vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTh
 const { NOW, MAIN, WORK, HOME, STARTING, seed, settle, unseed, byTest, squash } = await import('./start-session-harness')
 const { default: AccountLaunchGate } = await import('../../../src/renderer/components/AccountLaunchGate')
 const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
+const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useAccountGateStore, GATE_NOT_NOW } = await import('../../../src/renderer/stores/accountGateStore')
 
 const ACCOUNTS = [MAIN, WORK, HOME]
@@ -73,6 +74,18 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** The accounts as they are now, one of them changed or gone. */
+const accountsNow = (change: (all: ReturnType<typeof useAccountProfilesStore.getState>['profiles']) => ReturnType<typeof useAccountProfilesStore.getState>['profiles']) =>
+  act(() => useAccountProfilesStore.setState((st) => ({ profiles: change(st.profiles) })))
+async function pickInMenu(name: string): Promise<void> {
+  await press('account-launch-select')
+  const menu = document.body.querySelector('[role="menu"][aria-label="Account"]')
+  const row = Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]') ?? []).find((el) => squash(el.textContent).includes(name))
+  expect(row, 'the account is in the menu').toBeDefined()
+  await act(async () => { row!.click() })
+  await settle()
+}
+
 describe('the Start session dialog shows the asking tab\'s own account from its first drawing', () => {
   it('the first tab that asks', async () => {
     ask(STARTING, 'first tab', HOME.id)
@@ -103,12 +116,7 @@ describe('the Start session dialog shows the asking tab\'s own account from its 
     useAccountGateStore.setState({ restored: [STARTING] })
     const first = ask(STARTING, 'first tab', HOME.id)
     await settle()
-    await press('account-launch-select')
-    const menu = document.body.querySelector('[role="menu"][aria-label="Account"]')
-    const work = Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]') ?? []).find((el) => squash(el.textContent).includes(WORK.name))
-    expect(work, 'the other account is in the menu').toBeDefined()
-    await act(async () => { work!.click() })
-    await settle()
+    await pickInMenu(WORK.name)
     expect(shownFor('first tab')).toEqual([HOME.id, WORK.id])
     await press('account-launch-not-now')
     expect(first).toHaveBeenCalledWith(GATE_NOT_NOW)
@@ -118,4 +126,33 @@ describe('the Start session dialog shows the asking tab\'s own account from its 
     await settle()
     expect(shownFor('first tab')).toEqual([HOME.id])
   })
+})
+
+describe('an account that can no longer be chosen while the dialog is open', () => {
+  for (const [what, change] of [
+    ['made inactive', (id: string) => accountsNow((all) => all.map((p) => (p.id === id ? { ...p, active: false } : p)))],
+    ['removed', (id: string) => accountsNow((all) => all.filter((p) => p.id !== id))],
+  ] as const) {
+    it(`the tab's own account ${what}: the primary account shows, and Launch starts that one`, async () => {
+      const resolve = ask(STARTING, 'first tab', HOME.id)
+      await settle()
+      change(HOME.id)
+      await settle()
+      expect(byTest('account-launch-select')?.dataset.account).toBe(MAIN.id)
+      await press('account-launch-confirm')
+      expect(resolve).toHaveBeenCalledWith(MAIN.id)
+    })
+
+    it(`the picked account ${what}: the tab's own account shows again, and Launch starts that one`, async () => {
+      const resolve = ask(STARTING, 'first tab', HOME.id)
+      await settle()
+      await pickInMenu(WORK.name)
+      expect(byTest('account-launch-select')?.dataset.account).toBe(WORK.id)
+      change(WORK.id)
+      await settle()
+      expect(byTest('account-launch-select')?.dataset.account).toBe(HOME.id)
+      await press('account-launch-confirm')
+      expect(resolve).toHaveBeenCalledWith(HOME.id)
+    })
+  }
 })
