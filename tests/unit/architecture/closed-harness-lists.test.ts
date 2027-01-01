@@ -698,6 +698,7 @@ describe('each way of writing the assistants out is counted', () => {
     ['a whole constant with no entry written', `${from('ProviderId')}const a: Record<ProviderId, number> = {} as never`, ['table']],
     ['an object whose values are the ids', `const a = { '${first}-config-home': '${first}', '${second}-home': '${second}' }`, ['list']],
     ['a list of calls, each handed an id first', `const a = [row('${first}', 'A'), row('${second}', 'B'), row('terminal')]`, ['list']],
+    ['a list of entries made with new', `const a = [new Row('${first}'), new Row('${second}')]`, ['list']],
     ['a union of object types, one for each id', `type A = { provider: '${first}'; id?: string } | { provider: '${second}'; accountId: string }`, ['union']],
     ['the same with the object types named', `interface B { harness: '${first}' }\ninterface C { harness: '${second}' }\ntype A = B | C`, ['union']],
     ['a pair in an interface', `interface A { ${first}Options?: object; ${second}Options?: object }`, ['pair']],
