@@ -15,7 +15,7 @@ import { join, relative, sep } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  askToStop, endIfImage, endSpawned, groupAnswers, imageOf, parseTasklistImage, pidAnswers, pidIn, runs, runsImage, stopWhen, writtenPid,
+  askToStop, endIfImage, endSpawned, groupAnswers, imageOf, parseTasklistImage, pidAnswers, pidIn, runs, runsImage, stopWhen, wholeText, writtenPid,
   type EndDeps, type ProgramRun, type RunProgram, type SpawnedProcess,
 } from '../../helpers/started-processes'
 
@@ -93,13 +93,35 @@ describe('the process number a program wrote to a file', () => {
     writeFileSync(file, '77\n')
     await expect(writtenPid(file, { ended: () => true })).resolves.toBe(77)
   })
+
+  it('the text of any file is waited for in the same way: not there, empty, half, then all of it', async () => {
+    const file = join(folder, 'slow.json')
+    let got: string | null | undefined
+    const read = wholeText(file, 10_000).then((text) => { got = text })
+    await later()
+    writeFileSync(file, '')
+    await later()
+    writeFileSync(file, '{"a":')
+    await later()
+    expect(got, 'nothing is taken before the line end').toBeUndefined()
+    writeFileSync(file, '{"a":1}\n')
+    await read
+    expect(got).toBe('{"a":1}\n')
+  })
+
+  it('the text of any file is null for a file that never comes, and throws for one that is never written to its end', async () => {
+    await expect(wholeText(join(folder, 'none.json'), 100)).resolves.toBeNull()
+    const file = join(folder, 'half.json')
+    writeFileSync(file, '{"a":')
+    await expect(wholeText(file, 100)).rejects.toThrow('was not written to its end after 100 ms: it holds "{\\"a\\":"')
+  })
 })
 
 describe('asking whether a process number answers (process.kill is stubbed: nothing is ever signalled)', () => {
   it('asks nothing for a number that names no one process: it throws, and never answers "there"', () => {
     const kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
     try {
-      for (const pid of [0, -1, -4242, 1.5, Number.NaN]) expect(() => pidAnswers(pid), String(pid)).toThrow('no process has the number')
+      for (const pid of [0, -1, -4242, 1.5, Number.NaN, 2 ** 32 + 5]) expect(() => pidAnswers(pid), String(pid)).toThrow('no process has the number')
       for (const leader of [1, 0, -4242, Number.NaN]) expect(() => groupAnswers(leader), String(leader)).toThrow('no process group')
       expect(kill).not.toHaveBeenCalled()
       expect(pidAnswers(4242)).toBe(true)

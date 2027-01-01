@@ -95,7 +95,7 @@ import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpe
 import http from 'node:http'
 import { CLAUDE_SETUP_TOKEN } from '../../src/main/providers/claude/setup-token'
 import { CLAUDE_REMOTE_ACCOUNTS } from '../../src/main/providers/claude/remote-launch'
-import { endSpawned } from '../helpers/started-processes'
+import { endSpawned, wholeText } from '../helpers/started-processes'
 import { HOOK_ARGS_MIN_CLAUDE, claudeStartsHookWithArgs, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
 import { HELPER_HOOK_KINDS } from '../../src/main/session-helper/protocol'
 import { hookProgramProblems, hookRecorderSource, readHookRecords } from './hook-program-lib'
@@ -447,7 +447,7 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       const user = PROVE_RED ? JSON.parse(userText) as Record<string, unknown> : accountUserSettings(CLAUDE_SETTINGS, userText)
       const seen = path.join(root, 'seen.json')
       const script = path.join(root, 'seen.cjs')
-      fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(${JSON.stringify([...LEFT_OUT_NAMES, KEPT_NAME])}.filter((n) => process.env[n] !== undefined)))\n`)
+      fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(${JSON.stringify([...LEFT_OUT_NAMES, KEPT_NAME])}.filter((n) => process.env[n] !== undefined)) + '\\n')\n`)
       const slashed = (p: string): string => p.replace(/\\/g, '/')
       const settingsFile = path.join(root, 'settings.json')
       fs.writeFileSync(settingsFile, JSON.stringify({
@@ -456,12 +456,12 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       }, null, 2))
       const port = await model.listen()
       const { exit, outFile, errFile } = await oneToolTurn({ root, work, claudeHome, file, settingsFile, version, port })
-      for (let i = 0; i < 40 && !fs.existsSync(seen); i++) await new Promise((r) => setTimeout(r, 250))
+      const saw = await wholeText(seen, 10_000)
       const read = (f: string): string => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
-      console.log(`[claude-conformance] an added account session's settings file (${version}, ${process.platform}): CLI exit ${exit}; the hook saw ${read(seen) || 'nothing'}`)
-      if (!fs.existsSync(seen)) console.log(`[claude-conformance] an added account session's settings file, what the CLI printed: ${JSON.stringify((read(outFile) + read(errFile)).slice(0, 800))}`)
-      expect(fs.existsSync(seen), 'the hook did not run, so nothing was read').toBe(true)
-      expect(JSON.parse(read(seen))).toEqual([KEPT_NAME])
+      console.log(`[claude-conformance] an added account session's settings file (${version}, ${process.platform}): CLI exit ${exit}; the hook saw ${saw?.trim() ?? 'nothing'}`)
+      if (saw === null) console.log(`[claude-conformance] an added account session's settings file, what the CLI printed: ${JSON.stringify((read(outFile) + read(errFile)).slice(0, 800))}`)
+      expect(saw, 'the hook did not run, so nothing was read').not.toBeNull()
+      expect(JSON.parse(saw!)).toEqual([KEPT_NAME])
     } finally {
       await model.close().catch(() => { /* already closed */ })
       if (path.dirname(root) === tmp && path.basename(root).startsWith(HOOK_PREFIX)) { try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }

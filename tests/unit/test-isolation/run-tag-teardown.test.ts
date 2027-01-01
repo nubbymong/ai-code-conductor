@@ -428,6 +428,16 @@ describe('isOwnerAlive (process.kill is stubbed: nothing is ever signalled)', ()
       }
     }
   })
+
+  it.each([0, -1, 1.5])('throws for %s, which names no process, and asks nothing', (pid) => {
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
+    try {
+      expect(() => isOwnerAlive({ pid, startedAt: 1 })).toThrow(/no process has the number/)
+      expect(kill).not.toHaveBeenCalled()
+    } finally {
+      kill.mockRestore()
+    }
+  })
 })
 
 describe('runTempPrefix', () => {

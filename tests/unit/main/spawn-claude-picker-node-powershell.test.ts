@@ -37,6 +37,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { buildClaudeLaunchCommand, quoteArgForShell, _resetPickerNodeFoundForTest } from '../../../src/main/providers/claude/launch-command'
 import { isolatedProbeEnv } from '../../helpers/home-guard-core.mjs'
+import { wholeText } from '../../helpers/started-processes'
 
 const BS = String.fromCharCode(92)
 const SYSROOT = process.env.SystemRoot || process.env.SYSTEMROOT || `C:${BS}Windows`
@@ -79,7 +80,7 @@ async function run(shell: string, profile: (early: string) => string, edit: (lin
   fs.writeFileSync(path.join(proj, 'node_modules', '.bin', 'node.exe'), '')
   fs.writeFileSync(path.join(early, 'node.exe.cmd'), '@echo OTHER> "%CCC_TEST_MARK%"\r\n')
   const picker = path.join(dir, 'picker.cjs')
-  fs.writeFileSync(picker, "require('fs').writeFileSync(process.env.CCC_TEST_MARK, JSON.stringify({ node: process.execPath, bin: process.env.CCC_CLAUDE_BIN, argv: process.argv.slice(2) }))\n")
+  fs.writeFileSync(picker, "require('fs').writeFileSync(process.env.CCC_TEST_MARK, JSON.stringify({ node: process.execPath, bin: process.env.CCC_CLAUDE_BIN, argv: process.argv.slice(2) }) + '\\n')\n")
   const mark = path.join(dir, 'mark.txt')
   const claudeBin = path.join(dir, 'nowhere', 'claude.exe')
   const line = edit(buildClaudeLaunchCommand({
@@ -101,8 +102,9 @@ async function run(shell: string, profile: (early: string) => string, edit: (lin
   // A shell stopped at the time limit is not: a program it started may still
   // be running from this folder.
   if (r.error || r.signal) throw new Error(`${shell} did not finish (${r.error?.message ?? r.signal}); a program it started may still be running in ${dir}\n${r.stdout ?? ''}${r.stderr ?? ''}`)
-  for (let i = 0; i < 50 && !fs.existsSync(mark); i++) await new Promise((res) => setTimeout(res, 100))
-  return { line, out: `${r.stdout ?? ''}${r.stderr ?? ''}`, mark: fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8').trim() : null, claudeBin }
+  // Every stand-in here ends its mark with a line end.
+  const marked = await wholeText(mark, 5_000)
+  return { line, out: `${r.stdout ?? ''}${r.stderr ?? ''}`, mark: marked?.trim() ?? null, claudeBin }
 }
 
 describe.runIf(onWindows)('Windows: the resume list runs on the node.exe the app found, whatever the session\'s PowerShell profile does', () => {

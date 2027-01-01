@@ -124,13 +124,14 @@ const signalZero = (target: number): boolean => {
 
 /**
  * Whether a process with this number is there (signal 0 only asks; it sends
- * nothing). A number that is not a whole number above 0 throws: 0 and the
+ * nothing). A number that is not a whole number above 0, or is larger than any
+ * system gives, throws: 0 and the
  * negative numbers name groups of processes, this one's among them, and answer
  * "there" whatever runs, so a number read before it was written would pass for a
  * program still running.
  */
 export function pidAnswers(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) throw new Error(`no process has the number ${pid}, so nothing is asked about it`)
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0xffffffff) throw new Error(`no process has the number ${pid}, so nothing is asked about it`)
   return signalZero(pid)
 }
 
@@ -162,7 +163,9 @@ export function pidIn(text: string): number | undefined {
 /**
  * The process number `file` holds, once its writer is done with it (pidIn):
  * waited for up to `ms`. Throws, saying what the file held, when that time is over
- * or when `ended` says the writer is gone without having written it.
+ * or when `ended` says the writer is gone without having written it. The file must
+ * not be there before its writer starts (a new folder, or removed first): an
+ * earlier writer's number is a whole one too, and is taken.
  */
 export async function writtenPid(file: string, o: { ms?: number; ended?: () => boolean } = {}): Promise<number> {
   const ms = o.ms ?? 10_000
@@ -182,6 +185,31 @@ export async function writtenPid(file: string, o: { ms?: number; ended?: () => b
       held = code === 'ENOENT' ? 'the file is not there' : `the file was not read (${code ?? (err as Error).message})`
     }
     if (over) throw new Error(`no process number in ${file} ${gone ? 'and its writer has ended' : `after ${ms} ms`}: ${held}`)
+    await new Promise<void>((r) => setTimeout(r, 50))
+  }
+}
+
+/**
+ * The text of `file` once its writer is done with it, waited for up to `ms`: the
+ * writer ends it with a line end, the last thing it writes (as for a number, above).
+ * Null when the file is still not there after that time; throws, saying what it
+ * held, when it is there without its line end.
+ */
+export async function wholeText(file: string, ms: number): Promise<string | null> {
+  const end = Date.now() + ms
+  for (;;) {
+    const over = Date.now() >= end
+    let text: string | null = null
+    try {
+      text = readFileSync(file, 'utf8')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && over) throw err
+    }
+    if (text?.endsWith('\n')) return text
+    if (over) {
+      if (text === null) return null
+      throw new Error(`${file} was not written to its end after ${ms} ms: it holds ${JSON.stringify(text.slice(0, 80))}`)
+    }
     await new Promise<void>((r) => setTimeout(r, 50))
   }
 }

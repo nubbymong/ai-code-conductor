@@ -14,7 +14,9 @@ What the tests do now:
   when it gives up.
 - pidAnswers and groupAnswers ask whether a number answers. Both throw for a
   number that names no one process or group.
-- tests/unit/meta/pid-files-through-the-helper.test.ts fails on a read by hand.
+- tests/unit/meta/pid-files-through-the-helper.test.ts fails on the
+  usual forms of a read by hand.
 - Other waits on a file another program writes now wait for all of it: the
   mirror of the saved sessions, a probe's output, the fake Codex's records, the
-  list of tool addresses and the hook logs.
+  list of tool addresses, the hook logs, and the mark files of the stand-ins that
+  real Windows shells start (wholeText).

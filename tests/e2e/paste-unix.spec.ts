@@ -340,8 +340,6 @@ async function holderOf(dataDir: string, sid: string, ms: number): Promise<Holde
   }
 }
 
-/** Whether process `pid` runs. */
-
 /** The app's own session helper lines (its log), the data folder written <data>: what a missing holder is read from. */
 const helperLines = (dataDir: string): string[] => {
   let text = ''

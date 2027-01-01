@@ -56,7 +56,6 @@ const field = () => page.locator('[data-testid="ask-input"]')
 const answer = () => page.locator('[data-testid="ask-answer"]')
 const tabs = () => page.locator('[data-testid="session-tab"]')
 
-
 test('one press opens the field with the cursor in it, Enter asks, the answer stands there and no tab opens', async () => {
   test.setTimeout(90_000)
   const before = await tabs().count()
