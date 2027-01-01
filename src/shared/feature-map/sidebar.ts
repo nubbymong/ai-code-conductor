@@ -12,6 +12,10 @@ export const SIDEBAR_FEATURES = [
     files: [R + 'components/sidebar/ListEdges.tsx', R + 'components/Sidebar.tsx', R + 'components/sidebar/LeftRunningSection.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/sidebar/sidebarMenus.tsx', R + 'components/sidebar/EntryRow.tsx', R + 'components/sidebar/GroupHeader.tsx', R + 'components/sidebar/GroupBlock.tsx', R + 'components/sidebar/GroupHead.tsx', R + 'components/sidebar/MultiSpawnControl.tsx', R + 'components/sidebar/MultiSpawnPopover.tsx', R + 'components/sidebar/QuickStartPanel.tsx', R + 'components/sidebar/SidebarSearch.tsx', R + 'components/ColourMigrationNotice.tsx', R + 'components/ConfigHydrationNotice.tsx', R + 'components/ConfigLoadFailedNotice.tsx', R + 'components/sidebar/ConfigLoadFailedRailIndicator.tsx'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'while there is more above or below, a chevron shows at that edge' }],
     guide: ['saved-configs', 'first-config'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Lists saved configs and running sessions; a Claude Code row's menu has its claude.ai, artifacts and watchdog items." },
+      { assistant: 'codex', kind: 'differs', what: "A Codex row's menu offers Sign in to chatgpt.com where Claude Code has claude.ai, and its safeguard watchdog reads Not available.", says: { words: 'Sign in to chatgpt.com', file: 'src/renderer/components/sidebar/SessionContextMenu.tsx' } },
+    ],
     elements: [
       { id: 'sidebar.lists.scroll-up', name: 'Scroll up', anchor: { testid: 'list-edge-up' }, kinds: ['action'], does: 'Moves the list up a page less a card; holding it goes on' },
       { id: 'sidebar.lists.scroll-down', name: 'Scroll down', anchor: { testid: 'list-edge-down' }, kinds: ['action'], does: 'Moves the list down a page less a card; holding it goes on' },
@@ -67,6 +71,10 @@ export const SIDEBAR_FEATURES = [
     files: [R + 'components/ask/AskBox.tsx', R + 'components/sidebar/AskConductorDock.tsx', R + 'components/HideDockFeatureDialog.tsx'],
     knowledge: [{ section: 'ask-conductor', starts: 'Ask Conductor answers your questions about the app', covers: 'a press opens a field under it, Enter asks, and the answer stands under the field' }],
     guide: ['ask'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Ask Conductor answers from the app's guide on the assistant you choose, here Claude Code on its reviewer account." },
+      { assistant: 'codex', kind: 'differs', what: "On Codex, its account folder's AGENTS.md goes with the question, and before 0.179.0 so does the list of that folder's skills.", says: null },
+    ],
     elements: [
       { id: 'sidebar.ask.card', name: 'Ask Conductor', anchor: { testid: 'sidebar-ask-card' }, kinds: ['action', 'context', 'hover'], does: 'Opens the field under the card, and closes it', hover: 'What a press does, or why it cannot' },
       { id: 'sidebar.ask.field', name: 'Ask a question', anchor: { testid: 'ask-input' }, kinds: ['input'] },
@@ -83,6 +91,10 @@ export const SIDEBAR_FEATURES = [
     files: [R + 'components/sidebar/Badges.tsx', R + 'components/sidebar/SessionRow.tsx'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'A number beside that mark says how many agents, shells or watchers the session runs' }],
     guide: ['session-marks'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'A card shows state, Needs you, context, model and effort, and how many agents, shells or watchers run.' },
+      { assistant: 'codex', kind: 'gap', what: 'A Codex card reads idle while a sub-agent it started is still working; its count holds background terminals only.', issue: 901 },
+    ],
     elements: [
       {
         id: 'sidebar.cards.card', name: '[data]', anchor: { testid: 'session-card' }, kinds: ['action', 'hover', 'context', 'drag'],
@@ -103,6 +115,7 @@ export const SIDEBAR_FEATURES = [
     files: [R + 'components/sidebar/SidebarNav.tsx'],
     knowledge: [],
     guide: ['transcripts', 'machines'],
+    assistants: { none: 'The page buttons open pages of the app and do not depend on a session.' },
     elements: [
       { id: 'sidebar.pages.page', name: '[data]', anchor: { testid: 'nav-*' }, kinds: ['action'], does: 'Opens its page, such as Transcripts or Machines' },
     ],
@@ -113,6 +126,7 @@ export const SIDEBAR_FEATURES = [
     files: [R + 'components/TitleBar.tsx'],
     knowledge: [],
     guide: [],
+    assistants: { none: 'Hiding the sidebar is about the window only.' },
     elements: [
       { id: 'sidebar.toggle.button', name: '[data]', anchor: { testid: 'sidebar-toggle' }, kinds: ['action', 'hover'], does: 'Shows or hides the left panel', hover: '[data]' },
     ],
@@ -123,6 +137,10 @@ export const SIDEBAR_FEATURES = [
     files: [R + 'components/sidebar/AskConductorDock.tsx', R + 'components/TipCard.tsx'],
     knowledge: [],
     guide: ['tips'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'A tip about Claude Code carries its mark; tips are not held back by which assistant a session runs.' },
+      { assistant: 'codex', kind: 'same', what: 'A tip about Codex carries its mark; tips are not held back by which assistant a session runs.' },
+    ],
     elements: [
       { id: 'sidebar.tips.pill', name: '[data]', anchor: { testid: 'sidebar-tip-pill' }, kinds: ['action', 'hover', 'context'], does: 'Opens the tip', hover: 'The tip whole' },
       { id: 'sidebar.tips.next', name: 'Next tip', anchor: { testid: 'sidebar-tip-next' }, kinds: ['action', 'hover'], does: 'Shows the next tip', hover: 'What the arrow does' },
