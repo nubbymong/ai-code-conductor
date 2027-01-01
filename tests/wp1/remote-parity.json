@@ -1287,7 +1287,7 @@
    "asks": "!options?.ssh",
    "nth": 3,
    "entry": "K14",
-   "why": "Marks a local Claude launch for the resume-list steps that follow; a remote start’s resume list is the machine’s own and is asked through the helper."
+   "why": "A start on this computer: its package’s start waits are asked for it, and a local Claude launch is marked for the resume-list steps that follow. A remote start’s program starts on the machine, and its resume list is the machine’s own, asked through the helper."
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",

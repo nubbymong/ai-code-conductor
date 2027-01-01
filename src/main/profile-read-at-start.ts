@@ -10,12 +10,13 @@
 // the Snap e2e's first tab 24 s or more in 3 of 27 runs.
 //
 // So the question is asked once the start's look for Claude Code is over
-// (claude-start-lookup.ts claudeStartLookupSettled: the walk of PATH and, when
-// it found none, the refresh and the first lookup, bounded), of the answer
-// that look kept (claude-cli-probe.ts), by the launch's own rule
-// (claude-direct-launch.ts profileReadWantedAtStart). Claude Code not found:
-// yes, as before (it may be a native one by the time a start asks). The
-// functions are read when the question is asked, and this process's
+// (providers/claude/start-lookup.ts claudeStartLookupSettled: the walk of PATH
+// and, when it found none, the refresh and the first lookup, bounded), of
+// every package: whether its next start would run its program with no shell
+// under the tab (SessionProvider.startsWithoutShell, Claude Code's by the
+// launch's own rule on the answer that look kept, providers/claude/start.ts).
+// Not known: yes, as before (it may be a native one by the time a start asks).
+// The functions are read when the question is asked, and this process's
 // environment as it is then (the refresh changes its PATH). A "no" leaves the
 // read for the first start that asks (login-env.ts profileForLaunch).
 //
@@ -23,9 +24,7 @@
 // question says so in its own [login-env] line (profileQuestionBoundLine), not
 // in the line of the look for each provider's CLI, which waits beside it and
 // says its own.
-import { everyStartWait } from './providers/core'
-import { claudeOnWindowsKnown, recentClaudeOnWindows } from './claude-cli-probe'
-import { profileReadWantedAtStart } from './providers/claude/direct-launch'
+import { everyStartWait, providerMembers } from './providers/core'
 import { readConfig } from './config-manager'
 import { logInfo } from './debug-logger'
 
@@ -38,11 +37,9 @@ export function profileQuestionBoundLine(waitMs: number): string {
 export async function profileReadWantedAfterStartLookup(): Promise<boolean> {
   try {
     for (const w of everyStartWait()) if (w.settled) await w.settled((waitMs) => { logInfo(profileQuestionBoundLine(waitMs)) })
-    const env = process.env
-    // Known first, as the launch's own check does (pty-handlers.ts claudeStartWouldGoDirect): asking for the answer starts nothing.
-    const claudeBin = claudeOnWindowsKnown(env) ? recentClaudeOnWindows(env) : null
-    const startInPowerShell = readConfig<{ startClaudeInPowerShell?: boolean }>('settings')?.startClaudeInPowerShell === true
-    return profileReadWantedAtStart({ claudeBin, startInPowerShell })
+    const settings = (): Record<string, unknown> | null => readConfig<Record<string, unknown>>('settings')
+    // Wanted when any package's start would go with no shell, or it is not known.
+    return providerMembers(['startsWithoutShell']).some(({ call }) => call(settings) !== false)
   } catch {
     // Not known: the profile is read, as before this question was asked.
     return true

@@ -5,6 +5,8 @@ import type { ProviderSignInTab, ProviderStartWait } from '../types'
 import { buildClaudeSignInLine, warmPickerNodeOnWindows } from './launch-command'
 import { awaitClaudeStartLookup, claudeStartLookupPending, claudeStartLookupSettled } from './start-lookup'
 import { awaitClaudeLaunchWalk, claudeLaunchWalkPending } from './launch-walk'
+import { profileReadWantedAtStart } from './direct-launch'
+import { claudeOnWindowsKnown, recentClaudeOnWindows } from '../../claude-cli-probe'
 
 /** SessionProvider.startWaits. First the app's own look for Claude Code at its
  *  start (start-lookup.ts), then the walk of PATH a later launch makes off the
@@ -29,6 +31,20 @@ export function claudeStartWaits({ resumeList }: { readonly resumeList: boolean 
       lookAhead: () => { void warmPickerNodeOnWindows(process.env) },
     },
   ]
+}
+
+/** SessionProvider.startsWithoutShell, by the launch's own rule
+ *  (direct-launch.ts): the switch "Start in PowerShell" off (the settings,
+ *  read as the launch reads them), and a native claude.exe named by its full
+ *  path. False for an npm install (claude.cmd, claude.bat) and with the switch
+ *  on: those go through PowerShell whatever the profile's reading says.
+ *  Undefined while that Claude Code is not known (the start's look for it, or
+ *  the walk of PATH, has not answered). */
+export function claudeStartsWithoutShell(settings: () => Readonly<Record<string, unknown>> | null): boolean | undefined {
+  // Known first: asking for the answer starts nothing (claude-cli-probe.ts).
+  const claudeBin = claudeOnWindowsKnown(process.env) ? recentClaudeOnWindows(process.env) : null
+  if (!claudeBin) return undefined
+  return profileReadWantedAtStart({ claudeBin, startInPowerShell: settings()?.startClaudeInPowerShell === true })
 }
 
 /** SessionProvider.signInTabLine: the line a sign-in tab types, a Claude tab's

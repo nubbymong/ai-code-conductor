@@ -79,8 +79,8 @@ export function claudeStartWay(o: { platform: NodeJS.Platform | string; claudeBi
  * (login-env.ts startClaudeProfileRead): by the launch's own rule, so the two
  * cannot drift. The reading is used by one consumer only, a direct start of a
  * native claude.exe (claudeStartWay asks the profile last, after the checks
- * below; claudeStartWouldGoDirect in ipc/pty-handlers.ts asks the rule with a
- * stand-in reading). Where the Claude Code found at start is an npm
+ * below; SessionProvider.startsWithoutShell asks the rule with a stand-in
+ * reading, start.ts). Where the Claude Code found at start is an npm
  * claude.cmd (or any program not named a native .exe by its full path), or the
  * switch "Start in PowerShell" is on, no start uses it, and a Windows
  * PowerShell for it at start only competes with the tab's own. `claudeBin`

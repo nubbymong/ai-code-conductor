@@ -102,6 +102,7 @@ function spawnPartOf(id: string): SpawnPartContract {
 const claudeStart = {
   signInTabLine: (tab: ProviderSignInTab) => need(loaded.claudeStart).claudeSignInTabLine(tab),
   startWaits: (start: { resumeList: boolean }) => need(loaded.claudeStart).claudeStartWaits(start),
+  startsWithoutShell: (settings: () => Readonly<Record<string, unknown>> | null) => need(loaded.claudeStart).claudeStartsWithoutShell(settings),
 }
 const PARTS: Record<string, Record<string, unknown>> = {
   codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex') },

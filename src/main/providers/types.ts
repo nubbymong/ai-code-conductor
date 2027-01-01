@@ -1611,6 +1611,11 @@ export interface SessionProvider {
    *  order it is waited; an empty list for nothing. `resumeList`: the start
    *  opens the resume list. Absent: it waits for nothing. */
   startWaits?(start: { readonly resumeList: boolean }): readonly ProviderStartWait[]
+  /** Optional: whether a start on this computer would run its program directly,
+   *  with no shell under the tab, once the shell profile's reading is in hand.
+   *  `settings` reads the app's settings. Undefined while which program that
+   *  would be is not known. Starts nothing and walks no PATH. Absent: never. */
+  startsWithoutShell?(settings: () => Readonly<Record<string, unknown>> | null): boolean | undefined
   /** With localSignInTab: the line that tab types, which starts this CLI so the
    *  user only signs in. */
   signInTabLine?(tab: ProviderSignInTab): string

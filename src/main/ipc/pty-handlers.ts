@@ -7,7 +7,7 @@ import { beforeFolder, beforeLocalNetwork } from '../mac-permission'
 import { beginCopy, copyGap, copyHolderSize, copyOf, copySize } from '../session-copy'
 import { currentRun, partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
-import type { LaunchedRunPart } from '../providers/types'
+import type { LaunchedRunPart, SessionProvider } from '../providers/types'
 import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteReachView, setRemoteReachSink } from '../remote-helper'
 import { handOffAskQuestion, cancelAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
@@ -68,8 +68,6 @@ import { claudeLaunchHostOf, LEFT_OUT_LEAD } from '../../shared/extra-args-marks
 import { startProfileStepsPending, startProfileStepsSettled } from '../account-profiles'
 import { scriptFoldersPending, awaitScriptFolders } from '../script-folders'
 import { profileReadPending, awaitProfileRead } from '../login-env'
-import { claudeStartWay } from '../providers/claude/direct-launch'
-import { claudeOnWindowsKnown, recentClaudeOnWindows } from '../claude-cli-probe'
 import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
 import { launchLookupsArmed } from '../launch-lookups-armed'
 import {
@@ -361,29 +359,18 @@ function noteRestoredTabsNotStarted(ids: readonly string[]): void {
 }
 
 /**
- * beta.32 lane L3b: whether a local Claude Code session start
- * would start directly once the PowerShell profile's reading is in hand, by
- * the launch's own rule (claude-direct-launch.ts claudeStartWay, asked with
- * the reading taken as in hand): the switch "Start in PowerShell" off (the
- * settings, read as the launch reads them), and the Claude Code the launch
- * runs a native claude.exe named by its full path. False for an npm install
- * (claude.cmd, claude.bat) and with the switch on: those go through
- * PowerShell whatever the reading says. Undefined while that Claude Code is
- * not known yet (the start's look for it, or the walk of PATH, has not
- * answered). Asked only while the first reading runs, which is on Windows
- * only (login-env.ts profileReadPending), so the rule is asked for Windows.
- * Walks nothing: it reads the answer the launch reads
- * (claude-cli-probe.ts recentClaudeOnWindows). Never throws: anything that
- * goes wrong is false, and the start is not held.
+ * beta.32 lane L3b: whether a start of this session's harness would run its
+ * program directly, with no shell under the tab, once the PowerShell profile's
+ * reading is in hand (SessionProvider.startsWithoutShell, by the launch's own
+ * rule, which reads the settings and walks no PATH). Undefined while the
+ * program it would run is not known yet. Asked only while the first reading
+ * runs, which is on Windows only (login-env.ts profileReadPending). Never
+ * throws: anything that goes wrong is false, and the start is not held.
  */
-function claudeStartWouldGoDirect(): boolean | undefined {
+function startWouldGoDirect(provider: SessionProvider | null): boolean | undefined {
   try {
-    const startInPowerShell = readConfig<{ startClaudeInPowerShell?: boolean }>('settings')?.startClaudeInPowerShell === true
-    if (startInPowerShell) return false
-    if (!claudeOnWindowsKnown(process.env)) return undefined
-    const claudeBin = recentClaudeOnWindows(process.env)
-    if (!claudeBin) return undefined
-    return claudeStartWay({ platform: 'win32', claudeBin, startInPowerShell, profile: () => ({ ok: true, reading: null }) }).direct
+    if (!provider?.startsWithoutShell) return false
+    return provider.startsWithoutShell(() => readConfig<Record<string, unknown>>('settings'))
   } catch {
     return false
   }
@@ -1364,8 +1351,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // to resume is named too: a named one whose transcript or folder is
     // gone is dropped by the PTY manager, and the launch then opens the
     // list after all (a restored tab asks for both).
-    const startProvider = launchProvider && !options?.ssh ? tryGetProvider(launchProvider) : null
-    const localClaudeLaunch = launchProvider === 'claude' && !options?.ssh
+    const localStart = !options?.ssh
+    const startProvider = launchProvider && localStart ? tryGetProvider(launchProvider) : null
+    const localClaudeLaunch = launchProvider === 'claude' && localStart
     const opensResumeList = options?.useResumePicker === true
     const startWaits = startProvider?.startWaits?.({ resumeList: opensResumeList }) ?? []
     const holdForStartWaits = startWaits.some((w) => w.pending())
@@ -1419,7 +1407,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // there is nothing to wait for before the rule can be asked.
     const restoredStart = restoredTabsNotStarted.delete(sessionId)
     const profileReadCouldMatter = startWritesSpawnFolders && restoredStart && profileReadPending() && !keptForItsTab(sessionId)
-    const wouldGoDirect = profileReadCouldMatter ? claudeStartWouldGoDirect() : false
+    const wouldGoDirect = profileReadCouldMatter ? startWouldGoDirect(startProvider) : false
     const holdForProfileRead = wouldGoDirect === true || (wouldGoDirect === undefined && holdForStartWaits)
     // On a Mac, the notice comes after the connection is checked against the saved config.
     const plainShell = options?.shellOnly === true && isPartnerPtyId(sessionId)
@@ -1612,7 +1600,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       if (holdForProfileRead) {
         holds.push((async () => {
           if (startWaitsHold) await startWaitsHold
-          if (claudeStartWouldGoDirect() !== true || keptForItsTab(sessionId)) return
+          if (startWouldGoDirect(startProvider) !== true || keptForItsTab(sessionId)) return
           await heldFor(sessionId, 'the first read of the PowerShell profile', awaitProfileRead(), profileReadPending)
         })())
       }
