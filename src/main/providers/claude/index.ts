@@ -29,6 +29,7 @@ import { claudeFirstSignIn } from './first-sign-in'
 import type { ClaudeFirstSignInPorts } from './first-sign-in'
 import { CLAUDE_ENABLEMENT } from './enablement'
 import { claudeRemoteLaunch } from './remote-launch'
+import { claudeSignInTabLine } from './start'
 import { CLAUDE_HELD_TOOL_POST } from './tool-post'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
 import { classifyUserText } from '../../logging/transcript-normalizer'
@@ -128,6 +129,7 @@ export class ClaudeProvider implements SessionProvider {
    *  tab the app starts Claude Code in, so the user only signs in, when it
    *  asks or with /login (SessionProvider.localSignInTab). */
   readonly localSignInTab = true as const
+  readonly signInTabLine = claudeSignInTabLine
   /** The app's transcript binder binds Claude Code's
    *  transcripts and keeps each session's conversation record, which a
    *  restored tab resumes when the saved tab state is behind it

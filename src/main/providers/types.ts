@@ -1370,6 +1370,18 @@ export interface HeldToolPost {
   refusal(launch: { settingsPath: string; cwd: string; env: Readonly<Record<string, string>>; version: string | null }): Promise<string | null>
 }
 
+/** What a sign-in tab's line is built from (SessionProvider.signInTabLine). */
+export interface ProviderSignInTab {
+  readonly platform: 'win32' | 'posix'
+  /** The tab's folder. */
+  readonly cwd: string
+  /** The program a tab of this harness would start. */
+  readonly program: string
+  /** The line clears, after the shell's own files ran, the names that decide who signs in
+   *  (terminal-launch-line.ts). */
+  readonly leftOutFromEnv: boolean
+}
+
 export interface SessionProvider {
   readonly id: ProviderId
   readonly displayName: string
@@ -1571,8 +1583,11 @@ export interface SessionProvider {
    *  localAccountSignIn), and local-sign-in-tab.ts asks here whether the
    *  tab's provider has it. Absent: such a tab is a plain terminal tab and
    *  starts nothing. Claude Code's alone: the line the tab types is its
-   *  shell launch's (buildClaudeSignInLine). */
+   *  shell launch's. */
   readonly localSignInTab?: true
+  /** With localSignInTab: the line that tab types, which starts this CLI so the
+   *  user only signs in. */
+  signInTabLine?(tab: ProviderSignInTab): string
   /** Optional: the app's transcript binder
    *  (src/main/logging/transcript-binder.ts) binds this provider's
    *  transcripts and keeps, for each of its sessions, the durable record of
