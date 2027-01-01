@@ -400,19 +400,24 @@ const inWords = (n: number): string => (n === 1 ? '1 word' : `${n} words`)
 const quotable = (file: string): boolean => /^src\/(renderer|shared)\/[^\\]+\.tsx?$/.test(file) && !file.includes('..')
   && !file.startsWith('src/shared/feature-map/') && !/\/(__tests__|tests)\/|\.(test|spec)\.tsx?$/.test(file)
 const PATH_LIKE = /^\S*[/\\]\S*$/
+/** The JSX attributes whose value is never on a screen: what a test, a style or React finds an element by. */
+const NEVER_SHOWN: ReadonlySet<string> = new Set(['testId', 'data-testid', 'data-ux-id', 'className', 'id', 'key'])
 
 /** The text a source can put on a screen: its string literals, its template text and its JSX text, each on its own.
- *  Read with the parser, so no comment of any shape is among them; the path an import names is not either. */
+ *  Read with the parser, so no comment of any shape is among them; the path an import names is not either, and
+ *  neither is the value of an attribute in NEVER_SHOWN. */
 const shownOf = new Map<string, string>()
 function shownText(source: string, file: string): string {
   let text = shownOf.get(source)
   if (text === undefined) {
     const parts: string[] = []
-    const paths = new Set<N>()
+    const unshown = new Set<N>()
     walk(parseSource(source, file), (n: N) => {
-      if (n.source) paths.add(n.source)
-      if (n.type === 'CallExpression' && (n.callee.type === 'Import' || n.callee.name === 'require')) for (const a of n.arguments) paths.add(a)
-      if (n.type === 'StringLiteral' && !paths.has(n)) parts.push(n.value)
+      if (n.source) unshown.add(n.source)
+      if (n.type === 'CallExpression' && (n.callee.type === 'Import' || n.callee.name === 'require')) for (const a of n.arguments) unshown.add(a)
+      if (n.type === 'JSXAttribute' && n.value && NEVER_SHOWN.has(n.name.name)) walk(n.value, (inner: N) => { unshown.add(inner) })
+      if (unshown.has(n)) return
+      if (n.type === 'StringLiteral') parts.push(n.value)
       else if (n.type === 'TemplateElement') parts.push(n.value.cooked ?? n.value.raw)
       else if (n.type === 'JSXText') parts.push(n.value)
     })
@@ -788,6 +793,7 @@ const MUTANTS: Mutant[] = [
   { name: 'the same words for a "same" line and a "differs" line', rule: 'assistants', says: 'settings.terminal: a claude line and a codex line say the same words', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex', 'differs').what = lineOf(w, 'settings.terminal', 'claude', 'same').what } },
   { name: 'the same words for a line and a gap of one assistant', rule: 'assistants', says: 'tab-strip.more-tabs: a claude line and a claude line say the same words', mutate: (w) => { lineOf(w, 'tab-strip.more-tabs', 'claude', 'gap').what = lineOf(w, 'tab-strip.more-tabs', 'claude', 'same').what } },
   { name: 'screen words of one short word', rule: 'assistants', says: 'says quotes "Plan", too little to show anything', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex').says.words = 'Plan' } },
+  { name: 'screen words that are a test id of the file', rule: 'assistants', says: 'does not hold the words "strip-mode-note"', mutate: (w) => { const says = lineOf(w, 'settings.terminal', 'codex').says; says.words = 'strip-mode-note'; says.file = 'src/renderer/components/strip/ModeControl.tsx' } },
   { name: 'screen words that are a path', rule: 'assistants', says: 'says quotes "../components/SettingsPage", which is a path', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex').says.words = '../components/SettingsPage' } },
   { name: 'screen words that are the name an import names', rule: 'assistants', says: 'does not hold the words "a-module-of-some-name"', mutate: (w) => { quoting(w, 'a-module-of-some-name', "import x from 'a-module-of-some-name'\nexport const y = x\n") } },
   { name: 'screen words that stand only in a comment at the end of a line', rule: 'assistants', says: 'does not hold the words "words only a comment holds"', mutate: (w) => { quoting(w, 'words only a comment holds', "export const a = 'x' // words only a comment holds\n") } },
@@ -850,6 +856,13 @@ describe('what rule 6 takes', () => {
     const source = "const a = 'one of two words'\nconst b = `held by a template ${a}`\nexport const C = () => <p>\n  said between\n  the tags\n</p>\n"
     for (const words of ['one of two words', 'held by a template', 'said between the tags']) expect(shownText(source, 'src/renderer/components/C.tsx').includes(words), words).toBe(true)
     expect(shownText(source, 'src/renderer/components/C.tsx').includes('two words held by')).toBe(false)
+  })
+
+  it('the value of an attribute that is never on a screen holds no screen words; a title and the text between tags do', () => {
+    const source = 'export const C = ({ on }: { on: boolean }) => <p testId="a handed test id" data-testid={`a templated test id ${on}`} data-ux-id="a map node id" className={on ? "one style name" : "another style name"} id="an element id here" key={"a list key here"} title="a title that shows">words between tags</p>\n'
+    const shown = shownText(source, 'src/renderer/components/C.tsx')
+    for (const words of ['a handed test id', 'a templated test id', 'a map node id', 'one style name', 'another style name', 'an element id here', 'a list key here']) expect(shown.includes(words), words).toBe(false)
+    for (const words of ['a title that shows', 'words between tags']) expect(shown.includes(words), words).toBe(true)
   })
 
   it('an assistant that lacks the whole feature has its gap alone', () => {
