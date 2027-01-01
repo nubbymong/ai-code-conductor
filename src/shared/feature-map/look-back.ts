@@ -10,6 +10,10 @@ export const LOOK_BACK_FEATURES = [
     files: [R + 'components/TokenomicsPage.tsx', R + 'components/tokenomics/FilterBar.tsx', R + 'components/tokenomics/KpiRow.tsx', R + 'components/tokenomics/ModelCacheDonut.tsx', R + 'components/tokenomics/CostOverTimeChart.tsx', R + 'components/tokenomics/SessionsTable.tsx', R + 'components/tokenomics/SessionDetailDrawer.tsx', R + 'components/tokenomics/ActivityHeatmap.tsx', R + 'components/tokenomics/CostByConfig.tsx', R + 'components/tokenomics/GitHubCopilotCard.tsx'],
     knowledge: [],
     guide: ['tokenomics'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Cost and tokens per account, model and session, read from Claude Code's conversations." },
+      { assistant: 'codex', kind: 'gap', what: 'Without a network, the default Codex model has no price and cached gpt-5.5 input is priced higher.', issue: 974 },
+    ],
     elements: [
       { id: 'look-back.tokenomics.page', name: 'Tokenomics', anchor: { page: 'tokenomics' }, kinds: ['status'], states: ['shown'] },
       { id: 'look-back.tokenomics.rescan', name: 'Rescan', anchor: { testid: 'tk-rescan' }, kinds: ['action', 'hover'], does: 'Reads the usage files again', hover: 'What a rescan reads' },
@@ -32,6 +36,10 @@ export const LOOK_BACK_FEATURES = [
     files: [R + 'components/InsightsPage.tsx', R + 'components/insights/InsightsSections.tsx', R + 'components/KpiSidebar.tsx', R + 'components/insights/CodexRunConfirm.tsx', R + 'components/insights/CrossAccountReport.tsx'],
     knowledge: [],
     guide: ['insights'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Runs Claude Code's own /insights on each account and shows the report." },
+      { assistant: 'codex', kind: 'gap', what: 'Insights counts the sub-agents Codex starts as sessions of their own.', issue: 884 },
+    ],
     elements: [
       { id: 'look-back.insights.page', name: 'Insights', anchor: { page: 'insights' }, kinds: ['status'], states: ['shown'] },
       { id: 'look-back.insights.account', name: 'Account', anchor: { testid: 'insights-account-picker' }, kinds: ['choice', 'hover'], states: ['chosen', 'not-chosen'], hover: 'Whose report it is' },
@@ -49,6 +57,10 @@ export const LOOK_BACK_FEATURES = [
     files: [R + 'components/MemoryPage.tsx', R + 'components/memory/MemoryTree.tsx'],
     knowledge: [],
     guide: ['memory', 'tips'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "One tree of Claude Code's memory and rules on each machine, with what loads into a session." },
+      { assistant: 'codex', kind: 'gap', what: "The Memory page shows only Claude Code's memory; no Codex memories or AGENTS.md files.", issue: 863 },
+    ],
     elements: [
       { id: 'look-back.memory.page', name: 'Memory', anchor: { page: 'memory', testid: 'memory-page' }, kinds: ['status'], states: ['shown'] },
       { id: 'look-back.memory.search', name: 'Search', anchor: { testid: 'memory-search-input' }, kinds: ['input'] },
