@@ -69,6 +69,7 @@ const OPTIONAL_MEMBERS = [
   'conversationsOpenElsewhere', 'conversationHeldElsewhere', 'notIndexedKeys', 'factsForTest', 'keptRunReportsMoves',
   // S2.7, second part: the Claude Code run part's and tab slot's.
   'noteRunFolder', 'noteTranscript', 'openNotIndexedWindows', 'keepResumeTarget', 'resumeTarget', 'dropResumeTarget', 'takeResumeTarget',
+  'conversationFile',
 ] as const satisfies ReadonlyArray<keyof ProviderLifecycle>
 
 function lifecycleOf(id: string): ProviderLifecycle {

@@ -1192,6 +1192,9 @@ export interface ProviderLifecycle<Bind = unknown> {
   notIndexedKeys?(sessionId: string, core: LifecycleCore): { folders: readonly string[]; rollout: string | undefined }
   // S2.7, second part: what the launch bindings and pty-manager.ts's hook route hand the run part of a provider that
   // keeps its transcript by the folder its run was launched in.
+  /** The file the conversation `conversationId` of a launch in `launchFolder` is kept in; null when there is none to
+   *  name. An exact resume binds it at the launch, before a hook or the status line names it. */
+  conversationFile?(launchFolder: string, conversationId: string): string | null
   /** The folder the session's run was launched in (after its adoption, at its logging run's binding). `reached`: this
    *  provider's own run part, when the door that called already found it by the tab's id (read by the member itself
    *  when omitted). */

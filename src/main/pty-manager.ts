@@ -22,7 +22,7 @@ import { providerIndexingOff } from './logging/should-register-run'
 import { UUID_RE } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
 import { resumeUnlessFresh, onFreshStart, dropResumeAtFreshStart } from './fresh-conversation'
-import { buildResumeTranscriptPath, quoteArgForShell, expandResumeTargetCwd } from './providers/claude/launch-command'
+import { quoteArgForShell, expandResumeTargetCwd } from './providers/claude/launch-command'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logError, logWarn } from './debug-logger'
 import { forRun } from './log-scope'
@@ -1989,7 +1989,7 @@ function spawnPtyResolved(
       // one-shot didn't recover it). Routed through notifyTranscriptPath so the
       // existing debounce + idempotent canonicalize apply; a stale path just no-ops.
       if (binder && resumeUuidForBind) {
-        const resumePath = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
+        const resumePath = localLaunch.provider.lifecycle?.conversationFile?.(effectiveLaunchCwd, resumeUuidForBind)
         if (resumePath) {
           logInfo(`[binder] resume-bind sid=${sessionId} conversation=${resumeUuidForBind}`)
           binder.notifyTranscriptPath(sessionId, resumePath, 'launch')
