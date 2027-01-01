@@ -11,6 +11,10 @@ export const TERMINAL_FEATURES = [
     files: [R + 'components/TerminalView.tsx'],
     knowledge: [],
     guide: [],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Lines the terminal no longer keeps are read back from the saved conversation.' },
+      { assistant: 'codex', kind: 'same', what: 'Lines the terminal no longer keeps are read back from the saved conversation.' },
+    ],
     elements: [
       {
         id: 'terminal.earlier-lines.row', name: 'Open transcripts', anchor: { testid: 'earlier-row' }, kinds: ['action', 'hover'],
@@ -24,6 +28,10 @@ export const TERMINAL_FEATURES = [
     files: [R + 'components/TerminalView.tsx', R + 'components/StageEmptyState.tsx', R + 'components/terminal/ScrollToBottomButton.tsx'],
     knowledge: [],
     guide: [],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Claude Code draws in the window's terminal, under the console engine built into Windows there." },
+      { assistant: 'codex', kind: 'gap', what: "On Windows the window takes a Codex tab to run on the app's own console engine, even when Codex fell back to Windows' engine.", issue: 892 },
+    ],
     elements: [
       { id: 'terminal.view.page', name: 'Sessions', anchor: { page: 'sessions' }, kinds: ['status'], states: ['shown'] },
     ],
@@ -38,6 +46,10 @@ export const TERMINAL_FEATURES = [
       { section: 'shortcuts', starts: 'Right-click in a terminal, with Select and right-click to copy', covers: 'select text and right-click to copy it' },
     ],
     guide: ['excalidraw'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Selected text copies by right-click or the menu, and Alt+V presses Claude Code's own paste key for a picture." },
+      { assistant: 'codex', kind: 'differs', what: 'Codex takes the mouse itself unless its /tui is set to Scrollback, so Classic copy/paste does not reach it.', says: { words: 'takes the mouse itself, unless its own /tui is set to Scrollback', file: 'src/renderer/providers/codex/index.ts' } },
+    ],
     elements: [
       {
         id: 'terminal.clipboard.menu', name: 'Terminal menu', anchor: { menu: 13, testid: 'terminal-ctx-menu' }, kinds: [],
