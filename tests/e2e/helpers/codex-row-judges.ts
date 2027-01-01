@@ -375,13 +375,13 @@ export function row25Counts(sources: readonly Row25Source[], readings: ReadonlyA
  */
 export const ROWS_ALLOWANCE = { A: [11, 31], B: [22, 42] } as const
 
-/** One pill of the footer's account line: its label, and the figure each of its meters reads. */
-export interface AccountPill { label: string; meters: ReadonlyArray<{ window: string; used: number }> }
+/** One pill of the footer's account line: its label, the providers of the groups it holds, and the figure each of its meters reads. */
+export interface AccountPill { label: string; groups: readonly string[]; meters: ReadonlyArray<{ window: string; used: number }> }
 
 /** An account live at the time, and the figures the stand-in model gave with its answers. */
 export interface PillWanted { name: string; figures: Readonly<Record<string, number>> }
 
-/** Row 21: two accounts live at once have one pill each, and each pill reads its own account's figures. */
+/** Row 21: two accounts live at once have one pill each, each pill holds one Codex group, and reads its own account's figures. */
 export function row21Faults(wanted: readonly PillWanted[], pills: readonly AccountPill[]): string[] {
   if (wanted.length < 2) return ['row 21: fewer than two accounts were looked for, so nothing is proven']
   const faults: string[] = []
@@ -393,6 +393,8 @@ export function row21Faults(wanted: readonly PillWanted[], pills: readonly Accou
       faults.push(`row 21: the footer holds ${own.length} pills for ${w.name}`)
       continue
     }
+    const { groups } = own[0]
+    if (groups.length !== 1 || groups[0] !== 'codex') faults.push(`row 21: the pill of ${w.name} holds ${groups.length ? `the groups ${groups.join(', ')}` : 'no group'}, not one Codex group`)
     const read = Object.fromEntries(own[0].meters.map((m) => [m.window, m.used]))
     const figures = Object.entries(w.figures)
     if (own[0].meters.length !== figures.length || figures.some(([window, used]) => read[window] !== used)) {

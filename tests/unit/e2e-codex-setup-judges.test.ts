@@ -3,8 +3,9 @@
  * Claude Code; rows 1, 23 and 48 of the Codex qualification): each passes a
  * reading that is as the row says, and fails each way the row can be broken.
  * With them, what the spec stands on that can run without the app: the words it
- * reads from the source, the account it seeds, the PATH without Claude Code and
- * the stand-in model's answers. The file they serve runs only on a runner;
+ * reads from the source, the account it seeds, the PATH without Claude Code, the
+ * recording wrapper and the watch of the processes, and the stand-in model's
+ * answers. The file they serve runs only on a runner;
  * these run everywhere.
  *
  * Writes only inside folders this file makes (its own prefix, directly in the
@@ -20,12 +21,13 @@ import { AGENT_TOOL_ROWS } from '../../src/main/conductor-tools-groups'
 import { createPlainStandIn } from '../integration/codex-plain-stand-in.mjs'
 import {
   unansweredFaults, lastAssistantFaults, codexOnlyFaults, ownSignInFaults, offFaults, toolList, toolListFaults, isClaudeRun, isCodexRun, unwrapped,
+  longestUnread, BROWSER_TOOLS, CODEX_ONLY_MOMENTS, LONG_WATCH_MS, OFF_MOMENTS, OWN_STARTS, UNASKED_MOMENTS,
   type CodexOnlyReading, type LastPress, type Moment, type OffReading, type OwnSignInReading, type ProcessRow, type StartRead, type UnansweredReading,
 } from '../e2e/helpers/codex-setup-judges'
 import { setupWords } from '../e2e/helpers/codex-setup-words'
-import { OWN_ACCOUNT, seedOwnSignIn, claudeFoldersOn, pathWithoutClaude, claudeHeld, folderHolds, keptVersionAnswer } from '../e2e/helpers/codex-setup'
+import { OWN_ACCOUNT, seedOwnSignIn, claudeFoldersOn, pathWithoutClaude, claudeHeld, codexFound, folderHolds, keptVersionAnswer, watchProcesses, wrapCodex } from '../e2e/helpers/codex-setup'
 import { seedCleanConfig } from '../e2e/helpers/electron-app'
-import { CODEX_ACCOUNT, seedCodexAccount } from '../e2e/helpers/codex-mode'
+import { CODEX_ACCOUNT, runCodexOnce, seedCodexAccount } from '../e2e/helpers/codex-mode'
 
 const PREFIX = 'ccc-test-codex-setup-'
 const made: string[] = []
@@ -40,7 +42,8 @@ afterEach(() => {
 
 const words = setupWords()
 const row = (name: string, args = name, pid = 7): ProcessRow => ({ pid, name, args })
-const quiet: Moment[] = [{ when: 'at the start', processes: [row('electron', '/x/electron /x/main.js')] }]
+const electron = (): ProcessRow[] => [row('electron', '/x/electron /x/main.js')]
+const quietAt = (names: readonly string[]): Moment[] => names.map((when) => ({ when, processes: electron() }))
 const same = (a: string, b: string) => a === b
 
 /** Each change of a passing reading must be refused with a sentence that holds `text`. */
@@ -75,11 +78,18 @@ describe('what counts as Claude Code and as Codex running', () => {
 })
 
 describe('row 1: a Codex never asked about', () => {
+  /** A watch of 45 s: the named readings, and one every 8 s between. */
+  const watched = (): Moment[] => [
+    ...[0, 8, 16, 24, 32, 40].map((s) => ({ when: `${s}.0 s after the start`, at: s * 1000, processes: electron() })),
+    ...UNASKED_MOMENTS.map((when, i) => ({ when, at: [2_000, 3_000, 45_200][i], processes: electron() })),
+  ]
   const passing = (): UnansweredReading => ({
-    installs: ['/opt/a/codex'], claudeLook: 'missing', codexLook: 'unchecked', codexPreference: 'undecided', codexSwitch: words.notSetUp,
-    moments: structuredClone(quiet), account: { before: ['config.toml (1 bytes, x)'], after: ['config.toml (1 bytes, x)'] },
-    own: { before: null, after: null }, keptVersion: false,
+    installs: ['/opt/a/codex', '/run/wrapper/codex'], claudeLook: 'missing', codexLook: 'unchecked', codexPreference: 'undecided', codexSwitch: words.notSetUp,
+    moments: watched(), account: { before: ['config.toml (1 bytes, x)'], after: ['config.toml (1 bytes, x)'] },
+    own: { before: null, after: null }, keptVersion: false, watchedMs: 45_200, watchAtLeastMs: LONG_WATCH_MS,
+    wrapper: { path: '/run/wrapper/codex', found: '/run/wrapper/codex', proven: true, calls: [] }, sameFolder: same,
   })
+  const codexAt = (r: UnansweredReading, p: ProcessRow) => { r.moments = r.moments.map((m) => (m.at === 32_000 ? { ...m, processes: [...m.processes, p] } : m)) }
   it('fails each way Codex can be started or written to, and when nothing was read', () => {
     refuses((r) => unansweredFaults(r, words), passing, [
       ['the start never looked', (r) => { r.claudeLook = 'unchecked' }, 'never looked for any assistant'],
@@ -87,10 +97,19 @@ describe('row 1: a Codex never asked about', () => {
       ['read as off', (r) => { r.codexPreference = 'off' }, 'not as never asked about'],
       ['looked for Codex', (r) => { r.codexLook = 'found' }, 'looked for a Codex it was never asked about'],
       ['the switch says Off', (r) => { r.codexSwitch = 'Off' }, 'the Codex switch reads "Off"'],
-      ['a Codex program', (r) => { r.moments = [{ when: 'now', processes: [row('codex')] }] }, 'a Codex never asked about is running now'],
-      ['one of the installs', (r) => { r.moments = [{ when: 'now', processes: [row('sh', 'sh /opt/a/codex')] }] }, 'is running now'],
+      ['a Codex program late in the watch', (r) => { codexAt(r, row('codex')) }, 'a Codex never asked about is running 32.0 s after the start'],
+      ['one of the installs', (r) => { codexAt(r, row('sh', 'sh /opt/a/codex')) }, 'is running 32.0 s after the start'],
+      ['the wrapper running', (r) => { codexAt(r, row('cmd.exe', 'cmd /c /run/wrapper/codex app-server')) }, 'is running 32.0 s after the start'],
       ['no moment read', (r) => { r.moments = [] }, 'never read'],
       ['an empty reading', (r) => { r.moments = [{ when: 'now', processes: [] }] }, 'no process at all was read now'],
+      ['a named reading not taken', (r) => { r.moments = r.moments.filter((m) => m.when !== 'at the end') }, 'the processes were not read at the end'],
+      ['closed before the release read', (r) => { r.watchedMs = 3_400 }, 'the app was watched 3.4 s from its start, not 45.0 s'],
+      ['readings that stop', (r) => { r.moments = r.moments.filter((m) => (m.at ?? 0) < 9_000 || m.at === 45_200) }, '37.2 s of the watch passed with no reading'],
+      ['the wrapper not first on PATH', (r) => { r.wrapper.found = '/opt/a/codex' }, 'finds /opt/a/codex, not the recording wrapper'],
+      ['no codex found at all', (r) => { r.wrapper.found = '' }, 'finds nothing, not the recording wrapper'],
+      ['a wrapper that records nothing', (r) => { r.wrapper.proven = false }, 'was not seen to record a call'],
+      ['the record not read', (r) => { r.wrapper.calls = null }, "the recording wrapper's record was not read"],
+      ['Codex called', (r) => { r.wrapper.calls = ['called app-server'] }, 'Codex was called through the recording wrapper (1): called app-server'],
       ['nothing to compare', (r) => { r.account = { before: [], after: [] } }, 'held nothing before the start'],
       ['a file added', (r) => { r.account.after = [...r.account.after, 'log.txt (1 bytes, y)'] }, 'new or changed log.txt'],
       ['a file changed', (r) => { r.account.after = ['config.toml (2 bytes, z)'] }, 'gone or changed config.toml'],
@@ -99,29 +118,45 @@ describe('row 1: a Codex never asked about', () => {
       ['a version kept', (r) => { r.keptVersion = true }, 'kept a version answer'],
     ])
   })
+  it('reads a run of the watch asked of one version only, names a process once, and measures the longest time unread', () => {
+    const short = passing()
+    short.watchedMs = 3_000
+    short.watchAtLeastMs = 0
+    short.moments = quietAt(UNASKED_MOMENTS)
+    expect(unansweredFaults(short, words)).toEqual([])
+    const twice = passing()
+    twice.moments = twice.moments.map((m) => ({ ...m, processes: [...m.processes, row('codex')] }))
+    expect(unansweredFaults(twice, words).filter((f) => f.includes('is running'))).toHaveLength(1)
+    expect(longestUnread([], 45_000)).toBe(45_000)
+    expect(longestUnread([{ when: 'b', at: 3_000, processes: [] }, { when: 'a', at: 1_000, processes: [] }, { when: 'no time', processes: [] }], 45_000)).toBe(42_000)
+    expect(longestUnread([{ when: 'late', at: 30_000, processes: [] }], 31_000)).toBe(30_000)
+  })
 })
 
 describe('row 1: the last assistant on', () => {
-  it('fails when the switch says other words, turns off or is saved off', () => {
-    const passing = (): LastPress => ({ name: 'Codex', error: words.lastAssistant, switchText: 'On', savedOn: true })
+  it('fails when the switch says other words, turns off or is saved off, then or at the end of the case', () => {
+    const passing = (): LastPress => ({ name: 'Codex', error: words.lastAssistant, switchText: 'On', savedOn: true, savedOnAtEnd: true })
     refuses((r) => lastAssistantFaults(r, words), passing, [
       ['nothing said', (r) => { r.error = null }, 'says null'],
       ['the in-use words', (r) => { r.error = 'Codex is in use (1).' }, 'says "Codex is in use (1)."'],
       ['turned off', (r) => { r.switchText = 'Off' }, 'switch reads Off'],
       ['saved off', (r) => { r.savedOn = false }, 'was saved off'],
+      ['not read at the end', (r) => { r.savedOnAtEnd = null }, 'was not read at the end of the case'],
+      ['saved off later', (r) => { r.savedOnAtEnd = false }, 'was saved off by the end of the case'],
     ])
   })
 })
 
 describe('a setup with Codex only', () => {
   const passing = (): CodexOnlyReading => ({
-    claudeOnPath: [], claudeInShell: '', claudeSwitch: 'Off', claudeSavedOff: true, expectedVersion: '0.155.1', version: '0.155.1',
+    pathFolders: 4, claudeOnPath: [], claudeInShell: '', claudeSwitch: 'Off', claudeSavedOff: true, expectedVersion: '0.155.1', version: '0.155.1',
     accountHome: '/r/realm', ownHome: '/r/home/.codex', running: [{ pid: 9, name: 'codex', codexHome: '/r/realm' }], answered: true,
-    conversations: [{ said: ['ROWS-A1'] }], prompt: 'ROWS-A1', moments: structuredClone(quiet),
+    conversations: [{ said: ['ROWS-A1'] }], prompt: 'ROWS-A1', moments: quietAt(CODEX_ONLY_MOMENTS),
     claudeFolder: { exists: true, holds: [] }, claudeJson: false, claudeAccounts: 0, claudeProfiles: 0, sameFolder: same,
   })
   it('fails each way Claude Code can be there, and each way Codex did not run in its own folder', () => {
     refuses(codexOnlyFaults, passing, [
+      ["the app's PATH not read", (r) => { r.pathFolders = 0 }, "the app's PATH was not read"],
       ['claude on the PATH', (r) => { r.claudeOnPath = ['/usr/bin'] }, "a claude program is on the app's PATH (/usr/bin)"],
       ['claude in the shell', (r) => { r.claudeInShell = '/usr/bin/claude' }, 'the login shell finds a claude program'],
       ['the switch on', (r) => { r.claudeSwitch = 'On' }, 'Claude Code is not switched off'],
@@ -129,11 +164,13 @@ describe('a setup with Codex only', () => {
       ['another version', (r) => { r.version = null }, 'the app found Codex null'],
       ['nothing running', (r) => { r.running = [] }, "no running Codex was read with the account's own folder"],
       ['the own folder', (r) => { r.running = [{ pid: 9, name: 'codex', codexHome: '/r/realm' }, { pid: 10, name: 'codex', codexHome: '/r/home/.codex' }] }, "was given this computer's own folder"],
+      ['a third folder', (r) => { r.running = [...r.running, { pid: 12, name: 'codex', codexHome: '/third' }] }, "the Codex 12 was given the folder /third, not the account's own"],
       ['a folder not read', (r) => { r.running = [...r.running, { pid: 11, name: 'codex', codexHome: null, unreadable: 'denied' }] }, 'was not read: denied'],
       ['not answered', (r) => { r.answered = false }, 'was not answered'],
       ['no conversation', (r) => { r.conversations = [] }, 'holds 0 conversations'],
       ['another conversation', (r) => { r.conversations = [{ said: ['hello'] }] }, 'does not hold ROWS-A1'],
       ['a claude process', (r) => { r.moments = [{ when: 'later', processes: [row('claude')] }] }, 'Claude Code is running later'],
+      ['the restored tab not read', (r) => { r.moments = r.moments.filter((m) => m.when !== 'with the restored tab asking') }, 'the processes were not read with the restored tab asking'],
       ['something in the Claude folder', (r) => { r.claudeFolder.holds = ['settings.json (1 bytes, a)'] }, "the run's .claude folder holds settings.json"],
       ['a .claude.json', (r) => { r.claudeJson = true }, 'a .claude.json was written'],
       ['a Claude account', (r) => { r.claudeAccounts = 1 }, 'holds 1 Claude accounts'],
@@ -144,18 +181,20 @@ describe('a setup with Codex only', () => {
 
 describe("row 23: this computer's own sign-in", () => {
   const own = { pid: 4, name: 'codex', codexHome: '/own' }
+  const realm = { pid: 5, name: 'codex', codexHome: '/realm' }
   const start = (how: string, answer: 'Start' | 'Cancel'): StartRead => ({
     how, asked: true, title: `${words.askStart} Rows own?`, account: `${words.ownName} (~/.codex)`, state: words.askState, answer, closed: true,
-    running: answer === 'Start' ? [{ ...own }] : [{ pid: 5, name: 'codex', codexHome: '/realm' }],
+    before: [5], whileAsked: [{ ...realm }], running: answer === 'Start' ? [{ ...own }, { ...realm }] : [{ ...realm }], reads: answer === 'Start' ? 1 : 4,
     screen: answer === 'Cancel' ? words.notConfirmed.replace(' be asked', ' be\n  asked') : 'composer', answered: answer === 'Start',
   })
   const passing = (): OwnSignInReading => ({
     label: 'Rows own', menuRow: `${words.ownName} (~/.codex) - ${words.confirmAtStart}`, held: true, heldState: words.confirmState, openAfterTick: true,
     created: { running: [{ ...own }], answered: true },
-    starts: [start('first', 'Cancel'), start('second', 'Start'), start('third', 'Cancel')],
-    ownHome: '/own', said: ['ROWS-B1', 'ROWS-B2'], prompts: ['ROWS-B1', 'ROWS-B2'], sameFolder: same,
+    starts: [start(OWN_STARTS.pressed, 'Cancel'), start(OWN_STARTS.afterCancel, 'Start'), start(OWN_STARTS.afterStart, 'Cancel'), start(OWN_STARTS.restart, 'Start'), start(OWN_STARTS.restored, 'Cancel')],
+    savedAtQuit: true, ownHome: '/own', said: ['ROWS-B1', 'ROWS-B2', 'ROWS-B3'], prompts: ['ROWS-B1', 'ROWS-B2', 'ROWS-B3'], sameFolder: same,
   })
   const at = (r: OwnSignInReading, i: number) => r.starts[i] as StartRead
+  const added = (r: OwnSignInReading, i: number, pid: number, codexHome: string | null) => { at(r, i).running = [...at(r, i).running, { pid, name: 'codex', codexHome }] }
 
   it('fails when the sign-in is not confirmed, at the create or at a start', () => {
     refuses((r) => ownSignInFaults(r, words), passing, [
@@ -167,20 +206,33 @@ describe("row 23: this computer's own sign-in", () => {
       ['the create in another folder', (r) => { r.created.running = [{ pid: 1, name: 'codex', codexHome: '/realm' }] }, 'did not run Codex'],
       ['a folder not read at the create', (r) => { r.created.running = [{ ...own }, { pid: 2, name: 'codex', codexHome: null }] }, 'the create: the folder of the Codex 2 was not read'],
       ['the create unanswered', (r) => { r.created.answered = false }, 'did not answer its prompt'],
-      ['not asked', (r) => { at(r, 0).asked = false }, 'first: no confirmation was asked'],
-      ['another title', (r) => { at(r, 1).title = 'Start Rows?' }, 'second: the confirmation is titled "Start Rows?"'],
-      ['another account', (r) => { at(r, 2).account = 'E2E Codex' }, 'third: the confirmation does not name'],
+      ['not asked', (r) => { at(r, 0).asked = false }, `${OWN_STARTS.pressed}: no confirmation was asked`],
+      ['Restart not asking', (r) => { at(r, 3).asked = false }, `${OWN_STARTS.restart}: no confirmation was asked`],
+      ['the restored tab not asking', (r) => { at(r, 4).asked = false }, `${OWN_STARTS.restored}: no confirmation was asked`],
+      ['another title', (r) => { at(r, 1).title = 'Start Rows?' }, 'the confirmation is titled "Start Rows?"'],
+      ['another account', (r) => { at(r, 2).account = 'E2E Codex' }, `${OWN_STARTS.afterStart}: the confirmation does not name`],
       ['another state', (r) => { at(r, 0).state = 'not verified' }, 'says "not verified" of the sign-in'],
       ['the question stayed', (r) => { at(r, 1).closed = false }, 'stayed after Start'],
-      ['Cancel started it', (r) => { at(r, 0).running = [{ ...own }] }, 'cancelled, yet Codex 4 runs'],
+      ['nothing read before', (r) => { at(r, 0).before = null }, 'were not read before the answer'],
+      ['nothing read while asked', (r) => { at(r, 4).whileAsked = null }, `${OWN_STARTS.restored}: the Codex programs were not read before the answer`],
+      ['a start before the answer', (r) => { at(r, 3).whileAsked = [{ ...realm }, { pid: 14, name: 'codex', codexHome: '/own' }] }, `${OWN_STARTS.restart}: a Codex was started before the answer: codex 14 given this computer's own folder`],
+      ['Cancel not read after', (r) => { at(r, 0).reads = 0 }, 'were not read after Cancel'],
+      ['Cancel started it', (r) => { added(r, 0, 4, '/own') }, "cancelled, yet a new Codex runs: codex 4 given this computer's own folder"],
+      ['one left in the own folder', (r) => { at(r, 0).before = [4, 5]; added(r, 0, 4, '/own') }, "cancelled, yet Codex 4 runs in this computer's own folder"],
+      ["a new Codex in the account's folder after Cancel", (r) => { added(r, 2, 12, '/realm') }, 'cancelled, yet a new Codex runs: codex 12 given the folder /realm'],
+      ['a new Codex in a third folder after Cancel', (r) => { added(r, 4, 13, '/third') }, `${OWN_STARTS.restored}: cancelled, yet a new Codex runs: codex 13 given the folder /third`],
+      ['a new Codex in no folder read', (r) => { added(r, 2, 15, null) }, 'codex 15 given a folder not read'],
       ['no word after Cancel', (r) => { at(r, 2).screen = '' }, 'the cancelled tab does not say'],
       ['Start started nothing', (r) => { at(r, 1).running = [] }, 'gone on, yet no Codex runs'],
-      ['Start unanswered', (r) => { at(r, 1).answered = false }, 'second: the session did not answer'],
+      ['Start unanswered', (r) => { at(r, 3).answered = false }, `${OWN_STARTS.restart}: the session did not answer`],
+      ['the restart not read', (r) => { r.starts = r.starts.filter((x) => x.how !== OWN_STARTS.restart) }, `${OWN_STARTS.restart}: this start was not read`],
+      ['the restored tab not read', (r) => { r.starts = r.starts.slice(0, 4) }, `${OWN_STARTS.restored}: this start was not read`],
+      ['the tab not saved at the quit', (r) => { r.savedAtQuit = false }, 'the quit did not save the tab'],
       ['no Cancel', (r) => { r.starts = [start('a', 'Start'), start('b', 'Start')] }, 'no start was cancelled'],
       ['no Start', (r) => { r.starts = [start('a', 'Cancel')] }, 'no start was gone on with'],
       ['asking again not read', (r) => { r.starts = [start('a', 'Cancel'), start('b', 'Start')] }, 'asking again is not proven'],
       ['no prompt', (r) => { r.prompts = [] }, 'no prompt was typed'],
-      ['the conversation elsewhere', (r) => { r.said = ['ROWS-B1'] }, 'no conversation with ROWS-B2'],
+      ['the conversation elsewhere', (r) => { r.said = ['ROWS-B1', 'ROWS-B3'] }, 'no conversation with ROWS-B2'],
     ])
   })
 })
@@ -190,7 +242,7 @@ describe('row 1: Codex switched off', () => {
   const passing = (): OffReading => ({
     installs: ['/opt/a/codex'], switchText: 'Off', savedOff: true, atSwitch: shown(), savedAtQuit: true, chipState: words.offTag,
     restored: { screen: words.offTab.replace('Settings, ', 'Settings,\n'), resumeList: false },
-    config: { ...shown(), idle: true, tabsBefore: 1, tabsAfter: 1 }, moments: structuredClone(quiet),
+    config: { ...shown(), idle: true, tabsBefore: 1, tabsAfter: 1 }, moments: quietAt(OFF_MOMENTS),
   })
   it('fails each way a config or a restored tab can still start, or say other words', () => {
     refuses((r) => offFaults(r, words), passing, [
@@ -203,7 +255,10 @@ describe('row 1: Codex switched off', () => {
       ['the tab silent', (r) => { r.restored.screen = 'Not started.' }, 'the restored tab does not say'],
       ['something started', (r) => { r.restored.resumeList = true }, 'drew the resume list'],
       ['the config can start', (r) => { r.config.idle = false }, 'not read as one that cannot start'],
-      ['a tab opened', (r) => { r.config.tabsAfter = 2 }, 'changed the tabs from 1 to 2'],
+      ['a tab opened', (r) => { r.config.tabsAfter = 2 }, 'holds 2 tabs after the saved config was pressed (1 before)'],
+      ['a list that never drew', (r) => { r.config.tabsBefore = 0; r.config.tabsAfter = 0 }, 'held 0 tabs before the saved config was pressed, not the one restored tab'],
+      ['the restored tab gone', (r) => { r.config.tabsAfter = 0 }, 'holds 0 tabs after the saved config was pressed'],
+      ['a reading not taken', (r) => { r.moments = r.moments.slice(0, 2) }, 'the processes were not read after the saved config was pressed'],
       ['a Codex running', (r) => { r.moments = [{ when: 'after the press', processes: [row('codex.exe')] }] }, 'is running after the press'],
     ])
   })
@@ -211,21 +266,26 @@ describe('row 1: Codex switched off', () => {
 
 describe("row 48: the tools Codex's tool search lists", () => {
   const wanted = AGENT_TOOL_ROWS.canvas
-  const listing = (ns: string, names: readonly string[]) => `\u2022 listed: ${names.map((n) => `${ns}/${n}`).join(' ; ')} ; end`
-  it('reads the last listing off a wrapped screen', () => {
-    const screen = `\u2022 listed: a/b ; end\n  ROWS-TOOLS\n${listing('mcp__conductor', ['canvas_render', 'canvas_complete']).replace('render', 'ren\n  der')}`
-    expect(toolList(screen)).toEqual(['mcp__conductor/canvas_render', 'mcp__conductor/canvas_complete'])
-    expect(toolList('no listing here')).toBeNull()
+  const listing = (query: string, ns: string, names: readonly string[]) => `\u2022 listed-${query}: ${names.map((n) => `${ns}/${n}`).join(' ; ')} ; end`
+  it('reads the last listing of each search off a wrapped screen', () => {
+    const screen = `\u2022 listed-canvas: a/b ; end\n  ROWS-TOOLS\n${listing('canvas', 'mcp__conductor', ['canvas_render', 'canvas_complete']).replace('render', 'ren\n  der')}\n${listing('browser', 'mcp__conductor', BROWSER_TOOLS)}`
+    expect(toolList(screen, 'canvas')).toEqual(['mcp__conductor/canvas_render', 'mcp__conductor/canvas_complete'])
+    expect(toolList(screen, 'browser')).toEqual(['mcp__conductor/open_in_app_browser'])
+    expect(toolList('no listing here', 'canvas')).toBeNull()
+    expect(toolList(listing('canvas', 'mcp__conductor', wanted), 'browser')).toBeNull()
     expect(unwrapped(' a \n b ')).toBe('ab')
   })
   it("fails a listing that lacks one of the app's tools, or holds it under another server", () => {
     expect(wanted.length).toBeGreaterThan(3)
-    expect(toolListFaults(toolList(listing('mcp__conductor', wanted)), wanted)).toEqual([])
-    expect(toolListFaults(toolList(listing('mcp__conductor__', wanted)), wanted)).toEqual([])
-    expect(toolListFaults(toolList(listing('mcp__conductor', wanted.slice(1))), wanted).join()).toContain(`lacks ${wanted[0]}`)
-    expect(toolListFaults(toolList(listing('mcp__other', wanted)), wanted).join()).toContain(`lacks ${wanted.join(', ')}`)
-    expect(toolListFaults(null, wanted)).toEqual(["row 48: no listing of Codex's tool search was read"])
-    expect(toolListFaults([], [])).toEqual(['row 48: no tool was looked for'])
+    expect(BROWSER_TOOLS).toContain('open_in_app_browser')
+    const read = (ns: string, names: readonly string[]) => toolList(listing('canvas', ns, names), 'canvas')
+    expect(toolListFaults(read('mcp__conductor', wanted), wanted, 'canvas')).toEqual([])
+    expect(toolListFaults(read('mcp__conductor__', wanted), wanted, 'canvas')).toEqual([])
+    expect(toolListFaults(read('mcp__conductor', wanted.slice(1)), wanted, 'canvas').join()).toContain(`lacks ${wanted[0]}`)
+    expect(toolListFaults(read('mcp__other', wanted), wanted, 'canvas').join()).toContain(`lacks ${wanted.join(', ')}`)
+    expect(toolListFaults(['mcp__conductor/vision_navigate'], BROWSER_TOOLS, 'browser').join()).toContain('the search for browser lacks open_in_app_browser')
+    expect(toolListFaults(null, wanted, 'browser')).toEqual(["row 48: no listing of Codex's tool search for browser was read"])
+    expect(toolListFaults([], [], 'canvas')).toEqual(['row 48: no tool was looked for'])
   })
 })
 
@@ -254,6 +314,33 @@ describe('what the setup spec seeds and reads', () => {
     expect(claudeFoldersOn(path)).toEqual([withClaude])
     expect(pathWithoutClaude(path)).toBe(clean)
   })
+
+  it('records each call of the wrapper, runs the program behind it, and is what a look on a PATH that starts with it finds', () => {
+    const d = scratch()
+    const windows = process.platform === 'win32'
+    const real = join(d, 'real', windows ? 'codex.cmd' : 'codex')
+    mkdirSync(dirname(real))
+    writeFileSync(real, windows ? '@echo off\r\necho codex-cli 9.9.9 %*\r\n' : '#!/bin/sh\necho "codex-cli 9.9.9 $*"\n', { mode: 0o755 })
+    const wrapper = wrapCodex(d, real)
+    expect(wrapper.calls()).toEqual([])
+    const run = runCodexOnce(wrapper.program, ['--version'], { env: { ...(windows ? { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows' } : {}), PATH: process.env.PATH ?? '' } })
+    expect([run.status, String(run.stdout).trim()]).toEqual([0, 'codex-cli 9.9.9 --version'])
+    expect(wrapper.calls()!.map((l) => l.trim())).toEqual(['called --version'])
+    const path = [wrapper.folder, dirname(real), ...(windows ? [] : ['/usr/bin', '/bin'])].join(delimiter)
+    const found = codexFound({ shell: '/bin/bash', path, home: d })
+    expect(windows ? found.toLowerCase() : found).toBe(windows ? wrapper.program.toLowerCase() : wrapper.program)
+  })
+
+  it('watches the processes until it is stopped, each reading with its time', async () => {
+    const watch = watchProcesses(Date.now())
+    await expect.poll(() => watch.moments.length, { timeout: 60_000, interval: 200 }).toBeGreaterThan(1)
+    await watch.stop()
+    const after = watch.moments.length
+    expect(watch.moments.every((m) => typeof m.at === 'number' && m.processes.length > 0)).toBe(true)
+    expect(watch.moments[1].at!).toBeGreaterThan(watch.moments[0].at!)
+    await new Promise((r) => setTimeout(r, 1_500))
+    expect(watch.moments.length).toBe(after)
+  }, 120_000)
 
   it('reads a folder as a line for each file, so that any write shows', () => {
     const d = scratch()
@@ -288,16 +375,22 @@ describe('the stand-in model, for the tools prompt and the two accounts', () => 
     return done.find((e) => e.type === 'response.output_item.done')!.item!
   }
 
-  it("asks the CLI's tool search first, then names what it found", async () => {
+  it("asks the CLI's tool search for the canvas tools, then for the browser ones, then names what each found", async () => {
     const url = await listen()
-    const search = await item(await post(url, { input: [user('ROWS-TOOLS')], tools: [{ type: 'tool_search' }] }))
-    expect(search).toMatchObject({ type: 'tool_search_call', execution: 'client', arguments: { query: 'canvas' } })
-    const found = { type: 'tool_search_output', tools: [{ type: 'namespace', name: 'mcp__conductor', tools: AGENT_TOOL_ROWS.canvas.map((name) => ({ type: 'function', name })) }] }
-    const said = await item(await post(url, { input: [user('ROWS-TOOLS'), search, found], tools: [{ type: 'tool_search' }] }))
+    const ask = async (input: unknown[], tools: unknown[] = [{ type: 'tool_search' }]) => item(await post(url, { input, tools }))
+    const found = (names: readonly string[]) => ({ type: 'tool_search_output', tools: [{ type: 'namespace', name: 'mcp__conductor', tools: names.map((name) => ({ type: 'function', name })) }] })
+    const first = await ask([user('ROWS-TOOLS')])
+    expect(first).toMatchObject({ type: 'tool_search_call', execution: 'client', arguments: { query: 'canvas' } })
+    const one = [user('ROWS-TOOLS'), first, found(AGENT_TOOL_ROWS.canvas)]
+    const second = await ask(one)
+    expect(second).toMatchObject({ type: 'tool_search_call', execution: 'client', arguments: { query: 'browser' } })
+    expect(second.call_id).not.toBe(first.call_id)
+    const said = await ask([...one, second, found(BROWSER_TOOLS)])
     const text = (said.content as Array<{ text: string }>)[0].text
-    expect(toolListFaults(toolList(text), AGENT_TOOL_ROWS.canvas)).toEqual([])
-    const none = await item(await post(url, { input: [user('ROWS-TOOLS')], tools: [] }))
-    expect(JSON.stringify(none)).toContain('no tool search was offered')
+    expect(toolListFaults(toolList(text, 'canvas'), AGENT_TOOL_ROWS.canvas, 'canvas')).toEqual([])
+    expect(toolListFaults(toolList(text, 'browser'), BROWSER_TOOLS, 'browser')).toEqual([])
+    expect(toolList(text, 'browser')).toEqual(['mcp__conductor/open_in_app_browser'])
+    expect(JSON.stringify(await ask([user('ROWS-TOOLS')], []))).toContain('no tool search was offered')
   })
 
   it("sends each account's answers that account's own allowance, and no other answer any", async () => {
@@ -310,6 +403,7 @@ describe('the stand-in model, for the tools prompt and the two accounts', () => 
     expect(await read('A1')).toEqual(['11', '31', '300', '10080'])
     expect(await read('A2')).toEqual(['11', '31', '300', '10080'])
     expect(await read('B1')).toEqual(['22', '42', '300', '10080'])
+    expect(await read('B3')).toEqual(['22', '42', '300', '10080'])
     expect(await read('OWN')).toEqual([null, null, null, null])
   })
 })

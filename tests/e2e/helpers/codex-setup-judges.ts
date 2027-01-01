@@ -14,8 +14,29 @@ import type { SetupWords } from './codex-setup-words'
 /** A running process: its program's name and its command line. */
 export interface ProcessRow { pid: number; name: string; args: string }
 
-/** Every process read at one moment of a case. */
-export interface Moment { when: string; processes: readonly ProcessRow[] }
+/** Every process read at one moment of a case; `at` (milliseconds after the app's start) for a reading of a watch that ran from the launch on. */
+export interface Moment { when: string; at?: number; processes: readonly ProcessRow[] }
+
+/** The moments each case reads its processes at: a judge refuses a case that lacks one. */
+export const UNASKED_MOMENTS = ['after the start had looked for its assistants', 'with the Accounts page open', 'at the end'] as const
+export const CODEX_ONLY_MOMENTS = ['after the start', 'while the session is open', 'with the restored tab asking', 'at the end'] as const
+export const OFF_MOMENTS = ['after the switch', 'with the restored tab open', 'after the saved config was pressed'] as const
+
+/** The starts of row 23, in order: a judge refuses a case that lacks one. */
+export const OWN_STARTS = {
+  pressed: 'the saved config, pressed',
+  afterCancel: 'the saved config, pressed after a cancelled start',
+  afterStart: 'the saved config, pressed after a confirmed start',
+  restart: 'Restart on the cancelled tab',
+  restored: 'the tab restored after a quit and a start',
+} as const
+
+/** The tool of the app's own tools server that has no switch of its own (row 48, beside the canvas tools). */
+export const BROWSER_TOOLS = ['open_in_app_browser'] as const
+
+/** How long an app never asked about Codex is watched from its start (past the release read it makes after 30 s), and the longest it may go unread in that time. */
+export const LONG_WATCH_MS = 45_000
+export const WATCH_GAP_MS = 10_000
 
 /** A running Codex and the CODEX_HOME it was given (null: none, or not read). */
 export interface Given { pid: number; name: string; codexHome: string | null; unreadable?: string }
@@ -38,11 +59,32 @@ export function isCodexRun(p: ProcessRow, installs: readonly string[]): boolean 
   return isCodexProgram(p.name) || /@openai[\\/]codex/i.test(p.args) || installs.some((bin) => p.args.includes(bin))
 }
 
+/** One sentence for each such process, at the first moment it was read, and one for each reading that read nothing. */
 function seen(moments: readonly Moment[], row: string, what: string, match: (p: ProcessRow) => boolean): string[] {
   if (!moments.length) return [`${row}: the processes were never read, so no ${what} is proven absent`]
-  return moments.flatMap((m) => (!m.processes.length
-    ? [`${row}: no process at all was read ${m.when}, so the reading says nothing`]
-    : m.processes.filter(match).map((p) => `${row}: ${what} is running ${m.when}: ${p.name} ${p.pid} (${p.args.slice(0, 200)})`)))
+  const faults: string[] = []
+  const found = new Set<string>()
+  for (const m of moments) {
+    if (!m.processes.length) faults.push(`${row}: no process at all was read ${m.when}, so the reading says nothing`)
+    for (const p of m.processes.filter(match)) {
+      const one = `${p.pid} ${p.name}`
+      if (!found.has(one)) faults.push(`${row}: ${what} is running ${m.when}: ${p.name} ${p.pid} (${p.args.slice(0, 200)})`)
+      found.add(one)
+    }
+  }
+  return faults
+}
+
+const notRead = (row: string, moments: readonly Moment[], wanted: readonly string[]): string[] =>
+  wanted.filter((w) => !moments.some((m) => m.when === w)).map((w) => `${row}: the processes were not read ${w}`)
+
+const secs = (ms: number): string => `${(ms / 1000).toFixed(1)} s`
+
+/** The longest time of a watch with no reading of the processes: before its first, between two, or after its last. */
+export function longestUnread(moments: readonly Moment[], watchedMs: number): number {
+  const at = moments.flatMap((m) => (m.at === undefined ? [] : [m.at])).sort((a, b) => a - b)
+  if (!at.length) return watchedMs
+  return Math.max(...at.map((t, i) => t - (i ? at[i - 1] : 0)), watchedMs - at[at.length - 1])
 }
 
 /* ---------- row 1: a Codex that was never asked about ---------- */
@@ -62,6 +104,16 @@ export interface UnansweredReading {
   own: { before: readonly string[] | null; after: readonly string[] | null }
   /** Whether the app kept an answer of `codex --version` (it keeps each one it reads). */
   keptVersion: boolean
+  /** How long the app was watched from its start, and how long it had to be (0: the reading is of the start alone). */
+  watchedMs: number
+  watchAtLeastMs: number
+  /**
+   * The recording wrapper in front of Codex on the app's PATH: its own path, what a look for `codex` on that PATH
+   * finds, whether a call of it before the start was recorded and ran Codex, and the calls it has recorded since
+   * (null: the record was not read).
+   */
+  wrapper: { path: string; found: string; proven: boolean; calls: readonly string[] | null }
+  sameFolder: SameFolder
 }
 
 export function unansweredFaults(r: UnansweredReading, words: SetupWords): string[] {
@@ -71,6 +123,17 @@ export function unansweredFaults(r: UnansweredReading, words: SetupWords): strin
   if (r.codexLook !== 'unchecked') faults.push(`row 1: the app looked for a Codex it was never asked about (${String(r.codexLook)})`)
   if (r.codexSwitch !== words.notSetUp) faults.push(`row 1: the Codex switch reads ${JSON.stringify(r.codexSwitch)}, not ${JSON.stringify(words.notSetUp)}`)
   faults.push(...seen(r.moments, 'row 1', 'a Codex never asked about', (p) => isCodexRun(p, r.installs)))
+  faults.push(...notRead('row 1', r.moments, UNASKED_MOMENTS))
+  if (r.watchAtLeastMs) {
+    if (r.watchedMs < r.watchAtLeastMs) faults.push(`row 1: the app was watched ${secs(r.watchedMs)} from its start, not ${secs(r.watchAtLeastMs)}`)
+    const unread = longestUnread(r.moments, r.watchedMs)
+    if (unread > WATCH_GAP_MS) faults.push(`row 1: ${secs(unread)} of the watch passed with no reading of the processes`)
+  }
+  const w = r.wrapper
+  if (!w.found || !r.sameFolder(w.found, w.path)) faults.push(`row 1: a look for codex on the app's PATH finds ${w.found || 'nothing'}, not the recording wrapper in front of it, so no call of Codex is proven absent`)
+  if (!w.proven) faults.push('row 1: the recording wrapper was not seen to record a call and run Codex before the start')
+  if (!w.calls) faults.push("row 1: the recording wrapper's record was not read")
+  else if (w.calls.length) faults.push(`row 1: Codex was called through the recording wrapper (${w.calls.length}): ${w.calls.slice(0, 5).join(' | ')}`)
   if (!r.account.before.length) faults.push('row 1: the account folder held nothing before the start, so nothing is compared')
   const added = r.account.after.filter((l) => !r.account.before.includes(l))
   const gone = r.account.before.filter((l) => !r.account.after.includes(l))
@@ -90,8 +153,9 @@ export interface LastPress {
   /** What the row of the switch then says, and what the switch reads. */
   error: string | null
   switchText: string | null
-  /** Whether the saved settings still hold it on. */
+  /** Whether the saved settings still hold it on, as the refusal shows and once more at the end of the case (null: not read). */
   savedOn: boolean
+  savedOnAtEnd: boolean | null
 }
 
 export function lastAssistantFaults(r: LastPress, words: SetupWords): string[] {
@@ -99,13 +163,16 @@ export function lastAssistantFaults(r: LastPress, words: SetupWords): string[] {
   if (r.error !== words.lastAssistant) faults.push(`row 1: pressing ${r.name} off, the last assistant on, says ${JSON.stringify(r.error)}, not ${JSON.stringify(words.lastAssistant)}`)
   if (r.switchText !== 'On') faults.push(`row 1: the ${r.name} switch reads ${String(r.switchText)} after it was pressed off`)
   if (!r.savedOn) faults.push(`row 1: ${r.name}, the last assistant on, was saved off`)
+  if (r.savedOnAtEnd === null) faults.push(`row 1: the saved switch of ${r.name} was not read at the end of the case`)
+  else if (!r.savedOnAtEnd) faults.push(`row 1: ${r.name}, the last assistant on, was saved off by the end of the case`)
   return faults
 }
 
 /* ---------- a setup with Codex only ---------- */
 
 export interface CodexOnlyReading {
-  /** The folders of the app's PATH that hold a claude program, and what the login shell finds by that name. */
+  /** How many folders the app's PATH has, those of them that hold a claude program, and what the login shell finds by that name. */
+  pathFolders: number
   claudeOnPath: readonly string[]
   claudeInShell: string
   claudeSwitch: string | null
@@ -132,6 +199,7 @@ export interface CodexOnlyReading {
 export function codexOnlyFaults(r: CodexOnlyReading): string[] {
   const row = 'Codex only'
   const faults: string[] = []
+  if (!r.pathFolders) faults.push(`${row}: the app's PATH was not read, so none of its folders is proven without a claude program`)
   if (r.claudeOnPath.length) faults.push(`${row}: a claude program is on the app's PATH (${r.claudeOnPath.join(', ')})`)
   if (r.claudeInShell) faults.push(`${row}: the login shell finds a claude program (${r.claudeInShell})`)
   if (r.claudeSwitch !== 'Off' || !r.claudeSavedOff) faults.push(`${row}: Claude Code is not switched off (the switch reads ${String(r.claudeSwitch)}, saved ${r.claudeSavedOff ? 'off' : 'on'})`)
@@ -141,11 +209,13 @@ export function codexOnlyFaults(r: CodexOnlyReading): string[] {
   for (const p of programs) {
     if (p.codexHome === null) faults.push(`${row}: the folder of the Codex ${p.pid} was not read: ${p.unreadable ?? 'it was given none'}`)
     else if (r.sameFolder(p.codexHome, r.ownHome)) faults.push(`${row}: the Codex ${p.pid} was given this computer's own folder`)
+    else if (!r.sameFolder(p.codexHome, r.accountHome)) faults.push(`${row}: the Codex ${p.pid} was given the folder ${p.codexHome}, not the account's own`)
   }
   if (!r.answered) faults.push(`${row}: the prompt was not answered`)
   if (r.conversations.length !== 1) faults.push(`${row}: the account folder holds ${r.conversations.length} conversations, not the one of the session`)
   else if (!r.conversations[0].said.some((s) => s.includes(r.prompt))) faults.push(`${row}: the conversation of the account folder does not hold ${r.prompt}`)
   faults.push(...seen(r.moments, row, 'Claude Code', isClaudeRun))
+  faults.push(...notRead(row, r.moments, CODEX_ONLY_MOMENTS))
   if (r.claudeFolder.holds.length) faults.push(`${row}: the run's .claude folder holds ${r.claudeFolder.holds.join(', ')}`)
   if (r.claudeJson) faults.push(`${row}: a .claude.json was written in the run's home`)
   if (r.claudeAccounts) faults.push(`${row}: the account list holds ${r.claudeAccounts} Claude accounts`)
@@ -155,7 +225,7 @@ export function codexOnlyFaults(r: CodexOnlyReading): string[] {
 
 /* ---------- row 23: this computer's own sign-in ---------- */
 
-/** One start of the config after the one it was created with: what was asked, what was answered, and what then ran. */
+/** One start of the config after the one it was created with: how it was asked for, what was asked, what was answered, and what then ran. */
 export interface StartRead {
   how: string
   asked: boolean
@@ -165,8 +235,13 @@ export interface StartRead {
   answer: 'Start' | 'Cancel'
   /** Whether the confirm was gone after the answer. */
   closed: boolean
-  /** The Codex programs running after the answer. */
+  /** The pids of the Codex programs running before the start was asked for (null: not read). */
+  before: readonly number[] | null
+  /** The Codex programs running while the question was up, before it was answered (null: not read). */
+  whileAsked: readonly Given[] | null
+  /** The Codex programs read after the answer. For a Cancel: every one of several readings, the first at once; `reads` is how many. */
   running: readonly Given[]
+  reads: number
   screen: string
   /** For a Start: whether the prompt typed then was answered. */
   answered: boolean
@@ -182,6 +257,8 @@ export interface OwnSignInReading {
   openAfterTick: boolean
   created: { running: readonly Given[]; answered: boolean }
   starts: readonly StartRead[]
+  /** Whether the quit before the restored tab saved the tab. */
+  savedAtQuit: boolean
   ownHome: string
   /** What was said in the conversations of this computer's own folder, and the prompts typed into this config's tab. */
   said: readonly string[]
@@ -194,6 +271,9 @@ export function ownSignInFaults(r: OwnSignInReading, words: SetupWords): string[
   const inOwn = (running: readonly Given[]) => running.filter((p) => isCodexProgram(p.name) && p.codexHome !== null && r.sameFolder(p.codexHome, r.ownHome))
   const unread = (how: string, running: readonly Given[]) => running.filter((p) => isCodexProgram(p.name) && p.codexHome === null)
     .map((p) => `row 23: ${how}: the folder of the Codex ${p.pid} was not read: ${p.unreadable ?? 'it was given none'}`)
+  /** The Codex programs that were not running before the start, whatever folder they were given. */
+  const since = (before: readonly number[], running: readonly Given[]) => running.filter((p) => isCodexProgram(p.name) && !before.includes(p.pid))
+  const given = (p: Given) => (p.codexHome === null ? 'a folder not read' : r.sameFolder(p.codexHome, r.ownHome) ? "this computer's own folder" : `the folder ${p.codexHome}`)
   if (!r.menuRow.includes(words.ownName)) faults.push(`row 23: the Account menu's row does not name ${words.ownName} (${r.menuRow})`)
   if (!r.menuRow.includes(words.confirmAtStart)) faults.push(`row 23: the Account menu does not say "${words.confirmAtStart}" (${r.menuRow})`)
   if (!r.held || r.heldState !== words.confirmState) faults.push(`row 23: Create was not held for the confirmation (held ${r.held}, the editor says ${String(r.heldState)})`)
@@ -202,6 +282,8 @@ export function ownSignInFaults(r: OwnSignInReading, words: SetupWords): string[
   faults.push(...unread('the create', r.created.running))
   if (!r.created.answered) faults.push('row 23: the session of the create did not answer its prompt')
 
+  for (const how of Object.values(OWN_STARTS)) if (!r.starts.some((s) => s.how === how)) faults.push(`row 23: ${how}: this start was not read`)
+  if (!r.savedAtQuit) faults.push('row 23: the quit did not save the tab, so no restored tab is proven')
   const goneOn = r.starts.findIndex((s) => s.answer === 'Start')
   if (!r.starts.some((s) => s.answer === 'Cancel')) faults.push('row 23: no start was cancelled, so nothing is proven of Cancel')
   if (goneOn < 0) faults.push('row 23: no start was gone on with')
@@ -214,8 +296,14 @@ export function ownSignInFaults(r: OwnSignInReading, words: SetupWords): string[
     if (!s.account?.includes(words.ownName)) faults.push(`${at}: the confirmation does not name ${words.ownName} (${JSON.stringify(s.account)})`)
     if (s.state !== words.askState) faults.push(`${at}: the confirmation says ${JSON.stringify(s.state)} of the sign-in, not ${JSON.stringify(words.askState)}`)
     if (!s.closed) faults.push(`${at}: the confirmation stayed after ${s.answer}`)
+    if (!s.before || !s.whileAsked) faults.push(`${at}: the Codex programs were not read before the answer`)
+    else {
+      for (const p of since(s.before, s.whileAsked)) faults.push(`${at}: a Codex was started before the answer: ${p.name} ${p.pid} given ${given(p)}`)
+    }
     faults.push(...unread(s.how, s.running))
     if (s.answer === 'Cancel') {
+      if (!s.reads) faults.push(`${at}: the Codex programs were not read after Cancel`)
+      for (const p of since(s.before ?? [], s.running)) faults.push(`${at}: cancelled, yet a new Codex runs: ${p.name} ${p.pid} given ${given(p)}`)
       for (const p of inOwn(s.running)) faults.push(`${at}: cancelled, yet Codex ${p.pid} runs in this computer's own folder`)
       if (!unwrapped(s.screen).includes(unwrapped(words.notConfirmed))) faults.push(`${at}: the cancelled tab does not say "${words.notConfirmed}"`)
     } else {
@@ -259,24 +347,27 @@ export function offFaults(r: OffReading, words: SetupWords): string[] {
   if (!unwrapped(r.restored.screen).includes(unwrapped(words.offTab))) faults.push(`row 1: the restored tab does not say "${words.offTab}"`)
   if (r.restored.resumeList) faults.push('row 1: the restored tab drew the resume list, so something of it started')
   if (!r.config.idle) faults.push('row 1: the saved config was not read as one that cannot start')
-  if (r.config.tabsAfter !== r.config.tabsBefore) faults.push(`row 1: pressing the saved config changed the tabs from ${r.config.tabsBefore} to ${r.config.tabsAfter}`)
+  // The restored tab is open: one tab before the press, and the same one after.
+  if (r.config.tabsBefore !== 1) faults.push(`row 1: the Running list held ${r.config.tabsBefore} tabs before the saved config was pressed, not the one restored tab`)
+  if (r.config.tabsAfter !== 1) faults.push(`row 1: the Running list holds ${r.config.tabsAfter} tabs after the saved config was pressed (${r.config.tabsBefore} before), not the one restored tab`)
   faults.push(...seen(r.moments, 'row 1', 'Codex, switched off,', (p) => isCodexRun(p, r.installs)))
+  faults.push(...notRead('row 1', r.moments, OFF_MOMENTS))
   return faults
 }
 
 /* ---------- row 48: the tools Codex's tool search lists ---------- */
 
-/** The listing the stand-in model answers with (`listed:<namespace>/<tool>;...;end`), read off the screen; null when there is none. */
-export function toolList(screen: string): string[] | null {
-  const all = [...unwrapped(screen).matchAll(/listed:([^]*?);end/g)]
+/** One listing of the stand-in model's answer (`listed-<query>:<namespace>/<tool>;...;end`), read off the screen; null when there is none. */
+export function toolList(screen: string, query: string): string[] | null {
+  const all = [...unwrapped(screen).matchAll(new RegExp(`listed-${query}:([^]*?);end`, 'g'))]
   return all.length ? all[all.length - 1][1].split(';').filter(Boolean) : null
 }
 
-/** Every one of these tools of the app's own tools server must be in the listing, under that server's name. */
-export function toolListFaults(listed: readonly string[] | null, wanted: readonly string[]): string[] {
+/** Every one of these tools of the app's own tools server must be in the listing of that search, under that server's name. */
+export function toolListFaults(listed: readonly string[] | null, wanted: readonly string[], query: string): string[] {
   if (!wanted.length) return ['row 48: no tool was looked for']
-  if (!listed) return ["row 48: no listing of Codex's tool search was read"]
+  if (!listed) return [`row 48: no listing of Codex's tool search for ${query} was read`]
   const names = new Set(listed.filter((l) => /^mcp__conductor(__)?\//.test(l)).map((l) => l.slice(l.indexOf('/') + 1)))
   const missing = wanted.filter((w) => !names.has(w))
-  return missing.length ? [`row 48: the listing lacks ${missing.join(', ')} of the app's tools server (it lists ${listed.join(', ') || 'nothing'})`] : []
+  return missing.length ? [`row 48: the listing of the search for ${query} lacks ${missing.join(', ')} of the app's tools server (it lists ${listed.join(', ') || 'nothing'})`] : []
 }

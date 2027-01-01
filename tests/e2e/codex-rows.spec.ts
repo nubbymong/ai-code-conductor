@@ -129,9 +129,12 @@ async function usageReadings(page: Page, files: number): Promise<{ before: Index
   return { before, after: await readIndex(page) }
 }
 
-/** The account pills of the footer: each one's label, and what each of its meters reads. */
+/** The account pills of the footer: each one's label, the providers of the groups it holds, and what each of its meters reads. */
 const footerPills = (page: Page): Promise<AccountPill[]> => page.getByTestId('multi-account-pill').evaluateAll((pills) => pills.map((pill) => ({
   label: (pill.querySelector('[data-testid="multi-account-pill-label"]')?.textContent ?? '').trim(),
+  // A group is marked multi-account-group-<provider>; the rule between two groups shares the start of that name and is not one.
+  groups: Array.from(pill.querySelectorAll('[data-testid^="multi-account-group-"]'))
+    .map((g) => (g.getAttribute('data-testid') ?? '').slice('multi-account-group-'.length)).filter((id) => id !== 'rule'),
   meters: Array.from(pill.querySelectorAll('[role="progressbar"]')).map((m) => ({
     window: (m.getAttribute('aria-label') ?? '').replace(/ rate limit used$/, ''),
     used: Number(m.getAttribute('aria-valuenow')),
@@ -227,7 +230,8 @@ for (const { version, bin } of INSTALLS) {
       await expect.poll(async () => row21Faults(wanted, await footerPills(page)).length, { timeout: 60_000 }).toBe(0).catch(() => {})
       const pills = await footerPills(page)
       const faults21 = row21Faults(wanted, pills)
-      record(`row 21: the footer's pills, with both tabs live: ${pills.map((p) => `${p.label} (${p.meters.map((m) => `${m.window} ${m.used}%`).join(', ') || 'no meter'})`).join('; ') || 'none'}; ${faults21.length ? faults21.join(' | ') : 'one for each account, each with its own figures'}`)
+      record(`row 21: the footer's pills, with both tabs live: ${pills.map((p) => `${p.label} (groups ${p.groups.join(', ') || 'none'}; ${p.meters.map((m) => `${m.window} ${m.used}%`).join(', ') || 'no meter'})`).join('; ') || 'none'}; ${faults21.length ? faults21.join(' | ') : 'one for each account, each with one Codex group and its own figures'}`)
+      record('limit: the app is the unpackaged build in out/, not a packaged installer')
       // The app itself has taken each tab's conversation before it is quit.
       await expect.poll(() => namedConversation(page, sidA), { timeout: 60_000, message: 'the app never named the conversation of the first tab' }).toBe(idA)
       await expect.poll(() => namedConversation(page, sidB), { timeout: 60_000, message: 'the app never named the conversation of the second tab' }).toBe(idB)

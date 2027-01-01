@@ -2,8 +2,8 @@
 // (tests/e2e/codex-real-launch.spec.ts and tests/e2e/codex-rows.spec.ts):
 // Codex's Responses API, answering a turn whose user text holds a test's prompt
 // with the line that test waits for (the rows prompts with usage and, for two
-// accounts, allowance figures of their own; the tools prompt through a tool
-// search), and every other request with "ok". No
+// accounts, allowance figures of their own; the tools prompt through two tool
+// searches), and every other request with "ok". No
 // sign-in, no key, no request off the machine; a request's body is never
 // written out.
 //
@@ -29,7 +29,7 @@ const holdsPrompt = (input) => Array.isArray(input)
  * carries usage figures of its own, as [input, cached of it, output], so that a
  * turn counted for the wrong session or twice shows in the sums.
  */
-export const ROW_USAGE = { A1: [1101, 101, 11], A2: [1202, 202, 12], B1: [2101, 301, 21], B2: [2202, 402, 22], OWN: [3101, 501, 31] }
+export const ROW_USAGE = { A1: [1101, 101, 11], A2: [1202, 202, 12], B1: [2101, 301, 21], B2: [2202, 402, 22], B3: [2303, 503, 23], OWN: [3101, 501, 31] }
 
 /**
  * The allowance reported with the answers of one account's prompts (tags A* and
@@ -54,27 +54,30 @@ function rowTag(input) {
   if (!Array.isArray(input)) return null
   for (let i = input.length - 1; i >= 0; i--) {
     if (input[i]?.role !== 'user') continue
-    const tag = /ROWS-(A1|A2|B1|B2|OWN|TOOLS)\b/.exec(JSON.stringify(input[i].content ?? ''))?.[1]
+    const tag = /ROWS-(A1|A2|B1|B2|B3|OWN|TOOLS)\b/.exec(JSON.stringify(input[i].content ?? ''))?.[1]
     if (tag) return tag
   }
   return null
 }
 
+/** The searches of the tools prompt, in the order they are asked. */
+export const TOOL_SEARCHES = ['canvas', 'browser']
+
 /**
- * The tools prompt (ROWS-TOOLS, row 48): first a search of the CLI's own tool
- * search for the canvas tools, then, when the CLI has sent what it found, a
- * message that names each as `<namespace>/<tool>`.
+ * The tools prompt (ROWS-TOOLS, row 48): searches of the CLI's own tool search,
+ * one after the other in the same turn, then, when the CLI has sent what each
+ * found, a message that names each search's tools as `<namespace>/<tool>`.
  */
 function toolsTurn(body) {
   const input = body.input
   let at = input.length - 1
   while (at >= 0 && !(input[at]?.role === 'user' && JSON.stringify(input[at].content ?? '').includes('ROWS-TOOLS'))) at--
-  const found = input.slice(at + 1).find((x) => x?.type === 'tool_search_output')
-  if (found) {
-    const names = (Array.isArray(found.tools) ? found.tools : []).flatMap((t) => (t?.type === 'namespace' && Array.isArray(t.tools) ? t.tools.map((x) => `${t.name}/${x?.name}`) : []))
-    return { text: `listed: ${names.join(' ; ')} ; end` }
+  const found = input.slice(at + 1).filter((x) => x?.type === 'tool_search_output')
+  if (found.length >= TOOL_SEARCHES.length) {
+    const names = (out) => (Array.isArray(out.tools) ? out.tools : []).flatMap((t) => (t?.type === 'namespace' && Array.isArray(t.tools) ? t.tools.map((x) => `${t.name}/${x?.name}`) : []))
+    return { text: TOOL_SEARCHES.map((query, i) => `listed-${query}: ${names(found[i]).join(' ; ')} ; end`).join('\n') }
   }
-  if (Array.isArray(body.tools) && body.tools.some((t) => t?.type === 'tool_search')) return { search: { query: 'canvas', limit: 40 } }
+  if (Array.isArray(body.tools) && body.tools.some((t) => t?.type === 'tool_search')) return { search: { query: TOOL_SEARCHES[found.length], limit: 40 } }
   return { text: 'no tool search was offered' }
 }
 

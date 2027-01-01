@@ -1,9 +1,9 @@
 /**
  * What tests/e2e/codex-setup-rows.spec.ts does to the machine it runs on: the
- * account on this computer's own Codex sign-in, a PATH with no Claude Code,
- * the reading of running processes and of folders, and the two things it does
- * to a tab (end its Codex, close it). What is judged is in
- * codex-setup-judges.ts.
+ * account on this computer's own Codex sign-in, a PATH with no Claude Code, a
+ * recording wrapper in front of Codex, the reading of running processes (once,
+ * or about every second) and of folders, and the two things it does to a tab
+ * (end its Codex, close it). What is judged is in codex-setup-judges.ts.
  *
  * Every folder is inside the run's own data dir (helpers/electron-app.ts,
  * helpers/isolated-env.ts). It runs on a CI runner or a test machine.
@@ -22,7 +22,7 @@ import { ptyWrite, terminalRows, terminalText } from './codex-mode'
 import { programsNaming } from './codex-rows'
 import { isCodexProgram } from './codex-row-judges'
 import { unixProcesses } from './running-app-posix'
-import type { Given, ProcessRow } from './codex-setup-judges'
+import type { Given, Moment, ProcessRow } from './codex-setup-judges'
 
 /** The account on this computer's own sign-in: opaque ids, as the app makes them. */
 export const OWN_ACCOUNT = {
@@ -71,18 +71,78 @@ export const claudeFoldersOn = (pathValue: string): string[] => pathValue.split(
 /** The PATH without any folder that holds one. */
 export const pathWithoutClaude = (pathValue: string): string => pathValue.split(path.delimiter).filter((d) => d && !holdsClaude(d)).join(path.delimiter)
 
-/** What a login shell with the app's PATH and home finds by the name claude ('' when nothing). macOS and Linux: the app asks a login shell, whose profile may add to PATH. */
-export function claudeInShell(app: { shell: string; path: string; home: string }): string {
-  if (process.platform === 'win32') return ''
-  const run = spawnSync(app.shell || '/bin/bash', ['-lc', 'command -v claude || true'], { env: { PATH: app.path, HOME: app.home, SHELL: app.shell || '/bin/bash' }, encoding: 'utf8', timeout: 60_000 })
-  if (run.status !== 0) throw new Error(`the login shell could not be asked for claude: ${run.stderr}`)
+/** The app's PATH, login shell and home, as the app has them. */
+export interface AppHas { shell: string; path: string; home: string }
+
+/** What a login shell with the app's PATH and home finds by a program's name ('' when nothing). */
+function foundInShell(app: AppHas, name: string): string {
+  const run = spawnSync(app.shell || '/bin/bash', ['-lc', `command -v ${name} || true`], { env: { PATH: app.path, HOME: app.home, SHELL: app.shell || '/bin/bash' }, encoding: 'utf8', timeout: 60_000 })
+  if (run.status !== 0) throw new Error(`the login shell could not be asked for ${name}: ${run.stderr}`)
   return run.stdout.trim()
+}
+
+/** What a login shell finds by the name claude. macOS and Linux: the app asks a login shell, whose profile may add to PATH. */
+export const claudeInShell = (app: AppHas): string => (process.platform === 'win32' ? '' : foundInShell(app, 'claude'))
+
+/** What a look for `codex` on the app's PATH finds, as the app looks: on Windows the first folder that holds codex.exe or codex.cmd, elsewhere a login shell's answer. */
+export function codexFound(app: AppHas): string {
+  if (process.platform !== 'win32') return foundInShell(app, 'codex')
+  for (const folder of app.path.split(path.delimiter).filter(Boolean)) {
+    for (const name of ['codex.exe', 'codex.cmd']) {
+      const at = path.join(folder, name)
+      if (fs.existsSync(at)) return at
+    }
+  }
+  return ''
+}
+
+/**
+ * A recording wrapper in front of a real Codex, in a folder of the run to put
+ * first on a PATH: for each call it writes a line to a file, then runs the real
+ * program with the same arguments. codex.cmd on Windows, a shell script
+ * elsewhere. `calls` reads the lines written so far (null: the file could not
+ * be read).
+ */
+export function wrapCodex(dataDir: string, bin: string): { folder: string; program: string; calls: () => string[] | null } {
+  const folder = path.join(dataDir, 'codex-wrapper')
+  fs.mkdirSync(folder, { recursive: true })
+  const log = path.join(folder, 'calls.log')
+  fs.writeFileSync(log, '')
+  const windows = process.platform === 'win32'
+  const program = path.join(folder, windows ? 'codex.cmd' : 'codex')
+  fs.writeFileSync(program, windows
+    ? ['@echo off', `>>"${log}" echo called %*`, `${/\.cmd$/i.test(bin) ? 'call ' : ''}"${bin}" %*`, 'exit /b %errorlevel%', ''].join('\r\n')
+    : ['#!/bin/sh', `echo "called $*" >> '${log}'`, `exec '${bin}' "$@"`, ''].join('\n'))
+  if (!windows) fs.chmodSync(program, 0o755)
+  const calls = (): string[] | null => {
+    try { return fs.readFileSync(log, 'utf8').split(/\r?\n/).filter((l) => l.trim()) } catch { return null }
+  }
+  return { folder, program, calls }
 }
 
 /** Every process running now. */
 export async function processesNow(): Promise<ProcessRow[]> {
   if (process.platform === 'win32') return (await listRunning(60_000)).map((p) => ({ pid: p.pid, name: p.name, args: p.args }))
   return (await unixProcesses()).map((p) => ({ pid: p.pid, name: p.name, args: p.cmd }))
+}
+
+/** The longest a watch goes on by itself, should its case never stop it. */
+const WATCH_BOUND_MS = 10 * 60_000
+
+/** Reads every process about once a second, from now until `stop`; each reading says how long after `from` it was made. */
+export function watchProcesses(from: number): { moments: Moment[]; stop: () => Promise<void> } {
+  const moments: Moment[] = []
+  let on = true
+  const done = (async () => {
+    while (on && Date.now() - from < WATCH_BOUND_MS) {
+      const at = Date.now() - from
+      let processes: ProcessRow[] = []
+      try { processes = await processesNow() } catch (err) { console.log(`the processes could not be read: ${String(err)}`) }
+      moments.push({ when: `${(at / 1000).toFixed(1)} s after the start`, at, processes })
+      await new Promise((r) => setTimeout(r, Math.max(100, 1000 - (Date.now() - from - at))))
+    }
+  })()
+  return { moments, stop: async () => { on = false; await done } }
 }
 
 /** Every running Codex program, with the CODEX_HOME it was started with. */

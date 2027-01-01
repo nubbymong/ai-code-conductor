@@ -351,7 +351,7 @@ describe('what a tab is asked', () => {
 
 describe('row 21: two accounts live at once, a pill for each with its own figures', () => {
   const wanted: PillWanted[] = [{ name: 'One', figures: { '5h': 11, Weekly: 31 } }, { name: 'Two', figures: { '5h': 22, Weekly: 42 } }]
-  const pill = (label: string, five: number, week: number): AccountPill => ({ label, meters: [{ window: '5h', used: five }, { window: 'Weekly', used: week }] })
+  const pill = (label: string, five: number, week: number): AccountPill => ({ label, groups: ['codex'], meters: [{ window: '5h', used: five }, { window: 'Weekly', used: week }] })
   const pills = [pill('One', 11, 31), pill('Two', 22, 42)]
 
   it('passes one pill for each account with that account\'s figures, in either order', () => {
@@ -365,9 +365,17 @@ describe('row 21: two accounts live at once, a pill for each with its own figure
     expect(row21Faults(wanted, [...pills, pill('Three', 1, 2)]).join('\n')).toContain('holds 3 account pills')
     expect(row21Faults(wanted, [pills[0], pill('One', 22, 42)]).join('\n')).toContain('holds 2 pills for One')
     expect(row21Faults(wanted, [pill('One', 22, 42), pill('Two', 11, 31)]).join('\n')).toContain('the pill of One reads {"5h":22,"Weekly":42}')
-    expect(row21Faults(wanted, [pills[0], { label: 'Two', meters: [] }]).join('\n')).toContain('the pill of Two reads {}')
+    expect(row21Faults(wanted, [pills[0], { label: 'Two', groups: ['codex'], meters: [] }]).join('\n')).toContain('the pill of Two reads {}')
     expect(row21Faults([wanted[0], { name: 'Two', figures: wanted[0].figures }], [pills[0], pill('Two', 11, 31)]).join('\n')).toContain('given the same figures')
     expect(row21Faults([wanted[0]], pills)[0]).toContain('fewer than two accounts')
+  })
+
+  it("fails a pill with no group, with another provider's group, or with two", () => {
+    const grouped = (groups: string[]): AccountPill[] => [{ ...pills[0], groups }, pills[1]]
+    expect(row21Faults(wanted, grouped([]))).toEqual(['row 21: the pill of One holds no group, not one Codex group'])
+    expect(row21Faults(wanted, grouped(['claude']))).toEqual(['row 21: the pill of One holds the groups claude, not one Codex group'])
+    expect(row21Faults(wanted, grouped(['codex', 'codex']))).toEqual(['row 21: the pill of One holds the groups codex, codex, not one Codex group'])
+    expect(row21Faults(wanted, grouped(['claude', 'codex']))).toEqual(['row 21: the pill of One holds the groups claude, codex, not one Codex group'])
   })
 
   it('looks for the figures the stand-in model sends', () => {

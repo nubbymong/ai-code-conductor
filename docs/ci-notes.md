@@ -927,9 +927,17 @@ one of its parts, or into a job elsewhere:
 the pinned one), are in the codex part for Windows and in a job of its own for
 each of macOS (`macos-15`) and Linux (`ubuntu-24.04`, under Xvfb): those two
 rebuild node-pty as the packaged app does. What they read is in the log as
-`rows:` lines and in the report. No account and no key of anyone's is used: each
-Codex folder of a run is signed in with a made-up key and answered by the
-loopback stand-in model.
+`rows:` lines and in the report, and what a run does not cover as lines that
+start `rows: limit:`. No account and no key of anyone's is used: each Codex
+folder of a run is signed in with a made-up key and answered by the loopback
+stand-in model. The case of a Codex never asked about keeps the app open for
+45 s, past the first reading of a release the app makes 30 s after its start,
+with a recording wrapper in front of the real Codex on its PATH.
+
+`codex-mode-restart` and `codex-mode-enable-disable` (two files of the Codex
+mode matrix, on the fake CLI) run in the same places: in the codex part for
+Windows, and in the macOS and Linux job, each on its own under the same rule
+(no retry, nothing skipped).
 
 ## standard-user-tests.yml: the cases that need a user who is not an administrator
 
