@@ -40,7 +40,14 @@ describe('the README staging (P4.11 recapture of the README images)', () => {
     CODEX_ACCOUNTS: Array<CodexSeedAccount & { key: string }>
     CONFIGS: Array<{ id: string; provider: string; codexAccountKey?: string; profileKey?: string }>
     SESSIONS: Array<{ provider?: string; codexAccountKey?: string }>
+    channelOf: (version: string) => string
   }
+
+  // Mutation to prove this can fail: the seed names a channel itself.
+  it('[host] the sample install is on the update channel its version comes from', () => {
+    expect(['2.2.0', '2.2.0-rc.2', '2.2.1-beta.1'].map(C.channelOf)).toEqual(['stable', 'beta', 'beta'])
+    expect(readFileSync(join(stage, 'seed.js'), 'utf8').match(/updateChannel: [^,]+,/g)).toEqual(['updateChannel: C.channelOf(APP_VERSION),'])
+  })
 
   it('[host] its Codex accounts build a valid registry through the app\'s transitions: a default and a reviewer', () => {
     const doc = buildCodexRegistry(C.CODEX_ACCOUNTS, 1_780_000_000_000)

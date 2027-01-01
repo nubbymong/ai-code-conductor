@@ -269,7 +269,7 @@ function seedConfig() {
     // 2.1.1: both assistants on; Codex's on/off counts only with the answer.
     claudeEnabled: true, codexAnswered: true,
     agentHubExplainerDismissed: true, colourMigrationNoticeDismissed: true, colourMigrationNoticePending: false,
-    configHydrationNoticeDismissed: true, localMachineName: 'workstation', updateChannelChosen: true, updateChannel: 'beta',
+    configHydrationNoticeDismissed: true, localMachineName: 'workstation', updateChannelChosen: true, updateChannel: C.channelOf(APP_VERSION),
     statusLineEnabled: true, conductorToolsEnabled: true, codexEnabled: true, sentinelEnabled: false,
     githubAiUsageEnabled: false, theme: THEME, hooksEnabled: true,
     defaultModel: 'fable', configPanelPinned: true,
