@@ -2046,19 +2046,33 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** The last rows drawn, for a reading. */
   const lastRows = (t: Tui): string[] => t.shown().split('\n').filter((l) => l.trim() !== '').slice(-12)
 
+  let misses = 0
   /** What there is to read when Codex does not show what a case waits for: the
-   *  whole window, whether Codex still runs, the files it keeps in its home and
-   *  the last lines of its own logs (a fresh home, and nothing signed in). */
+   *  whole window, whether Codex still runs, the newest files in its home and the
+   *  last lines of its newest logs (a fresh home, and nothing signed in). Its
+   *  full log is a database: kept whole in the run's artifact. Never throws. */
   function whatIsThere(t: Tui): Record<string, unknown> {
-    const files = (dir: string, depth = 0): string[] => depth > 5 || !fs.existsSync(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true })
-      .flatMap((e) => e.isDirectory() ? files(path.join(dir, e.name), depth + 1) : [path.join(dir, e.name)])
+    const tried = <T,>(read: () => T): T | string => { try { return read() } catch (err) { return `not read: ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}` } }
+    const files = (dir: string, depth = 0): string[] => {
+      let all: fs.Dirent[] = []
+      if (depth <= 5) try { all = fs.readdirSync(dir, { withFileTypes: true }) } catch { /* gone, or not readable */ }
+      return all.flatMap((e) => e.isDirectory() ? files(path.join(dir, e.name), depth + 1) : [path.join(dir, e.name)])
+    }
     const now = Date.now()
-    const home = files(dirs.codex).flatMap((f) => { try { const s = fs.statSync(f); return [{ f, size: s.size, age: Math.round((now - s.mtimeMs) / 1_000) }] } catch { return [] } })
+    const home = files(dirs.codex).filter((f) => !f.includes(`${path.sep}.tmp${path.sep}`))
+      .flatMap((f) => { try { const s = fs.statSync(f); return [{ f, size: s.size, at: s.mtimeMs }] } catch { return [] } }).sort((a, b) => b.at - a.at)
+    const keep = path.join(OUT, `codex-logs-at-miss-${++misses}`)
+    const database = home.filter(({ f }) => /^logs_\d+\.sqlite(-wal)?$/.test(path.basename(f))).map(({ f }) => tried(() => {
+      fs.mkdirSync(keep, { recursive: true })
+      fs.copyFileSync(f, path.join(keep, path.basename(f)))
+      return `${path.basename(keep)}/${path.basename(f)}`
+    }))
     return {
       running: t.alive(), title: t.title(), cols: t.cols,
       window: t.shown().split('\n').map((l) => l.trimEnd()).filter((l) => l !== ''),
-      files: home.filter(({ f }) => !f.includes(`${path.sep}.tmp${path.sep}`)).slice(0, 60).map(({ f, size, age }) => `${path.relative(dirs.codex, f)} ${size} bytes, ${age} s old`),
-      logs: home.filter(({ f }) => f.endsWith('.log')).slice(0, 4).map(({ f }) => ({ log: path.relative(dirs.codex, f), last: fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(-40).map((l) => l.slice(0, 300)) })),
+      files: home.slice(0, 60).map(({ f, size, at }) => `${path.relative(dirs.codex, f)} ${size} bytes, ${Math.round((now - at) / 1_000)} s old`),
+      logs: home.filter(({ f }) => f.endsWith('.log')).slice(0, 4).map(({ f }) => ({ log: path.relative(dirs.codex, f), last: tried(() => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(-40).map((l) => l.slice(0, 300))) })),
+      database,
     }
   }
   /** Waits for what Codex is to show or do; when it does not come, what is there is recorded before the case fails. */
@@ -2184,7 +2198,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const first = await submitToCodexComposer(`p11 probe ${run} go`, depsOf(tui), { readyWaitMs: 30_000 })
     if (!first.delivered) record({ case: `held ${run}: the prompt was not sent`, result: first, title: tui.title(), rows: lastRows(tui) })
     expect(first, `the prompt of ${run}`).toEqual({ delivered: true })
-    expect(await until(() => stand!.held(run), 30_000), `${run} reached the stand-in`).toBe(true)
+    await comes(tui, `${run} reached the stand-in`, until(() => stand!.held(run), 30_000))
     await sleep(1_500)
     await tui.settled()
     record({ case: `held ${run}`, reads: readCodexScreen(tui.screen(), null, { title: tui.title() }).screen, title: tui.title() })
@@ -2401,7 +2415,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(await until(() => turnRequests(run).length > 1, 30_000), 'the request after the tool call').toBe(true)
     const second = turnRequests(run)[1]
     if (takes) expect({ model: second.model, effort: second.effort }, 'the turn under way keeps its model').toEqual({ model: first.model, effort: first.effort })
-    expect(await tui.ready(30_000)).toBe(true)
+    await comes(tui, `(c) ${line}: the prompt is ready again`, tui.ready(30_000))
     const next = `p11 probe say-${run.split('-')[1]}-2 go`
     expect(await submitToCodexComposer(next, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
     // Any request that carries the next prompt: a model this Codex offers its tools differently may list none.
@@ -2438,7 +2452,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const result = await take(tui, line, { command: true })
     expect(result).toEqual({ delivered: true })
     expect(stand!.release('hold-rights-1')).toBe(true)
-    expect(await tui.ready(30_000)).toBe(true)
+    await comes(tui, '(d) the prompt is ready again', tui.ready(30_000))
     const next = 'p11 probe say-rights-2 go'
     expect(await submitToCodexComposer(next, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
     expect(await until(() => tui.turnContexts().length > 1, 30_000), 'the next turn\'s record').toBe(true)
@@ -2479,13 +2493,13 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const after = codexComposerDraft(tui.screen(), null)
     tui.write(`${TURN_DEL}\r`)
     const sentText = await until(() => carrying(typed).length > 0, 20_000)
-    expect(await tui.ready(30_000)).toBe(true)
+    await comes(tui, '(f) the prompt is ready again', tui.ready(30_000))
     const folded = `p11 probe say-delete-2 ${letters(1_100)}`
     tui.write(`${PASTE_START}${folded}${PASTE_END}`)
     await sleep(2_500)
     tui.write(`${TURN_DEL}\r`)
     const sentFolded = await until(() => carrying(folded).length > 0, 20_000)
-    expect(await tui.ready(30_000)).toBe(true)
+    await comes(tui, '(f) the prompt is ready again', tui.ready(30_000))
     tui.write('/model')
     await sleep(1_000)
     await tui.settled()
@@ -2808,11 +2822,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const letEnd = async () => {
       await until(() => stand!.held(run), 10_000)
       stand!.release(run)
-      expect(await tui.ready(60_000), 'the turn ends').toBe(true)
+      await comes(tui, '(j) the turn ends', tui.ready(60_000))
     }
     try {
       await says(tui, '(j) before', 'p11 probe say-goal-1 go')
-      expect(await tui.ready(60_000), 'the first turn ends').toBe(true)
+      await comes(tui, '(j) the first turn ends', tui.ready(60_000))
       const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(recordOf('say-goal-1')!)![1]
       await tui.stop()
       tui = await launch(dirs.work, ['resume', id], F6_COLS)
@@ -2841,7 +2855,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
           clipboardPicture(false)
           tui.write('\u0015')
         }
-        expect(await tui.ready(15_000), 'the prompt is empty again').toBe(true)
+        await comes(tui, '(j) the prompt is empty again', tui.ready(15_000))
       }
 
       await line(tui, '(j) resumed', '/goal resume', () => stand!.held(run))
@@ -2864,7 +2878,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       tui.write('\u001b[B')
       await sleep(500)
       tui.write('\r')
-      expect(await tui.ready(30_000), 'the prompt after the question').toBe(true)
+      await comes(tui, '(j) the prompt after the question', tui.ready(30_000))
       expect(footHas(tui, /Goal paused/), 'still paused').toBe(true)
 
       await line(tui, '(j) cleared', '/goal clear', () => !footHas(tui, GOAL_MARKS))
@@ -2903,7 +2917,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       const came = await until(() => carrying(text).length > 0, 30_000)
       if (!came) record({ case: `(k) no turn: ${text}`, ...sawLast(tui) })
       expect(came, 'the turn reaches the model').toBe(true)
-      expect(await tui.ready(60_000), 'the turn ends').toBe(true)
+      await comes(tui, '(k) the turn ends', tui.ready(60_000))
     }
     const first = await launch(dirs.work, ['-m', model.id])
     try {
@@ -2916,7 +2930,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       await held(first, 'hold-persist-1')
       await saysInTurn(first, '(k) persistent', `carry on 4${LF}while it runs`)
       stand!.release('hold-persist-1')
-      expect(await first.ready(60_000), 'the turn ends').toBe(true)
+      await comes(first, '(k) the turn ends', first.ready(60_000))
     } finally {
       await first.stop()
     }
@@ -2942,7 +2956,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       look(again)
       await line(again, '(k) a goal cleared', '/goal clear', () => !footHas(again, GOAL_MARKS))
       stand!.release('hold-goal-2')
-      expect(await again.ready(60_000), 'the turn ends').toBe(true)
+      await comes(again, '(k) the turn ends', again.ready(60_000))
       expect(footerNow(again)?.level, 'still on after the goal is cleared').toBe('persistent')
       await press(again, '(k) off at the end', 'persistent', '/model --reasoning=low', 'low')
     } finally {
@@ -2958,7 +2972,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       const ms = Date.now() - from
       expect(result, text).toEqual({ delivered: true })
       await sleep(1_000)
-      expect(await tui.ready(30_000)).toBe(true)
+      await comes(tui, '(m) the prompt is ready again', tui.ready(30_000))
       return ms
     }
     const plain: number[] = []
@@ -2984,7 +2998,9 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     for (const [name, cols, level] of [['wide', 245, 'high'], ['narrow', 64, 'low']] as const) {
       const tui = await launch(dirs.work, BROKEN_SERVER, cols)
       try {
-        expect(await submitToCodexComposer('/resume', depsOf(tui), { readyWaitMs: 30_000, command: true })).toEqual({ delivered: true })
+        const opened = await submitToCodexComposer('/resume', depsOf(tui), { readyWaitMs: 30_000, command: true })
+        if (!opened.delivered) record({ case: `(l) ${name}: /resume was not sent`, result: opened, ...whatIsThere(tui) })
+        expect(opened).toEqual({ delivered: true })
         await comes(tui, `(l) ${name}: the conversation in the list`, until(() => tui.shown().includes('say-resume-1'), 30_000))
         let writes = 0
         const since = Date.now()
