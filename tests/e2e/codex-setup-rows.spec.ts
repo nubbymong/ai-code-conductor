@@ -15,6 +15,10 @@
  *     sign-in asks at each start: Cancel starts nothing, Start runs Codex in
  *     that folder (row 23). With the pinned Codex, its tool search lists the
  *     canvas tools of the app's own tools server (row 48).
+ *     The starts of row 23 are presses of the saved config, which is set to
+ *     New conversation each time, so no list of conversations stands between
+ *     the question and Codex. A tab's Restart is not one of them: once the app
+ *     has read a newer Codex release, its Restart installs that release first.
  *   - Row 1: Codex switched off: its saved config and its restored tab do not
  *     start and say why, and the switch of Claude Code, then the last one on,
  *     refuses.
@@ -37,14 +41,14 @@ import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers
 import { HOME_FOLDERS, isolatedHomeDir } from './helpers/isolated-env'
 import { clickOrRead } from './helpers/launch-stall'
 import {
-  CODEX_ACCOUNT, seedCodexAccount, openSession, activeSessionId, terminalRows, terminalText, restartFresh, openAccounts, flipCodex, codexSwitchText,
+  CODEX_ACCOUNT, seedCodexAccount, openSession, activeSessionId, terminalRows, terminalText, openAccounts, flipCodex, codexSwitchText,
   savedSettings, savedSessions, relaunchAt, sameFolder, ptyWrite,
 } from './helpers/codex-mode'
 import {
   DEAD_PROXY, realmOf, ownCodexHome, writeCodexHome, pathFor, cliEnv, signIn, conversationsIn, createConfigFor, fillCodexConfig, quitKeepingSessions,
   readyComposer, ask, installsGiven,
 } from './helpers/codex-rows'
-import { editorSave, openEditorMore, saveEditor } from './helpers/config-editor'
+import { editorSave, openEditorGroup, openEditorMore, saveEditor } from './helpers/config-editor'
 import {
   OWN_ACCOUNT, seedOwnSignIn, claudeFoldersOn, pathWithoutClaude, claudeInShell, processesNow, codexGiven, folderHolds, claudeHeld, keptVersionAnswer,
   exitCodex, closeTab,
@@ -284,6 +288,10 @@ for (const { version, bin } of INSTALLS) {
       if (!(await confirmSwitch.isVisible())) await openEditorMore(page)
       await clickOrRead(confirmSwitch, 'config editor: Confirm sign-in', () => expect(confirmSwitch).toBeChecked())
       const openAfterTick = await editorSave(page).isEnabled()
+      // Every later start of it opens a new conversation, with no list of the earlier ones to choose from.
+      await openEditorGroup(page, 'session')
+      const alwaysNew = page.getByTestId('session-new-conversation-switch')
+      await clickOrRead(alwaysNew, 'config editor: New conversation each time', () => expect(alwaysNew).toBeChecked())
       await saveEditor(page)
       await openSession(page, labelOwn)
       const ownSid = await activeSessionId(page)
@@ -299,9 +307,11 @@ for (const { version, bin } of INSTALLS) {
       await closeTab(page, labelOwn)
       await inOwnGone()
 
-      /** One start: what is asked, the answer given, and what then runs. */
-      const start = async (how: string, answer: 'Start' | 'Cancel', press: () => Promise<void>, prompt?: 'B2'): Promise<StartRead> => {
-        await press()
+      /** One start, a press of the saved config: what is asked, the answer given, and what then runs. Its tab is closed after. */
+      const start = async (how: string, answer: 'Start' | 'Cancel', prompt?: 'B2'): Promise<StartRead> => {
+        await page.locator('[data-testid="panel-tab-saved"]').click()
+        await expect(configRow(page, labelOwn)).toHaveCount(1)
+        await configRow(page, labelOwn).click()
         const dialog = page.getByTestId('launch-ack-confirm')
         const asked = await dialog.waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false)
         const read: StartRead = { how, asked, title: null, account: null, state: null, answer, closed: true, running: [], screen: '', answered: false }
@@ -331,16 +341,14 @@ for (const { version, bin } of INSTALLS) {
         read.running = await codexGiven()
         record(`row 23, ${how}: ${asked ? `asked ${JSON.stringify(read.title)}, account ${JSON.stringify(read.account)} (${String(read.state)})` : 'nothing was asked'}; answered ${answer}; running: ${said(read.running, accountHome, ownHome)}`
           + (answer === 'Cancel' ? `; the tab ${unwrapped(read.screen).includes(unwrapped(words.notConfirmed)) ? 'says' : 'does not say'} "${words.notConfirmed}"` : `; ${read.answered ? `${rowPrompt(prompt ?? 'B2')} was answered` : 'no prompt answered'}`))
+        await closeTab(page, labelOwn)
+        await inOwnGone()
         return read
       }
       const starts = [
-        await start('the saved config, pressed', 'Cancel', async () => {
-          await page.locator('[data-testid="panel-tab-saved"]').click()
-          await expect(configRow(page, labelOwn)).toHaveCount(1)
-          await configRow(page, labelOwn).click()
-        }),
-        await start('Restart after the cancelled start', 'Start', () => restartFresh(page), 'B2'),
-        await start('Restart after the confirmed start', 'Cancel', () => restartFresh(page)),
+        await start('the saved config, pressed', 'Cancel'),
+        await start('the saved config, pressed after a cancelled start', 'Start', 'B2'),
+        await start('the saved config, pressed after a confirmed start', 'Cancel'),
       ]
       await look(moments, 'at the end')
 
