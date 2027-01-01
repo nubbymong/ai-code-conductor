@@ -538,7 +538,7 @@ async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs
   // and for as long (providers/claude/launch-walk.ts), and the resolution below reads
   // its answer instead of walking PATH in place. At once when an answer is
   // kept, and off Windows.
-  await awaitWaitsBeforeLaunch()
+  await awaitWaitsBeforeLaunch('claude')
   // That wait can take seconds (a PATH folder that does not answer). Claude
   // Code switched off meanwhile: nothing of it runs, not the warm-up below
   // either, which starts it once. The run fails with the reason, as one

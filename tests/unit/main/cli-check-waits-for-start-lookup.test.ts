@@ -75,7 +75,9 @@ const { _resetClaudeWindowsLookupForTest, setClaudeProfileLookupAllowed, PROFILE
 const { _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
 // The app asks the session's own package what a start waits for: Claude Code's real one is registered.
-;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
+const { registerClaudeStartMembers } = await import('../../helpers/claude-start-members')
+registerClaudeStartMembers()
+const { registerProvider, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { IPC } = await import('../../../src/shared/ipc-channels')
 
 const SHORT = 'C:\\Windows\\System32'
@@ -166,6 +168,7 @@ describe('the CLI check at start, Windows (IPC.CLI_CHECK)', () => {
     expect(h.walks.length, 'the walk ran at the bound').toBeGreaterThan(0)
     const said = h.log.filter((l) => /\[cli\]/.test(l))
     expect(said, 'the wait that ended at its bound is in the log, once').toHaveLength(1)
+    expect(said[0]).toBe(`[cli] The check waited ${CLAUDE_START_LOOKUP_WAIT_MS / 1000} s for the start's look for Claude Code (PATH from the registry) and walks the PATH there is`)
     // A second check, asked after the start's own deadline, waits for nothing.
     await vi.advanceTimersByTimeAsync(CLAUDE_START_LOOKUP_WAIT_MS)
     let second: unknown = 'not answered yet'
@@ -286,5 +289,27 @@ describe('the CLI check at start, Windows (IPC.CLI_CHECK)', () => {
     void cliCheck().then((a) => { answer = a })
     await vi.advanceTimersByTimeAsync(1)
     expect(answer).toBe(true)
+  })
+})
+
+describe('the CLI check and path ask Claude Code\'s package alone', () => {
+  // Mutation to prove this can fail: have the check, or the path, wait for every package's.
+  it('another assistant\'s wait that never ends holds neither of them', async () => {
+    h.present = new Set([CLAUDE.toLowerCase()])
+    process.env.PATH = `${SHORT};${TOOLS}`
+    const never = new Promise<void>(() => {})
+    registerProvider({ id: 'codex', startWaits: () => [{ hold: "another's look", pending: () => true, wait: () => never, settled: () => never, beforeAnyLaunch: true }] } as never)
+    try {
+      let answer: unknown = 'not answered yet'
+      void cliCheck().then((a) => { answer = a })
+      let shown: unknown = 'not answered yet'
+      void Promise.resolve(h.handlers.get(IPC.CLI_PATH)!({ sender: {} })).then((p) => { shown = p })
+      await vi.advanceTimersByTimeAsync(1)
+      expect(answer).toBe(true)
+      expect(shown).toBe('unused')
+    } finally {
+      _resetProviderRegistryForTest()
+      registerClaudeStartMembers()
+    }
   })
 })

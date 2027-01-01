@@ -20,7 +20,7 @@ export {
 } from './registry'
 
 // What every harness does at the app's start, and what each lists as waited for before one.
-export { startHarnessesAtBoot, discoverAfterStarts, everyStartWait, awaitWaitsBeforeLaunch } from './start'
+export { startHarnessesAtBoot, discoverAfterStarts, everyStartWait, startWaitsOf, awaitWaitsBeforeLaunch } from './start'
 
 // The launch part of a harness: what a launch shares, the one field a harness's own part rides in, and the door's check of it.
 export { requestPartProblems, terminalTabEnvOf, windowPartOf } from './spawn-part'

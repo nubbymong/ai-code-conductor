@@ -12,7 +12,7 @@ import { startWorkOffThreadOnly } from '../start-off-thread'
 import { getResourcesDirectory } from './setup-handlers'
 import { findInLoginShell, findOnPosixPathAsync, keptLoginShellPath, loginShellNamesProgram, loginShellWithOwnPath, shFamilyLoginShell, LOGIN_SHELL_MISS_KEPT_MS } from '../login-shell'
 import { checkClaudeOnWindowsAsync, claudeInLoginShellPathAsync } from '../claude-cli-probe'
-import { everyStartWait, awaitWaitsBeforeLaunch } from '../providers/core'
+import { startWaitsOf, awaitWaitsBeforeLaunch } from '../providers/core'
 import { findInInstallFolder, installFolderOf, keepInstallFolderAnswer } from '../assistant-install-folder'
 import { logInfo } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
@@ -63,15 +63,15 @@ export function registerCliHandlers(): void {
         // never holds the answer past the bound. Off Windows this is not
         // needed: the launcher's login shell builds its own PATH on every ask,
         // and nothing is refreshed from the registry.
-        // Asked of every package (SessionProvider.startWaits): Claude Code's is
-        // the one with a start's own look.
-        const waits = everyStartWait()
+        // What is waited for is Claude Code's package's to say
+        // (SessionProvider.startWaits).
+        const waits = startWaitsOf('claude')
         for (const w of waits) {
           if (!w.settled) continue
           await w.settled((waitMs) => {
             if (startWaitBoundLogged) return
             startWaitBoundLogged = true
-            logInfo(`[cli] The check waited ${waitMs / 1000} s for the start's look for Claude Code (PATH from the registry) and walks the PATH there is`)
+            logInfo(`[cli] The check waited ${waitMs / 1000} s for ${w.hold} (PATH from the registry) and walks the PATH there is`)
           })
         }
         // The same PATH walk the launch uses (claude-cli-probe.ts
@@ -159,7 +159,7 @@ export function registerCliHandlers(): void {
   // place. At once when an answer is kept, and off Windows.
   ipcMain.handle(IPC.CLI_PATH, async () => {
     try {
-      await awaitWaitsBeforeLaunch()
+      await awaitWaitsBeforeLaunch('claude')
       return resolveClaudeForPty()?.cmd ?? null
     } catch {
       return null

@@ -92,6 +92,8 @@ vi.mock('../../src/main/first-start-warmup', () => ({
 
 import { runInsights, getCatalogue } from '../../src/main/insights-runner'
 import { composeProviders } from '../../src/main/providers/compose'
+import { getProvider } from '../../src/main/providers'
+import type { SessionProvider } from '../../src/main/providers/types'
 import { _resetProfileConsumersForTest } from '../../src/main/profile-consumers'
 import { _resetProjectScanStateForTest } from '../../src/main/managed-launch-diagnostics'
 
@@ -182,6 +184,23 @@ describe('the /insights terminal (ADR-025)', () => {
     await run
     await vi.waitFor(() => expect(h.order).toEqual([`warm ${RESOLVED}`, `pty ${RESOLVED}`]), REACH)
     expect(h.steps).toEqual(['walk asked (resume list: false)', 'walk ended', 'resolved'])
+  })
+
+  // Mutation to prove this can fail: have the run wait for every assistant's package.
+  it('waits for nothing of another assistant: a wait of Codex\'s that has not ended holds no run of Claude Code', async () => {
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    const other = vi.spyOn(getProvider('codex') as Required<Pick<SessionProvider, 'startWaits'>>, 'startWaits')
+      .mockReturnValue([{ hold: "another's look", pending: () => true, wait: () => held, beforeAnyLaunch: true }])
+    try {
+      const run = runInsights(() => null, { profileId: 'a' })
+      await vi.waitFor(() => expect(h.steps).toEqual(['walk asked (resume list: false)', 'walk ended', 'resolved']), REACH)
+      await run
+      await vi.waitFor(() => expect(h.order).toEqual([`warm ${RESOLVED}`, `pty ${RESOLVED}`]), REACH)
+    } finally {
+      release()
+      other.mockRestore()
+    }
   })
 
   // That wait can take seconds (a PATH folder that does not answer), and the

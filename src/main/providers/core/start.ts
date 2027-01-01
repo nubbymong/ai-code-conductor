@@ -1,10 +1,13 @@
-// What every registered harness does at the app's start, and what each lists
-// as waited for before a start of it (SessionProvider.startAtBoot and
-// startWaits), for the work that has no tab of one of them: a check, a run of
-// the app's own, the look for each CLI at start. It asks every package and
-// names none; one with nothing to wait for lists nothing.
+// What every registered harness does at the app's start, and what a harness
+// lists as waited for before a start of it (SessionProvider.startAtBoot and
+// startWaits), for the work that has no tab. What is for them all (the look
+// for each CLI at start, the question of the shell profile) asks every package
+// and names none; what runs or looks for one assistant (a check, a run of the
+// app's own) asks that assistant's package alone. One with nothing to wait for
+// lists nothing.
+import type { ProviderId } from '../../../shared/providers'
 import type { ProviderStartAtBoot, ProviderStartWait } from '../types'
-import { providerMembers } from './registry'
+import { providerMembers, tryGetProvider } from './registry'
 
 /** The app's start, run once by main, before any window exists: every
  *  harness's own. */
@@ -25,13 +28,20 @@ export function discoverAfterStarts(accountsWork: Promise<unknown> | null, disco
 }
 
 /** Every registered harness's waits, in the registry's order, each harness's in
- *  its own. None of them names a conversation to resume. */
+ *  its own, for what is asked of them all. None of them names a conversation
+ *  to resume. */
 export function everyStartWait(): ProviderStartWait[] {
   return providerMembers(['startWaits']).flatMap(({ call }) => call({ resumeList: false }))
 }
 
-/** Before a program is run outside a tab: what any launch may have to wait
- *  for again (ProviderStartWait.beforeAnyLaunch), one after another. */
-export async function awaitWaitsBeforeLaunch(): Promise<void> {
-  for (const w of everyStartWait()) if (w.beforeAnyLaunch) await w.wait()
+/** One harness's waits, in its own order, for work that runs or looks for its
+ *  program alone; none where it lists none or is not registered. */
+export function startWaitsOf(id: ProviderId): readonly ProviderStartWait[] {
+  return tryGetProvider(id)?.startWaits?.({ resumeList: false }) ?? []
+}
+
+/** Before `id`'s program is run outside a tab: what a launch of it may have to
+ *  wait for again (ProviderStartWait.beforeAnyLaunch), one after another. */
+export async function awaitWaitsBeforeLaunch(id: ProviderId): Promise<void> {
+  for (const w of startWaitsOf(id)) if (w.beforeAnyLaunch) await w.wait()
 }
