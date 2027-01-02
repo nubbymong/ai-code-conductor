@@ -19,6 +19,7 @@ import { endedAtLimit, useActiveStore } from '../stores/activeStore'
 import { atWork, readSign, SIGN_READ_MS, type SessionSign } from '../lib/sessionSign'
 import { forgetConfigAccount, useConfigAccountsStore } from '../stores/configAccountsStore'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { tryGetRendererProvider } from '../providers/core'
 
 /**
  * Guard for the mid-session account switch. A switch is only meaningful when
@@ -56,11 +57,18 @@ function shownRestart(sessionId: string, restart: Restart): Restart {
   }
 }
 
-/** A Claude Code session (not a terminal): the one kind whose
- *  switch asks first, and whose screen may show Claude Code's "This session
- *  belongs to another account" prompt. */
+/** A Claude Code session (not a terminal): the one kind whose screen may
+ *  show Claude Code's "This session belongs to another account" prompt, and
+ *  whose card and tab carry Claude Code's own marks. The switch itself asks
+ *  what kind of account the tab's package has (switchesProfiles). */
 export function isClaudeCodeTab(session: Pick<Session, 'provider' | 'shellOnly'> | null | undefined): boolean {
   return !!session && !session.shellOnly && (session.provider ?? 'claude') === 'claude'
+}
+
+/** Whether this tab's switch is between account profiles (Claude Code's);
+ *  otherwise it is between its provider's accounts in the app's list. */
+function switchesProfiles(session: Pick<Session, 'provider' | 'shellOnly'>): boolean {
+  return !session.shellOnly && !!tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)?.accountProfiles
 }
 
 /** An account as the switch's dialog and notes name it (a profile id;
@@ -409,7 +417,7 @@ export function switchHelperTabNoted(
 ): ReturnType<typeof switchHelperTabAccount> {
   const from = session.profileId
   const went = switchHelperTabAccount(session, to, restart, opts)
-  if (went === 'switching' && opts.carry !== false && opts.newConversation !== true && isClaudeCodeTab(session)) switchedFrom.set(session.id, { from, to })
+  if (went === 'switching' && opts.carry !== false && opts.newConversation !== true && switchesProfiles(session)) switchedFrom.set(session.id, { from, to })
   return went
 }
 
@@ -537,7 +545,7 @@ export function switchHelperTabAfterWork(...args: Parameters<typeof switchHelper
 function switchWouldGo(session: Session, next: string | undefined, throughHelper: boolean): boolean {
   if (session.shellOnly) return false
   if (session.sshConfig) return isHelperTab(session, throughHelper) && helperSwitchAsks(session, next)
-  if (!isClaudeCodeTab(session)) return !!providerSwitchTarget(session, next)
+  if (!switchesProfiles(session)) return !!providerSwitchTarget(session, next)
   if (!shouldSwitch(session.profileId, next)) return false
   const target = next ? useAccountProfilesStore.getState().profiles.find((p) => p.id === next) : undefined
   return !target || isAccountActive(target)
@@ -550,7 +558,7 @@ function switchWouldGo(session: Session, next: string | undefined, throughHelper
  *  its folder), so it asks, for a switch that would go ahead now or once the
  *  account is signed in there (the notice keeps the answer). */
 function conversationQuestion(session: Session, next: string | undefined, throughHelper: boolean): boolean | Promise<boolean> {
-  if (!isClaudeCodeTab(session)) return false
+  if (!switchesProfiles(session)) return false
   if (isHelperTab(session, throughHelper)) return session.neverStarted !== true && helperSwitchAsks(session, next)
   // A restored tab not started yet is on the conversation it was saved on.
   if (session.resumeUuid && session.resumeCwd) return true
@@ -602,7 +610,7 @@ export function useSwitchAccount(
       // account signs in on that machine in a folder of its own.
       if (session.sshConfig && !isHelperTab(session, throughHelper)) return
       const shown = shownRestart(sessionId, restart)
-      if (!isClaudeCodeTab(session)) {
+      if (!switchesProfiles(session)) {
         // 2.1.3-beta.25 plan phase 4: a Codex session on another machine switches
         // to a Codex account signed in on that machine (utils/helperSwitch.ts),
         // as a Claude Code tab there does.
@@ -701,7 +709,7 @@ export function useSwitchAccount(
 /** The account of its own provider a registry account's tab would switch to:
  *  another one that a launch could use now (active, not blocked). */
 function providerSwitchTarget(session: Session, nextId: string | undefined) {
-  const provider = session.provider ?? 'claude'
+  const provider = session.provider ?? DEFAULT_PROVIDER_ID
   const snapshot = useProviderAccountsStore.getState().snapshot
   if (!nextId || !snapshot) return undefined
   const current = sessionProviderAccount({ provider, providerAccountId: session.providerAccountId }, snapshot)

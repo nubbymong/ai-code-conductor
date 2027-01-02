@@ -20,6 +20,7 @@
 // registered reader returning recorded-style rows. Nothing spawns.
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import '../../helpers/window-providers'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { Session } from '../../../src/renderer/stores/sessionStore'

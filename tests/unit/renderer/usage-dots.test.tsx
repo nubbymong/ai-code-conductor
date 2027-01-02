@@ -15,6 +15,7 @@
  *    reading.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import '../../helpers/window-providers'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoot, type Root } from 'react-dom/client'

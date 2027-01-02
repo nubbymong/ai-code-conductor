@@ -15,6 +15,7 @@
  * at 20:22Z on 2026-11-26). Only Date is faked.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import '../../helpers/window-providers'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'

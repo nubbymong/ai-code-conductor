@@ -15,6 +15,7 @@ import { CODEX_PERSISTENT_LEVEL, codexModelLine, codexRunningOnScreen, codexTurn
 import { liveRun, takesLine } from './run'
 import { codexOptionsPart } from './options'
 import { SECOND_CLI_WRAP } from '../../lib/smartCopy'
+import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
 import {
@@ -337,9 +338,6 @@ export const codexDescriptor: RendererProviderDescriptor = {
   restoredRights: codexRestoredRights,
   // 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
   remoteConversationList: true,
-  // 2.1.3-beta.25 plan phase 4: its accounts sign in on a machine, each a
-  // registry account, as main's package says (RemoteAccounts.accountOption).
-  remoteAccounts: 'registry',
   // Fix round 1: its sign-in there in its own words: Codex's device sign-in,
   // no Remote Control, and its sign-ins ended at ChatGPT (main's cliName, endItThere).
   remoteSignInWords: {
@@ -349,6 +347,25 @@ export const codexDescriptor: RendererProviderDescriptor = {
     home: '~/.codex',
     endItThere: 'in your ChatGPT account settings on chatgpt.com',
   },
+  // Its accounts are in the app's account list; its browser sign-in is ChatGPT's, and its own home signs in with
+  // `codex login` in a terminal.
+  browserSignInName: 'ChatGPT',
+  homeSignInCommand: 'codex login',
+  // Its status reports the account's own windows and credits (CXF38 part 2, 2.1.3-beta.38).
+  accountUsageReport: true,
+  // A tab on another machine has no extra usage (its credits are a count, not money), and the five-hour and weekly bars
+  // beside the note are Codex's own on that machine (its status line), so its note is about the limits by model alone.
+  remoteUsageWords: {
+    'own-sign-in': {
+      label: 'Model limits: not available',
+      title: 'Not available: this computer holds no reading of the account this tab runs as on its machine. The 5-hour and weekly bars beside it are Codex\'s own, from that machine.',
+    },
+    'no-reading': {
+      label: 'Model limits: not available',
+      title: 'Not available: this computer has no current reading of the account this tab runs as (it has one, for example, while a Codex session on this computer uses that account). The 5-hour and weekly bars beside it are Codex\'s own, from that machine.',
+    },
+  },
+  machineCliVersion: (machine) => (machine as Partial<RemoteMachineView>).codexVersion,
   // QWARN40: a turn running on its screen or its title's spinner, which the close dialog lists and the Restart warning says.
   turnOnScreen: (lines, title) => codexTurnOnScreen(lines, title),
   // #857: and the commands it keeps running in the background, by Codex's own line: its events list none, so this is the

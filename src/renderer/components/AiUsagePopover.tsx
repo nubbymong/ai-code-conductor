@@ -4,11 +4,14 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { useClaudeOff, CLAUDE_OFF_ACCOUNTS_LINE } from '../lib/claudeOff'
-import { usesCodex } from '../onboarding/provider-choice'
+import { useShallow } from 'zustand/react/shallow'
+import { harnessesInUse } from '../onboarding/provider-choice'
+import { assistantShortName } from '../provider-names'
+import { tryGetRendererProvider } from '../providers/core'
 import { formatCredits, formatBilledUsd, selectUsagePool } from '../lib/ai-usage-format'
 import { formatResetTime } from '../utils/terminalFormatting'
 import { DialogButton } from './ui/Dialog'
-import { unknownAssistantOf } from '../../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, unknownAssistantOf } from '../../shared/providers/ids'
 
 // No \u{...} escapes in JSX (esbuild). U+21BB CLOCKWISE OPEN CIRCLE ARROW.
 const REFRESH_GLYPH = String.fromCodePoint(0x21bb)
@@ -96,11 +99,12 @@ function SectionHeader({ title, note }: { title: string; note?: string }) {
 /**
  * Unified, READ-only usage popover anchored above the status strip's AI chip
  * (P3.16 final-head VM finding D2: fixed at the chip, portalled by it).
- * Three provider sections:
+ * Its sections:
  *   - GitHub  : per-model rows from aiUsage (gross credits / covered / billed),
  *               a totals row, and a cap bar when copilotIncludedCredits is set.
- *   - Codex   : the active/most-recent Codex session's statusline rate-limit
- *               windows (5h / 7d), already captured per session.
+ *   - one per assistant of the app's account list (Codex): its active or
+ *               most-recent session's statusline rate-limit windows (5h / 7d),
+ *               already captured per session.
  *   - Claude  : the active Claude session's statusline rate-limit windows.
  * OD27 M1 D5 (row 14), as the Account usage page reads it: an assistant that
  * is off has no section. Codex off or not set up shows nothing; Claude Code
@@ -149,7 +153,9 @@ function AiUsagePopoverBody({
   // D5: the same on/off the Account usage page reads, subscribed so a switch
   // flipped in Settings re-renders an open popover.
   const claudeOff = useClaudeOff()
-  const codexOn = useSettingsStore((s) => usesCodex(s.settings))
+  // The assistants in use whose accounts are in the app's list, in the app's
+  // order: each has a section of its own.
+  const listedOn = useSettingsStore(useShallow((s) => harnessesInUse(s.settings).filter((id) => !tryGetRendererProvider(id)?.accountProfiles)))
 
   const [entered, setEntered] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -204,11 +210,10 @@ function AiUsagePopoverBody({
     ref.current?.focus()
   }, [])
 
-  // Provider session sourcing. Claude = the active session when it is a Claude
-  // session, else the most-recent Claude session. Codex = the active session
-  // when it is Codex, else the most-recent Codex session. "Most-recent" is the
-  // highest createdAt so a just-spawned session wins, matching what the user is
-  // looking at. Both fall back to a quiet "no session this run" line.
+  // Provider session sourcing. Each section reads the active session when it is
+  // that assistant's, else its most-recent one. "Most-recent" is the highest
+  // createdAt so a just-spawned session wins, matching what the user is looking
+  // at. Each falls back to a quiet "no session this run" line.
   // A terminal-only tab is neither: it runs no agent, and a tab with no provider
   // counts as Claude (useLaunchConfig), so without this it was picked as the
   // Claude session and its shell text's 5h/7d read as Claude Code's
@@ -216,11 +221,8 @@ function AiUsagePopoverBody({
   const agentSessions = sessions.filter((s) => !s.shellOnly && unknownAssistantOf(s.provider) === undefined)
   const active = agentSessions.find((s) => s.id === activeSessionId) || null
   const byRecency = [...agentSessions].sort((a, b) => b.createdAt - a.createdAt)
-  const isCodex = (s: Session) => (s.provider ?? 'claude') === 'codex'
-  const claudeSession =
-    (active && !isCodex(active) ? active : null) || byRecency.find((s) => !isCodex(s)) || null
-  const codexSession =
-    (active && isCodex(active) ? active : null) || byRecency.find(isCodex) || null
+  const sessionWhere = (mine: (s: Session) => boolean) => (active && mine(active) ? active : null) || byRecency.find(mine) || null
+  const claudeSession = sessionWhere((s) => !!tryGetRendererProvider(s.provider ?? DEFAULT_PROVIDER_ID)?.accountProfiles)
 
   const handleRefresh = async () => {
     setRefreshing(true)
@@ -438,13 +440,18 @@ function AiUsagePopoverBody({
         )}
       </div>
 
-      {/* Codex section: only once Codex is answered on (D5: nothing otherwise). */}
-      {codexOn && (
-        <div className={CARD_CLASS} style={CARD_STYLE}>
-          <SectionHeader title="Codex" note={codexSession ? undefined : 'no Codex session this run'} />
-          <RateWindows session={codexSession} />
-        </div>
-      )}
+      {/* A section per assistant of the app's account list (Codex's), only once
+          it is answered on (D5: nothing otherwise). */}
+      {listedOn.map((id) => {
+        const session = sessionWhere((s) => (s.provider ?? DEFAULT_PROVIDER_ID) === id)
+        const name = assistantShortName(id)
+        return (
+          <div key={id} className={CARD_CLASS} style={CARD_STYLE}>
+            <SectionHeader title={name} note={session ? undefined : `no ${name} session this run`} />
+            <RateWindows session={session} />
+          </div>
+        )
+      })}
 
       {/* Claude section, or the one muted D5 line while Claude Code is off. */}
       {claudeOff ? (

@@ -5059,13 +5059,12 @@
     {
       "path": "src/renderer/components/AiUsagePopover.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 PR 3 P3.16b follow-up (parity row 14; OD27 M1 D5, docs/wp1/owner-decisions-2026-09-27.md): the AI usage popover reads the Account usage page's on/off (useClaudeOff, usesCodex), so its Codex section shows only once Codex is answered on, and with Claude Code off the one muted D5 line (CLAUDE_OFF_ACCOUNTS_LINE) stands in place of its Claude section; both on unchanged (WP1.2, WP1.60 enable/disable); tests/unit/renderer/ai-usage-popover-provider-off.test.tsx",
-      "note": "the P05 hit is isCodex, the session test that picks each section's session; the P11 hits are the Codex section and the usesCodex read; provider conditionals here are outside the WP1 core/shared AST rule scope"
+      "evidence": "WP2 PR 3 P3.16b follow-up (parity row 14; OD27 M1 D5, docs/wp1/owner-decisions-2026-09-27.md): the AI usage popover reads the Account usage page's on/off (useClaudeOff, usesCodex), so its Codex section shows only once Codex is answered on, and with Claude Code off the one muted D5 line (CLAUDE_OFF_ACCOUNTS_LINE) stands in place of its Claude section; both on unchanged (WP1.2, WP1.60 enable/disable); tests/unit/renderer/ai-usage-popover-provider-off.test.tsx; its sections follow the assistants in use, each with an account list of the app's own, and Claude Code's, so the file compares no provider name (tests/unit/renderer/tab-account-drawn-record.test.tsx) (WP1.68)",
+      "note": "the P11 hits are the assistants the popover names; provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
       "path": "src/renderer/components/CanvasCompleteButton.tsx",
@@ -5377,12 +5376,11 @@
     {
       "path": "src/renderer/components/Sidebar.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 commit 6f (review round 1): the New config shortcut is held while the Codex introduction covers the shell (its one-time takeover or a replay), as it is while onboarding is due; the sidebar reads settings.codexEnabled and the provider labels through the compatibility shadow as before (WP1.34); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 PR 3 P3.6 (row 22): the right-click Switch Account gets the one Switch account list and the gate for the session's provider (WP1.68); tests/unit/renderer/codex-switch-account.test.tsx; WP2 PR 3 P3.10: passes the session's unavailable Watchdog checks to its menu (WP1.68); tests/unit/renderer/sidebar-context-menus.test.tsx; WP2 PR 4 P4.6 (row 58): the menu's acting Claude account comes from claudeWebActionProfileId, and a Codex row's right-click refreshes no Claude account's status (WP1.68); tests/unit/renderer/sidebar-context-menus.test.tsx; WP2 PR 4 P4.6 review fix (b7544899): the right-click prefetch reads claudeWebActionProfileId, the menu's helper (WP1.68); tests/unit/renderer/sidebar-context-menus.test.tsx; WP2 PR 4 P4.6 second half (row 58; ba13d06b): a Codex row's menu signs its own account in to chatgpt.com (codexWebActionAccountId) and prefetches that account's status (WP1.68); tests/unit/renderer/sidebar-context-menus.test.tsx",
+      "evidence": "WP2 commit 6f (review round 1): the New config shortcut is held while the Codex introduction covers the shell (its one-time takeover or a replay), as it is while onboarding is due; the sidebar reads settings.codexEnabled and the provider labels through the compatibility shadow as before (WP1.34); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 PR 3 P3.6 (row 22): the right-click Switch Account gets the one Switch account list and the gate for the session's provider (WP1.68); tests/unit/renderer/codex-switch-account.test.tsx; WP2 PR 3 P3.10: passes the session's unavailable Watchdog checks to its menu (WP1.68); tests/unit/renderer/sidebar-context-menus.test.tsx; WP2 PR 4 P4.6 (row 58): the menu's acting Claude account comes from claudeWebActionProfileId, and a Codex row's right-click refreshes no Claude account's status (WP1.68); tests/unit/renderer/sidebar-context-menus.test.tsx; WP2 PR 4 P4.6 review fix (b7544899): the right-click prefetch reads claudeWebActionProfileId, the menu's helper (WP1.68); tests/unit/renderer/sidebar-context-menus.test.tsx; WP2 PR 4 P4.6 second half (row 58; ba13d06b): a Codex row's menu signs its own account in to chatgpt.com (codexWebActionAccountId) and prefetches that account's status (WP1.68); tests/unit/renderer/sidebar-context-menus.test.tsx; the command a card's menu types to sign a tab in comes from the tab's package, so this file compares no provider name (tests/unit/renderer/tab-account-drawn-record.test.tsx) (WP1.68)",
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
@@ -5769,12 +5767,11 @@
     {
       "path": "src/renderer/components/settings/accounts/accounts-ui.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the reviewer line is not shown for a provider that is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/settings-accounts-reviewer-off.test.tsx",
+      "evidence": "WP2 commit 6b Accounts surface, one provider-neutral surface (WP1.39); tests/unit/renderer/accounts-surface.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the reviewer line is not shown for a provider that is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/settings-accounts-reviewer-off.test.tsx; the reviewer line's words for a shared sign-in of the system come from the provider's package, so this file compares no provider name (tests/unit/renderer/tab-account-drawn-record.test.tsx) (WP1.68)",
       "note": "shared badges, status text, row menu and reviewer line"
     },
     {
@@ -6516,12 +6513,11 @@
       "path": "src/renderer/stores/providerAccountsStore.ts",
       "predicates": [
         "P04",
-        "P05",
         "P11"
       ],
       "category": "ACCOUNT",
       "disposition": "added",
-      "evidence": "WP2 commit 6b provider accounts store (WP1.39); tests/unit/renderer/provider-accounts-store.test.ts; WP2 commit 6e: the discover (Check again) and installRecipes actions (WP1.18, WP1.41); tests/unit/renderer/providers-card-check-again.test.tsx; WP2 commit 6g: checkSignIn (the existing refreshStatus IPC: the provider status check in the account realm, recorded, never vouching), canOfferCheckSignIn and signInCheckText (WP1.10); tests/unit/renderer/provider-accounts-store.test.ts, tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6g round 1: externalSignInHint (WP1.10); tests/unit/renderer/provider-accounts-store.test.ts; WP2 final fixes: a Codex newer than tested reads \"newer than the versions this app was tested with; it will still be used\", which is what happens (WP1.17); tests/unit/renderer/provider-accounts-store.test.ts; WP2 final fixes: a Providers switch whose settings save does not land returns persist-failed and the row says so (saveProviderSwitch: the save resolves false, it does not throw) (WP1.6); tests/unit/renderer/accounts-surface.test.tsx; WP2 reconfirm (owner decision 2026-09-26): saveProviderSwitch records the answer with a Codex switch (PROVIDER_ANSWERED_SETTING), answerYesIfUnanswered and providerUnanswered, a Not set up status, the runMigration action removed, and externalAdoption no longer waiting on a start-up check (WP1.39, WP1.43); tests/unit/renderer/provider-accounts-store.test.ts, tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 P3.9 (rows 39, 42): sentinelCodexAccountChoices, the Codex accounts Sentinel's analysis may run under (active, not blocked, vouched for, reviews allowed) (WP1.60); tests/unit/renderer/settings-sentinel-codex.test.tsx",
+      "evidence": "WP2 commit 6b provider accounts store (WP1.39); tests/unit/renderer/provider-accounts-store.test.ts; WP2 commit 6e: the discover (Check again) and installRecipes actions (WP1.18, WP1.41); tests/unit/renderer/providers-card-check-again.test.tsx; WP2 commit 6g: checkSignIn (the existing refreshStatus IPC: the provider status check in the account realm, recorded, never vouching), canOfferCheckSignIn and signInCheckText (WP1.10); tests/unit/renderer/provider-accounts-store.test.ts, tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6g round 1: externalSignInHint (WP1.10); tests/unit/renderer/provider-accounts-store.test.ts; WP2 final fixes: a Codex newer than tested reads \"newer than the versions this app was tested with; it will still be used\", which is what happens (WP1.17); tests/unit/renderer/provider-accounts-store.test.ts; WP2 final fixes: a Providers switch whose settings save does not land returns persist-failed and the row says so (saveProviderSwitch: the save resolves false, it does not throw) (WP1.6); tests/unit/renderer/accounts-surface.test.tsx; WP2 reconfirm (owner decision 2026-09-26): saveProviderSwitch records the answer with a Codex switch (PROVIDER_ANSWERED_SETTING), answerYesIfUnanswered and providerUnanswered, a Not set up status, the runMigration action removed, and externalAdoption no longer waiting on a start-up check (WP1.39, WP1.43); tests/unit/renderer/provider-accounts-store.test.ts, tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 P3.9 (rows 39, 42): sentinelCodexAccountChoices, the Codex accounts Sentinel's analysis may run under (active, not blocked, vouched for, reviews allowed) (WP1.60); tests/unit/renderer/settings-sentinel-codex.test.tsx; which accounts are profiles, the reviewer's words and the sign-in's names come from each provider's package (tests/unit/renderer/tab-account-answers-record.test.tsx) (WP1.68)",
       "note": "the snapshot, action wrappers and pure selectors; ~/.codex appears only as display copy"
     },
     {
@@ -6604,13 +6600,12 @@
     {
       "path": "src/renderer/utils/accountChip.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "ACCOUNT",
       "disposition": "added",
-      "evidence": "WP2 PR 3 P3.6 (rows 7 and 20; completion plan section 8): the account chips read the account's identity (a Claude chip by the one profile with its email, else the email override as before, design 19; a Codex session's chip by its registry account, else the provider default, the footer's label rule) (WP1.40, WP1.68); tests/unit/renderer/account-chip-identity.test.tsx, tests/unit/renderer/codex-account-chip.test.ts",
-      "note": "renderer presentation only; provider conditionals here are outside the WP1 core/shared AST rule scope"
+      "evidence": "WP2 PR 3 P3.6 (rows 7 and 20; completion plan section 8): the account chips read the account's identity (a Claude chip by the one profile with its email, else the email override as before, design 19; a Codex session's chip by its registry account, else the provider default, the footer's label rule) (WP1.40, WP1.68); tests/unit/renderer/account-chip-identity.test.tsx, tests/unit/renderer/codex-account-chip.test.ts; whether a tab's account is told by its email is what its package says (tests/unit/renderer/tab-account-answers-record.test.tsx) (WP1.68)",
+      "note": "renderer presentation only"
     },
     {
       "path": "src/renderer/utils/accountUsageGrid.ts",
@@ -6711,12 +6706,11 @@
     {
       "path": "src/renderer/utils/launchAccount.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "ACCOUNT",
       "disposition": "added",
-      "evidence": "WP2 commit 6c account binding at launch: the session names its account and an unverified sign-in is acknowledged per launch (WP1.42, WP1.45); tests/unit/renderer/launch-account.test.ts; WP2 commit 6e: a too-old CLI points at Check again in Settings, Accounts, which refreshes the executable launches run (WP1.41); tests/unit/renderer/launch-account.test.ts; WP2 commit 6g: providerCliMissingText, the session dialog's CLI-missing banner in the Providers card's own words (WP1.41); tests/unit/renderer/config-editor-carried.test.tsx (\"a CLI main did not find says so under the account\", moved there with the session dialog in 2.1.3-beta.39); WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): providerOffForLaunch: a launch main refuses asks nothing first; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 reconfirm (owner decision 2026-09-26): NOT_SET_UP, the notice whose words open Accounts, and a launch of a provider not set up asks nothing first (WP1.60 enable/disable); tests/unit/main/provider-launch-gate.test.ts, tests/unit/renderer/update-flow.test.tsx",
+      "evidence": "WP2 commit 6c account binding at launch: the session names its account and an unverified sign-in is acknowledged per launch (WP1.42, WP1.45); tests/unit/renderer/launch-account.test.ts; WP2 commit 6e: a too-old CLI points at Check again in Settings, Accounts, which refreshes the executable launches run (WP1.41); tests/unit/renderer/launch-account.test.ts; WP2 commit 6g: providerCliMissingText, the session dialog's CLI-missing banner in the Providers card's own words (WP1.41); tests/unit/renderer/config-editor-carried.test.tsx (\"a CLI main did not find says so under the account\", moved there with the session dialog in 2.1.3-beta.39); WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): providerOffForLaunch: a launch main refuses asks nothing first; tests/unit/renderer/terminalview-account-launch.test.tsx; WP2 reconfirm (owner decision 2026-09-26): NOT_SET_UP, the notice whose words open Accounts, and a launch of a provider not set up asks nothing first (WP1.60 enable/disable); tests/unit/main/provider-launch-gate.test.ts, tests/unit/renderer/update-flow.test.tsx; whether a plain Restart opens the conversation list is what the tab's package says (tests/unit/renderer/tab-account-answers-record.test.tsx) (WP1.68)",
       "note": "picker options, launch plan, refusal wording, the restart default per provider"
     },
     {
@@ -6732,24 +6726,22 @@
     {
       "path": "src/renderer/utils/sessionLaunch.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "LAUNCH",
       "disposition": "replace",
-      "evidence": "WP2 PR 3 P3.6 (row 22): canSwitchAccountForSession offers Switch account for a local Codex session with two or more Codex accounts (on every platform: the Keychain rule is Claude Code's), never over SSH or for a terminal-only tab; shouldGateAccountChoice still excludes Codex, whose launch runs on the account its config names (src/renderer/utils/launchAccount.ts) (WP1.38, WP1.68); tests/unit/renderer/codex-switch-account.test.tsx, tests/unit/renderer/session-launch.test.ts; before that unchanged observable behaviour since the WP1 base (WP1.33)",
+      "evidence": "WP2 PR 3 P3.6 (row 22): canSwitchAccountForSession offers Switch account for a local Codex session with two or more Codex accounts (on every platform: the Keychain rule is Claude Code's), never over SSH or for a terminal-only tab; shouldGateAccountChoice still excludes Codex, whose launch runs on the account its config names (src/renderer/utils/launchAccount.ts) (WP1.38, WP1.68); tests/unit/renderer/codex-switch-account.test.tsx, tests/unit/renderer/session-launch.test.ts; before that unchanged observable behaviour since the WP1 base (WP1.33); the gate, the switch offer and the remote mapping ask the tab's package whether its accounts are profiles (tests/unit/renderer/tab-account-answers-record.test.tsx) (WP1.68)",
       "note": ""
     },
     {
       "path": "src/renderer/utils/switchAccountItems.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "ACCOUNT",
       "disposition": "added",
-      "evidence": "WP2 PR 3 P3.6 (row 22; completion plan section 8): one Switch account list for every provider, the strip's pill and the sidebar's right-click menu alike; Claude's reads as before, a Codex session lists the Codex accounts (current marked, inactive and blocked greyed, this computer's own sign-in marked confirm at launch, archived left out) (WP1.16, WP1.45); tests/unit/renderer/codex-switch-account.test.tsx",
-      "note": "renderer presentation; provider conditionals here are outside the WP1 core/shared AST rule scope"
+      "evidence": "WP2 PR 3 P3.6 (row 22; completion plan section 8): one Switch account list for every provider, the strip's pill and the sidebar's right-click menu alike; Claude's reads as before, a Codex session lists the Codex accounts (current marked, inactive and blocked greyed, this computer's own sign-in marked confirm at launch, archived left out) (WP1.16, WP1.45); tests/unit/renderer/codex-switch-account.test.tsx; whether a tab's list is its profiles' is what its package says (tests/unit/renderer/tab-account-answers-record.test.tsx) (WP1.68)",
+      "note": "renderer presentation"
     },
     {
       "path": "src/shared/account-memories.ts",
@@ -9230,6 +9222,28 @@
       "note": ""
     },
     {
+      "path": "tests/fixtures/tab-account/answers.json",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new record: what the window answers about how a tab is tied to its account, for Claude Code, Codex, a tab naming no assistant and one this version does not know, read by tests/unit/renderer/tab-account-answers-record.test.tsx (WP1.68)",
+      "note": "made-up names, addresses and ids only"
+    },
+    {
+      "path": "tests/fixtures/tab-account/drawn.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new record: what the window draws about a tab's account (header, status strip, card menu, switch list, reviewer line, usage popover, footer cards and footer), read by tests/unit/renderer/tab-account-drawn-record.test.tsx (WP1.68)",
+      "note": "made-up names, addresses and ids only"
+    },
+    {
       "path": "tests/fixtures/tab-start-characterisation.json",
       "predicates": [
         "P13"
@@ -9452,6 +9466,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.19 section 2 helper: a test that stands the provider registry in gives its stand-in providers the Codex package's local launch group and lifecycle object and the Claude Code package's lifecycle object, loaded at the test's top level (WP1.68); tests/unit/main/codex-resume-launch.test.ts, tests/wp1/launch-handoff-pty.test.ts",
       "note": "created by 2.1.3-beta.19 section 2"
+    },
+    {
+      "path": "tests/helpers/tab-account-world.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "the made-up accounts and tabs the two tab-account records are read in, used by tests/unit/renderer/tab-account-answers-record.test.tsx and tests/unit/renderer/tab-account-drawn-record.test.tsx (WP1.68)",
+      "note": "the provider comparisons only build each kind of tab; no legacy Codex code path"
     },
     {
       "path": "tests/helpers/tk-folders.ts",
@@ -17743,6 +17768,30 @@
       "note": "the provider comparisons only build each kind of tab; no legacy Codex code path"
     },
     {
+      "path": "tests/unit/renderer/tab-account-answers-record.test.tsx",
+      "predicates": [
+        "P05",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "who may switch, which chip, which account a start asks for, the sign-in words and what a switch does, held to tests/fixtures/tab-account/answers.json for Claude Code and Codex, here and on another machine (WP1.68)",
+      "note": "the provider comparisons only build each kind of tab; no legacy Codex code path"
+    },
+    {
+      "path": "tests/unit/renderer/tab-account-drawn-record.test.tsx",
+      "predicates": [
+        "P05",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "the surfaces that show a tab's account, held to tests/fixtures/tab-account/drawn.json for Claude Code and Codex, here and on another machine (WP1.68)",
+      "note": "the provider comparisons only build each kind of tab; no legacy Codex code path"
+    },
+    {
       "path": "tests/unit/renderer/tab-on-screen.test.tsx",
       "predicates": [
         "P13"
@@ -17866,6 +17915,18 @@
       "disposition": "added",
       "evidence": "new test: what a start carries of a tab's slot, through the real terminal view, with the made-up harness of tests/fixtures/third-harness/window.ts (WP1.68)",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/third-harness-accounts.test.tsx",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "tests/unit/renderer/third-harness-accounts.test.tsx; new test: a tab of a made-up third assistant whose accounts are in the app's list gets the account chip, the switch list and the switch, the reviewer's words, the sign-in's plain names, a usage popover section and a footer card, with no change to the app (WP1.68)",
+      "note": "made-up names and ids only"
     },
     {
       "path": "tests/unit/renderer/tip-card-e5.test.tsx",

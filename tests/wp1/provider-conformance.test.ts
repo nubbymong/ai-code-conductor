@@ -260,6 +260,18 @@ describe('composition roots (WP1.66)', () => {
     expect(composedProviderIds()).toEqual([...PROVIDER_IDS])
   })
 
+  // The app has one list of account profiles, and a profile names no assistant (descriptor.ts accountProfiles). Mutant: a second package says it.
+  it('renderer: one package at most has the account profiles of this computer as its accounts', () => {
+    composeRendererProviders()
+    expect(listRendererProviders().filter((d) => d.accountProfiles).map((d) => d.id)).toEqual(['claude'])
+  })
+
+  // Mutant: a window package that says account profiles while main's package has its accounts in the app's account list, or the reverse.
+  it('renderer and main: a package says account profiles in the window exactly where its main half keeps the accounts itself', () => {
+    composeRendererProviders()
+    for (const c of cases) expect(!!getRendererProvider(c.id).accountProfiles, c.id).toBe(c.create().accountsManagedBy === 'package')
+  })
+
   it('renderer: composeRendererProviders registers exactly the two descriptors, idempotently against the registry itself', () => {
     composeRendererProviders()
     composeRendererProviders()

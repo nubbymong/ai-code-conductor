@@ -5,6 +5,7 @@
 import type { ProviderId, RemoteAccountNotShown } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, isProviderId } from '../../shared/providers'
 import { assistantShortName } from '../provider-names'
+import { tryGetRendererProvider } from '../providers/core'
 
 /** How the partner terminal's strip names the assistant of the session it
  *  sits beside: beside a Codex session it reads "not Codex", with the way
@@ -18,12 +19,13 @@ export function sessionAgentName(provider?: ProviderId): string {
  * Whether a session launch should pop the multi-account picker
  * (AccountLaunchGate) before spawning.
  *
- * This picker is the CLAUDE profile picker: each Claude account gets a
- * private `~/.claude` home via `withProfileHome`. A Codex session runs on the
- * Codex account its config names (or the Codex default), each in its own
- * Codex home, resolved at launch by utils/launchAccount.ts, and an SSH
- * session runs under the REMOTE host's own login, so neither must ever show
- * the Claude account picker.
+ * This picker is the account profiles' picker (Claude Code's): each profile
+ * gets a private `~/.claude` home via `withProfileHome`, so it is asked only of
+ * an assistant whose package says its accounts are account profiles. A Codex
+ * session runs on the Codex account its config names (or the Codex default),
+ * each in its own Codex home, resolved at launch by utils/launchAccount.ts,
+ * and an SSH session runs under the REMOTE host's own login, so neither must
+ * ever show it.
  * 2.1.3-beta.44: a tab on a machine asks too, between the accounts signed in
  * or ticked there (utils/machineStart.ts), when there are two or more.
  * The old gate checked only `shellOnly` + a session record + `profileCount >= 2`
@@ -40,22 +42,23 @@ export function shouldGateAccountChoice(opts: {
   machineAccounts?: number
 }): boolean {
   if (opts.isSsh) return !opts.shellOnly && opts.hasSession && (opts.machineAccounts ?? 0) >= 2
-  const provider = opts.provider ?? 'claude'
-  return !opts.shellOnly && opts.hasSession && opts.profileCount >= 2 && provider === 'claude'
+  const profiled = !!tryGetRendererProvider(opts.provider ?? DEFAULT_PROVIDER_ID)?.accountProfiles
+  return !opts.shellOnly && opts.hasSession && opts.profileCount >= 2 && profiled
 }
 
 /**
  * Whether the mid-session "Switch Account" control applies to a session (the
  * Sidebar context menu + the SessionStatusStrip pill). Same rule as the launch
  * gate minus the launch-only conditions: a LOCAL session with a real choice of
- * its own provider's accounts. For Claude Code a real choice is an account to go
- * to: one it is not on (its own `profileId`, else the primary), so a single
- * added account with no primary one is offered to a session that names none.
- * Ask Conductor is offered it from two accounts up. Claude's are its local profiles, so an SSH
- * session (the remote host's login) never switches one (BUG-13). P3.6 (row
- * 22): a Codex session switches among the Codex accounts (its registry
- * accounts, archived ones left out: `providerAccountCount`), also local only
- * in this release; Claude's profiles never count for it.
+ * its own provider's accounts. Where those are account profiles (Claude Code) a
+ * real choice is an account to go to: one it is not on (its own `profileId`,
+ * else the primary), so a single added account with no primary one is offered
+ * to a session that names none. Ask Conductor is offered it from two accounts
+ * up. Profiles are this computer's, so an SSH session (the remote host's login)
+ * never switches one (BUG-13). P3.6 (row 22): a session of any other provider
+ * (Codex) switches among that provider's accounts in the app's list, archived
+ * ones left out (`providerAccountCount`), also local only in this release;
+ * the profiles never count for it.
  *
  * 2.1.3-beta.20 section 5: a Claude tab through the session helper
  * (`viaHelper`, isHelperTab) switches too: each account signs in on that
@@ -70,13 +73,13 @@ export function canSwitchAccountForSession(opts: {
   /** The SSH tab runs through the session helper (isHelperTab). */
   viaHelper?: boolean
   profileCount: number
-  /** The app's Claude Code accounts and the one the session names, and whether
-   *  it is Ask Conductor: how one account alone is judged on this computer. */
+  /** The app's account profiles and the one the session names, and whether it
+   *  is Ask Conductor: how one account alone is judged on this computer. */
   profiles?: ReadonlyArray<{ id: string; isPrimary?: boolean }>
   profileId?: string
   isAsk?: boolean
   /** How many accounts a Switch account would list for a session of a
-   *  provider other than Claude Code (utils/switchAccountItems). */
+   *  provider whose accounts are not profiles (utils/switchAccountItems). */
   providerAccountCount?: number
   /** Shell-only panes (incl. the add-account /login shell, which is pinned to
    *  a brand-new profile) must never offer Switch Account: respawning the
@@ -84,28 +87,26 @@ export function canSwitchAccountForSession(opts: {
    *  account's private home (same class as BUG-1/BUG-13). */
   shellOnly?: boolean
 }): boolean {
-  const provider = opts.provider ?? 'claude'
+  const own = tryGetRendererProvider(opts.provider ?? DEFAULT_PROVIDER_ID)
   if (opts.shellOnly) return false
   if (opts.isSsh && opts.viaHelper !== true) return false
   // 2.1.3-beta.25 plan phase 4: a Codex session through the
   // session helper switches too, to a Codex account signed in on its machine
   // in a folder of its own (utils/helperSwitch.ts), as a local one switches.
-  if (provider !== 'claude') return (opts.providerAccountCount ?? 0) >= 2
+  if (!own?.accountProfiles) return (opts.providerAccountCount ?? 0) >= 2
   // A helper tab is on a Linux machine through this computer's Windows-only
-  // helper, so the macOS rule below does not apply to it.
+  // helper, so the shared-sign-in rule below does not apply to it.
   if (opts.isSsh) return opts.profileCount >= 2
-  // macOS: Claude Code keeps its live OAuth token in the login Keychain,
-  // which per-profile HOME redirection cannot isolate — switching would
-  // relabel the session while every API call kept using the shared token
-  // (Mac readiness review 2026-07-02, confirmed blocker). Multi-account is
-  // Windows-only until a darwin Keychain-swap engine exists. (This rule is
-  // Claude Code's; a Codex session switches as it launches, in the account's
-  // own folder.)
-  if (typeof window !== 'undefined' && window.electronPlatform === 'darwin') return false
+  // Where all its accounts share one sign-in of the system, there is no other
+  // one to switch to. Claude Code on macOS keeps its live OAuth token in the
+  // login Keychain, which per-profile HOME redirection cannot isolate:
+  // switching would relabel the session while every API call kept using the
+  // shared token (Mac readiness review 2026-07-02, confirmed blocker).
+  if (typeof window !== 'undefined' && own.sharedSystemSignIn?.platforms.includes(window.electronPlatform)) return false
   if (opts.profileCount >= 2) return true
   if (opts.isAsk) return false
-  const own = opts.profileId ?? opts.profiles?.find((p) => p.isPrimary)?.id
-  return !!opts.profiles?.some((p) => p.id !== own)
+  const on = opts.profileId ?? opts.profiles?.find((p) => p.isPrimary)?.id
+  return !!opts.profiles?.some((p) => p.id !== on)
 }
 
 /**
@@ -140,7 +141,8 @@ export function isHelperTab(
  * which is the same identity locally (harmonise-remote), so remote-ness alone
  * does not preclude them. This resolves that mapping.
  *
- * Returns undefined for a local / shell-only / non-Claude session, or an SSH
+ * Returns undefined for a local or shell-only session, one of an assistant
+ * whose accounts are not profiles, or an SSH
  * session whose remote account has no matching local profile. Account SWITCHING
  * stays disabled on today's SSH path regardless (see canSwitchAccountForSession):
  * there, switching respawns under a different LOCAL profile, which cannot
@@ -159,7 +161,7 @@ export function sshMappedProfileId(
   },
   profiles: ReadonlyArray<{ id: string; accountEmail?: string }>,
 ): string | undefined {
-  if (session.shellOnly || session.sessionType !== 'ssh' || (session.provider ?? 'claude') !== 'claude') return undefined
+  if (session.shellOnly || session.sessionType !== 'ssh' || !tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)?.accountProfiles) return undefined
   // The live remote account (from /status; fallback the setup-sentinel
   // snapshot) is the authority: once an email is known, ONLY an email match
   // maps — a known remote identity that matches no local profile stays

@@ -17,12 +17,14 @@ import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/u
 import type { AccountProfile } from '../../shared/account-types'
 import type { UsageBucket } from '../../shared/usage-types'
 import type { AccountsSnapshot, AccountView, IdentityView, ProviderId } from '../../shared/providers'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { listRendererProviders, tryGetRendererProvider } from '../providers/core'
 import { bucketPastReset, footerHiddenLabelsFor, isModelBucket } from '../../shared/usage-labels'
 import { formatResetTime } from '../utils/terminalFormatting'
 import {
   useProviderAccountsStore, accountForLegacyId, accountDisplayName, providerView, signInMethodLabel, ACCOUNT_NAME_FALLBACK,
 } from '../stores/providerAccountsStore'
-import { usesCodex } from '../onboarding/provider-choice'
+import { harnessesInUse } from '../onboarding/provider-choice'
 import { assistantName } from '../provider-names'
 import { sessionCountedAccount } from '../utils/accountChip'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
@@ -83,33 +85,20 @@ const DASH = String.fromCharCode(0x2014)
 /** The dot the tooltips list readings with. */
 const MIDDOT = String.fromCharCode(0xb7)
 
-/**
- * How each provider's sessions sit in the footer (usage track MP5; Q1.2 of
- * the approved usage UX). Keyed by provider id, so the footer decides by this
- * data and never by a provider's name.
- *   - `byEmail`: its sessions are attributed by the account email their status
- *     line reports (and an SSH session by the remote one, #571), then to that
- *     account's identity; otherwise by the registry account the session runs
- *     under, else the provider default.
- *   - `plainAlone`: a pill of this provider alone reads as it always has: the
- *     email with meters, the name with dots, its name and colour from the
- *     email (aliases and colour overrides), and no provider mark.
- *   - `words`: when nothing will ever report, its group says so in one word
- *     (D3) instead of a placeholder.
- *   - `accountReport`: its sessions carry the account's own report
- *     (`allowanceReported`, `allowanceCredits`; CXF38 part 2, 2.1.3-beta.38):
- *     once it has come, a window it left out is not coming, and the
- *     account's credits are shown, by the strip's rule. Another provider's
- *     session never has them read.
- */
-interface FooterProviderRules { byEmail: boolean; plainAlone: boolean; words: boolean; accountReport: boolean }
-/** Claude Code: attributed by the email its status line reports. */
-const EMAIL_ATTRIBUTED: FooterProviderRules = { byEmail: true, plainAlone: true, words: false, accountReport: false }
-/** Codex: attributed by the registry account its session runs under. */
-const ACCOUNT_ATTRIBUTED: FooterProviderRules = { byEmail: false, plainAlone: false, words: true, accountReport: true }
-const FOOTER_PROVIDER: Readonly<Record<ProviderId, FooterProviderRules>> = { claude: EMAIL_ATTRIBUTED, codex: ACCOUNT_ATTRIBUTED }
-const PROVIDER_ORDER = Object.keys(FOOTER_PROVIDER) as ProviderId[]
-const DEFAULT_PROVIDER: ProviderId = PROVIDER_ORDER[0]
+// How an assistant's sessions sit in the footer (usage track MP5; Q1.2 of
+// the approved usage UX) is read from what its package says, never from its
+// name. Its accounts are this computer's profiles (`accountProfiles`): its
+// sessions are attributed by the account email their status line reports (and
+// an SSH session by the remote one, #571), then to that account's identity,
+// and a pill of it alone reads as it always has (the email with meters, the
+// name with dots, its name and colour from the email, no mark). Otherwise its
+// accounts are in the app's list: a session is attributed by the account it
+// runs under, else the provider default, and when nothing will ever report,
+// its group says so in one word (D3) instead of a placeholder.
+// `accountUsageReport` is the account's own report (`allowanceReported`,
+// `allowanceCredits`; CXF38 part 2): once it has come, a window it left out
+// is not coming, and the account's credits are shown, by the strip's rule. A
+// session of an assistant without one never has them read.
 
 /** D3: why a provider's group will never show a meter. */
 export type UsageGroupWord = 'per token' | 'no reading'
@@ -134,9 +123,9 @@ export interface LiveUsageGroup {
   /** D3: nothing will ever report for it. */
   word?: UsageGroupWord
   /** With no bucket and no word: the account's report came with no window
-   *  and no other account of the group still owes one (FooterProviderRules
-   *  `accountReport`), so nothing is waited for: its credits, or "Limits:
-   *  not reported" once (ADR-042: never a zero bar or a waiting meter). */
+   *  and no other account of the group still owes one (`accountUsageReport`),
+   *  so nothing is waited for: its credits, or "Limits: not reported" once
+   *  (ADR-042: never a zero bar or a waiting meter). */
   reported?: true
   /** The account's credits as the strip says them ("1,250", "Unlimited"):
    *  the account behind the group's worst bucket, or with no bucket the
@@ -201,7 +190,7 @@ export function preferBucket(prev: UsageBucket, next: UsageBucket, now: number):
 
 /** One provider account's sessions in an identity's group. `reported`: a
  *  session of it carries the account's report; `credits`: its credits as the
- *  strip says them (FooterProviderRules `accountReport`). */
+ *  strip says them (`accountUsageReport`). */
 interface GroupAccount { id: string; method?: string; perToken: boolean; sessions: number; unavailable: number; reported: boolean; credits?: string }
 
 /** The account's credits as the strip says them (SessionStatusStrip's
@@ -313,14 +302,16 @@ export function liveIdentityUsage(
 
   for (const s of sessions) {
     if (s.status === 'disconnected') continue
-    const providerId: ProviderId = s.provider ?? DEFAULT_PROVIDER
-    const how = FOOTER_PROVIDER[providerId]
-    if (!how) continue
+    const providerId: ProviderId = s.provider ?? DEFAULT_PROVIDER_ID
+    const own = tryGetRendererProvider(providerId)
+    if (!own) continue
+    // Its accounts are this computer's profiles, told apart by email.
+    const byEmail = !!own.accountProfiles
     let key: string
     let account: AccountView | undefined
     let identity: IdentityView | undefined
     let email: string | undefined
-    if (how.byEmail) {
+    if (byEmail) {
       email = s.accountEmail || s.sshRemoteAccount
       if (!email) continue
       const canon = canonicaliseEmail(email)
@@ -352,7 +343,7 @@ export function liveIdentityUsage(
       acc.accountColour = s.accountColour
     }
     if (email && primaryCanon === canonicaliseEmail(email)) acc.isPrimary = true
-    if (!how.byEmail && !acc.account) acc.account = account
+    if (!byEmail && !acc.account) acc.account = account
     let g = acc.groups.get(providerId)
     if (!g) {
       g = { providerId, ...(email ? { email } : {}), labels: new Map(), accounts: new Map() }
@@ -360,17 +351,17 @@ export function liveIdentityUsage(
     }
     // The account a session runs under ('' for the email-attributed provider,
     // whose group needs no account).
-    const accountKey = !how.byEmail && account ? account.id : ''
+    const accountKey = !byEmail && account ? account.id : ''
     let ga = g.accounts.get(accountKey)
     if (!ga) {
       const provider = providerView(snapshot, providerId) ?? { providerId, displayName: assistantName(providerId) }
-      const method = !how.byEmail && account && !account.external ? signInMethodLabel(account, provider) : null
+      const method = !byEmail && account && !account.external ? signInMethodLabel(account, provider) : null
       ga = { id: accountKey, ...(method ? { method } : {}), perToken: account?.authMethod === 'apiKey', sessions: 0, unavailable: 0, reported: false }
       g.accounts.set(accountKey, ga)
     }
     ga.sessions++
     if (s.usageUnavailable === 'no-reading') ga.unavailable++
-    if (how.accountReport) {
+    if (own.accountUsageReport) {
       if (s.allowanceReported === true) ga.reported = true
       const credits = creditsShown(s.allowanceCredits)
       if (credits !== null && ga.credits === undefined) ga.credits = credits
@@ -386,7 +377,8 @@ export function liveIdentityUsage(
   const out: LiveIdentity[] = []
   for (const acc of byKey.values()) {
     const groups: LiveUsageGroup[] = []
-    for (const providerId of PROVIDER_ORDER) {
+    for (const own of listRendererProviders()) {
+      const providerId = own.id
       const g = acc.groups.get(providerId)
       if (!g) continue
       const picked = Array.from(g.labels.values())
@@ -394,11 +386,11 @@ export function liveIdentityUsage(
       const group: LiveUsageGroup = { key: providerId, providerId, buckets: picked.map((p) => p.bucket), ...(g.email ? { email: g.email } : {}) }
       const method = accounts.find((a) => a.id === groupSource(picked, accounts, now))?.method
       if (method) group.method = method
-      if (FOOTER_PROVIDER[providerId].words && group.buckets.length === 0) {
+      if (!own.accountProfiles && group.buckets.length === 0) {
         const word = groupWord(accounts)
         if (word) group.word = word
       }
-      if (FOOTER_PROVIDER[providerId].accountReport) {
+      if (own.accountUsageReport) {
         const source = picked.length > 0 ? accounts.find((a) => a.id === groupSource(picked, accounts, now)) : accounts.find((a) => a.credits !== undefined)
         if (source?.credits !== undefined) group.credits = source.credits
         // A window left out is not coming once an account has reported and
@@ -408,7 +400,7 @@ export function liveIdentityUsage(
       }
       groups.push(group)
     }
-    const plain = groups.length === 1 && FOOTER_PROVIDER[groups[0].providerId].plainAlone && !!acc.email
+    const plain = groups.length === 1 && !!tryGetRendererProvider(groups[0].providerId)?.accountProfiles && !!acc.email
     const name = plain
       ? resolveAccountNameByEmail(acc.email as string, profiles, aliases)
       : acc.identity?.friendlyName?.trim() || acc.email || (acc.account ? accountDisplayName(snapshot, acc.account) : ACCOUNT_NAME_FALLBACK)
@@ -905,7 +897,7 @@ function groupContent(
  *  (so the two groups are told apart), or when its provider's pill never
  *  reads plain (a Codex group, even alone). */
 function groupMarked(a: LiveIdentity, g: LiveUsageGroup): boolean {
-  return a.groups.length > 1 || !FOOTER_PROVIDER[g.providerId].plainAlone
+  return a.groups.length > 1 || !tryGetRendererProvider(g.providerId)?.accountProfiles
 }
 
 /**
@@ -1056,7 +1048,7 @@ function IdentityOverflow({
   theme: 'dark' | 'light'
   showPending: boolean
   now: number
-  /** Count them as identities (another provider than Claude Code is on). */
+  /** Count them as identities (an assistant of the app's account list is on). */
   identities: boolean
   snapshot: AccountsSnapshot | null
 }) {
@@ -1225,9 +1217,10 @@ export default function MultiAccountStatusline() {
   const statusLineEnabled = useSettingsStore((s) => s.settings.statusLineEnabled ?? true)
   // Absent means the meters, so nobody's footer changes shape on upgrade.
   const minimal = useSettingsStore((s) => s.settings.footerAccountDisplay === 'dots')
-  // With Codex in use the pills are people ("identities"); without it the
-  // footer reads as it always has ("accounts").
-  const codexOn = useSettingsStore((s) => usesCodex(s.settings))
+  // With an assistant of the app's account list in use (Codex) the pills are
+  // people ("identities"); without one the footer reads as it always has
+  // ("accounts").
+  const listedOn = useSettingsStore((s) => harnessesInUse(s.settings).some((id) => !tryGetRendererProvider(id)?.accountProfiles))
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const theme = useResolvedTheme()
 
@@ -1319,7 +1312,7 @@ export default function MultiAccountStatusline() {
               theme={theme}
               showPending={statusLineEnabled}
               now={now}
-              identities={codexOn}
+              identities={listedOn}
               snapshot={snapshot}
             />
           )}

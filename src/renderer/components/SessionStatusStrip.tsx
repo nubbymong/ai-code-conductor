@@ -218,6 +218,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // An unset provider is Claude Code's, here and in the 5-hour window's title.
   const providerId = session?.provider ?? DEFAULT_PROVIDER_ID
   const isClaude = providerId === 'claude'
+  // Its accounts are the app's account profiles (Claude Code's), told by email; else the app's account list's.
+  const profiled = !!tryGetRendererProvider(providerId)?.accountProfiles
   // 2.1.3-beta.42 (PARI42 PR 6, D41): a tab on a machine asks as a local one does; main counts its reviews by the tab's own id
   // (codex-review-remote.ts), so there is no second gate here.
   const codexReviewEligible = codexReviewOn && isClaude && !session?.shellOnly
@@ -278,7 +280,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // 2.1.3-beta.42 (PARI42 PR 8, D15): a machine's sign-in with an API key, as main read it there.
   const keyedThere = session?.signInMethod === 'apiKey'
   const perToken = useProviderAccountsStore((s) => {
-    if (isClaude || !session) return false
+    if (profiled || !session) return false
     return sessionProviderAccount({ provider: session.provider, providerAccountId: session.providerAccountId, sessionType: session.sessionType }, s.snapshot)?.authMethod === 'apiKey'
   }) || keyedThere
   // D2: a window whose reset passes while the session is idle turns to "no
@@ -403,10 +405,12 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // CXF38 part 2 (2.1.3-beta.38): nor once the account's report has arrived
   // (allowanceReported): a window it left out is not coming, so that branch
   // shows the credits alone, or not reported once, never "--%" for ever.
-  // Only a Codex session has such a report: the mark is a scalar, which any
-  // host's or file's payload on the sentinel path can carry for its own tab,
-  // so any other session's is never read (accountReported).
-  const accountReported = isCodexSession && session.allowanceReported === true
+  // Only a session whose assistant's package says so has such a report
+  // (Codex's): the mark is a scalar, which any host's or file's payload on the
+  // sentinel path can carry for its own tab, so any other session's is never
+  // read (accountReported).
+  const ownReport = !!tryGetRendererProvider(providerId)?.accountUsageReport
+  const accountReported = ownReport && session.allowanceReported === true
   const reportsUsage =
     !session.shellOnly &&
     session.status !== 'disconnected' &&
@@ -419,7 +423,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     session.rateLimitCurrent == null
   // The account's credits (CXF38 part 2), after the meters where Claude's
   // extra: sits: muted and tabular, with no sentence. Null with none.
-  const credits = isCodexSession ? creditsShown(session.allowanceCredits) : null
+  const credits = ownReport ? creditsShown(session.allowanceCredits) : null
   const creditsSpan = credits === null ? null : (
     <span className="tabular-nums" style={{ color: 'var(--text-muted)' }} data-testid="strip-credits">credits: {credits}</span>
   )
@@ -494,7 +498,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // chip when its record names one (the email Codex there is signed in as in
   // the title), else, on the machine's own sign-in, by that email, which its
   // start read on the machine (session.accountEmail).
-  const accountName = !isClaude
+  const accountName = !profiled
     ? (providerChip?.name ?? machineOwnAccountName(session, providerChip, (email) => nameByEmail(email, profiles, accountAliases)))
     : session.accountEmail
       ? resolveAccountNameByEmail(session.accountEmail, profiles, accountAliases)

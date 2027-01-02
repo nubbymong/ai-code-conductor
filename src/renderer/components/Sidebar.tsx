@@ -76,7 +76,8 @@ import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/ident
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { EDIT_CONFIG_EVENT } from '../lib/routeStateToast'
-import { unavailableAssistantOf } from '../../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, unavailableAssistantOf } from '../../shared/providers/ids'
+import { tryGetRendererProvider } from '../providers/core'
 
 interface Props {
   currentView: ViewType
@@ -1882,6 +1883,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowTi
         // artifacts / sign-in). Undefined for a local/shell/non-Claude session,
         // and for an SSH session with no matching local profile.
         const sshProfileId = sshMappedProfileId(s, accountProfiles)
+        // The command this tab's assistant signs in with, typed into its terminal (none: no such item).
+        const signInCommand = tryGetRendererProvider(s.provider ?? DEFAULT_PROVIDER_ID)?.sessionSignInCommand
         // The LOCAL profile the account actions operate on: the session's own
         // profile for a local session (primary as the #269 fallback), the email-
         // mapped profile for a mapped SSH session. Undefined for a shell-only
@@ -1964,16 +1967,16 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowTi
                 : undefined
             }
             onSignInCode={
-              // Local Claude keeps its exact gate (available even with no profile
+              // A local session keeps its exact gate (available even with no profile
               // yet — that is when you first need to sign in); a mapped SSH
-              // session runs /login in its own (remote) terminal.
-              (!s.shellOnly && s.sessionType === 'local' && (s.provider ?? 'claude') === 'claude') || sshProfileId
+              // session runs the command in its own (remote) terminal.
+              signInCommand && ((!s.shellOnly && s.sessionType === 'local') || sshProfileId)
                 ? () => {
                     // Restores what the old add-account flow actually DID: put the
                     // login in front of the user instead of telling them a command.
-                    // /login is the in-session form, so it reuses this terminal and
-                    // this account's config dir rather than starting anything new.
-                    writeSessionInput(s.id, '/login\r')
+                    // The command (Claude Code's /login) is the in-session form, so it reuses
+                    // this terminal and this account's config dir rather than starting anything new.
+                    writeSessionInput(s.id, `${signInCommand}\r`)
                     onViewChange('sessions')
                   }
                 : undefined

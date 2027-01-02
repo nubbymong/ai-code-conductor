@@ -11,6 +11,7 @@
 // 5 fallback: the terminal says why and what the session did (the note's
 // words here; TerminalView writes it from the spawn's answer).
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import '../../helpers/window-providers'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'

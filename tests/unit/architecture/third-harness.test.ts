@@ -8,10 +8,13 @@
 // NOT ASKED HERE. The table is not every surface a person meets with an
 // assistant. It does not ask about its service status in the title bar
 // (TitleBar.tsx, service-status.ts), the first-start and setup pages, usage and
-// limits on cards, Switch account, the list of conversations to resume, the
-// model and mode pickers of a tab, or a review asked for from another machine.
-// So an empty list of missing surfaces does not say that an assistant is carried
-// at these: a row for each can come with the change that mends it.
+// limits on cards, the list of conversations to resume, the model and mode
+// pickers of a tab, or a review asked for from another machine. So an empty list
+// of missing surfaces does not say that an assistant is carried at these: a row
+// for each can come with the change that mends it. How a tab of Kite is tied to
+// its account on this computer (the chip, Switch account, the reviewer's words,
+// the sign-in's names, the usage popover, the footer card) is drawn and asked in
+// tests/unit/renderer/third-harness-accounts.test.tsx.
 //
 // Each check drives the code of its surface and answers null (carried) or what
 // happened instead. A check that throws fails this test: it is never counted as
@@ -183,6 +186,7 @@ const { isSentinelProvider } = await import('../../../src/shared/sentinel-types'
 const { WatchdogManager } = await import('../../../src/main/watchdog/watchdog-manager')
 const { askConductorProviderNow } = await import('../../../src/renderer/lib/askConductorGate')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
+const { registryHostProviders } = await import('../../../src/renderer/utils/hostProviderAccounts')
 const { accountHomeEnv } = await import('../../../src/main/start-preparation')
 const { spawnClaudeHeadless } = await import('../../../src/main/claude-headless')
 const { initCloudAgentManager, dispatchAgent, _resetCloudAgentLatchForTest } = await import('../../../src/main/cloud-agent-manager')
@@ -297,6 +301,15 @@ const SURFACES: readonly Surface[] = [
     check: (s) => {
       const parsed = spawnOptionsSchema.safeParse({ provider: s.id, cwd: 'C:/work', ...keeping(s), providerAccountId: ACCOUNT })
       return parsed.success ? null : parsed.error.issues.map((i) => i.message).join('; ')
+    },
+  },
+  {
+    // The Machines page lists each assistant whose accounts are in the app's list; main signs them in on a machine through
+    // the accounts of the package's remote launch.
+    id: 'machine-accounts', what: 'its accounts offered, and signed in, on another machine', control: true,
+    check: (s) => {
+      if (!registryHostProviders().includes(s.id as never)) return 'the Machines page does not list it'
+      return mainCore.tryGetProvider(s.id as never)?.remoteLaunch?.accounts ? null : 'the Machines page lists it, and its package has no accounts to sign in there'
     },
   },
   {

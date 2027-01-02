@@ -12,6 +12,7 @@
 // a session's or a saved config's.
 import { ACCOUNT_ACTION_WORDS, ACCOUNT_STATE_WORDS } from '../../../shared/account-state-words'
 import type { AccountView, ProviderId, SignInMethod } from '../../../shared/providers'
+import { tryGetRendererProvider } from '../../providers/core'
 
 /** A card's reset label, over its one big number of hours ("Resets 100 h"). */
 export const CARD_RESETS = 'Resets'
@@ -404,15 +405,12 @@ export const noLongerSignsIn = (machines: readonly string[]): string =>
 // late word of a wait.
 // ---------------------------------------------------------------------------
 
-/** What a browser sign-in is signed in with, where it has a name of its own. */
-const BROWSER_ACCOUNT_NAMES: Partial<Record<ProviderId, string>> = { codex: 'ChatGPT' }
-
 export interface SignInWayWords { title: string; sub: string }
 
 /** A way as the list names it. */
 export function signInWayWords(providerId: ProviderId, method: SignInMethod): SignInWayWords {
   switch (method) {
-    case 'browser': return { title: BROWSER_ACCOUNT_NAMES[providerId] ?? 'Your browser', sub: 'Opens your browser' }
+    case 'browser': return { title: tryGetRendererProvider(providerId)?.browserSignInName ?? 'Your browser', sub: 'Opens your browser' }
     case 'device': return { title: 'Device code', sub: 'For another device' }
     case 'apiKey': return { title: 'API key', sub: 'Never stored here' }
   }
@@ -421,7 +419,7 @@ export function signInWayWords(providerId: ProviderId, method: SignInMethod): Si
 /** A way as a button that does it names it (setup's rows). */
 export function signInWayTitle(providerId: ProviderId, method: SignInMethod): string {
   switch (method) {
-    case 'browser': return `Sign in with ${BROWSER_ACCOUNT_NAMES[providerId] ?? 'your browser'}`
+    case 'browser': return `Sign in with ${tryGetRendererProvider(providerId)?.browserSignInName ?? 'your browser'}`
     case 'device': return 'Use a device code'
     case 'apiKey': return 'Use an API key'
   }

@@ -28,20 +28,22 @@ import { TokenomicsSettings } from './settings/TokenomicsSettings'
 import { LogsSettings } from './settings/LogsSettings'
 import { BuildIdentityLine } from './BuildIdentityLine'
 import { shortSha } from '../../shared/build-identity'
-import { usesClaude, usesCodex, harnessesInUse, assistantPreference } from '../onboarding/provider-choice'
+import { harnessesInUse, assistantPreference } from '../onboarding/provider-choice'
 import { ProviderMark } from './sidebar/Badges'
 import { askConductorProviderChoice } from '../../shared/ask-conductor-provider'
 import { askConductorChoiceShown } from '../lib/askConductorGate'
 import { useSentinelInUse } from './sentinel/SentinelDot'
 import { SENTINEL_ACCOUNT_SETTING, SENTINEL_HARNESS_NAME, type SentinelProvider } from '../../shared/sentinel-types'
 import { useProviderAccountsStore, sentinelCodexAccountChoices, accountDisplayName } from '../stores/providerAccountsStore'
-import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/usage-labels'
+import { footerHiddenLabelsFor, parseFooterHiddenEntry } from '../../shared/usage-labels'
 import type { ProviderId } from '../../shared/providers'
 import { resolveModelInfo } from '../../shared/model-registry'
 import { useRegistryStore } from '../stores/registryStore'
 import { SettingsRange } from './SettingsRange'
 import { WaitColumn } from './ui/Waiting'
-import { listRendererProviders, newConfigModel, terminalSettingReach, type AssistantTerminalSetting } from '../providers/core'
+import { listRendererProviders, newConfigModel, terminalSettingReach, tryGetRendererProvider, type AssistantTerminalSetting } from '../providers/core'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { useShallow } from 'zustand/react/shallow'
 import { assistantName } from '../provider-names'
 declare const __BUILD_TIME__: string
 declare const __BUILD_SHA__: string
@@ -915,23 +917,24 @@ function BucketToggleCard({ title, subtitle, labels, hidden, onToggle, mark, tes
 /** The windows every provider's sessions report, whatever they have reported
  *  yet: a provider's footer card always offers them. */
 const WINDOW_LABELS = ['5h', 'Weekly']
-const CODEX: ProviderId = 'codex'
 const MIDDOT = String.fromCharCode(0xb7)
 const RSQUO = String.fromCharCode(0x2019)
 
-/** The labels live sessions of a provider have reported, first seen first.
- *  Selects the labels themselves (joined), so a session tick that changes no
- *  label re-renders nothing here. */
-function useLiveLabels(want: (provider: ProviderId) => boolean): string[] {
-  const joined = useSessionStore((s) => {
+/** The labels live sessions have reported, first seen first, each with the
+ *  assistant its session runs. Selects them as one text, so a session tick that
+ *  changes no label re-renders nothing here. */
+function useLiveLabels(): Array<[ProviderId, string]> {
+  const read = useSessionStore((s) => {
     const out: string[] = []
     for (const sess of s.sessions) {
-      if (!want(sess.provider ?? FOOTER_BARE_LABEL_PROVIDER)) continue
-      for (const b of sess.usageBuckets ?? []) if (b.label && !out.includes(b.label)) out.push(b.label)
+      for (const b of sess.usageBuckets ?? []) {
+        const row = JSON.stringify([sess.provider ?? DEFAULT_PROVIDER_ID, b.label])
+        if (b.label && !out.includes(row)) out.push(row)
+      }
     }
-    return out.join('\n')
+    return `[${out.join(',')}]`
   })
-  return React.useMemo(() => (joined ? joined.split('\n') : []), [joined])
+  return React.useMemo(() => JSON.parse(read) as Array<[ProviderId, string]>, [read])
 }
 
 const merge = (...lists: string[][]): string[] => {
@@ -940,17 +943,23 @@ const merge = (...lists: string[][]): string[] => {
   return out
 }
 
+/** Whether an assistant's accounts are this computer's profiles: its labels are
+ *  then also the ones its accounts' cached figures hold. */
+const hasAccountProfiles = (id: ProviderId): boolean => !!tryGetRendererProvider(id)?.accountProfiles
+
 function UsageBucketToggles(): React.ReactElement | null {
   const hidden = useSettingsStore((s) => s.settings.hiddenUsageBuckets) ?? EMPTY_BUCKET_HIDDEN
   const footerHidden = useSettingsStore((s) => s.settings.footerHiddenUsageBuckets) ?? EMPTY_BUCKET_HIDDEN
-  const claudeOn = useSettingsStore((s) => usesClaude(s.settings))
-  const codexOn = useSettingsStore((s) => usesCodex(s.settings))
-  // Claude Code's labels: the ones its accounts have reported, from cached
+  // The assistants in use, in the app's order.
+  const inUse = useSettingsStore(useShallow((s) => harnessesInUse(s.settings)))
+  const profilesOn = inUse.some(hasAccountProfiles)
+  const listedOn = inUse.some((id) => !hasAccountProfiles(id))
+  // The profiles' labels: the ones their accounts have reported, from cached
   // figures only (usage track MP6: no network fetch of every account each time
   // this tab opens), plus any a live session reports.
   const [known, setKnown] = React.useState<string[] | null>(null)
   React.useEffect(() => {
-    if (!claudeOn) { setKnown([]); return }
+    if (!profilesOn) { setKnown([]); return }
     let cancelled = false
     void (async () => {
       try {
@@ -959,18 +968,24 @@ function UsageBucketToggles(): React.ReactElement | null {
       } catch { if (!cancelled) setKnown([]) }
     })()
     return () => { cancelled = true }
-  }, [claudeOn])
-  const isBareProvider = React.useCallback((p: ProviderId) => p === FOOTER_BARE_LABEL_PROVIDER, [])
-  const isOther = React.useCallback((p: ProviderId) => p !== FOOTER_BARE_LABEL_PROVIDER, [])
-  const liveClaude = useLiveLabels(isBareProvider)
-  const liveCodex = useLiveLabels(isOther)
-  const claudeLabels = merge(known ?? [], liveClaude)
-  // Beside Codex, Claude Code's footer card always offers its two windows, so
-  // a fresh install (nothing cached yet) still has it.
-  const claudeFooterLabels = codexOn ? merge(WINDOW_LABELS, claudeLabels) : claudeLabels
-  // Codex's: its two windows, plus any other limit a live session reports.
-  const codexLabels = merge(WINDOW_LABELS, liveCodex)
-  const labels = known === null ? null : merge(claudeOn ? claudeLabels : [], codexOn ? codexLabels : [])
+  }, [profilesOn])
+  const live = useLiveLabels()
+  const liveWhere = (mine: (of: ProviderId) => boolean): string[] => merge(live.filter(([of]) => mine(of)).map(([, label]) => label))
+  // One footer card per assistant in use. `labels` is what it adds to the
+  // per-session card, `footer` what its own card offers.
+  const cards = inUse.map((id) => {
+    if (hasAccountProfiles(id)) {
+      const labels = merge(known ?? [], liveWhere(hasAccountProfiles))
+      // Beside another assistant its footer card always offers its two
+      // windows, so a fresh install (nothing cached yet) still has it.
+      return { id, byProfile: true, labels, footer: listedOn ? merge(WINDOW_LABELS, labels) : labels }
+    }
+    // Its two windows, plus any other limit a live session reports (a session
+    // of an assistant this version does not know is read here too).
+    const labels = merge(WINDOW_LABELS, liveWhere((of) => of === id || !tryGetRendererProvider(of)))
+    return { id, byProfile: false, labels, footer: labels }
+  })
+  const labels = known === null ? null : merge(...cards.map((c) => c.labels))
 
   const toggle = (cur: string[], label: string) => {
     const next = cur.includes(label) ? cur.filter((l) => l !== label) : [...cur, label]
@@ -980,11 +995,10 @@ function UsageBucketToggles(): React.ReactElement | null {
   // label is Claude Code's. Read with the footer's own reader.
   const footerHiddenFor = (p: ProviderId): string[] => footerHiddenLabelsFor(footerHidden, p)
   const toggleFooter = (p: ProviderId, label: string) => {
-    const scoped = `${p}:${label}`
     const hiddenNow = footerHiddenFor(p).includes(label)
     const next = hiddenNow
-      ? footerHidden.filter((e) => e !== scoped && !(p === FOOTER_BARE_LABEL_PROVIDER && e === label))
-      : [...footerHidden, scoped]
+      ? footerHidden.filter((e) => { const read = parseFooterHiddenEntry(e); return !(read?.providerId === p && read.label === label) })
+      : [...footerHidden, `${p}:${label}`]
     void useSettingsStore.getState().updateSettings({ footerHiddenUsageBuckets: next })
   }
 
@@ -1003,13 +1017,13 @@ function UsageBucketToggles(): React.ReactElement | null {
     )
   }
   // Usage track MP6 (as drawn): with Claude Code alone, its footer card reads
-  // as it always has; with Codex in use there is a card per provider, each led
-  // by its mark, and the footer counts identities.
+  // as it always has; with another assistant in use there is a card per
+  // provider, each led by its mark, and the footer counts identities.
   return (
     <div className="space-y-3">
       <BucketToggleCard
         title="Which usage bars"
-        subtitle={codexOn
+        subtitle={listedOn
           ? "Shown on each session's status line. Discovered from your accounts and sessions, so this list follows whatever each provider reports."
           : "Shown on each session's status line. Discovered from your account, so this list follows whatever Anthropic tracks."}
         labels={labels}
@@ -1017,28 +1031,24 @@ function UsageBucketToggles(): React.ReactElement | null {
         onToggle={(l) => toggle(hidden, l)}
         testId="usage-bars-session"
       />
-      {claudeOn && claudeFooterLabels.length > 0 && (
-        <BucketToggleCard
-          title={codexOn ? `Claude Code ${MIDDOT} Multi-account footer bars` : 'Multi-account footer bars'}
-          subtitle={`Shown in the bottom footer when 2 or more ${codexOn ? 'identities' : 'accounts'} are live, independent of the per-session bars above (e.g. keep only Fable here to narrow the strip).`}
-          labels={claudeFooterLabels}
-          hidden={footerHiddenFor(FOOTER_BARE_LABEL_PROVIDER)}
-          onToggle={(l) => toggleFooter(FOOTER_BARE_LABEL_PROVIDER, l)}
-          mark={codexOn ? FOOTER_BARE_LABEL_PROVIDER : undefined}
-          testId="usage-bars-footer-claude"
-        />
-      )}
-      {codexOn && (
-        <BucketToggleCard
-          title={`Codex ${MIDDOT} Multi-account footer bars`}
-          subtitle={`Shown in the bottom footer after each identity${RSQUO}s Codex mark. Discovered from your Codex sessions, so this list follows whatever Codex reports.`}
-          labels={codexLabels}
-          hidden={footerHiddenFor(CODEX)}
-          onToggle={(l) => toggleFooter(CODEX, l)}
-          mark={CODEX}
-          testId="usage-bars-footer-codex"
-        />
-      )}
+      {cards.map(({ id, byProfile, footer }) => {
+        if (footer.length === 0) return null
+        const name = assistantName(id)
+        return (
+          <BucketToggleCard
+            key={id}
+            title={listedOn ? `${name} ${MIDDOT} Multi-account footer bars` : 'Multi-account footer bars'}
+            subtitle={byProfile
+              ? `Shown in the bottom footer when 2 or more ${listedOn ? 'identities' : 'accounts'} are live, independent of the per-session bars above (e.g. keep only Fable here to narrow the strip).`
+              : `Shown in the bottom footer after each identity${RSQUO}s ${name} mark. Discovered from your ${name} sessions, so this list follows whatever ${name} reports.`}
+            labels={footer}
+            hidden={footerHiddenFor(id)}
+            onToggle={(l) => toggleFooter(id, l)}
+            mark={listedOn ? id : undefined}
+            testId={`usage-bars-footer-${id}`}
+          />
+        )
+      })}
       <FooterDisplayCard />
     </div>
   )

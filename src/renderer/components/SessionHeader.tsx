@@ -747,18 +747,25 @@ function AccountGroups({ session }: { session: Session }) {
   // P3.6 (row 7): chip colours from the identity when the account list names it.
   const accountsSnapshot = useProviderAccountsStore((s) => s.snapshot)
   const theme = useResolvedTheme()
-  // Only LOCAL Claude sessions carry per-session Claude Code creds + a claude.ai
-  // web session. SSH (remote creds), Codex (not profile-scoped) and shell-only
-  // sessions show none of them — same gate the context-menu auth items use.
-  const applies = !session.shellOnly && session.sessionType === 'local' && (session.provider ?? 'claude') === 'claude'
+  // How this tab names its account, as its assistant's package says: one of the
+  // app's account profiles (Claude Code's), else one of the app's account list.
+  const own = tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)
+  const profiled = !!own?.accountProfiles
+  // The claude.ai and Claude Code parts are Claude's own. Only LOCAL Claude
+  // sessions carry per-session Claude Code creds + a claude.ai web session.
+  // SSH (remote creds), Codex (not profile-scoped) and shell-only sessions show
+  // none of them — same gate the context-menu auth items use.
+  const claudeParts = (session.provider ?? 'claude') === 'claude'
+  const applies = !session.shellOnly && session.sessionType === 'local' && profiled
   // The Ask help session (#465) keeps ONLY the account part: it still runs as an
   // account (that requirement predates this), but the claude.ai / Claude Code
   // parts and the GitHub group are workspace chrome a help surface does not
   // carry — and with no sign-in parts to feed, the status fetch is skipped too.
   const isAsk = session.kind === 'ask'
-  const isSshClaude = !session.shellOnly && session.sessionType === 'ssh' && (session.provider ?? 'claude') === 'claude'
-  // A Codex session, as the mockup v8 draws it: its account and Watchdog, then its own group.
-  const codexTab = !session.shellOnly && !isAsk && (session.provider ?? 'claude') === 'codex'
+  const isSshProfiled = !session.shellOnly && session.sessionType === 'ssh' && profiled
+  // A tab on an account of the app's list (Codex's), as the mockup v8 draws it:
+  // its account and Watchdog, then its assistant's own group where it has one.
+  const listedTab = !session.shellOnly && !isAsk && !!own && !profiled
   // SSH → local-profile mapping (harmonise-remote): an SSH session delivers its
   // signed-in account via /status (session.accountEmail; fallback the setup-
   // sentinel sshRemoteAccount). When that email matches a LOCAL account profile
@@ -772,19 +779,19 @@ function AccountGroups({ session }: { session: Session }) {
   // SSH session opens instead of only after a restart. Once the remote reports,
   // the email mapping alone decides (a known non-matching identity stays
   // account-only — never another account's affordances).
-  const sshProfileId = isSshClaude ? sshMappedProfileId(session, profiles) : undefined
+  const sshProfileId = isSshProfiled ? sshMappedProfileId(session, profiles) : undefined
   const sshProfile = useAccountProfilesStore((s) => (sshProfileId ? s.profiles.find((p) => p.id === sshProfileId) : undefined))
   // Account identity for the SSH part: the REPORTED remote email when known,
   // else the mapped launch profile's own email — so the account shows
   // immediately on connect and refines to the remote's reported email when
   // /status lands. `reportedEmail` tracks which of the two is being shown: a
   // locally-sourced stand-in must not be captioned as the remote's sign-in.
-  const reportedEmail = isSshClaude ? (session.accountEmail || session.sshRemoteAccount) : undefined
-  const remoteEmail = isSshClaude ? (reportedEmail || sshProfile?.accountEmail) : undefined
+  const reportedEmail = isSshProfiled ? (session.accountEmail || session.sshRemoteAccount) : undefined
+  const remoteEmail = isSshProfiled ? (reportedEmail || sshProfile?.accountEmail) : undefined
   // The profile whose auth status feeds the parts: the SSH-mapped local profile
   // for a mapped remote session, else this session's own (or the primary)
   // profile. Undefined for an SSH session with no local match (account-only).
-  const profileId = isSshClaude ? sshProfileId : (session.profileId ?? primary?.id)
+  const profileId = isSshProfiled ? sshProfileId : (session.profileId ?? primary?.id)
   const profile = useAccountProfilesStore((s) => (profileId ? s.profiles.find((p) => p.id === profileId) : undefined))
   const status = useAccountAuthStore((s) => (profileId ? s.byProfile[profileId] : undefined))
   const claudeOffNow = useClaudeOff()
@@ -792,20 +799,20 @@ function AccountGroups({ session }: { session: Session }) {
   // preview): its account comes from the field its start reads on that
   // machine (2.1.3-beta.19 section 3), or main says why
   // there is none.
-  const throughHelper = useThroughHelper(session.id, isSshClaude)
+  const throughHelper = useThroughHelper(session.id, isSshProfiled)
   // The account part opens the Switch account list where the session can
   // switch, by the status line's own rule (lane V1, L8's open point 2).
   const helperTab = useHelperTabHost(session)
   // The accounts the switch offers: the rule counts them where they are the
   // registry's, and the account's hover reads them for two of one name.
-  const switchItems = useSwitchAccountItems(codexTab || profiles.length > 1 ? session : null, { profiles, aliases: accountAliases }, helperTab.host)
+  const switchItems = useSwitchAccountItems(listedTab || profiles.length > 1 ? session : null, { profiles, aliases: accountAliases }, helperTab.host)
   const switchable = !isAsk && canSwitchAccountForSession({ provider: session.provider, isSsh: !!session.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session.shellOnly, profileCount: profiles.length, profiles, profileId: session.profileId, providerAccountCount: switchItems.length })
   // It hovers with the address the app knows for this session's account; with none, with the address of one of two accounts named alike.
   const address = useSessionAccountAddress(session, profiles)
   const switchTitle = address ? switchHover(address) : (addressWhereNamedAlike(switchItems, switchItems.find((i) => i.active)) || undefined)
   // A session that runs under a registry account (Codex) names it by the
   // footer's label rule, as its status line does (P3.6, row 20).
-  const providerChip = useProviderAccountChip(codexTab ? session : null)
+  const providerChip = useProviderAccountChip(listedTab ? session : null)
   const watchdog = useWatchdogPart(session)
 
   React.useEffect(() => {
@@ -815,8 +822,8 @@ function AccountGroups({ session }: { session: Session }) {
     // the session or its (possibly SSH-mapped) account changes -- and (WP2)
     // when Claude Code is switched off or back on: a not-checked answer is
     // never cached as an auth result, so switching back on asks again.
-    if ((applies || isSshClaude) && !isAsk && profileId) void refresh(profileId)
-  }, [applies, isSshClaude, isAsk, profileId, refresh, session.id, claudeOffNow])
+    if ((applies || isSshProfiled) && claudeParts && !isAsk && profileId) void refresh(profileId)
+  }, [applies, isSshProfiled, claudeParts, isAsk, profileId, refresh, session.id, claudeOffNow])
 
   React.useEffect(() => {
     // Identity arrived → forget any recorded give-up for this session, so a
@@ -833,7 +840,7 @@ function AccountGroups({ session }: { session: Session }) {
   // and run on THIS machine for the account identity — so the header reads
   // exactly like a local one. With no local match, the account part stands
   // alone (the mockup v8's Unmapped state).
-  if (isSshClaude) {
+  if (isSshProfiled) {
     // A tab through the session helper names its account from the field its
     // start read on its machine (2.1.3-beta.19 section 3).
     // When that start named none, main says why and this part says so at once,
@@ -873,12 +880,12 @@ function AccountGroups({ session }: { session: Session }) {
     )
     // Mapped to a local profile → the Claude group too, driven by that
     // profile's auth status. The account part keeps its remote name/tone/title.
-    return sshProfileId
+    return sshProfileId && claudeParts
       ? <>{aicc}<ClaudeGroup session={session} status={status} profileId={sshProfileId} refresh={refresh} /></>
       : aicc
   }
 
-  if (codexTab) {
+  if (listedTab) {
     // 2.1.3-beta.42 (PARI42 PR 5, D38): a session on a machine's OWN sign-in (its record names no account of this computer's) is
     // named by the email its start read there, as the strip names it (machineOwnAccountName).
     const ownName = machineOwnAccountName(session, providerChip, (email) => nameByEmail(email, profiles, accountAliases))
@@ -890,7 +897,7 @@ function AccountGroups({ session }: { session: Session }) {
     return (
       <>
         {(account || watchdog) && <AiccGroup>{account}{watchdog}</AiccGroup>}
-        <CodexGroup session={session} />
+        {session.provider === 'codex' && <CodexGroup session={session} />}
       </>
     )
   }
@@ -935,7 +942,7 @@ function AccountGroups({ session }: { session: Session }) {
   return (
     <>
       <AiccGroup>{account}{watchdog}</AiccGroup>
-      <ClaudeGroup session={session} status={status} profileId={profileId} refresh={refresh} />
+      {claudeParts && <ClaudeGroup session={session} status={status} profileId={profileId} refresh={refresh} />}
     </>
   )
 }

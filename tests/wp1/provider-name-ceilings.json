@@ -70,10 +70,6 @@
       "comparisons": 4,
       "rederivations": 1
     },
-    "src/renderer/components/AiUsagePopover.tsx": {
-      "comparisons": 1,
-      "rederivations": 1
-    },
     "src/renderer/components/CodexCanvasNotices.tsx": {
       "comparisons": 1
     },
@@ -96,18 +92,14 @@
       "rederivations": 1
     },
     "src/renderer/components/SessionHeader.tsx": {
-      "comparisons": 3,
-      "rederivations": 3
+      "comparisons": 2,
+      "rederivations": 1
     },
     "src/renderer/components/SessionStatusStrip.tsx": {
       "comparisons": 2
     },
     "src/renderer/components/SettingsPage.tsx": {
-      "comparisons": 4
-    },
-    "src/renderer/components/Sidebar.tsx": {
-      "comparisons": 1,
-      "rederivations": 1
+      "comparisons": 1
     },
     "src/renderer/components/TerminalView.tsx": {
       "comparisons": 1
@@ -129,9 +121,6 @@
     "src/renderer/components/settings/CodeReviewTools.tsx": {
       "comparisons": 4
     },
-    "src/renderer/components/settings/accounts/accounts-ui.tsx": {
-      "comparisons": 2
-    },
     "src/renderer/components/sidebar/AskConductorDock.tsx": {
       "comparisons": 1
     },
@@ -144,7 +133,7 @@
     },
     "src/renderer/hooks/useSwitchAccount.ts": {
       "comparisons": 1,
-      "rederivations": 2
+      "rederivations": 1
     },
     "src/renderer/lib/askConductor.ts": {
       "comparisons": 4
@@ -164,28 +153,8 @@
       "comparisons": 2,
       "rederivations": 1
     },
-    "src/renderer/stores/providerAccountsStore.ts": {
-      "comparisons": 5,
-      "rederivations": 1
-    },
     "src/renderer/stores/webviewStore.ts": {
       "comparisons": 3
-    },
-    "src/renderer/utils/accountChip.ts": {
-      "comparisons": 1,
-      "rederivations": 1
-    },
-    "src/renderer/utils/launchAccount.ts": {
-      "comparisons": 1,
-      "rederivations": 1
-    },
-    "src/renderer/utils/sessionLaunch.ts": {
-      "comparisons": 3,
-      "rederivations": 3
-    },
-    "src/renderer/utils/switchAccountItems.ts": {
-      "comparisons": 1,
-      "rederivations": 1
     },
     "src/shared/ask-conductor-provider.ts": {
       "comparisons": 1

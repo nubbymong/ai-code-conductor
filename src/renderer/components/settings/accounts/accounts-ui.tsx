@@ -4,7 +4,8 @@
 import React, { useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { AccountsSnapshot, ProviderId } from '../../../../shared/providers'
-import { useProviderAccountsStore, reviewerLine, reviewerNotice, providerView, reviewerBlockKind, confirmEachLaunchWhy, type StatusTone } from '../../../stores/providerAccountsStore'
+import { useProviderAccountsStore, reviewerLine, reviewerNotice, reviewerAssistantName, providerView, reviewerBlockKind, confirmEachLaunchWhy, type StatusTone } from '../../../stores/providerAccountsStore'
+import { tryGetRendererProvider } from '../../../providers/core'
 import { DialogCallout, DialogOverlay, DialogPanel } from '../../ui/Dialog'
 import { useFocusTrap } from '../../../hooks/useFocusTrap'
 import { PortalOnScreen, useOnChange } from '../../../stores/paneOcclusionStore'
@@ -126,13 +127,12 @@ function notReadyText(snapshot: AccountsSnapshot | null, providerId: ProviderId,
   if (kind === 'refusal') return account.reviewRefusal?.message || NOT_READY
   if (kind === 'other') return NOT_READY
   const why = `Reviews can't run on it: ${confirmEachLaunchWhy(account)}.`
-  const claude = providerId === 'claude'
-  const name = claude ? 'Claude' : (providerView(snapshot, providerId)?.displayName ?? providerId)
+  const name = reviewerAssistantName(snapshot, providerId)
   if (kind === 'external-another' || kind === 'unverified-another') return `${why} On the Accounts page, choose Make reviewer in another ${name} account's menu.`
-  // No account can take over: add one. The Accounts page adds no second
-  // Claude account on macOS, where its accounts would share one Keychain
-  // sign-in.
-  if (claude && platform === 'darwin') return why
+  // No account can take over: add one. Where an assistant's accounts share one
+  // sign-in of the system the Accounts page adds no second one (Claude Code on
+  // macOS, whose accounts would share one Keychain sign-in).
+  if (tryGetRendererProvider(providerId)?.sharedSystemSignIn?.platforms.includes(platform)) return why
   return `${why} On the Accounts page, add another ${name} account, then choose Make reviewer in its menu.`
 }
 
@@ -151,7 +151,8 @@ export function ReviewerLineBlock({ providerId }: { providerId: ProviderId }) {
   if (!line || providerView(snapshot, providerId)?.enabled === false) return null
   const platform = typeof window !== 'undefined' ? window.electronPlatform : ''
   const notice = reviewerNotice(snapshot, providerId, platform)
-  const macClaude = providerId === 'claude' && platform === 'darwin' && !!providerView(snapshot, 'claude')?.review
+  const shared = tryGetRendererProvider(providerId)?.sharedSystemSignIn
+  const sharedHere = shared?.platforms.includes(platform) && providerView(snapshot, providerId)?.review ? shared : null
   return (
     <div className="text-[12.5px] leading-snug space-y-1" data-testid={`reviewer-line-${providerId}`}>
       {line.kind === 'no-account' ? (
@@ -171,9 +172,9 @@ export function ReviewerLineBlock({ providerId }: { providerId: ProviderId }) {
         </div>
       )}
       {notice && <MutedLine testId={`reviewer-notice-${providerId}`}>{notice}</MutedLine>}
-      {macClaude && (
+      {sharedHere && (
         <DialogCallout tone="info" className="mt-2" testId="reviewer-mac-callout">
-          Claude reviews on macOS use your normal Claude sign-in.
+          {sharedHere.reviewsUse}
         </DialogCallout>
       )}
     </div>

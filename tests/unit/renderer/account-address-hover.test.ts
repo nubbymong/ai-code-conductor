@@ -2,6 +2,7 @@
 // a session runs on, for both assistants, on this computer and on another machine. The pills that show it are
 // session-header.test.tsx's, session-status-strip-surface.test.tsx's and codex-account-chip.test.ts's.
 import { describe, it, expect } from 'vitest'
+import '../../helpers/window-providers'
 import { sessionAccountAddress, switchHover } from '../../../src/renderer/utils/accountChip'
 import { account, snapshot, work, personal, claudeMain } from './accounts-snapshot-harness'
 

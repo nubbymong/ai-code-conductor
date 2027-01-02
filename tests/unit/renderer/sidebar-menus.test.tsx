@@ -5,6 +5,7 @@
 // before, once, with the same arguments. The words are pinned in
 // menu-pins.test.tsx; this holds what each press does.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import '../../helpers/window-providers'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { readFileSync } from 'node:fs'
