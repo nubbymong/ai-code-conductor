@@ -40,6 +40,8 @@ const h = vi.hoisted(() => ({
   ids: [] as string[],
   root: '',
   spawns: [] as string[],
+  /** The arguments each was started with. */
+  argv: [] as string[][],
   /** What was typed into the terminals started. */
   writes: [] as string[],
   settings: {} as Record<string, unknown>,
@@ -67,8 +69,9 @@ vi.mock('electron', () => ({
   safeStorage: { isEncryptionAvailable: () => false },
 }))
 vi.mock('node-pty', () => ({
-  spawn: (file: string) => {
+  spawn: (file: string, args: string[]) => {
     h.spawns.push(file)
+    h.argv.push([...args])
     return { pid: 4545, cols: 80, rows: 24, process: file, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), write: (data: string) => { h.writes.push(data) }, resize() {}, kill() {}, pause() {}, resume() {}, clear() {} }
   },
 }))
@@ -163,7 +166,7 @@ const { saveProviderSwitch, managedListProviders } = await import('../../../src/
 const { launchBlockedReason } = await import('../../../src/renderer/hooks/useLaunchConfig')
 const { HarnessPill, harnessName } = await import('../../../src/renderer/components/sidebar/Badges')
 const { routeAttentionEvent, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
-const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty, savedConfigLoggingOff } = await import('../../../src/main/pty-manager')
 const { initSessionHelper } = await import('../../../src/main/session-helper/app-wiring')
 const { remoteLaunchOf } = await import('../../../src/main/remote-helper')
 const { issueMcpSessionToken, mcpSessionProvider, releaseMcpSessionProvider } = await import('../../../src/main/conductor-mcp-server')
@@ -182,10 +185,9 @@ const { sessionCapabilities } = await import('../../../src/renderer/lib/session-
 interface Subject {
   id: string
   name: string
-  /** The field of a start request that carries this assistant's own options, and some of them. */
-  optionsKey: string
-  /** The field of a config and of a tab that keeps them; absent: its entry of `harnessOptions`. */
+  /** The field of a config, of a tab and of a start request that keeps its own options; absent: its entry of `harnessOptions`. */
   field?: string
+  /** Some of them. */
   options: Record<string, unknown>
   /** The test id of a row of its own in the config window. */
   rowTestId: string
@@ -201,11 +203,11 @@ interface Subject {
 }
 
 const KITE: Subject = {
-  id: KITE_ID, name: 'Kite', optionsKey: 'kiteOptions', options: { wind: 'kite-wind-marker' }, marker: 'kite-wind-marker', rowTestId: 'kite-gusts',
+  id: KITE_ID, name: 'Kite', options: { wind: 'kite-wind-marker' }, marker: 'kite-wind-marker', rowTestId: 'kite-gusts',
   enabledKey: 'kiteEnabled', approval: 'KiteApprovalRequested', reviewTool: 'kite_review', reviewRow: 'kiteReview',
 }
 const CODEX: Subject = {
-  id: 'codex', name: 'Codex', optionsKey: 'codexOptions', field: 'codexOptions', options: { model: 'codex-model-marker', permissionsPreset: 'standard' }, marker: 'codex-model-marker', rowTestId: 'permissions-mode-select',
+  id: 'codex', name: 'Codex', field: 'codexOptions', options: { model: 'codex-model-marker', permissionsPreset: 'standard' }, marker: 'codex-model-marker', rowTestId: 'permissions-mode-select',
   enabledKey: 'codexEnabled', approval: 'PermissionRequest', reviewTool: 'codex_review', reviewRow: 'codexReview',
 }
 
@@ -213,6 +215,17 @@ const ACCOUNT = `acct-${'a'.repeat(32)}`
 const NO_MODELS = { models: [], families: [], schemaVersion: 1 } as never
 const holds = (value: unknown, marker: string): boolean => (JSON.stringify(value) ?? '').includes(marker)
 let project = ''
+/** What main's door takes of a start request of `s` (pty:spawn's own checks, in its order), or why it refuses it. */
+function takenAtTheDoor(s: Subject, asked: Record<string, unknown>): { taken: Record<string, unknown> } | { refused: string } {
+  const kept = sanitizeRestoredSpawnOptions(asked, () => {}) as Record<string, unknown>
+  sessionIdSchema.parse(`start-${s.id}`)
+  const parsed = spawnOptionsSchema.safeParse(kept)
+  if (!parsed.success) return { refused: parsed.error.issues.map((i) => i.message).join('; ') }
+  const problems = mainCore.requestPartProblems(kept, s.id as never)
+  const slot = mainCore.requestSlot(kept, s.id as never)
+  if (problems.length || slot.problem) return { refused: [...problems, slot.problem].filter(Boolean).join('; ') }
+  return { taken: s.field ? kept : { harnessOptions: slot.answered } }
+}
 /** A config or a tab of `s` holding its options, and what one keeps of them. */
 const keeping = (s: Subject): Record<string, unknown> => (s.field ? { [s.field]: s.options } : { harnessOptions: { [s.id]: s.options } })
 const keptIn = (record: Record<string, unknown>, s: Subject): unknown => (s.field ? record[s.field] : (record.harnessOptions as Record<string, unknown> | undefined)?.[s.id])
@@ -255,20 +268,15 @@ const SURFACES: readonly Surface[] = [
     // The checks a start passes in main before anything is launched (pty:spawn), in its order.
     id: 'start-request', what: 'a start request accepted, with its own options', control: true,
     check: (s) => {
-      const asked = { provider: s.id, cwd: 'C:/work', [s.optionsKey]: s.options }
-      const kept = sanitizeRestoredSpawnOptions(asked, () => {}) as Record<string, unknown>
-      sessionIdSchema.parse(`start-${s.id}`)
-      const parsed = spawnOptionsSchema.safeParse(kept)
-      if (!parsed.success) return parsed.error.issues.map((i) => i.message).join('; ')
-      const problems = mainCore.requestPartProblems(kept, s.id as never)
-      if (problems.length) return problems.join('; ')
-      return holds(kept[s.optionsKey], s.marker) ? null : 'its own options are dropped from the request'
+      const door = takenAtTheDoor(s, { provider: s.id, cwd: 'C:/work', ...keeping(s) })
+      if ('refused' in door) return door.refused
+      return holds(keptIn(door.taken, s), s.marker) ? null : 'its own options are dropped from the request'
     },
   },
   {
     id: 'start-request-account', what: 'a start request accepted for one of its accounts', control: true,
     check: (s) => {
-      const parsed = spawnOptionsSchema.safeParse({ provider: s.id, cwd: 'C:/work', [s.optionsKey]: s.options, providerAccountId: ACCOUNT })
+      const parsed = spawnOptionsSchema.safeParse({ provider: s.id, cwd: 'C:/work', ...keeping(s), providerAccountId: ACCOUNT })
       return parsed.success ? null : parsed.error.issues.map((i) => i.message).join('; ')
     },
   },
@@ -314,12 +322,23 @@ const SURFACES: readonly Surface[] = [
     },
   },
   {
-    // What main hands a package of a start request that carries what the tab keeps: the fields its part names.
+    // What the window sends of a tab's options at a start, as main's door takes it for the package. The whole start, from
+    // the window to the program, here and on a machine, is tests/unit/architecture/third-harness-start.test.tsx.
     id: 'start-tab-options', what: 'the options its tab keeps, handed to its package at a start', control: true,
     check: (s) => {
-      const contract = mainCore.tryGetProvider(s.id as never)?.spawnPart
-      if (!contract) return 'it has no part of a start'
-      return holds(mainCore.windowPartOf(contract, { provider: s.id, cwd: 'C:/work', ...keeping(s) }), s.marker) ? null : `its package is not handed ${where(s)}`
+      const tab: Record<string, unknown> = { provider: s.id, ...keeping(s) }
+      const door = takenAtTheDoor(s, { provider: s.id, cwd: 'C:/work', ...(s.field ? { [s.field]: tab[s.field] } : windowCore.sentOptions(s.id as never, tab)) })
+      if ('refused' in door) return door.refused
+      return holds(keptIn(door.taken, s), s.marker) ? null : `its package is not handed ${where(s)}`
+    },
+  },
+  {
+    // Main's reading of a saved config's switch for conversation logs, wherever the assistant keeps its options.
+    id: 'logging-switch', what: 'its config\'s switch for conversation logs, turned off', control: true,
+    check: (s) => {
+      const config = (loggingEnabled: boolean) => [{ id: 'cfg-maps', ...keeping({ ...s, options: { ...s.options, loggingEnabled } }) }]
+      if (savedConfigLoggingOff(config(false), 'cfg-maps', s.id as never) !== true) return `main does not read ${where(s)}.loggingEnabled`
+      return savedConfigLoggingOff(config(true), 'cfg-maps', s.id as never) === false ? null : 'main reads it as off when it is on'
     },
   },
   // The two saved-tab rows save a tab and restore it through the app's own two functions.
@@ -406,9 +425,10 @@ const SURFACES: readonly Surface[] = [
       const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
       const sid = 'kite00000000000000000001'
       h.spawns.length = 0
-      spawnPty(win, sid, { provider: s.id, cwd: project } as never)
+      h.argv.length = 0
+      spawnPty(win, sid, { provider: s.id, cwd: project, ...keeping(s) } as never)
       killPty(sid)
-      return h.spawns.length === 1 && h.spawns[0].includes('kite') ? null : `the start ran ${JSON.stringify(h.spawns)}`
+      return h.spawns.length === 1 && h.spawns[0].includes('kite') && holds(h.argv[0], s.marker) ? null : `the start ran ${JSON.stringify([h.spawns, h.argv])}`
     },
   },
   {
@@ -436,10 +456,10 @@ const SURFACES: readonly Surface[] = [
         claudePath: '/home/dev/.local/bin/claude', codex: { path: '/home/dev/.local/bin/codex', version: '0.155.1' }, path: '/usr/bin', lang: 'en_GB.UTF-8',
         helper: { path: '/home/dev/.aicc/helper', version: '1', sha256: 'a'.repeat(64), folder: '/home/dev/.aicc' }, check: { at: 0, ok: true },
       }
-      const options = { provider: s.id, ssh: { host: 'host.example', port: 22, username: 'dev', remotePath: '~' }, [s.optionsKey]: s.options }
+      const options = { provider: s.id, ssh: { host: 'host.example', port: 22, username: 'dev', remotePath: '~' }, ...keeping(s) }
       remoteLaunchOf(recording, machine as never, options as never, null, () => false, `machine-${s.id}`, 80, 24)
       if (asked.length === 0) throw new Error('the remote launch was not asked')
-      return holds(asked[0], s.marker) ? null : `its remote launch is not given its ${s.optionsKey}`
+      return holds(keptIn(asked[0] as never, s), s.marker) ? null : `its remote launch is not given its ${where(s)}`
     },
   },
   {

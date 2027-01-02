@@ -73,5 +73,7 @@ export const kiteDescriptor: RendererProviderDescriptor = {
     waiting: () => null,
     answered: () => null,
   },
+  // What its tab keeps of main's answer to a start: the course this run was started on.
+  startedRecord: ({ launched }) => ({ kiteLaunchedCourse: launched?.kiteCourse }),
   actions: (ctx) => defaultProviderActions(kiteDescriptor, ctx),
 }

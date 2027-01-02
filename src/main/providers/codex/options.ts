@@ -1,12 +1,36 @@
 // Codex's own options as main keeps them: the field of a config and of a saved
-// tab, and the checks of that object in what a tab brought back asks with
-// (sanitize-restored-spawn-options.ts). Rides on the launch part (spawn.ts).
+// tab, the checks of that object in what a tab brought back asks with
+// (sanitize-restored-spawn-options.ts), and what a start does with it. Rides on
+// the launch part (spawn.ts).
 import type { HarnessOptionsPart } from '../core'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
+import { codexEffortRuns } from '../../../shared/model-registry'
+import type { CodexOptions } from '../../../shared/types'
+import { getRegistry } from '../../model-registry-service'
 import { CODEX_MODEL_MAX, CODEX_MODEL_RE, CODEX_EFFORTS, CODEX_PRESETS } from '../../sanitize-restored-spawn-options'
+
+type Asked = { readonly codexOptions?: CodexOptions }
 
 export const CODEX_OPTIONS_PART: HarnessOptionsPart = {
   field: 'codexOptions',
+  // P3.8 round 1 (J2): a Codex session starts on an effort its model runs. A
+  // saved config launched from the list skips the dialog that drops one it
+  // cannot run, so the launch drops it too: the model's own default then
+  // applies. Only ever removes (the door has held the value to its list).
+  runnable(request, say) {
+    const own = (request as Asked).codexOptions
+    if (!own?.reasoningEffort || codexEffortRuns(getRegistry(), own.model, own.reasoningEffort)) return request
+    say('the Codex effort is not one its model runs; starting on the model default')
+    return { ...request, codexOptions: { ...own, reasoningEffort: undefined } }
+  },
+  // P3.8 round 3 (PB1): the permissions preset this run launched with, main's
+  // record of what it started, so the window's pill compares a choice for the
+  // next start with what is running. #852: the chosen preset, also where a
+  // resumed conversation is given other rights on top of it.
+  launchedChoice(request) {
+    const own = (request as Asked).codexOptions
+    return own ? { codexPreset: own.permissionsPreset } : undefined
+  },
   restoredOptions(request, own, log) {
     if (own) {
       if (!request.codexOptions || typeof request.codexOptions !== 'object') {

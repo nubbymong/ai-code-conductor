@@ -1,0 +1,93 @@
+claude / no options	false
+claude / Claude Code off	true
+claude / Claude Code on	false
+claude / Claude Code text	false
+claude / Claude Code zero	false
+claude / Claude Code unset	false
+claude / Claude Code null	false
+claude / Claude Code as text	false
+claude / Claude Code as a list	false
+claude / Codex off	false
+claude / Codex on	false
+claude / Codex text	false
+claude / Codex null	false
+claude / Claude Code off, Codex on	true
+claude / Claude Code on, Codex off	false
+claude / a slot for Claude Code off	false
+claude / a slot for Codex off	false
+claude / a slot for an assistant this version does not have	false
+claude / that slot beside Claude Code off	true
+claude / a slot that is text	false
+claude / a config of Codex with Claude Code off	true
+claude / a config of an assistant this version does not have	true
+claude / a switch beside the options	false
+claude / no list	"<undefined>"
+claude / a list that is null	"<undefined>"
+claude / a list that is an object	"<undefined>"
+claude / a list that is text	"<undefined>"
+claude / no such config	"<undefined>"
+claude / no id asked	"<undefined>"
+claude / an empty id asked	"<undefined>"
+claude / entries that are not configs	"<undefined>"
+codex / no options	false
+codex / Claude Code off	false
+codex / Claude Code on	false
+codex / Claude Code text	false
+codex / Claude Code zero	false
+codex / Claude Code unset	false
+codex / Claude Code null	false
+codex / Claude Code as text	false
+codex / Claude Code as a list	false
+codex / Codex off	true
+codex / Codex on	false
+codex / Codex text	false
+codex / Codex null	false
+codex / Claude Code off, Codex on	false
+codex / Claude Code on, Codex off	true
+codex / a slot for Claude Code off	false
+codex / a slot for Codex off	false
+codex / a slot for an assistant this version does not have	false
+codex / that slot beside Claude Code off	false
+codex / a slot that is text	false
+codex / a config of Codex with Claude Code off	false
+codex / a config of an assistant this version does not have	false
+codex / a switch beside the options	false
+codex / no list	"<undefined>"
+codex / a list that is null	"<undefined>"
+codex / a list that is an object	"<undefined>"
+codex / a list that is text	"<undefined>"
+codex / no such config	"<undefined>"
+codex / no id asked	"<undefined>"
+codex / an empty id asked	"<undefined>"
+codex / entries that are not configs	"<undefined>"
+future / no options	false
+future / Claude Code off	true
+future / Claude Code on	false
+future / Claude Code text	false
+future / Claude Code zero	false
+future / Claude Code unset	false
+future / Claude Code null	false
+future / Claude Code as text	false
+future / Claude Code as a list	false
+future / Codex off	false
+future / Codex on	false
+future / Codex text	false
+future / Codex null	false
+future / Claude Code off, Codex on	true
+future / Claude Code on, Codex off	false
+future / a slot for Claude Code off	false
+future / a slot for Codex off	false
+future / a slot for an assistant this version does not have	false
+future / that slot beside Claude Code off	true
+future / a slot that is text	false
+future / a config of Codex with Claude Code off	true
+future / a config of an assistant this version does not have	true
+future / a switch beside the options	false
+future / no list	"<undefined>"
+future / a list that is null	"<undefined>"
+future / a list that is an object	"<undefined>"
+future / a list that is text	"<undefined>"
+future / no such config	"<undefined>"
+future / no id asked	"<undefined>"
+future / an empty id asked	"<undefined>"
+future / entries that are not configs	"<undefined>"

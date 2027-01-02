@@ -5,7 +5,7 @@
 // options in `harnessOptions`, and a tab's record carries that slot as it is.
 // Pure: no store, no bridge.
 import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../../../shared/providers'
-import { readOptions, writeOptions, type HarnessOptions } from '../../../shared/providers/options'
+import { ownEntry, readOptions, writeOptions, type HarnessOptions } from '../../../shared/providers/options'
 import { listRendererProviders, tryGetRendererProvider } from './registry'
 
 export interface OptionsPart {
@@ -69,4 +69,13 @@ export function carriedOptions(provider: ProviderId | undefined, source: { harne
   const harness = tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)
   const slot = source.harnessOptions
   return harness && !harness.options && slot && typeof slot === 'object' && !Array.isArray(slot) ? { harnessOptions: slot as HarnessOptions } : {}
+}
+
+/**
+ * What a tab's start carries of its record's slot: its own harness's entry
+ * alone, for a harness that keeps its options there; nothing for any other,
+ * and nothing where the record holds none.
+ */
+export function sentOptions(provider: ProviderId | undefined, record: { harnessOptions?: unknown } | undefined): { harnessOptions?: HarnessOptions } {
+  return ownEntry(carriedOptions(provider, record ?? {}), provider ?? DEFAULT_PROVIDER_ID)
 }

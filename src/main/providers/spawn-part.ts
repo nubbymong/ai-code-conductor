@@ -53,9 +53,24 @@ export interface SpawnPartDefinition {
   readonly requires?: readonly string[]
   /** What main keeps of the harness's own options and holds them to. */
   readonly options?: HarnessOptionsPart
+  /** The schema of the harness's entry of a start's slot, for one that keeps its options there (harnessOptions). */
+  readonly entry?: z.ZodType<object>
 }
 
 const quoted = (names: readonly string[]): string => names.map((n) => `"${n}"`).join(', ')
+
+/** A harness's check of its entry of the slot. A refusal names the field by its
+ *  path and the rule it breaks; a name that is not a plain word is left out of
+ *  the path, and a field the schema does not take is not named. */
+const entryCheck = (schema: z.ZodType<object>) => (entry: object, at: string): SpawnPartParsed<object> => {
+  const checked = schema.safeParse(entry)
+  if (checked.success) return { ok: true, part: checked.data }
+  const named = (p: PropertyKey): string => (typeof p === 'number' || (typeof p === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(p)) ? String(p) : '?')
+  const message = checked.error.issues
+    .map((i) => `${[at, ...i.path.map(named)].join('.')}: ${i.code === 'unrecognized_keys' ? 'holds a field it does not take' : i.message}`)
+    .join('; ')
+  return { ok: false, refused: [], message }
+}
 
 /** A harness's part contract. The parse:
  *  - nothing given is an empty part;
@@ -76,6 +91,7 @@ export function defineSpawnPart<P extends object>(def: SpawnPartDefinition): Spa
     windowKeys,
     requires: def.requires ?? [],
     ...(def.options ? { options: def.options } : {}),
+    ...(def.entry ? { parseEntry: entryCheck(def.entry) } : {}),
     parse(raw: unknown, origin: SpawnPartOrigin): SpawnPartParsed<P> {
       if (raw === undefined || raw === null) return { ok: true, part: {} as P }
       if (typeof raw !== 'object' || Array.isArray(raw)) return refuse([], `the ${def.owner} launch part must be an object`)

@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, RunRightsReport, SessionSandboxState, SshConfig, StatuslineData, SubmitTextResult } from '../../shared/types'
+import type { HarnessOptions } from '../../shared/providers/options'
 import type { AccountUsage, AllowanceCredits, CreditsInfo, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership, ProjectGateResult } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
@@ -190,6 +191,8 @@ export interface RemoteLaunchOptions {
    *  options (its model, reasoning effort, permissions preset and extra
    *  arguments), as pty:spawn checked them. Absent: not a Codex session. */
   readonly codexOptions?: Readonly<CodexOptions>
+  /** The harness's own entry of the slot, as its package's check at pty:spawn answered it. */
+  readonly harnessOptions?: HarnessOptions
   /** The tab starts again on its last conversation (its SSH options' `reconnect`). */
   readonly reconnect: boolean
   /** 2.1.3-beta.25 phase 2: the conversation the tab's CLI was last on, by
@@ -804,6 +807,8 @@ export interface LocalLaunchOptions {
   /** LOGS40: a new tab that starts from a conversation's text; askPrompt is kept for it as for Ask. */
   readonly startFrom?: boolean
   readonly codexOptions?: CodexOptions
+  /** The harness's own entry of the slot, as its package's check at pty:spawn answered it. */
+  readonly harnessOptions?: HarnessOptions
   readonly codexLaunch?: LocalAccountLaunch
 }
 

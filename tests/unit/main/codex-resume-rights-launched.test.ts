@@ -51,6 +51,8 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 registerPtyHandlers(() => ({} as never))
+// pty:spawn asks the session's own package what its start is noted as: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 const spawn = handlers.get('pty:spawn')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const launch = (codexOptions: Record<string, unknown>) => spawn({}, SID, { cwd: 'C:/w', provider: 'codex', codexOptions }) as Promise<{ launched?: { codexPreset?: string }; keptAtStart?: boolean }>
@@ -71,6 +73,20 @@ describe('what a Codex start answers it launched', () => {
     expect((await launch(LEAVING)).launched).toEqual({ codexPreset: 'default' })
     expect((await launch({ ...LEAVING, permissionsPreset: 'unrestricted' })).launched).toEqual({ codexPreset: 'unrestricted' })
     expect((await launch({ permissionsPreset: 'standard' })).launched).toEqual({ codexPreset: 'standard' })
+  })
+
+  // Mutant: note no choice of a start on a machine.
+  it('the chosen preset on a machine too', async () => {
+    const answer = await spawn({}, SID, { provider: 'codex', codexOptions: LEAVING, remoteVia: 'helper', ssh: { host: 'host.example', port: 22, username: 'dev', remotePath: '~/proj' } }) as { launched?: unknown } | undefined
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+    expect(answer?.launched).toEqual({ codexPreset: 'default' })
+  })
+
+  // Mutant: note the choice of a Codex start that is a terminal only.
+  it('none for a terminal of it, which starts no Codex', async () => {
+    const answer = await spawn({}, SID, { cwd: 'C:/w', provider: 'codex', codexOptions: LEAVING, shellOnly: true }) as { launched?: unknown } | undefined
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+    expect(answer?.launched).toBeUndefined()
   })
 
   it('none for a session kept for the tab: nothing was launched with the choice', async () => {

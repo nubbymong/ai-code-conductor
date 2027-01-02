@@ -5,6 +5,7 @@ import { stripAnsiForSentinel } from './ansi-strip'
 import type { AccountLease } from './providers/core'
 import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateResult } from '../shared/providers'
 import { DEFAULT_PROVIDER_ID } from '../shared/providers/ids'
+import { readOptions } from '../shared/providers/options'
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import { sayStartFailure } from './pty-start-failure'
 import { errorKind } from './log-marks'
@@ -33,7 +34,7 @@ import { processGone } from './process-alive'
 import { getResourcesDirectory } from './ipc/setup-handlers'
 import { teardownVisionSession } from './vision-manager'
 
-import { getProvider, providerCapability, tryGetProvider } from './providers'
+import { getProvider, harnessOptionsParts, providerCapability, tryGetProvider } from './providers'
 import { heldOptions, preparationAnswer, prepareTerminalTab } from './start-preparation'
 import { KEPT_CODEX_CONVERSATIONS_MAX, CODEX_CONTEXT_ROLLOUTS_MAX, CLAUDE_TRANSCRIPTS_MAX } from './providers/types'
 import type { SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
@@ -275,17 +276,16 @@ export function applyLoggingSwitches(): void {
   }
 }
 
-/** P3.12 round 1 (V1) and round 2 (W3): a saved config's own Index
- *  conversation logs field for an assistant (claudeOptions for Claude,
- *  codexOptions for Codex), read from the configs as saved now: true when it
- *  is off, false when on, undefined when the config is not saved. */
-export function savedConfigLoggingOff(configs: unknown, configId: string | undefined, provider: 'claude' | 'codex'): boolean | undefined {
+/** P3.12 round 1 (V1), round 2 (W3): a saved config's own Index conversation
+ *  logs field, where its harness keeps its options, read from the configs as
+ *  saved now: true when off, false when on, undefined when not saved. Asked once
+ *  the packages are registered; an id with no package reads the default one's. */
+export function savedConfigLoggingOff(configs: unknown, configId: string | undefined, provider: ProviderId): boolean | undefined {
   if (!configId || !Array.isArray(configs)) return undefined
-  const config = (configs as Array<{ id?: unknown; claudeOptions?: { loggingEnabled?: unknown }; codexOptions?: { loggingEnabled?: unknown } } | null>)
-    .find((c) => !!c && c.id === configId)
+  const config = (configs as Array<{ id?: unknown } | null>).find((c) => !!c && c.id === configId)
   if (!config) return undefined
-  const own = provider === 'codex' ? config.codexOptions : config.claudeOptions
-  return own?.loggingEnabled === false
+  const id = tryGetProvider(provider) ? provider : DEFAULT_PROVIDER_ID
+  return readOptions<{ loggingEnabled?: unknown }>(config, id, new Map(harnessOptionsParts()).get(id)?.field)?.loggingEnabled === false
 }
 
 /**

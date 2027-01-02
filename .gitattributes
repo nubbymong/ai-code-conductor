@@ -43,3 +43,7 @@ helper/probes/*.sh text eol=lf
 # and tests/unit/renderer/config-options-window-record.test.tsx) is compared byte for byte
 # with what the app writes, which ends its lines with LF on every platform.
 tests/fixtures/config-options/** text eol=lf
+
+# The records of what a start carries (tests/unit/renderer/start-request-window-record.test.tsx and
+# tests/unit/main/start-request-main-record.test.ts) are compared byte for byte, one case a line.
+tests/fixtures/start-options/** text eol=lf

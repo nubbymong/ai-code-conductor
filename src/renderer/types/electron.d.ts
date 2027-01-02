@@ -352,6 +352,8 @@ export interface ElectronAPI {
         /** P3.11 (row 62): extra CLI arguments; main checks them. */
         extraArgs?: string
       }
+      /** The session's assistant's own options, under its id (the slot a config keeps them in); that assistant's package checks them. */
+      harnessOptions?: import('../../shared/providers/options').HarnessOptions
       /** WP2: the Codex account the session runs under (an opaque registry
        *  id). Absent = the provider default. Codex only. */
       providerAccountId?: string
@@ -369,8 +371,9 @@ export interface ElectronAPI {
        *  prepared. Anything else means the spawn went ahead; P3.6: with
        *  `carry` when it went ahead on another account without the
        *  conversation carried whole (main's words, and whether it resumed).
-       *  P3.8 round 3: a Codex run says the permissions preset it launched
-       *  with (`launched`). S34: a Claude Code
+       *  `launched`: the version of the CLI the launch resolved here, and
+       *  what the assistant's package noted of the choice it launched with
+       *  (P3.8 round 3: Codex, its permissions preset). S34: a Claude Code
        *  start that left the session's saved extra CLI arguments out says
        *  so (`extraArgsLeftOut`: the lead and the rule's own reason), for
        *  the tab to show once above its terminal. 2.1.3-beta.35:
@@ -381,7 +384,7 @@ export interface ElectronAPI {
        *  kept a session for this tab may have taken it over, so the CLI it
        *  runs is not the one the launch resolved (`keptAtStart`): the window
        *  records no CLI version for that run. */
-    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset?: import('../../shared/types').CodexPermissionsPreset; cliVersion?: string }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean; notHeld?: string }>
+    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { readonly cliVersion?: string } & Readonly<Record<string, unknown>>; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean; notHeld?: string }>
     write: (sessionId: string, data: string) => void
     /** 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent
      *  in a session's main pane. Main types it by one rule for every session

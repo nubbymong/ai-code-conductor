@@ -71,6 +71,8 @@ import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptR
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, SessionSandboxState, SshEndRemoteResult, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, unknownAssistantOf, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
+import type { SpawnPartWithOptions } from '../providers/core'
+import { ownEntry, type HarnessOptions } from '../../shared/providers/options'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
@@ -1162,6 +1164,8 @@ export interface RemoteSpawnOptions {
   /** 2.1.3-beta.25 phase 2: a Codex session's own options (its config's model,
    *  effort, permissions preset and extra arguments, as pty:spawn checked them). */
   codexOptions?: CodexOptions
+  /** The assistant's own entry of the slot, as pty:spawn's door answered it. */
+  harnessOptions?: HarnessOptions
   /** 2.1.3-beta.25 phase 2: the conversation a restored tab was saved on
    *  (remoteTabResumeTarget, at the last run's save), on its first start this
    *  run; for a provider that resumes by it (conversationOf), kept for the
@@ -1270,6 +1274,8 @@ function ownNameLaunch(folder: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfi
 export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir' | 'signIn' | 'conversation' | 'pickConversation' | 'skillsOff' | 'accountChosen'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk, extraArgs: options.extraArgs })
+  const provider = options.provider ?? DEFAULT_PROVIDER_ID
+  const takesEntry = !!(tryGetProvider(provider)?.spawnPart as SpawnPartWithOptions | undefined)?.parseEntry
   const launchOptions: RemoteLaunchOptions = {
     // 2.1.3-beta.20 section 3: the account's own folder on the host, and a sign-in tab's sign-in.
     ...(launchAs.configDir ? { configDir: launchAs.configDir } : {}),
@@ -1289,8 +1295,9 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     permissionMode: options.permissionMode,
     extraArgs: options.extraArgs,
     disableAutoMemory: options.disableAutoMemory,
-    // 2.1.3-beta.25 phase 2: a Codex session's own options.
-    ...(options.codexOptions ? { codexOptions: options.codexOptions } : {}),
+    // The assistant's own options: its entry of the slot, for one whose package takes one, and then no block of
+    // another's. 2.1.3-beta.25 phase 2: else a Codex session's own options.
+    ...(takesEntry ? ownEntry(options, provider) : options.codexOptions ? { codexOptions: options.codexOptions } : {}),
     // `resumes`: a marked tab whose kept session is gone launches again on
     // its conversation (2.1.3-beta.19), as a reconnect does: one whose
     // terminal attached this run, one a restore brought back, or one opened
@@ -1321,7 +1328,6 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   const notRead: RemoteHostFile[] = reads.map((r) => ({ from: r.from, path: r.path, content: null }))
   const first = via.launch(launchOptions, m, helper, notRead)
   if (first.files.length > 0) sessionFilesInput(first.files)
-  const provider = options.provider ?? DEFAULT_PROVIDER_ID
   // 2.1.3-beta.25 phase 2: its CLI's name, for the tab's notes.
   const name = tryGetProvider(provider)?.displayName
   // 2.1.3-beta.26 (ADR-030 D8): its config's post-connect

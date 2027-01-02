@@ -9178,6 +9178,48 @@
       "note": "paths normalised to <base>"
     },
     {
+      "path": "tests/fixtures/start-options/logging-switch.txt",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: the saved switch for conversation logs, as main reads it from every shape of a config, held byte for byte (WP1.66); tests/unit/main/start-request-main-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/start-options/main-door.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what main answers, refuses, logs and hands each launch for a start request, held byte for byte (WP1.66); tests/unit/main/start-request-main-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/start-options/window-answers.txt",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the window keeps on a tab of main's answer to its start, held byte for byte (WP1.66); tests/unit/renderer/start-request-window-record.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/start-options/window-requests.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: the whole start request the window sends, held byte for byte (WP1.66); tests/unit/renderer/start-request-window-record.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/fixtures/tab-start-characterisation.json",
       "predicates": [
         "P13"
@@ -9988,6 +10030,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): holds every registered assistant to an answer for the wheel, the right press and the copy keys (ADR-045); no legacy Codex code path (WP1.68); tests/unit/architecture/terminal-feel.test.ts",
       "note": "P08: its table has a member named for the second provider"
+    },
+    {
+      "path": "tests/unit/architecture/third-harness-start.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: a start of the made-up harness of tests/fixtures/third-harness/main.ts from the window to its program, here and on a machine (WP1.68)",
+      "note": ""
     },
     {
       "path": "tests/unit/architecture/third-harness.test.ts",
@@ -12450,6 +12503,17 @@
       "note": "created by the Windows start-up Claude Code lookup fix, round 3 (regression since #638); every launch it makes is a Claude Code one, and its Codex mentions are only the names the pty-manager stand-in has to export for the handler to load"
     },
     {
+      "path": "tests/unit/main/pty-spawn-harness-options.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: the real pty:spawn door on a start's slot, with the made-up harness of tests/fixtures/third-harness/main.ts (WP1.68)",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/pty-spawn-launch-lookups-held.test.ts",
       "predicates": [
         "P07",
@@ -13091,6 +13155,18 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.9 round 1 test (tests/unit/main/stale-folder-sweep.test.ts): the sweep through an injected filesystem: own-prefix real folders past the age only, a link never removed, another user's folder kept on POSIX, a short prefix or a name with a separator never touched, and one folder that cannot be read or removed never stops the rest (WP1.68)",
       "note": "created by WP2 PR 3 P3.9 round 1; pure"
+    },
+    {
+      "path": "tests/unit/main/start-request-main-record.test.ts",
+      "predicates": [
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: what main does with a start request, through the real door, PTY manager and packages, and the saved logging switch, each held to a record (WP1.66, WP1.68); tests/fixtures/start-options/main-door.txt, tests/fixtures/start-options/logging-switch.txt",
+      "note": ""
     },
     {
       "path": "tests/unit/main/startup-script-deploys.test.ts",
@@ -17537,6 +17613,18 @@
       "note": "P13: the Codex introduction is one of the held launch dialogs the test names; no Codex code path, nothing here starts Codex"
     },
     {
+      "path": "tests/unit/renderer/start-request-window-record.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: the start request the real terminal view sends and what it keeps of main's answer, each held to a record (WP1.66, WP1.68); tests/fixtures/start-options/window-requests.txt, tests/fixtures/start-options/window-answers.txt",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/status-strip-review-count-remote.test.tsx",
       "predicates": [
         "P05",
@@ -17722,6 +17810,18 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "2.1.3-beta.42 (#854): the real TerminalView with the provider packages composed: a right press the assistant acts on itself does one thing; Codex is the declaring package, with no legacy Codex code path (WP1.68); tests/unit/renderer/terminalview-program-right-press.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/terminalview-start-slot.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: what a start carries of a tab's slot, through the real terminal view, with the made-up harness of tests/fixtures/third-harness/window.ts (WP1.68)",
       "note": ""
     },
     {
