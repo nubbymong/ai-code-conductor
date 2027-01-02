@@ -1,0 +1,2293 @@
+{
+ "schema": [
+  {
+   "type": "index",
+   "name": "idx_sessions_account",
+   "sql": "CREATE INDEX idx_sessions_account ON tk_sessions(provider, accountKey)"
+  },
+  {
+   "type": "index",
+   "name": "idx_sessions_config",
+   "sql": "CREATE INDEX idx_sessions_config ON tk_sessions(configId)"
+  },
+  {
+   "type": "index",
+   "name": "idx_sessions_lastts",
+   "sql": "CREATE INDEX idx_sessions_lastts ON tk_sessions(lastTs DESC, sessionId DESC)"
+  },
+  {
+   "type": "index",
+   "name": "idx_turns_session",
+   "sql": "CREATE INDEX idx_turns_session ON tk_turns(sessionId)"
+  },
+  {
+   "type": "table",
+   "name": "tk_configs",
+   "sql": "CREATE TABLE tk_configs (\n  configId        TEXT PRIMARY KEY,\n  label           TEXT NOT NULL,\n  workingDirectory TEXT NOT NULL DEFAULT ''\n)"
+  },
+  {
+   "type": "table",
+   "name": "tk_daily",
+   "sql": "CREATE TABLE tk_daily (\n  day            TEXT NOT NULL,\n  model          TEXT NOT NULL,\n  priceModel     TEXT NOT NULL,\n  provider       TEXT NOT NULL,\n  configId       TEXT,\n  inTok          INTEGER NOT NULL DEFAULT 0,\n  outTok         INTEGER NOT NULL DEFAULT 0,\n  cacheReadTok   INTEGER NOT NULL DEFAULT 0,\n  cacheCreateTok INTEGER NOT NULL DEFAULT 0,\n  msgCount       INTEGER NOT NULL DEFAULT 0,\n  PRIMARY KEY (day, model, provider, configId)\n)"
+  },
+  {
+   "type": "table",
+   "name": "tk_daily2",
+   "sql": "CREATE TABLE tk_daily2 (\n  day            TEXT NOT NULL,\n  model          TEXT NOT NULL,\n  priceModel     TEXT NOT NULL,\n  provider       TEXT NOT NULL,\n  configId       TEXT,\n  accountKey     TEXT NOT NULL DEFAULT '',\n  inTok          INTEGER NOT NULL DEFAULT 0,\n  outTok         INTEGER NOT NULL DEFAULT 0,\n  cacheReadTok   INTEGER NOT NULL DEFAULT 0,\n  cacheCreateTok INTEGER NOT NULL DEFAULT 0,\n  msgCount       INTEGER NOT NULL DEFAULT 0,\n  PRIMARY KEY (day, model, provider, configId, accountKey)\n)"
+  },
+  {
+   "type": "table",
+   "name": "tk_files",
+   "sql": "CREATE TABLE tk_files (\n  path           TEXT PRIMARY KEY,\n  size           INTEGER NOT NULL,\n  mtime          INTEGER NOT NULL,\n  lastOffset     INTEGER NOT NULL DEFAULT 0,\n  lastIngestedAt INTEGER NOT NULL DEFAULT 0,\n  scannedTo      INTEGER NOT NULL DEFAULT 0,\n  codexSessionId TEXT    NOT NULL DEFAULT '',\n  codexModel     TEXT    NOT NULL DEFAULT '',\n  codexCwd       TEXT    NOT NULL DEFAULT '',\n  codexTurns     INTEGER NOT NULL DEFAULT 0,\n  accountKey     TEXT    NOT NULL DEFAULT '',\n  accountReread  INTEGER NOT NULL DEFAULT 0,\n  readMark       TEXT    NOT NULL DEFAULT ''\n)"
+  },
+  {
+   "type": "table",
+   "name": "tk_heatmap",
+   "sql": "CREATE TABLE tk_heatmap (\n  bucket         INTEGER NOT NULL,\n  model          TEXT NOT NULL,\n  priceModel     TEXT NOT NULL,\n  configId       TEXT,\n  inTok          INTEGER NOT NULL DEFAULT 0,\n  outTok         INTEGER NOT NULL DEFAULT 0,\n  cacheReadTok   INTEGER NOT NULL DEFAULT 0,\n  cacheCreateTok INTEGER NOT NULL DEFAULT 0,\n  PRIMARY KEY (bucket, model, configId)\n)"
+  },
+  {
+   "type": "table",
+   "name": "tk_heatmap2",
+   "sql": "CREATE TABLE tk_heatmap2 (\n  bucket         INTEGER NOT NULL,\n  model          TEXT NOT NULL,\n  priceModel     TEXT NOT NULL,\n  provider       TEXT NOT NULL DEFAULT '',\n  configId       TEXT,\n  accountKey     TEXT NOT NULL DEFAULT '',\n  inTok          INTEGER NOT NULL DEFAULT 0,\n  outTok         INTEGER NOT NULL DEFAULT 0,\n  cacheReadTok   INTEGER NOT NULL DEFAULT 0,\n  cacheCreateTok INTEGER NOT NULL DEFAULT 0,\n  PRIMARY KEY (bucket, model, provider, configId, accountKey)\n)"
+  },
+  {
+   "type": "table",
+   "name": "tk_meta",
+   "sql": "CREATE TABLE tk_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+  },
+  {
+   "type": "table",
+   "name": "tk_session_accounts",
+   "sql": "CREATE TABLE tk_session_accounts (\n  sessionId  TEXT PRIMARY KEY,\n  accountKey TEXT NOT NULL,\n  setAt      INTEGER NOT NULL\n)"
+  },
+  {
+   "type": "table",
+   "name": "tk_session_models",
+   "sql": "CREATE TABLE tk_session_models (\n  sessionId      TEXT NOT NULL,\n  model          TEXT NOT NULL,\n  priceModel     TEXT NOT NULL,\n  inTok          INTEGER NOT NULL DEFAULT 0,\n  outTok         INTEGER NOT NULL DEFAULT 0,\n  cacheReadTok   INTEGER NOT NULL DEFAULT 0,\n  cacheCreateTok INTEGER NOT NULL DEFAULT 0,\n  msgCount       INTEGER NOT NULL DEFAULT 0,\n  PRIMARY KEY (sessionId, model)\n)"
+  },
+  {
+   "type": "table",
+   "name": "tk_sessions",
+   "sql": "CREATE TABLE tk_sessions (\n  sessionId      TEXT PRIMARY KEY,\n  provider       TEXT NOT NULL,\n  configId       TEXT,\n  projectDir     TEXT NOT NULL DEFAULT '',\n  firstTs        INTEGER NOT NULL,\n  lastTs         INTEGER NOT NULL,\n  lastModel      TEXT NOT NULL,\n  inTok          INTEGER NOT NULL DEFAULT 0,\n  outTok         INTEGER NOT NULL DEFAULT 0,\n  cacheReadTok   INTEGER NOT NULL DEFAULT 0,\n  cacheCreateTok INTEGER NOT NULL DEFAULT 0,\n  msgCount       INTEGER NOT NULL DEFAULT 0,\n  accountKey     TEXT NOT NULL DEFAULT '',\n  machine        TEXT NOT NULL DEFAULT ''\n)"
+  },
+  {
+   "type": "table",
+   "name": "tk_text",
+   "sql": "CREATE TABLE tk_text (id INTEGER PRIMARY KEY, s TEXT NOT NULL UNIQUE)"
+  },
+  {
+   "type": "table",
+   "name": "tk_turn_keys",
+   "sql": "CREATE TABLE tk_turn_keys (k BLOB PRIMARY KEY, rid INTEGER NOT NULL) WITHOUT ROWID"
+  },
+  {
+   "type": "table",
+   "name": "tk_turns",
+   "sql": "CREATE TABLE tk_turns (rid INTEGER PRIMARY KEY, sessionId INTEGER NOT NULL, provider INTEGER NOT NULL, model INTEGER NOT NULL, priceModel INTEGER NOT NULL, ts INTEGER NOT NULL, day INTEGER NOT NULL, configId INTEGER, projectDir INTEGER NOT NULL, inTok INTEGER NOT NULL, outTok INTEGER NOT NULL, cacheReadTok INTEGER NOT NULL, cacheCreateTok INTEGER NOT NULL, accountKey INTEGER NOT NULL, machine INTEGER)"
+  },
+  {
+   "type": "trigger",
+   "name": "tk_events_write",
+   "sql": "CREATE TRIGGER tk_events_write INSTEAD OF UPDATE OF accountKey, priceModel ON tk_events\nBEGIN\n  INSERT OR IGNORE INTO tk_text(s) VALUES (NEW.accountKey), (NEW.priceModel);\n  UPDATE tk_turns SET accountKey = (SELECT id FROM tk_text WHERE s = NEW.accountKey),\n    priceModel = (SELECT id FROM tk_text WHERE s = NEW.priceModel) WHERE rid = OLD.rowid;\nEND"
+  },
+  {
+   "type": "view",
+   "name": "tk_events",
+   "sql": "CREATE VIEW tk_events AS SELECT t.rid AS rowid, sid.s AS sessionId, (SELECT s FROM tk_text WHERE id = t.provider) AS provider, (SELECT s FROM tk_text WHERE id = t.model) AS model, (SELECT s FROM tk_text WHERE id = t.priceModel) AS priceModel, t.ts AS ts, (SELECT s FROM tk_text WHERE id = t.day) AS day, (SELECT s FROM tk_text WHERE id = t.configId) AS configId, (SELECT s FROM tk_text WHERE id = t.projectDir) AS projectDir, t.inTok AS inTok, t.outTok AS outTok, t.cacheReadTok AS cacheReadTok, t.cacheCreateTok AS cacheCreateTok, (SELECT s FROM tk_text WHERE id = t.accountKey) AS accountKey, COALESCE((SELECT s FROM tk_text WHERE id = t.machine), '') AS machine FROM tk_turns t LEFT JOIN tk_text sid ON sid.id = t.sessionId"
+  }
+ ],
+ "tables": {
+  "tk_configs": [
+   {
+    "configId": "cfg-alpha",
+    "label": "Alpha",
+    "workingDirectory": "C:\\demo\\alpha"
+   },
+   {
+    "configId": "cfg-beta",
+    "label": "Beta",
+    "workingDirectory": "C:\\demo\\beta"
+   }
+  ],
+  "tk_daily": [],
+  "tk_daily2": [
+   {
+    "day": "1970-01-01",
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 3,
+    "outTok": 3,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 2
+   },
+   {
+    "day": "2026-12-17",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "cfg-alpha",
+    "accountKey": "codex:acct-blue",
+    "inTok": 1000,
+    "outTok": 100,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-18",
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "cfg-beta",
+    "accountKey": "",
+    "inTok": 2000,
+    "outTok": 400,
+    "cacheReadTok": 100,
+    "cacheCreateTok": 50,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-19",
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 7,
+    "outTok": 8,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-20",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "cfg-alpha",
+    "accountKey": "codex:external",
+    "inTok": 2700,
+    "outTok": 1100,
+    "cacheReadTok": 1600,
+    "cacheCreateTok": 0,
+    "msgCount": 6
+   },
+   {
+    "day": "2026-12-22",
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 10,
+    "outTok": 20,
+    "cacheReadTok": 30,
+    "cacheCreateTok": 40,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-26",
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 3,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-27",
+    "model": "gpt-5.3-codex",
+    "priceModel": "gpt-5.3-codex",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "accountKey": "codex:acct-red",
+    "inTok": 140,
+    "outTok": 20,
+    "cacheReadTok": 60,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-27",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "accountKey": "codex:acct-red",
+    "inTok": 100,
+    "outTok": 10,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-27",
+    "model": "gpt-9.9-terra",
+    "priceModel": "gpt-9.9-terra",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "accountKey": "codex:acct-red",
+    "inTok": 400,
+    "outTok": 40,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-28",
+    "model": "gpt-5.3-codex",
+    "priceModel": "gpt-5.3-codex",
+    "provider": "codex",
+    "configId": "cfg-alpha",
+    "accountKey": "codex:external",
+    "inTok": 810,
+    "outTok": 60,
+    "cacheReadTok": 90,
+    "cacheCreateTok": 0,
+    "msgCount": 2
+   },
+   {
+    "day": "2026-12-28",
+    "model": "made-up-model-9",
+    "priceModel": "made-up-model-9",
+    "provider": "claude",
+    "configId": "cfg-beta",
+    "accountKey": "",
+    "inTok": 20,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-29",
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "",
+    "accountKey": "claude:acct-one",
+    "inTok": 900,
+    "outTok": 90,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-29",
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "configId": "",
+    "accountKey": "claude:acct-two",
+    "inTok": 800,
+    "outTok": 80,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-29",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "",
+    "accountKey": "",
+    "inTok": 540,
+    "outTok": 60,
+    "cacheReadTok": 60,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-29",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "",
+    "accountKey": "codex:acct-red",
+    "inTok": 460,
+    "outTok": 40,
+    "cacheReadTok": 40,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-29",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "accountKey": "codex:external",
+    "inTok": 20,
+    "outTok": 2,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-30",
+    "model": "claude-opus-4-8-20260101",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 1200,
+    "outTok": 300,
+    "cacheReadTok": 4000,
+    "cacheCreateTok": 800,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-30",
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 201,
+    "outTok": 101,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 2
+   },
+   {
+    "day": "2026-12-31",
+    "model": "<synthetic>",
+    "priceModel": "<synthetic>",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 0,
+    "outTok": 0,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-31",
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 11,
+    "outTok": 12,
+    "cacheReadTok": 13,
+    "cacheCreateTok": 14,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-31",
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-two",
+    "inTok": 15,
+    "outTok": 25,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-31",
+    "model": "made-up-model-9",
+    "priceModel": "made-up-model-9",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 500,
+    "outTok": 60,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-31",
+    "model": "unknown",
+    "priceModel": "unknown",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 5,
+    "outTok": 6,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "day": "2026-12-31",
+    "model": "unknown",
+    "priceModel": "unknown",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "accountKey": "codex:acct-blue",
+    "inTok": 44,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   }
+  ],
+  "tk_files": [
+   {
+    "path": "<root>/accounts/a1/sessions/2026/12/27/rollout-2026-12-27T07-00-00-cx-red-1.jsonl",
+    "size": 1961,
+    "lastOffset": 1961,
+    "scannedTo": 1961,
+    "codexSessionId": "cx-red-1",
+    "codexModel": "gpt-9.9-terra",
+    "codexCwd": "C:\\demo\\beta",
+    "codexTurns": 3,
+    "accountKey": "codex:acct-red",
+    "accountReread": 0,
+    "readMark": "1961:256:256:7263755e222fc38b790cb468b8a98967"
+   },
+   {
+    "path": "<root>/accounts/a2/sessions/2026/12/17/rollout-2026-12-17T12-00-00-cx-blue-fork.jsonl",
+    "size": 700,
+    "lastOffset": 700,
+    "scannedTo": 700,
+    "codexSessionId": "cx-blue-fork",
+    "codexModel": "gpt-5.5",
+    "codexCwd": "C:\\demo\\alpha",
+    "codexTurns": 1,
+    "accountKey": "codex:acct-blue",
+    "accountReread": 0,
+    "readMark": "700:256:256:5c09310bf7f86ff71981c5c688ab69a3"
+   },
+   {
+    "path": "<root>/accounts/a2/sessions/2026/12/31/rollout-2026-12-31T18-00-00-cx-blue-2.jsonl",
+    "size": 638,
+    "lastOffset": 638,
+    "scannedTo": 638,
+    "codexSessionId": "cx-blue-2",
+    "codexModel": "",
+    "codexCwd": "C:\\demo\\beta",
+    "codexTurns": 1,
+    "accountKey": "codex:acct-blue",
+    "accountReread": 0,
+    "readMark": "638:256:256:fe06cfa2d0f5db6d353f27430d7cccc2"
+   },
+   {
+    "path": "<root>/data/machine-conversations/abababababababababababababababab/0a0a0a0a-1b1b-4c2c-8d3d-4e4e4e4e4e4e.jsonl",
+    "size": 1451,
+    "lastOffset": 1451,
+    "scannedTo": 1451,
+    "codexSessionId": "",
+    "codexModel": "",
+    "codexCwd": "",
+    "codexTurns": 0,
+    "accountKey": "",
+    "accountReread": 0,
+    "readMark": "1451:256:256:e52565fc190d9b85f04b86cfb7e03c52"
+   },
+   {
+    "path": "<root>/data/machine-conversations/abababababababababababababababab/rollout-0b0b0b0b-1c1c-4d2d-8e3e-4f4f4f4f4f4f.jsonl",
+    "size": 1245,
+    "lastOffset": 1245,
+    "scannedTo": 1245,
+    "codexSessionId": "cx-there",
+    "codexModel": "gpt-5.5",
+    "codexCwd": "/srv/demo",
+    "codexTurns": 2,
+    "accountKey": "codex:acct-red",
+    "accountReread": 0,
+    "readMark": "1245:256:256:b2606db6ba37ba045ce321feca977ebe"
+   },
+   {
+    "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl",
+    "size": 9030,
+    "lastOffset": 8928,
+    "scannedTo": 9030,
+    "codexSessionId": "",
+    "codexModel": "",
+    "codexCwd": "",
+    "codexTurns": 0,
+    "accountKey": "",
+    "accountReread": 0,
+    "readMark": "8928:256:256:48c4e27371286dab4d12283a5aa7c541"
+   },
+   {
+    "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111/subagents/agent-a1.jsonl",
+    "size": 1010,
+    "lastOffset": 1010,
+    "scannedTo": 1010,
+    "codexSessionId": "",
+    "codexModel": "",
+    "codexCwd": "",
+    "codexTurns": 0,
+    "accountKey": "",
+    "accountReread": 0,
+    "readMark": "1010:256:256:08267863c227ea457dd6978868baca44"
+   },
+   {
+    "path": "<root>/home/.claude/projects/C--demo-alpha/33333333-3333-4333-8333-333333333333.jsonl",
+    "size": 1279,
+    "lastOffset": 1279,
+    "scannedTo": 1279,
+    "codexSessionId": "",
+    "codexModel": "",
+    "codexCwd": "",
+    "codexTurns": 0,
+    "accountKey": "",
+    "accountReread": 0,
+    "readMark": "1279:256:256:dd5411fd13ae2ce3452debeac7af4edb"
+   },
+   {
+    "path": "<root>/home/.claude/projects/C--demo-beta/22222222-2222-4222-8222-222222222222.jsonl",
+    "size": 1226,
+    "lastOffset": 1226,
+    "scannedTo": 1226,
+    "codexSessionId": "",
+    "codexModel": "",
+    "codexCwd": "",
+    "codexTurns": 0,
+    "accountKey": "",
+    "accountReread": 0,
+    "readMark": "1226:256:256:99f840d0e0189739402403704ceea2d4"
+   },
+   {
+    "path": "<root>/home/.claude/projects/C--demo-beta/empty.jsonl",
+    "size": 0,
+    "lastOffset": 0,
+    "scannedTo": 0,
+    "codexSessionId": "",
+    "codexModel": "",
+    "codexCwd": "",
+    "codexTurns": 0,
+    "accountKey": "",
+    "accountReread": 0,
+    "readMark": ""
+   },
+   {
+    "path": "<root>/home/.codex/sessions/2026/12/20/rollout-2026-12-20T10-00-00-cx-home-1.jsonl",
+    "size": 3694,
+    "lastOffset": 3694,
+    "scannedTo": 3694,
+    "codexSessionId": "cx-home-1",
+    "codexModel": "gpt-5.5",
+    "codexCwd": "C:\\demo\\alpha",
+    "codexTurns": 6,
+    "accountKey": "codex:external",
+    "accountReread": 0,
+    "readMark": "3694:256:256:864f67ece5ee9baeba952357e08cf7f2"
+   },
+   {
+    "path": "<root>/home/.codex/sessions/2026/12/28/rollout-2026-12-28T09-00-00-cx-sub.jsonl",
+    "size": 1518,
+    "lastOffset": 1518,
+    "scannedTo": 1518,
+    "codexSessionId": "cx-sub",
+    "codexModel": "gpt-5.3-codex",
+    "codexCwd": "C:\\demo\\alpha",
+    "codexTurns": 2,
+    "accountKey": "codex:external",
+    "accountReread": 0,
+    "readMark": "1518:256:256:367f11a918d5a62d0364143b3441a82e"
+   },
+   {
+    "path": "<root>/home/.codex/sessions/2026/12/29/rollout-2026-12-29T08-00-00-no-id.jsonl",
+    "size": 764,
+    "lastOffset": 764,
+    "scannedTo": 764,
+    "codexSessionId": "",
+    "codexModel": "gpt-5.5",
+    "codexCwd": "C:\\demo\\alpha",
+    "codexTurns": 0,
+    "accountKey": "codex:external",
+    "accountReread": 0,
+    "readMark": "764:256:256:2f652c0aa173e154336b4ae4a636ebbf"
+   },
+   {
+    "path": "<root>/home/.codex/sessions/2026/12/29/rollout-2026-12-29T09-00-00-cx-late.jsonl",
+    "size": 902,
+    "lastOffset": 902,
+    "scannedTo": 902,
+    "codexSessionId": "cx-late",
+    "codexModel": "gpt-5.5",
+    "codexCwd": "C:\\demo\\beta",
+    "codexTurns": 1,
+    "accountKey": "codex:external",
+    "accountReread": 0,
+    "readMark": "902:256:256:76c02aa8160a88c843570929dcdaa255"
+   }
+  ],
+  "tk_heatmap": [],
+  "tk_heatmap2": [
+   {
+    "bucket": 7,
+    "model": "gpt-5.3-codex",
+    "priceModel": "gpt-5.3-codex",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "accountKey": "codex:acct-red",
+    "inTok": 140,
+    "outTok": 20,
+    "cacheReadTok": 60,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 7,
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "accountKey": "codex:acct-red",
+    "inTok": 100,
+    "outTok": 10,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 7,
+    "model": "gpt-9.9-terra",
+    "priceModel": "gpt-9.9-terra",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "accountKey": "codex:acct-red",
+    "inTok": 400,
+    "outTok": 40,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 10,
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "cfg-alpha",
+    "accountKey": "codex:external",
+    "inTok": 2700,
+    "outTok": 1100,
+    "cacheReadTok": 1600,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 33,
+    "model": "gpt-5.3-codex",
+    "priceModel": "gpt-5.3-codex",
+    "provider": "codex",
+    "configId": "cfg-alpha",
+    "accountKey": "codex:external",
+    "inTok": 810,
+    "outTok": 60,
+    "cacheReadTok": 90,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 34,
+    "model": "made-up-model-9",
+    "priceModel": "made-up-model-9",
+    "provider": "claude",
+    "configId": "cfg-beta",
+    "accountKey": "",
+    "inTok": 20,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 54,
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "",
+    "accountKey": "claude:acct-one",
+    "inTok": 900,
+    "outTok": 90,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 54,
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "configId": "",
+    "accountKey": "claude:acct-two",
+    "inTok": 800,
+    "outTok": 80,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 55,
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "",
+    "accountKey": "",
+    "inTok": 540,
+    "outTok": 60,
+    "cacheReadTok": 60,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 55,
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "",
+    "accountKey": "codex:acct-red",
+    "inTok": 460,
+    "outTok": 40,
+    "cacheReadTok": 40,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 57,
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "accountKey": "codex:external",
+    "inTok": 20,
+    "outTok": 2,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 59,
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 10,
+    "outTok": 20,
+    "cacheReadTok": 30,
+    "cacheCreateTok": 40
+   },
+   {
+    "bucket": 81,
+    "model": "claude-opus-4-8-20260101",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 1200,
+    "outTok": 300,
+    "cacheReadTok": 4000,
+    "cacheCreateTok": 800
+   },
+   {
+    "bucket": 81,
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 201,
+    "outTok": 101,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 96,
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 3,
+    "outTok": 3,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 108,
+    "model": "<synthetic>",
+    "priceModel": "<synthetic>",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 0,
+    "outTok": 0,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 108,
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "configId": "cfg-alpha",
+    "accountKey": "codex:acct-blue",
+    "inTok": 1000,
+    "outTok": 100,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 108,
+    "model": "made-up-model-9",
+    "priceModel": "made-up-model-9",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 500,
+    "outTok": 60,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 108,
+    "model": "unknown",
+    "priceModel": "unknown",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 5,
+    "outTok": 6,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 109,
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 11,
+    "outTok": 12,
+    "cacheReadTok": 13,
+    "cacheCreateTok": 14
+   },
+   {
+    "bucket": 110,
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-two",
+    "inTok": 15,
+    "outTok": 25,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 114,
+    "model": "unknown",
+    "priceModel": "unknown",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "accountKey": "codex:acct-blue",
+    "inTok": 44,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 130,
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "cfg-beta",
+    "accountKey": "",
+    "inTok": 2000,
+    "outTok": 400,
+    "cacheReadTok": 100,
+    "cacheCreateTok": 50
+   },
+   {
+    "bucket": 152,
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 7,
+    "outTok": 8,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   },
+   {
+    "bucket": 164,
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "accountKey": "claude:acct-one",
+    "inTok": 3,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0
+   }
+  ],
+  "tk_meta": [
+   {
+    "key": "codexReindex307",
+    "value": "done"
+   },
+   {
+    "key": "compactState",
+    "value": "done"
+   },
+   {
+    "key": "firstIndexComplete",
+    "value": "1"
+   },
+   {
+    "key": "machineRows",
+    "value": "1"
+   },
+   {
+    "key": "rollupRowid",
+    "value": "33"
+   },
+   {
+    "key": "schemaVersion",
+    "value": "3"
+   }
+  ],
+  "tk_session_accounts": [
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "accountKey": "claude:acct-one"
+   },
+   {
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "accountKey": "claude:acct-two"
+   }
+  ],
+  "tk_session_models": [
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "model": "<synthetic>",
+    "priceModel": "<synthetic>",
+    "inTok": 0,
+    "outTok": 0,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "inTok": 17,
+    "outTok": 19,
+    "cacheReadTok": 13,
+    "cacheCreateTok": 14,
+    "msgCount": 4
+   },
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "model": "claude-opus-4-8-20260101",
+    "priceModel": "claude-opus-4-8",
+    "inTok": 1200,
+    "outTok": 300,
+    "cacheReadTok": 4000,
+    "cacheCreateTok": 800,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "inTok": 218,
+    "outTok": 129,
+    "cacheReadTok": 30,
+    "cacheCreateTok": 40,
+    "msgCount": 4
+   },
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "model": "made-up-model-9",
+    "priceModel": "made-up-model-9",
+    "inTok": 500,
+    "outTok": 60,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "model": "unknown",
+    "priceModel": "unknown",
+    "inTok": 5,
+    "outTok": 6,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab",
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "inTok": 900,
+    "outTok": 90,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab",
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "inTok": 800,
+    "outTok": 80,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "model": "claude-opus-4-8",
+    "priceModel": "claude-opus-4-8",
+    "inTok": 2000,
+    "outTok": 400,
+    "cacheReadTok": 100,
+    "cacheCreateTok": 50,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "model": "made-up-model-9",
+    "priceModel": "made-up-model-9",
+    "inTok": 20,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "model": "claude-sonnet-4-6",
+    "priceModel": "claude-sonnet-4-6",
+    "inTok": 15,
+    "outTok": 25,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "cx-blue-2",
+    "model": "unknown",
+    "priceModel": "unknown",
+    "inTok": 44,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "cx-blue-fork",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "inTok": 1000,
+    "outTok": 100,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "cx-home-1",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "inTok": 2700,
+    "outTok": 1100,
+    "cacheReadTok": 1600,
+    "cacheCreateTok": 0,
+    "msgCount": 6
+   },
+   {
+    "sessionId": "cx-late",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "inTok": 20,
+    "outTok": 2,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "cx-red-1",
+    "model": "gpt-5.3-codex",
+    "priceModel": "gpt-5.3-codex",
+    "inTok": 140,
+    "outTok": 20,
+    "cacheReadTok": 60,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "cx-red-1",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "inTok": 100,
+    "outTok": 10,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "cx-red-1",
+    "model": "gpt-9.9-terra",
+    "priceModel": "gpt-9.9-terra",
+    "inTok": 400,
+    "outTok": 40,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1
+   },
+   {
+    "sessionId": "cx-sub",
+    "model": "gpt-5.3-codex",
+    "priceModel": "gpt-5.3-codex",
+    "inTok": 810,
+    "outTok": 60,
+    "cacheReadTok": 90,
+    "cacheCreateTok": 0,
+    "msgCount": 2
+   },
+   {
+    "sessionId": "cx-there\u001fabababababababababababababababab",
+    "model": "gpt-5.5",
+    "priceModel": "gpt-5.5",
+    "inTok": 1000,
+    "outTok": 100,
+    "cacheReadTok": 100,
+    "cacheCreateTok": 0,
+    "msgCount": 2
+   }
+  ],
+  "tk_sessions": [
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "projectDir": "C:\\demo\\alpha",
+    "firstTs": 0,
+    "lastTs": 1798722005000,
+    "lastModel": "claude-opus-4-8",
+    "inTok": 1940,
+    "outTok": 514,
+    "cacheReadTok": 4043,
+    "cacheCreateTok": 854,
+    "msgCount": 12,
+    "accountKey": "claude:acct-one",
+    "machine": ""
+   },
+   {
+    "sessionId": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab",
+    "provider": "claude",
+    "configId": "",
+    "projectDir": "/srv/demo",
+    "firstTs": 1798524000000,
+    "lastTs": 1798524060000,
+    "lastModel": "claude-sonnet-4-6",
+    "inTok": 1700,
+    "outTok": 170,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 2,
+    "accountKey": "claude:acct-one",
+    "machine": "abababababababababababababababab"
+   },
+   {
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "provider": "claude",
+    "configId": "cfg-beta",
+    "projectDir": "C:\\demo\\beta",
+    "firstTs": 1797588004000,
+    "lastTs": 1798452004000,
+    "lastModel": "made-up-model-9",
+    "inTok": 2020,
+    "outTok": 404,
+    "cacheReadTok": 100,
+    "cacheCreateTok": 50,
+    "msgCount": 2,
+    "accountKey": "",
+    "machine": ""
+   },
+   {
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "provider": "claude",
+    "configId": "cfg-alpha",
+    "projectDir": "C:\\demo\\alpha",
+    "firstTs": 1798725609000,
+    "lastTs": 1798725609000,
+    "lastModel": "claude-sonnet-4-6",
+    "inTok": 15,
+    "outTok": 25,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1,
+    "accountKey": "claude:acct-two",
+    "machine": ""
+   },
+   {
+    "sessionId": "cx-blue-2",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "projectDir": "C:\\demo\\beta",
+    "firstTs": 1798740001000,
+    "lastTs": 1798740001000,
+    "lastModel": "unknown",
+    "inTok": 44,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1,
+    "accountKey": "codex:acct-blue",
+    "machine": ""
+   },
+   {
+    "sessionId": "cx-blue-fork",
+    "provider": "codex",
+    "configId": "cfg-alpha",
+    "projectDir": "C:\\demo\\alpha",
+    "firstTs": 1797508801000,
+    "lastTs": 1797508801000,
+    "lastModel": "gpt-5.5",
+    "inTok": 1000,
+    "outTok": 100,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1,
+    "accountKey": "codex:acct-blue",
+    "machine": ""
+   },
+   {
+    "sessionId": "cx-home-1",
+    "provider": "codex",
+    "configId": "cfg-alpha",
+    "projectDir": "C:\\demo\\alpha",
+    "firstTs": 1797760800000,
+    "lastTs": 1797761100000,
+    "lastModel": "gpt-5.5",
+    "inTok": 2700,
+    "outTok": 1100,
+    "cacheReadTok": 1600,
+    "cacheCreateTok": 0,
+    "msgCount": 6,
+    "accountKey": "codex:external",
+    "machine": ""
+   },
+   {
+    "sessionId": "cx-late",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "projectDir": "C:\\demo\\beta",
+    "firstTs": 1798534803000,
+    "lastTs": 1798534803000,
+    "lastModel": "gpt-5.5",
+    "inTok": 20,
+    "outTok": 2,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "msgCount": 1,
+    "accountKey": "codex:external",
+    "machine": ""
+   },
+   {
+    "sessionId": "cx-red-1",
+    "provider": "codex",
+    "configId": "cfg-beta",
+    "projectDir": "C:\\demo\\beta",
+    "firstTs": 1798354802000,
+    "lastTs": 1798356001000,
+    "lastModel": "gpt-9.9-terra",
+    "inTok": 640,
+    "outTok": 70,
+    "cacheReadTok": 60,
+    "cacheCreateTok": 0,
+    "msgCount": 3,
+    "accountKey": "codex:acct-red",
+    "machine": ""
+   },
+   {
+    "sessionId": "cx-sub",
+    "provider": "codex",
+    "configId": "cfg-alpha",
+    "projectDir": "C:\\demo\\alpha",
+    "firstTs": 1798448402000,
+    "lastTs": 1798448403000,
+    "lastModel": "gpt-5.3-codex",
+    "inTok": 810,
+    "outTok": 60,
+    "cacheReadTok": 90,
+    "cacheCreateTok": 0,
+    "msgCount": 2,
+    "accountKey": "codex:external",
+    "machine": ""
+   },
+   {
+    "sessionId": "cx-there\u001fabababababababababababababababab",
+    "provider": "codex",
+    "configId": "",
+    "projectDir": "/srv/demo",
+    "firstTs": 1798527602000,
+    "lastTs": 1798527603000,
+    "lastModel": "gpt-5.5",
+    "inTok": 1000,
+    "outTok": 100,
+    "cacheReadTok": 100,
+    "cacheCreateTok": 0,
+    "msgCount": 2,
+    "accountKey": "codex:acct-red",
+    "machine": "abababababababababababababababab"
+   }
+  ],
+  "tk_text": [
+   {
+    "id": 1,
+    "s": "11111111-1111-4111-8111-111111111111"
+   },
+   {
+    "id": 2,
+    "s": "claude"
+   },
+   {
+    "id": 3,
+    "s": "claude-sonnet-4-6"
+   },
+   {
+    "id": 4,
+    "s": "2026-12-30"
+   },
+   {
+    "id": 5,
+    "s": "cfg-alpha"
+   },
+   {
+    "id": 6,
+    "s": "C:\\demo\\alpha"
+   },
+   {
+    "id": 7,
+    "s": "claude:acct-one"
+   },
+   {
+    "id": 8,
+    "s": ""
+   },
+   {
+    "id": 9,
+    "s": "claude-opus-4-8-20260101"
+   },
+   {
+    "id": 10,
+    "s": "claude-opus-4-8"
+   },
+   {
+    "id": 11,
+    "s": "2026-12-22"
+   },
+   {
+    "id": 12,
+    "s": "made-up-model-9"
+   },
+   {
+    "id": 13,
+    "s": "2026-12-31"
+   },
+   {
+    "id": 14,
+    "s": "unknown"
+   },
+   {
+    "id": 15,
+    "s": "<synthetic>"
+   },
+   {
+    "id": 16,
+    "s": "1970-01-01"
+   },
+   {
+    "id": 17,
+    "s": "2026-12-19"
+   },
+   {
+    "id": 18,
+    "s": "2026-12-26"
+   },
+   {
+    "id": 19,
+    "s": "33333333-3333-4333-8333-333333333333"
+   },
+   {
+    "id": 20,
+    "s": "claude:acct-two"
+   },
+   {
+    "id": 21,
+    "s": "22222222-2222-4222-8222-222222222222"
+   },
+   {
+    "id": 22,
+    "s": "2026-12-18"
+   },
+   {
+    "id": 23,
+    "s": "cfg-beta"
+   },
+   {
+    "id": 24,
+    "s": "C:\\demo\\beta"
+   },
+   {
+    "id": 25,
+    "s": "2026-12-28"
+   },
+   {
+    "id": 26,
+    "s": "cx-home-1"
+   },
+   {
+    "id": 27,
+    "s": "codex"
+   },
+   {
+    "id": 28,
+    "s": "gpt-5.5"
+   },
+   {
+    "id": 29,
+    "s": "2026-12-20"
+   },
+   {
+    "id": 30,
+    "s": "codex:external"
+   },
+   {
+    "id": 31,
+    "s": "cx-sub"
+   },
+   {
+    "id": 32,
+    "s": "gpt-5.3-codex"
+   },
+   {
+    "id": 33,
+    "s": "cx-late"
+   },
+   {
+    "id": 34,
+    "s": "2026-12-29"
+   },
+   {
+    "id": 35,
+    "s": "cx-red-1"
+   },
+   {
+    "id": 36,
+    "s": "2026-12-27"
+   },
+   {
+    "id": 37,
+    "s": "codex:acct-red"
+   },
+   {
+    "id": 38,
+    "s": "gpt-9.9-terra"
+   },
+   {
+    "id": 39,
+    "s": "cx-blue-fork"
+   },
+   {
+    "id": 40,
+    "s": "2026-12-17"
+   },
+   {
+    "id": 41,
+    "s": "codex:acct-blue"
+   },
+   {
+    "id": 42,
+    "s": "cx-blue-2"
+   },
+   {
+    "id": 43,
+    "s": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab"
+   },
+   {
+    "id": 44,
+    "s": "/srv/demo"
+   },
+   {
+    "id": 45,
+    "s": "abababababababababababababababab"
+   },
+   {
+    "id": 46,
+    "s": "cx-there\u001fabababababababababababababababab"
+   }
+  ],
+  "tk_turn_keys": [
+   {
+    "k": {
+     "hex": "000bc17cacdfa2b04b800725648cb572"
+    },
+    "rid": 6
+   },
+   {
+    "k": {
+     "hex": "0ac1872a0fdd67372a30e315ef45b6df"
+    },
+    "rid": 19
+   },
+   {
+    "k": {
+     "hex": "0b2be918baf45348a3139116169e840c"
+    },
+    "rid": 4
+   },
+   {
+    "k": {
+     "hex": "0c9a271fc707a767771ea9da58563ea8"
+    },
+    "rid": 25
+   },
+   {
+    "k": {
+     "hex": "24282a997c248cca950f9afe26e055d4"
+    },
+    "rid": 22
+   },
+   {
+    "k": {
+     "hex": "26cb52e25298841ebc85d752b29076e5"
+    },
+    "rid": 17
+   },
+   {
+    "k": {
+     "hex": "2f6bac9d16c07781e5735752f6bf5dfc"
+    },
+    "rid": 10
+   },
+   {
+    "k": {
+     "hex": "33ce7db5aab495f621c1c444fdf79a50"
+    },
+    "rid": 30
+   },
+   {
+    "k": {
+     "hex": "38bd1b6f2b5b61acc66e0ce7e0d3dc0a"
+    },
+    "rid": 14
+   },
+   {
+    "k": {
+     "hex": "4083c0481fbfba4b8f82d9c5bba1aed0"
+    },
+    "rid": 31
+   },
+   {
+    "k": {
+     "hex": "48ee4afd2863e696dddb6271e241564b"
+    },
+    "rid": 26
+   },
+   {
+    "k": {
+     "hex": "59c72a65ff534361723ed64b47c3d807"
+    },
+    "rid": 29
+   },
+   {
+    "k": {
+     "hex": "63435cb309f3a67255b6620898302dc4"
+    },
+    "rid": 5
+   },
+   {
+    "k": {
+     "hex": "76b6ef9064aac8c77d2cd88ee92f2adf"
+    },
+    "rid": 32
+   },
+   {
+    "k": {
+     "hex": "83021c64674e554fda40d63e3bd57a66"
+    },
+    "rid": 28
+   },
+   {
+    "k": {
+     "hex": "85560a8d30d4352ff675b59438b63b30"
+    },
+    "rid": 23
+   },
+   {
+    "k": {
+     "hex": "856dfe6d14b3338e8c5425013b60a986"
+    },
+    "rid": 16
+   },
+   {
+    "k": {
+     "hex": "8a4e9305198bc264c27338f0917df8e4"
+    },
+    "rid": 24
+   },
+   {
+    "k": {
+     "hex": "8ad7eab380f205169a184e645fd2d139"
+    },
+    "rid": 33
+   },
+   {
+    "k": {
+     "hex": "8c3081e5495cce95b14f79e7f7c7e0cd"
+    },
+    "rid": 20
+   },
+   {
+    "k": {
+     "hex": "8f434f648fb16b693bcbc3a75aa38e40"
+    },
+    "rid": 7
+   },
+   {
+    "k": {
+     "hex": "930aa3859edd03bf388cdf5ca28d7e21"
+    },
+    "rid": 9
+   },
+   {
+    "k": {
+     "hex": "987923593fc3e2528be35b07b95907b2"
+    },
+    "rid": 12
+   },
+   {
+    "k": {
+     "hex": "9e6109b459e72dd4848456eafcdf2eb8"
+    },
+    "rid": 21
+   },
+   {
+    "k": {
+     "hex": "ac81924dd930cfc94e5750b6880c934b"
+    },
+    "rid": 15
+   },
+   {
+    "k": {
+     "hex": "b1e7338c37c4fa9287547c72fa9c173f"
+    },
+    "rid": 27
+   },
+   {
+    "k": {
+     "hex": "c6fa64c2ec708f5bd9f3ad718fca7336"
+    },
+    "rid": 2
+   },
+   {
+    "k": {
+     "hex": "ceb28abc09de2b50311403701ee79998"
+    },
+    "rid": 13
+   },
+   {
+    "k": {
+     "hex": "d0456dc646c9d230657e2181cd1c3f07"
+    },
+    "rid": 1
+   },
+   {
+    "k": {
+     "hex": "e5240a4d2214f8b9f034d71f7093fdd8"
+    },
+    "rid": 8
+   },
+   {
+    "k": {
+     "hex": "e62fdfe5d535d0f5a0db8bbe10f7bb88"
+    },
+    "rid": 18
+   },
+   {
+    "k": {
+     "hex": "ea2301b007320e5a25290ca0705181e6"
+    },
+    "rid": 11
+   },
+   {
+    "k": {
+     "hex": "fc0967cc8611eb8eb1497c7344dfb4ee"
+    },
+    "rid": 3
+   }
+  ],
+  "tk_turns": [
+   {
+    "rid": 1,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 3,
+    "priceModel": 3,
+    "ts": 1798621500000,
+    "day": 4,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 100,
+    "outTok": 50,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 2,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 3,
+    "priceModel": 3,
+    "ts": 1798621510000,
+    "day": 4,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 101,
+    "outTok": 51,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 3,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 9,
+    "priceModel": 10,
+    "ts": 1798621205000,
+    "day": 4,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 1200,
+    "outTok": 300,
+    "cacheReadTok": 4000,
+    "cacheCreateTok": 800,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 4,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 3,
+    "priceModel": 3,
+    "ts": 1797937200000,
+    "day": 11,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 10,
+    "outTok": 20,
+    "cacheReadTok": 30,
+    "cacheCreateTok": 40,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 5,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 12,
+    "priceModel": 12,
+    "ts": 1798718400000,
+    "day": 13,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 500,
+    "outTok": 60,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 6,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 14,
+    "priceModel": 14,
+    "ts": 1798718401000,
+    "day": 13,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 5,
+    "outTok": 6,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 7,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 15,
+    "priceModel": 15,
+    "ts": 1798718402000,
+    "day": 13,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 0,
+    "outTok": 0,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 8,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 10,
+    "priceModel": 10,
+    "ts": 0,
+    "day": 16,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 1,
+    "outTok": 1,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 9,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 10,
+    "priceModel": 10,
+    "ts": 0,
+    "day": 16,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 2,
+    "outTok": 2,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 10,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 3,
+    "priceModel": 3,
+    "ts": 1797669000000,
+    "day": 17,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 7,
+    "outTok": 8,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 11,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 10,
+    "priceModel": 10,
+    "ts": 1798316100000,
+    "day": 18,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 3,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 12,
+    "sessionId": 1,
+    "provider": 2,
+    "model": 10,
+    "priceModel": 10,
+    "ts": 1798722005000,
+    "day": 13,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 11,
+    "outTok": 12,
+    "cacheReadTok": 13,
+    "cacheCreateTok": 14,
+    "accountKey": 7,
+    "machine": 8
+   },
+   {
+    "rid": 13,
+    "sessionId": 19,
+    "provider": 2,
+    "model": 3,
+    "priceModel": 3,
+    "ts": 1798725609000,
+    "day": 13,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 15,
+    "outTok": 25,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 20,
+    "machine": 8
+   },
+   {
+    "rid": 14,
+    "sessionId": 21,
+    "provider": 2,
+    "model": 10,
+    "priceModel": 10,
+    "ts": 1797588004000,
+    "day": 22,
+    "configId": 23,
+    "projectDir": 24,
+    "inTok": 2000,
+    "outTok": 400,
+    "cacheReadTok": 100,
+    "cacheCreateTok": 50,
+    "accountKey": 8,
+    "machine": 8
+   },
+   {
+    "rid": 15,
+    "sessionId": 21,
+    "provider": 2,
+    "model": 12,
+    "priceModel": 12,
+    "ts": 1798452004000,
+    "day": 25,
+    "configId": 23,
+    "projectDir": 24,
+    "inTok": 20,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 8,
+    "machine": 8
+   },
+   {
+    "rid": 16,
+    "sessionId": 26,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1797760803000,
+    "day": 29,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 800,
+    "outTok": 300,
+    "cacheReadTok": 200,
+    "cacheCreateTok": 0,
+    "accountKey": 30,
+    "machine": 8
+   },
+   {
+    "rid": 17,
+    "sessionId": 26,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1797760860000,
+    "day": 29,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 1600,
+    "outTok": 700,
+    "cacheReadTok": 900,
+    "cacheCreateTok": 0,
+    "accountKey": 30,
+    "machine": 8
+   },
+   {
+    "rid": 18,
+    "sessionId": 26,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1797760920000,
+    "day": 29,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 0,
+    "outTok": 1,
+    "cacheReadTok": 400,
+    "cacheCreateTok": 0,
+    "accountKey": 30,
+    "machine": 8
+   },
+   {
+    "rid": 19,
+    "sessionId": 26,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1797760800000,
+    "day": 29,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 100,
+    "outTok": 1,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 30,
+    "machine": 8
+   },
+   {
+    "rid": 20,
+    "sessionId": 26,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1797760800000,
+    "day": 29,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 100,
+    "outTok": 1,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 30,
+    "machine": 8
+   },
+   {
+    "rid": 21,
+    "sessionId": 26,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1797761100000,
+    "day": 29,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 100,
+    "outTok": 97,
+    "cacheReadTok": 100,
+    "cacheCreateTok": 0,
+    "accountKey": 30,
+    "machine": 8
+   },
+   {
+    "rid": 22,
+    "sessionId": 31,
+    "provider": 27,
+    "model": 32,
+    "priceModel": 32,
+    "ts": 1798448402000,
+    "day": 25,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 360,
+    "outTok": 30,
+    "cacheReadTok": 40,
+    "cacheCreateTok": 0,
+    "accountKey": 30,
+    "machine": 8
+   },
+   {
+    "rid": 23,
+    "sessionId": 31,
+    "provider": 27,
+    "model": 32,
+    "priceModel": 32,
+    "ts": 1798448403000,
+    "day": 25,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 450,
+    "outTok": 30,
+    "cacheReadTok": 50,
+    "cacheCreateTok": 0,
+    "accountKey": 30,
+    "machine": 8
+   },
+   {
+    "rid": 24,
+    "sessionId": 33,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1798534803000,
+    "day": 34,
+    "configId": 23,
+    "projectDir": 24,
+    "inTok": 20,
+    "outTok": 2,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 30,
+    "machine": 8
+   },
+   {
+    "rid": 25,
+    "sessionId": 35,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1798354802000,
+    "day": 36,
+    "configId": 23,
+    "projectDir": 24,
+    "inTok": 100,
+    "outTok": 10,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 37,
+    "machine": 8
+   },
+   {
+    "rid": 26,
+    "sessionId": 35,
+    "provider": 27,
+    "model": 32,
+    "priceModel": 32,
+    "ts": 1798355401000,
+    "day": 36,
+    "configId": 23,
+    "projectDir": 24,
+    "inTok": 140,
+    "outTok": 20,
+    "cacheReadTok": 60,
+    "cacheCreateTok": 0,
+    "accountKey": 37,
+    "machine": 8
+   },
+   {
+    "rid": 27,
+    "sessionId": 35,
+    "provider": 27,
+    "model": 38,
+    "priceModel": 38,
+    "ts": 1798356001000,
+    "day": 36,
+    "configId": 23,
+    "projectDir": 24,
+    "inTok": 400,
+    "outTok": 40,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 37,
+    "machine": 8
+   },
+   {
+    "rid": 28,
+    "sessionId": 39,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1797508801000,
+    "day": 40,
+    "configId": 5,
+    "projectDir": 6,
+    "inTok": 1000,
+    "outTok": 100,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 41,
+    "machine": 8
+   },
+   {
+    "rid": 29,
+    "sessionId": 42,
+    "provider": 27,
+    "model": 14,
+    "priceModel": 14,
+    "ts": 1798740001000,
+    "day": 13,
+    "configId": 23,
+    "projectDir": 24,
+    "inTok": 44,
+    "outTok": 4,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 41,
+    "machine": 8
+   },
+   {
+    "rid": 30,
+    "sessionId": 43,
+    "provider": 2,
+    "model": 10,
+    "priceModel": 10,
+    "ts": 1798524000000,
+    "day": 34,
+    "configId": 8,
+    "projectDir": 44,
+    "inTok": 900,
+    "outTok": 90,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 7,
+    "machine": 45
+   },
+   {
+    "rid": 31,
+    "sessionId": 43,
+    "provider": 2,
+    "model": 3,
+    "priceModel": 3,
+    "ts": 1798524060000,
+    "day": 34,
+    "configId": 8,
+    "projectDir": 44,
+    "inTok": 800,
+    "outTok": 80,
+    "cacheReadTok": 0,
+    "cacheCreateTok": 0,
+    "accountKey": 20,
+    "machine": 45
+   },
+   {
+    "rid": 32,
+    "sessionId": 46,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1798527602000,
+    "day": 34,
+    "configId": 8,
+    "projectDir": 44,
+    "inTok": 540,
+    "outTok": 60,
+    "cacheReadTok": 60,
+    "cacheCreateTok": 0,
+    "accountKey": 8,
+    "machine": 45
+   },
+   {
+    "rid": 33,
+    "sessionId": 46,
+    "provider": 27,
+    "model": 28,
+    "priceModel": 28,
+    "ts": 1798527603000,
+    "day": 34,
+    "configId": 8,
+    "projectDir": 44,
+    "inTok": 460,
+    "outTok": 40,
+    "cacheReadTok": 40,
+    "cacheCreateTok": 0,
+    "accountKey": 37,
+    "machine": 45
+   }
+  ]
+ }
+}

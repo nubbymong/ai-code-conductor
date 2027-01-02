@@ -11,10 +11,14 @@
 import type { TkDailyPoint, TkKpis, TkProvider, TkTokenTotals } from './tk-types'
 import { PROVIDER_IDS } from '../../shared/providers/ids'
 
-/** The providers a summary splits its figures by (MP11): every provider id
- *  the registry lists. A provider added there that Tokenomics does not know
- *  is a compile error here, not a figure quietly left out. */
+/** The providers a summary splits its figures by (MP11): every assistant the
+ *  app has, in the registry's order. */
 export const TK_SUMMARY_PROVIDERS: readonly TkProvider[] = PROVIDER_IDS
+
+/** One entry for each of those assistants. */
+export function tkByProvider<T>(value: (provider: TkProvider) => T): Record<string, T> {
+  return Object.fromEntries(TK_SUMMARY_PROVIDERS.map((id) => [id, value(id)]))
+}
 
 /** A query row's token sums, by the names the summary queries give them. */
 export interface TkTokenSums {
@@ -91,9 +95,9 @@ export function tkDailySeriesOf(rows: readonly TkDailyRow[]): TkDailyPoint[] {
       day = {
         day: r.day,
         costUsd: 0,
-        byProvider: { claude: 0, codex: 0 },
+        byProvider: tkByProvider(() => 0),
         tokens: tkTokenTotals([]),
-        tokensByProvider: { claude: 0, codex: 0 },
+        tokensByProvider: tkByProvider(() => 0),
       }
       out.push(day)
     }
@@ -107,9 +111,9 @@ export function tkDailySeriesOf(rows: readonly TkDailyRow[]): TkDailyPoint[] {
       cacheWrite: day.tokens.cacheWrite + tokens.cacheWrite,
       total: day.tokens.total + tokens.total,
     }
-    if ((TK_SUMMARY_PROVIDERS as readonly string[]).includes(r.provider)) {
-      day.byProvider[r.provider as TkProvider] += cost
-      day.tokensByProvider[r.provider as TkProvider] += tokens.total
+    if (TK_SUMMARY_PROVIDERS.includes(r.provider)) {
+      day.byProvider[r.provider] += cost
+      day.tokensByProvider[r.provider] += tokens.total
     }
   }
   return out

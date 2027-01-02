@@ -14,6 +14,7 @@ import type { ForkedTkWorker } from '../../../src/main/tokenomics/fork-tokenomic
 import type { ProcessCpuMetric } from '../../../src/main/services/process-cpu'
 import { createServiceRegistry } from '../../../src/main/services/service-registry'
 import type { ServiceHealth } from '../../../src/shared/service-health'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const logs = vi.hoisted(() => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/debug-logger', () => logs)
@@ -64,7 +65,7 @@ function harness(opts: { metrics?: boolean } = {}) {
     return { transport: t, kill: () => t.kill(), onExit: (cb) => { w.exits.push(cb) }, pid: () => kid.pid }
   })
   const sup = new TokenomicsSupervisor({
-    forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x',
+    forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], ...tkFolders('/c', '/x'),
     // The supervisor says only that its row changed (null): the row as it is at that moment is what a listener gets.
     emit: (channel: string) => { pushes.push({ channel, payload: sup.getDiagnosticsSnapshot() }) },
     now: () => w.t,
@@ -229,7 +230,7 @@ describe('the Tokenomics Services row: its process id and measured cost (2.1.3-b
     expect(h.row().measured).toEqual({ filesTouchedLastScan: 9, sampledAt: WALK.at })
     const broken = new TokenomicsSupervisor({
       forkChild: () => ({ transport: new FakeTkWorkerTransport(), kill: () => {}, onExit: () => {}, pid: () => 4321 }),
-      dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x', emit: () => {},
+      dbPath: ':memory:', pricing: {}, configs: [], ...tkFolders('/c', '/x'), emit: () => {},
       processMetrics: () => { throw new Error('no figures') },
     })
     broken.start()

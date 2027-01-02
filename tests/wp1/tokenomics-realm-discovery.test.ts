@@ -141,7 +141,7 @@ vi.mock('../../src/main/tokenomics/tk-supervisor', () => ({
     shutdown() {}
     setPricing() {}
     setConfigs() {}
-    setCodexRealmSessionsDirs(d: Array<{ dir: string; accountKey: string }>) { tk.dirs.push(d.map((x) => ({ ...x }))) }
+    setAccountFolders(_id: string, d: Array<{ dir: string; accountKey: string }>) { tk.dirs.push(d.map((x) => ({ ...x }))) }
     keptSessionAccounts() { return [] }
     setWatching() {}
     setOnScreen() {}
@@ -233,11 +233,11 @@ describe('tokenomics follows the accounts (tokenomics-service)', () => {
   })
 
   it('names each folder\'s account: this computer\'s own sign-in as codex:external, a folder no account owns as not recorded', async () => {
-    const { codexSessionsRoot } = await import('../../src/main/tokenomics/tokenomics-service')
-    expect(codexSessionsRoot(R1)).toEqual({ dir: R1.dir, accountKey: 'codex:acct-1' })
-    expect(codexSessionsRoot({ dir: 'C:\\Users\\u\\.codex\\sessions', accountId: 'acct-9', external: true })).toEqual({ dir: 'C:\\Users\\u\\.codex\\sessions', accountKey: 'codex:external' })
-    expect(codexSessionsRoot({ dir: 'C:\\x', accountId: null, external: false })).toEqual({ dir: 'C:\\x', accountKey: '' })
+    const { accountSessionsRoot } = await import('../../src/main/tokenomics/tokenomics-service')
+    expect(accountSessionsRoot('codex', R1)).toEqual({ dir: R1.dir, accountKey: 'codex:acct-1' })
+    expect(accountSessionsRoot('codex', { dir: 'C:\\Users\\u\\.codex\\sessions', accountId: 'acct-9', external: true })).toEqual({ dir: 'C:\\Users\\u\\.codex\\sessions', accountKey: 'codex:external' })
+    expect(accountSessionsRoot('codex', { dir: 'C:\\x', accountId: null, external: false })).toEqual({ dir: 'C:\\x', accountKey: '' })
     // An id that could not be a key is not recorded rather than passed on.
-    expect(codexSessionsRoot({ dir: 'C:\\x', accountId: 'bad id;', external: false })).toEqual({ dir: 'C:\\x', accountKey: '' })
+    expect(accountSessionsRoot('codex', { dir: 'C:\\x', accountId: 'bad id;', external: false })).toEqual({ dir: 'C:\\x', accountKey: '' })
   })
 })

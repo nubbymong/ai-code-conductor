@@ -30,7 +30,7 @@ import { getAllPricing } from '../../src/main/tokenomics/tk-pricing'
 import { registryFallbackPricing } from '../../src/main/providers/claude/pricing'
 import { registerProviderPackage } from '../../src/main/providers/core'
 import { createClaudePackage } from '../../src/main/providers/claude'
-import { parseClaudeUsageLine } from '../../src/main/tokenomics/tk-parse'
+import { parseClaudeUsageLine } from '../../src/main/providers/claude/figures'
 
 // Tokenomics reads every harness's prices through the registered packages.
 registerProviderPackage(createClaudePackage())

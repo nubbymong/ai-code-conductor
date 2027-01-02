@@ -17,6 +17,7 @@ import { createTokenomicsWorker, type TkWorkerDeps } from '../../../src/main/tok
 import { FakeTkWorkerTransport, type FromTkWorker, type ToTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
 import { TokenomicsSupervisor } from '../../../src/main/tokenomics/tk-supervisor'
 import { openTkDb } from '../../../src/main/tokenomics/tk-db'
+import { tkFolders } from '../../helpers/tk-folders'
 
 // The service's own lines in the main debug log, kept out of the real logger.
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
@@ -92,7 +93,7 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     fake.onMessage((m) => { msgs.push(m); heard(m) })
     const w = createTokenomicsWorker(fake.asWorkerSide(), deps)
     workers.push(w)
-    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: path.join(tmp, 'codex'), codexRealmSessionsDirs: [], ...open })
+    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], ...tkFolders(path.join(tmp, 'claude'), path.join(tmp, 'codex')), ...open })
     let qid = 0
     /** The fake transport answers at once. */
     const ask = (kind: string): any => {
@@ -286,7 +287,7 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
         }))
         return { transport: { post: (m: ToTkWorker) => { toWorker.push(m) }, onMessage: (h: (m: FromTkWorker) => void) => { toMain = h }, kill: () => {} }, kill: () => {}, onExit: () => {} }
       },
-      dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: path.join(tmp, 'codex'), codexRealmSessionsDirs: [],
+      dbPath, pricing: PRICING, configs: [], ...tkFolders(path.join(tmp, 'claude'), path.join(tmp, 'codex')),
       watching: true, queryTimeoutMs: 500, emit: () => {},
     })
     const deliver = (): void => { while (toWorker.length) handle(toWorker.shift()!) }

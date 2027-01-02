@@ -5,7 +5,8 @@ import type { AccountsSnapshot } from '../../../shared/providers'
 import { getModelColor, getModelShort } from './modelColors'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { ProviderMark } from '../sidebar/Badges'
-import { tkAccountLabel, tkAccountColourKey, tkCostTooltip, TK_PROVIDER_LABEL, TK_NOT_RECORDED, TK_THIS_COMPUTER } from './tk-labels'
+import type { ProviderId } from '../../../shared/providers'
+import { tkAccountLabel, tkAccountColourKey, tkCostTooltip, tkProviderLabel, TK_NOT_RECORDED, TK_THIS_COMPUTER } from './tk-labels'
 import { IdentityChip } from '../ui/IdentityChip'
 import { WaitEdge } from '../ui/Waiting'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
@@ -75,7 +76,7 @@ const SessionRow = memo(function SessionRow({
       {/* Model, with its provider's mark (MP12) */}
       <td className="px-3 py-2">
         <span className="inline-flex items-center gap-1.5">
-          <ProviderMark providerId={row.provider} size={14} title={TK_PROVIDER_LABEL[row.provider]} />
+          <ProviderMark providerId={row.provider as ProviderId} size={14} title={tkProviderLabel(row.provider)} />
           <span
             className="text-xs px-1.5 py-0.5 rounded"
             style={{

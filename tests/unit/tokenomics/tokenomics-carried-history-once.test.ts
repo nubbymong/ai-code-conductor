@@ -76,6 +76,7 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => {
 
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const FIXTURE = path.resolve(__dirname, '../../fixtures/codex/cli/0.155.1/rollout-exec-then-resume.jsonl')
 const NAME = 'rollout-2026-09-27T12-08-23-00000000-0000-7000-8000-000000000001.jsonl'
@@ -126,7 +127,7 @@ describe('history carried over by a sign in again is counted once (P3.3 review r
     stop = () => w.stop()
     const account = 'codex:acct-a'
     // Before the switch: the account's folder is the old one.
-    fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: {}, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: path.join(tmp, 'home-codex'), codexRealmSessionsDirs: [{ dir: folder('old'), accountKey: account }], codexRealmDirsKnown: true })
+    fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: {}, configs: [], ...tkFolders(path.join(tmp, 'claude'), path.join(tmp, 'home-codex'), [{ dir: folder('old'), accountKey: account }]) })
     await readToEnd(original)
     const counted = db.keys.size
     expect(counted).toBeGreaterThan(0)
@@ -135,7 +136,7 @@ describe('history carried over by a sign in again is counted once (P3.3 review r
     // After it: only the new folder is named. The rollout there is read from
     // the top, and every turn it offers is already counted.
     for (const [next, root] of [[linked, folder('new')], [copied, folder('newer')]]) {
-      fake.post({ type: 'set-codex-realm-dirs', dirs: [{ dir: root, accountKey: account }] })
+      fake.post({ type: 'set-account-folders', id: 'codex', dirs: [{ dir: root, accountKey: account }] })
       w.tickNow()
       await readToEnd(next)
       expect(db.offered.get(next), next).toBe(counted)

@@ -17,7 +17,7 @@ import { openTkDb } from '../../../src/main/tokenomics/tk-db'
 import { getAllPricing } from '../../../src/main/tokenomics/tk-pricing'
 import { registerProviderPackage } from '../../../src/main/providers/core'
 import { createClaudePackage } from '../../../src/main/providers/claude'
-import { parseClaudeUsageLine } from '../../../src/main/tokenomics/tk-parse'
+import { parseClaudeUsageLine } from '../../../src/main/providers/claude/figures'
 
 const M = 1_000_000
 

@@ -1,16 +1,16 @@
 import React, { useLayoutEffect, useMemo, useState } from 'react'
 import type { TkProvider, TkTokenTotals } from '../../../shared/types'
-import { TK_PROVIDER_LABEL, TK_PROVIDER_COLOR, tkTokens } from './tk-labels'
+import { tkProviderLabel, tkProviderColor, tkTokens } from './tk-labels'
 import type { TkChartMetric } from './tk-labels'
 
 interface DataPoint {
   day: string
   costUsd: number
   /** Usage track MP11/MP12: the day's cost per provider. */
-  byProvider?: Partial<Record<TkProvider, number>>
+  byProvider?: Record<string, number>
   /** 2.1.3-beta.4: the day's tokens, and their total per provider. */
   tokens?: TkTokenTotals
-  tokensByProvider?: Partial<Record<TkProvider, number>>
+  tokensByProvider?: Record<string, number>
 }
 
 interface Props {
@@ -222,8 +222,8 @@ export function CostOverTimeChart({ data, series, tokenSeries }: Props) {
           <div className="flex items-center gap-2 ml-auto" data-testid="tk-cost-series-legend">
             {split.map((p) => (
               <span key={p} className="flex items-center gap-1 text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                <span className="rounded-sm" style={{ width: 8, height: 2, background: TK_PROVIDER_COLOR[p] }} />
-                {TK_PROVIDER_LABEL[p]}
+                <span className="rounded-sm" style={{ width: 8, height: 2, background: tkProviderColor(p) }} />
+                {tkProviderLabel(p)}
               </span>
             ))}
           </div>
@@ -278,7 +278,7 @@ export function CostOverTimeChart({ data, series, tokenSeries }: Props) {
               key={s.provider}
               d={s.d}
               fill="none"
-              stroke={TK_PROVIDER_COLOR[s.provider]}
+              stroke={tkProviderColor(s.provider)}
               strokeWidth="1.5"
               strokeLinejoin="round"
               strokeLinecap="round"
@@ -309,7 +309,7 @@ export function CostOverTimeChart({ data, series, tokenSeries }: Props) {
                   />
                 )}
                 <title>{split
-                  ? `${p.day}: ${split.map((s) => `${TK_PROVIDER_LABEL[s]} ${formatValue(partOf(p, s, metric), metric)}`).join(', ')}`
+                  ? `${p.day}: ${split.map((s) => `${tkProviderLabel(s)} ${formatValue(partOf(p, s, metric), metric)}`).join(', ')}`
                   : `${p.day}: ${formatValue(p.value, metric)}`}</title>
                 {labelX !== undefined && (
                   <text

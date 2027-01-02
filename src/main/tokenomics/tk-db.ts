@@ -1,8 +1,9 @@
 import Database from 'better-sqlite3'
 import { sep } from 'path'
 import type { TkEvent, TkPricing, TkProvider, TkSummary, TkSummaryFilter, TkSessionsQuery, TkSessionsPage, TkSessionDetail, TkAccountPresent } from './tk-types'
-import { tkAccountKeyOk, tkClaudeAccountKeyOk, tkExcludedAccounts, tkShownSession, tkStoredSessionId, TK_ACCOUNT_NOT_RECORDED } from './tk-types'
-import { tkDailySeriesOf, tkKpisOf, tkTokenSumsSql } from './tk-summary'
+import { tkAccountKeyOk, tkExcludedAccounts, tkShownSession, tkStoredSessionId, TK_ACCOUNT_NOT_RECORDED } from './tk-types'
+import { tkByProvider, tkDailySeriesOf, tkKpisOf, tkTokenSumsSql } from './tk-summary'
+import { saysNoAccount, tkSessionAccountKeyOk } from '../providers/compose-figures'
 import { TK_COMPACT_PAGE, tkAddMachine, tkCompactor, tkCompactTurnWriter, tkIsCompact, tkRegisterTurnKey, tkTextTurnWriter, type TkCompactStep } from './tk-compact'
 import type { TkDailyRow, TkLifeRow, TkPrevWeekRow, TkWeekRow } from './tk-summary'
 
@@ -135,7 +136,7 @@ const COST = (a: string) => `(CASE WHEN p.pm IS NULL THEN NULL ELSE (${a}.inTok*
  *
  *  Each stored turn carries its own account, and so do the daily and hourly
  *  rollups, so the totals and charts leave out exactly the turns of those
- *  accounts. A session row carries one account, its first. A Claude session
+ *  accounts. A session row carries one account, its first. A session
  *  resumed under another account has turns of both, so the sessions list,
  *  a session's detail and the session counts go by its turns as well
  *  (`sessions`, and keptByModel below): such a session is listed while any
@@ -400,7 +401,7 @@ export interface TkDb {
    *  touched, and a file read again later is read from its first byte and
    *  stored once (events are keyed by turn). */
   deleteFileRows(paths: readonly string[]): number
-  /** Usage track MP10: record the account a Claude session runs under now:
+  /** Usage track MP10: record the account a session whose files name none runs under now:
    *  rows stored after it take it (another account than before applies from
    *  then on; rows already attributed keep theirs; the same again records
    *  nothing). In the same transaction the session's rows stored with no
@@ -590,6 +591,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   // the v2 rollups have seen; rows past it were stored by such a build. Its
   // Claude rows of attributed sessions take their account (MP10), and the
   // v2 rollups are rebuilt from the events. Its Codex rows stay not recorded.
+  // History, not a check: the two names are what such a build stored.
   {
     const seen = Number((sqlite.prepare("SELECT value FROM tk_meta WHERE key = 'rollupRowid'").get() as { value?: string } | undefined)?.value)
     const stored = maxEventRowid()
@@ -693,9 +695,10 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   // MP9: a row stored before its account was known is stamped by the re-read
   // of its rollout (same dedup key), never re-stamped once known.
   let turns = compact ? tkCompactTurnWriter(sqlite) : tkTextTurnWriter(sqlite)
-  // MP9 round 1 (B-F2): only a Codex session row: a rollout names its own
-  // session id, and one naming a Claude session's never stamps it.
-  const restampSession = sqlite.prepare("UPDATE tk_sessions SET accountKey = @accountKey WHERE sessionId = @sessionId AND provider = 'codex' AND accountKey = ''")
+  // MP9 round 1 (B-F2): only a session row of the turn's own assistant, and of
+  // one whose files say the account: a file names its own session id, and one
+  // naming another assistant's session never stamps it.
+  const restampSession = sqlite.prepare("UPDATE tk_sessions SET accountKey = @accountKey WHERE sessionId = @sessionId AND provider = @provider AND accountKey = ''")
   /** Bumped by every stamp: a rebuild begun before one is not the last word. */
   let dirtyEpoch = 0
 
@@ -744,7 +747,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       upSessionModel.run(e)
     }
   }
-  // MP10: the account a Claude session was attributed to, if it was.
+  // MP10: the account a session whose files name none was attributed to, if it was.
   const sessionAccountStmt = sqlite.prepare('SELECT accountKey FROM tk_session_accounts WHERE sessionId = ?')
   const insertEventsTxn = sqlite.transaction((events: Array<TkEvent & { configId?: string | null }>) => {
     let inserted = 0
@@ -754,14 +757,15 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     const lost = new Set<string>()
     const attributed = new Map<string, string>()
     turns.begin()
-    const sessionAccount = (sessionId: string): string => {
+    const sessionAccount = (sessionId: string, provider: string): string => {
       let key = attributed.get(sessionId)
       if (key === undefined) {
         const row = sessionAccountStmt.get(sessionId) as { accountKey?: unknown } | undefined
-        key = tkClaudeAccountKeyOk(row?.accountKey) ? row!.accountKey as string : TK_ACCOUNT_NOT_RECORDED
+        key = tkSessionAccountKeyOk(row?.accountKey) ? row!.accountKey as string : TK_ACCOUNT_NOT_RECORDED
         attributed.set(sessionId, key)
       }
-      return key
+      // Only an account of the turn's own assistant.
+      return key.startsWith(`${provider}:`) ? key : TK_ACCOUNT_NOT_RECORDED
     }
     for (const e of events) {
       // '' = no-config sentinel (see KEY DESIGN). MUST be non-NULL for rollup PK aggregation.
@@ -770,8 +774,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       // A machine's session is its own: see tkStoredSessionId.
       const sessionId = tkStoredSessionId(e.sessionId, machine)
       const stamped = tkAccountKeyOk(e.accountKey) ? e.accountKey : TK_ACCOUNT_NOT_RECORDED
-      // MP10: a Claude row with no account of its own takes its session's.
-      const accountKey = stamped === TK_ACCOUNT_NOT_RECORDED && e.provider === 'claude' ? sessionAccount(sessionId) : stamped
+      // MP10: a row of files that name no account takes its session's.
+      const accountKey = stamped === TK_ACCOUNT_NOT_RECORDED && saysNoAccount(e.provider) ? sessionAccount(sessionId, e.provider) : stamped
       const day = dayOf(e.ts)
       const bucket = bucketOf(e.ts)
       // A machine's row alone is given its id: a local one with none keeps none, so the insert refuses it.
@@ -792,7 +796,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
         // never re-stamps a row stored under another session (MP10: a
         // resumed transcript repeats earlier turns under the same keys).
         if (stamped !== TK_ACCOUNT_NOT_RECORDED && turns.restamp(e.dedupKey, stamped, machine) > 0) {
-          restampSession.run({ sessionId, accountKey: stamped })
+          if (!saysNoAccount(e.provider)) restampSession.run({ sessionId, accountKey: stamped, provider: e.provider })
           restamped = true
         }
         continue
@@ -828,8 +832,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     return n
   })
 
-  // #307 one-off re-index. The Codex subagent-identity fix (tk-parse.ts /
-  // tokenomics-worker.ts) changes a subagent rollout's dedup keys from the
+  // #307 one-off re-index. The Codex subagent-identity fix (providers/codex/
+  // figures.ts and tokenomics-worker.ts) changes a subagent rollout's dedup keys from the
   // parent's id to its own, so re-ingesting on top of rows stored under the OLD
   // keys would count those turns a second time. Codex rows therefore have to go
   // and come back from source.
@@ -849,6 +853,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   // gets re-read, and its unchanged dedup keys make that a no-op). One
   // transaction: a crash mid-way leaves the old state intact. Guarded by a
   // tk_meta marker so it runs exactly once.
+  // History, not a check: only Codex rows were ever keyed the old way.
   // Pages by rowid: better-sqlite3 refuses other statements while an
   // `iterate()` cursor is open on the connection, and rowid order IS the
   // original ingest order, which is what the first-config / last-model upsert
@@ -934,6 +939,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   // older build stores after this one first ran (a downgrade, then back) are
   // keyed at the next open. The database opens in the Tokenomics worker, off
   // the main thread; with nothing to re-key the UPDATEs only scan.
+  // History, not a check: only Codex rows were ever keyed by a shorter model.
   const exactCodexPriceModel = sqlite.transaction(() => {
     sqlite.exec(`
       UPDATE tk_events SET priceModel = model WHERE provider = 'codex' AND priceModel <> model;
@@ -1088,7 +1094,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     }
   }
 
-  // Usage track MP10: a Claude session's account, recorded once, and the rows
+  // Usage track MP10: such a session's account, recorded once, and the rows
   // already stored for it re-attributed in the same transaction. The rollups
   // are moved by exact deltas, grouped as the live ingest keyed them (the
   // stored day; the hour of week from the timestamp, as the rebuild does):
@@ -1104,9 +1110,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     ON CONFLICT(sessionId) DO UPDATE SET accountKey = excluded.accountKey, setAt = excluded.setAt
     WHERE tk_session_accounts.accountKey <> excluded.accountKey`)
   const sessionRowsStmt = sqlite.prepare(`SELECT day, ts, model, priceModel, provider, COALESCE(configId, '') AS configId, inTok, outTok, cacheReadTok, cacheCreateTok
-    FROM tk_events WHERE sessionId = ? AND provider = 'claude' AND accountKey = ''`)
-  const stampSessionEvents = sqlite.prepare("UPDATE tk_events SET accountKey = @accountKey WHERE sessionId = @sessionId AND provider = 'claude' AND accountKey = ''")
-  const stampSessionRow = sqlite.prepare("UPDATE tk_sessions SET accountKey = @accountKey WHERE sessionId = @sessionId AND provider = 'claude' AND accountKey = ''")
+    FROM tk_events WHERE sessionId = ? AND provider = ? AND accountKey = ''`)
+  const stampSessionEvents = sqlite.prepare("UPDATE tk_events SET accountKey = @accountKey WHERE sessionId = @sessionId AND provider = @provider AND accountKey = ''")
+  const stampSessionRow = sqlite.prepare("UPDATE tk_sessions SET accountKey = @accountKey WHERE sessionId = @sessionId AND provider = @provider AND accountKey = ''")
   const TOKENS_AT_LEAST = 'inTok >= @inTok AND outTok >= @outTok AND cacheReadTok >= @cacheReadTok AND cacheCreateTok >= @cacheCreateTok'
   const TAKE_TOKENS = 'inTok = inTok - @inTok, outTok = outTok - @outTok, cacheReadTok = cacheReadTok - @cacheReadTok, cacheCreateTok = cacheCreateTok - @cacheCreateTok'
   const ADD_TOKENS = 'inTok=inTok+excluded.inTok, outTok=outTok+excluded.outTok, cacheReadTok=cacheReadTok+excluded.cacheReadTok, cacheCreateTok=cacheCreateTok+excluded.cacheCreateTok'
@@ -1125,10 +1131,11 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   type RollupDelta = { model: string; priceModel: string; provider: string; configId: string; inTok: number; outTok: number; cacheReadTok: number; cacheCreateTok: number; msgCount: number }
   const setSessionAccountTxn = sqlite.transaction((sessionId: string, accountKey: string, now: number): { recorded: boolean; stamped: number } => {
     if (insSessionAccount.run(sessionId, accountKey, now).changes === 0) return { recorded: false, stamped: 0 }
-    const rows = sessionRowsStmt.all(sessionId) as Array<Record<string, unknown>>
+    const provider = accountKey.slice(0, accountKey.indexOf(':'))
+    const rows = sessionRowsStmt.all(sessionId, provider) as Array<Record<string, unknown>>
     if (rows.length === 0) return { recorded: true, stamped: 0 }
-    stampSessionEvents.run({ sessionId, accountKey })
-    stampSessionRow.run({ sessionId, accountKey })
+    stampSessionEvents.run({ sessionId, accountKey, provider })
+    stampSessionRow.run({ sessionId, accountKey, provider })
     const leaveDirty = (): void => { dirtyEpoch++; setMetaStmt.run('rollupsDirty', '1') }
     if (rebuild !== null || (getMetaStmt.get('rollupsDirty') as { value?: string } | undefined)?.value === '1') {
       leaveDirty()
@@ -1328,7 +1335,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
         // 2.1.3-beta.44: every turn of a machine has its session's row, so this asks the small table.
         ...(sqlite.prepare("SELECT 1 FROM tk_sessions WHERE machine <> '' LIMIT 1").get() ? { machines: true } : {}),
         kpis: tkKpisOf(kpiRows, () => true),
-        kpisByProvider: { claude: tkKpisOf(kpiRows, (p) => p === 'claude'), codex: tkKpisOf(kpiRows, (p) => p === 'codex') },
+        kpisByProvider: tkByProvider((id) => tkKpisOf(kpiRows, (p) => p === id)),
         dailySeries: daily,
         // A model with no price has no cost (null), never $0.
         modelSplit: models.map((m: any) => ({ model: m.model, costUsd: m.costUsd ?? null, tokens: m.tokens ?? 0 })),
@@ -1466,7 +1473,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     },
 
     setSessionAccount: (sessionId, accountKey, now) => {
-      if (typeof sessionId !== 'string' || sessionId.length === 0 || !tkClaudeAccountKeyOk(accountKey)) return { recorded: false, stamped: 0 }
+      if (typeof sessionId !== 'string' || sessionId.length === 0 || !tkSessionAccountKeyOk(accountKey)) return { recorded: false, stamped: 0 }
       return setSessionAccountTxn(sessionId, accountKey, now)
     },
     queryAccounts(excludeAccountKeys) {

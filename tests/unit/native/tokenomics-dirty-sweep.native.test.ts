@@ -10,6 +10,7 @@ import * as path from 'path'
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 const line = (id: string) => JSON.stringify({ type: 'assistant', timestamp: '2026-06-01T10:00:00Z', sessionId: 's1', requestId: `r-${id}`,
@@ -55,7 +56,7 @@ describe('tokenomics worker: changed-files sweep (#302)', () => {
     fake.onMessage((m) => msgs.push(m))
     const w = createTokenomicsWorker(fake.asWorkerSide(), { fs, watchDebounceMs: 5 })
     stop = () => w.stop()
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await tick(100)
   })
   afterEach(() => { stop?.(); realFs.rmSync(tmp, { recursive: true, force: true }) })
@@ -191,7 +192,7 @@ describe('tokenomics worker: the mark of what was read, across a restart', () =>
     fake.onMessage((m) => msgs.push(m))
     const w = createTokenomicsWorker(fake.asWorkerSide(), { fs, watchDebounceMs: 5 })
     stop = () => w.stop()
-    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await tick(100)
   }
   async function stopWorker(): Promise<void> {

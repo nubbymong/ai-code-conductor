@@ -69,9 +69,6 @@
       "rederivations": 4,
       "lookups": 1
     },
-    "src/main/tokenomics/tk-db.ts": {
-      "comparisons": 3
-    },
     "src/main/watchdog/watchdog-manager.ts": {
       "comparisons": 4,
       "rederivations": 1
@@ -135,9 +132,6 @@
     "src/renderer/components/settings/CodeReviewTools.tsx": {
       "comparisons": 4
     },
-    "src/renderer/components/settings/TokenomicsSettings.tsx": {
-      "comparisons": 2
-    },
     "src/renderer/components/settings/accounts/accounts-ui.tsx": {
       "comparisons": 2
     },
@@ -148,14 +142,8 @@
       "comparisons": 2,
       "rederivations": 1
     },
-    "src/renderer/components/tokenomics/KpiRow.tsx": {
-      "comparisons": 1
-    },
     "src/renderer/components/tokenomics/modelColors.ts": {
       "comparisons": 1
-    },
-    "src/renderer/components/tokenomics/tk-labels.ts": {
-      "comparisons": 2
     },
     "src/renderer/hooks/useSwitchAccount.ts": {
       "comparisons": 1,

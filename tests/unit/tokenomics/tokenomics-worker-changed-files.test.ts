@@ -145,6 +145,7 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => ({
 import { createTokenomicsWorker, TK_FULL_SWEEP_MS, TK_ACTIVE_MAX } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 /** The worker's periodic timer. */
@@ -346,7 +347,7 @@ describe('tokenomics worker: changed-files sweep (#302)', () => {
     const first = opts.waitFirst === false ? null : nextSweep('the first sweep')
     const w = createTokenomicsWorker(fake.asWorkerSide(), { fs: wrapped, watchDebounceMs: opts.watchDebounceMs ?? 5, maxTickBytes: opts.maxTickBytes })
     stopWorker = () => w.stop()
-    fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: codexDir, codexRealmDirsKnown: opts.realmDirsKnown })
+    fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: PRICING, configs: [], ...tkFolders(claudeDir, codexDir, opts.realmDirsKnown === false ? null : [])})
     if (first) await first
   }
 
@@ -1526,7 +1527,7 @@ describe('tokenomics worker: changed-files sweep (#302)', () => {
       await read
       expect({ rebuilds: db.rebuilds, listings, events: db.events }).toEqual({ rebuilds: 0, listings: 0, events: 6 })
       const walked = nextSweep('the walk after the naming')
-      transport!.post({ type: 'set-codex-realm-dirs', dirs: [] })
+      transport!.post({ type: 'set-account-folders', id: 'codex', dirs: [] })
       await walked
       expect(walks).toBe(1)
       expect(db.rebuilds).toBe(1)
@@ -1667,7 +1668,7 @@ describe('tokenomics worker: changed-files sweep (#302)', () => {
      *  pass that reads it. */
     async function nameRealm(): Promise<void> {
       const read = drainedSweep('the pass with the account folder')
-      transport!.post({ type: 'set-codex-realm-dirs', dirs: [{ dir: realm(), accountKey: 'codex:acct-1' }] })
+      transport!.post({ type: 'set-account-folders', id: 'codex', dirs: [{ dir: realm(), accountKey: 'codex:acct-1' }] })
       await read
     }
 

@@ -75,6 +75,7 @@ import {
   initTokenomics, applyTokenomicsSettings, shutdownTokenomics, getTokenomicsSupervisor, refreshTokenomicsConfigs,
   isTokenomicsOff, tokenomicsExcludedAccounts, onTokenomicsStart, tokenomicsEnabledIn, noteTokenomicsSessionAccount, holdTokenomics,
 } from '../../../src/main/tokenomics/tokenomics-service'
+import { logError } from '../../../src/main/debug-logger'
 
 const SESSION = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
 /** A session id of the shape a transcript file names, one per number. */
@@ -260,15 +261,16 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
   it('the worker is handed the two transcript folders, each exactly, and nothing above them', () => {
     initTokenomics({ emit: () => {} })
     holdTokenomics()
-    const open = sent(forks[0], 'open')[0] as { claudeProjectsDir: string; codexSessionsDir: string; codexRealmSessionsDirs?: unknown[] }
-    expect(open.claudeProjectsDir).toBe(join(homedir(), '.claude', 'projects'))
-    expect(open.codexSessionsDir).toBe(join(homedir(), '.codex', 'sessions'))
+    const open = sent(forks[0], 'open')[0] as { assistants: Array<{ id: string; dir: string }>; accountFolders?: unknown[] }
+    const dirOf = (id: string): string | undefined => open.assistants.find((a) => a.id === id)?.dir
+    expect(dirOf('claude')).toBe(join(homedir(), '.claude', 'projects'))
+    expect(dirOf('codex')).toBe(join(homedir(), '.codex', 'sessions'))
     // No account folder is handed at the start: each is named later, by its account.
-    expect(open.codexRealmSessionsDirs).toEqual([])
+    expect(open.accountFolders).toEqual([])
     // Neither is the home folder or an assistant's whole folder.
     for (const wider of [homedir(), join(homedir(), '.claude'), join(homedir(), '.codex')]) {
-      expect(open.claudeProjectsDir).not.toBe(wider)
-      expect(open.codexSessionsDir).not.toBe(wider)
+      expect(dirOf('claude')).not.toBe(wider)
+      expect(dirOf('codex')).not.toBe(wider)
     }
   })
 
@@ -402,6 +404,27 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
     expect(got).toHaveLength(4096)
     expect(got[0]).toBe(sessionNo(1))
     expect(got.at(-1)).toBe(sessionNo(4096))
+  })
+
+  // Mutations, each red: the log line's wording changed, its capital included; a look that fails after the stop
+  // naming folders for the next worker.
+  it('a look for account folders that fails is said in the log, and one failing after the stop names none', async () => {
+    vi.mocked(logError).mockClear()
+    let fail: (err: Error) => void = () => {}
+    accounts.sessionsRoots.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    initTokenomics({ emit: () => {} })
+    holdTokenomics()
+    world.settings = { tokenomicsEnabled: false }
+    applyTokenomicsSettings()
+    fail(new Error('registry busy'))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(vi.mocked(logError).mock.calls).toEqual([['[tokenomics] Codex account folders not refreshed: registry busy']])
+    // The next worker's first look is still under way: nothing is named for it.
+    accounts.sessionsRoots.mockImplementationOnce(() => new Promise(() => {}))
+    world.settings = {}
+    applyTokenomicsSettings()
+    expect(forks).toHaveLength(2)
+    expect((sent(forks[1], 'open')[0] as unknown as { accountFolders: unknown[] }).accountFolders).toEqual([])
   })
 
   it('a session attribution made while no worker was listening is not lost when the service is switched off and on', () => {

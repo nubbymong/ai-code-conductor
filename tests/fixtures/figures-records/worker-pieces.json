@@ -1,0 +1,1326 @@
+[
+ {
+  "accountKey": "claude:acct-one",
+  "call": "session-account",
+  "sessionId": "11111111-1111-4111-8111-111111111111"
+ },
+ {
+  "accountKey": "claude:acct-two",
+  "call": "session-account",
+  "sessionId": "33333333-3333-4333-8333-333333333333"
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_s1:req_s1",
+    "inTok": 100,
+    "model": "claude-sonnet-4-6",
+    "outTok": 50,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798621500000
+   },
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_s2:req_s2",
+    "inTok": 101,
+    "model": "claude-sonnet-4-6",
+    "outTok": 51,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798621510000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 1010,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111/subagents/agent-a1.jsonl",
+   "readMark": "1010:256:256:08267863c227ea457dd6978868baca44",
+   "scannedTo": 1010,
+   "size": 1010
+  }
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 800,
+    "cacheReadTok": 4000,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a1:req_a1",
+    "inTok": 1200,
+    "model": "claude-opus-4-8-20260101",
+    "outTok": 300,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798621205000
+   },
+   {
+    "cacheCreateTok": 800,
+    "cacheReadTok": 4000,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a1:req_a1",
+    "inTok": 1200,
+    "model": "claude-opus-4-8-20260101",
+    "outTok": 300,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798621205000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 1317,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl",
+   "readMark": "1317:256:256:55d267e534261edeef8241ce53f72896",
+   "scannedTo": 1500,
+   "size": 9030
+  }
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 800,
+    "cacheReadTok": 4000,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a1:req_a1",
+    "inTok": 1200,
+    "model": "claude-opus-4-8-20260101",
+    "outTok": 300,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "ts": 1798621205000
+   },
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_e1:req_e1",
+    "inTok": 15,
+    "model": "claude-sonnet-4-6",
+    "outTok": 25,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "ts": 1798725609000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 1279,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/33333333-3333-4333-8333-333333333333.jsonl",
+   "readMark": "1279:256:256:dd5411fd13ae2ce3452debeac7af4edb",
+   "scannedTo": 1279,
+   "size": 1279
+  }
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 50,
+    "cacheReadTok": 100,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "c:msg_d1:req_d1",
+    "inTok": 2000,
+    "model": "claude-opus-4-8",
+    "outTok": 400,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "ts": 1797588004000
+   },
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "c:msg_d2:req_d2",
+    "inTok": 20,
+    "model": "made-up-model-9",
+    "outTok": 4,
+    "priceModel": "made-up-model-9",
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "ts": 1798452004000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 1226,
+   "path": "<root>/home/.claude/projects/C--demo-beta/22222222-2222-4222-8222-222222222222.jsonl",
+   "readMark": "1226:256:256:99f840d0e0189739402403704ceea2d4",
+   "scannedTo": 1226,
+   "size": 1226
+  }
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 0,
+   "path": "<root>/home/.claude/projects/C--demo-beta/empty.jsonl",
+   "readMark": "",
+   "scannedTo": 0,
+   "size": 0
+  }
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:external",
+   "codexCwd": "C:/demo/alpha",
+   "codexModel": "gpt-5.5",
+   "codexSessionId": "cx-home-1",
+   "codexTurns": 1,
+   "lastOffset": 1430,
+   "path": "<root>/home/.codex/sessions/2026/12/20/rollout-2026-12-20T10-00-00-cx-home-1.jsonl",
+   "readMark": "1430:256:256:92b18da97727c36f0c7550ae3fa222f3",
+   "scannedTo": 1500,
+   "size": 3694
+  },
+  "events": [
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 200,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-home-1:0",
+    "inTok": 800,
+    "model": "gpt-5.5",
+    "outTok": 300,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "ts": 1797760803000
+   }
+  ]
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:external",
+   "codexCwd": "C:/demo/alpha",
+   "codexModel": "gpt-5.3-codex",
+   "codexSessionId": "cx-sub",
+   "codexTurns": 1,
+   "lastOffset": 1077,
+   "path": "<root>/home/.codex/sessions/2026/12/28/rollout-2026-12-28T09-00-00-cx-sub.jsonl",
+   "readMark": "1077:256:256:00f94ef4384e27ad885be3f412ce69ad",
+   "scannedTo": 1500,
+   "size": 1518
+  },
+  "events": [
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 40,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-sub:0",
+    "inTok": 360,
+    "model": "gpt-5.3-codex",
+    "outTok": 30,
+    "priceModel": "gpt-5.3-codex",
+    "provider": "codex",
+    "sessionId": "cx-sub",
+    "ts": 1798448402000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "accountKey": "codex:external",
+   "codexCwd": "C:/demo/alpha",
+   "codexModel": "gpt-5.5",
+   "codexSessionId": "",
+   "codexTurns": 0,
+   "lastOffset": 764,
+   "path": "<root>/home/.codex/sessions/2026/12/29/rollout-2026-12-29T08-00-00-no-id.jsonl",
+   "readMark": "764:256:256:2f652c0aa173e154336b4ae4a636ebbf",
+   "scannedTo": 764,
+   "size": 764
+  }
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:external",
+   "codexCwd": "C:/demo/beta",
+   "codexModel": "gpt-5.5",
+   "codexSessionId": "cx-late",
+   "codexTurns": 1,
+   "lastOffset": 902,
+   "path": "<root>/home/.codex/sessions/2026/12/29/rollout-2026-12-29T09-00-00-cx-late.jsonl",
+   "readMark": "902:256:256:76c02aa8160a88c843570929dcdaa255",
+   "scannedTo": 902,
+   "size": 902
+  },
+  "events": [
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "x:cx-late:0",
+    "inTok": 20,
+    "model": "gpt-5.5",
+    "outTok": 2,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-late",
+    "ts": 1798534803000
+   }
+  ]
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:acct-red",
+   "codexCwd": "C:/demo/beta",
+   "codexModel": "gpt-5.3-codex",
+   "codexSessionId": "cx-red-1",
+   "codexTurns": 2,
+   "lastOffset": 1374,
+   "path": "<root>/accounts/a1/sessions/2026/12/27/rollout-2026-12-27T07-00-00-cx-red-1.jsonl",
+   "readMark": "1374:256:256:833f97a875df7a2e2bdd7c85efdced7c",
+   "scannedTo": 1500,
+   "size": 1961
+  },
+  "events": [
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "x:cx-red-1:0",
+    "inTok": 100,
+    "model": "gpt-5.5",
+    "outTok": 10,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-red-1",
+    "ts": 1798354802000
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 60,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "x:cx-red-1:1",
+    "inTok": 140,
+    "model": "gpt-5.3-codex",
+    "outTok": 20,
+    "priceModel": "gpt-5.3-codex",
+    "provider": "codex",
+    "sessionId": "cx-red-1",
+    "ts": 1798355401000
+   }
+  ]
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:acct-blue",
+   "codexCwd": "C:/demo/alpha",
+   "codexModel": "gpt-5.5",
+   "codexSessionId": "cx-blue-fork",
+   "codexTurns": 1,
+   "lastOffset": 700,
+   "path": "<root>/accounts/a2/sessions/2026/12/17/rollout-2026-12-17T12-00-00-cx-blue-fork.jsonl",
+   "readMark": "700:256:256:5c09310bf7f86ff71981c5c688ab69a3",
+   "scannedTo": 700,
+   "size": 700
+  },
+  "events": [
+   {
+    "accountKey": "codex:acct-blue",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-blue-fork:0",
+    "inTok": 1000,
+    "model": "gpt-5.5",
+    "outTok": 100,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-blue-fork",
+    "ts": 1797508801000
+   }
+  ]
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:acct-blue",
+   "codexCwd": "C:/demo/beta",
+   "codexModel": "",
+   "codexSessionId": "cx-blue-2",
+   "codexTurns": 1,
+   "lastOffset": 638,
+   "path": "<root>/accounts/a2/sessions/2026/12/31/rollout-2026-12-31T18-00-00-cx-blue-2.jsonl",
+   "readMark": "638:256:256:fe06cfa2d0f5db6d353f27430d7cccc2",
+   "scannedTo": 638,
+   "size": 638
+  },
+  "events": [
+   {
+    "accountKey": "codex:acct-blue",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "x:cx-blue-2:0",
+    "inTok": 44,
+    "model": "unknown",
+    "outTok": 4,
+    "priceModel": "unknown",
+    "provider": "codex",
+    "sessionId": "cx-blue-2",
+    "ts": 1798740001000
+   }
+  ]
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "accountKey": "claude:acct-one",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": null,
+    "cwd": "/srv/demo",
+    "dedupKey": "c:msg_m1:req_m1",
+    "inTok": 900,
+    "machine": "abababababababababababababababab",
+    "model": "claude-opus-4-8",
+    "outTok": 90,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798524000000
+   },
+   {
+    "accountKey": "claude:acct-two",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": null,
+    "cwd": "/srv/demo",
+    "dedupKey": "c:msg_m2:req_m2",
+    "inTok": 800,
+    "machine": "abababababababababababababababab",
+    "model": "claude-sonnet-4-6",
+    "outTok": 80,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798524060000
+   },
+   {
+    "accountKey": "claude:acct-two",
+    "cacheCreateTok": 40,
+    "cacheReadTok": 30,
+    "configId": null,
+    "cwd": "/srv/demo",
+    "dedupKey": "c:msg_a2:",
+    "inTok": 10,
+    "machine": "abababababababababababababababab",
+    "model": "claude-sonnet-4-6",
+    "outTok": 20,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1797937200000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 1451,
+   "path": "<root>/data/machine-conversations/abababababababababababababababab/0a0a0a0a-1b1b-4c2c-8d3d-4e4e4e4e4e4e.jsonl",
+   "readMark": "1451:256:256:e52565fc190d9b85f04b86cfb7e03c52",
+   "scannedTo": 1451,
+   "size": 1451
+  }
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:acct-red",
+   "codexCwd": "/srv/demo",
+   "codexModel": "gpt-5.5",
+   "codexSessionId": "cx-there",
+   "codexTurns": 2,
+   "lastOffset": 1245,
+   "path": "<root>/data/machine-conversations/abababababababababababababababab/rollout-0b0b0b0b-1c1c-4d2d-8e3e-4f4f4f4f4f4f.jsonl",
+   "readMark": "1245:256:256:b2606db6ba37ba045ce321feca977ebe",
+   "scannedTo": 1245,
+   "size": 1245
+  },
+  "events": [
+   {
+    "accountKey": "",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 60,
+    "configId": null,
+    "cwd": "/srv/demo",
+    "dedupKey": "x:cx-there:0",
+    "inTok": 540,
+    "machine": "abababababababababababababababab",
+    "model": "gpt-5.5",
+    "outTok": 60,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-there",
+    "ts": 1798527602000
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 40,
+    "configId": null,
+    "cwd": "/srv/demo",
+    "dedupKey": "x:cx-there:1",
+    "inTok": 460,
+    "machine": "abababababababababababababababab",
+    "model": "gpt-5.5",
+    "outTok": 40,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-there",
+    "ts": 1798527603000
+   }
+  ]
+ },
+ {
+  "call": "pass",
+  "drained": false,
+  "filesFailed": 0,
+  "walk": {
+   "filesRead": 13,
+   "rollouts": {
+    "dirs": 15,
+    "entries": 21,
+    "files": 7
+   },
+   "transcripts": {
+    "dirs": 6,
+    "entries": 12,
+    "files": 5
+   }
+  }
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 40,
+    "cacheReadTok": 30,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a2:",
+    "inTok": 10,
+    "model": "claude-sonnet-4-6",
+    "outTok": 20,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1797937200000
+   },
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a3:req_a3",
+    "inTok": 500,
+    "model": "made-up-model-9",
+    "outTok": 60,
+    "priceModel": "made-up-model-9",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798718400000
+   },
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a4:req_a4",
+    "inTok": 5,
+    "model": "unknown",
+    "outTok": 6,
+    "priceModel": "unknown",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798718401000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 2749,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl",
+   "readMark": "2749:256:256:8da3f5db4995cde82942174781bb1e79",
+   "scannedTo": 2817,
+   "size": 9030
+  }
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:external",
+   "codexCwd": "C:/demo/alpha",
+   "codexModel": "gpt-5.5",
+   "codexSessionId": "cx-home-1",
+   "codexTurns": 4,
+   "lastOffset": 2592,
+   "path": "<root>/home/.codex/sessions/2026/12/20/rollout-2026-12-20T10-00-00-cx-home-1.jsonl",
+   "readMark": "2592:256:256:368ebcd5dcb049f5341c903fce4d0e70",
+   "scannedTo": 2930,
+   "size": 3694
+  },
+  "events": [
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 900,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-home-1:1",
+    "inTok": 1600,
+    "model": "gpt-5.5",
+    "outTok": 700,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "ts": 1797760860000
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 400,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-home-1:2",
+    "inTok": 0,
+    "model": "gpt-5.5",
+    "outTok": 1,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "ts": 1797760920000
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-home-1:3",
+    "inTok": 100,
+    "model": "gpt-5.5",
+    "outTok": 1,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "ts": 0
+   }
+  ]
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:external",
+   "codexCwd": "C:/demo/alpha",
+   "codexModel": "gpt-5.3-codex",
+   "codexSessionId": "cx-sub",
+   "codexTurns": 2,
+   "lastOffset": 1518,
+   "path": "<root>/home/.codex/sessions/2026/12/28/rollout-2026-12-28T09-00-00-cx-sub.jsonl",
+   "readMark": "1518:256:256:367f11a918d5a62d0364143b3441a82e",
+   "scannedTo": 1518,
+   "size": 1518
+  },
+  "events": [
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 50,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-sub:1",
+    "inTok": 450,
+    "model": "gpt-5.3-codex",
+    "outTok": 30,
+    "priceModel": "gpt-5.3-codex",
+    "provider": "codex",
+    "sessionId": "cx-sub",
+    "ts": 1798448403000
+   }
+  ]
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:acct-red",
+   "codexCwd": "C:/demo/beta",
+   "codexModel": "gpt-9.9-terra",
+   "codexSessionId": "cx-red-1",
+   "codexTurns": 3,
+   "lastOffset": 1961,
+   "path": "<root>/accounts/a1/sessions/2026/12/27/rollout-2026-12-27T07-00-00-cx-red-1.jsonl",
+   "readMark": "1961:256:256:7263755e222fc38b790cb468b8a98967",
+   "scannedTo": 1961,
+   "size": 1961
+  },
+  "events": [
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "x:cx-red-1:2",
+    "inTok": 400,
+    "model": "gpt-9.9-terra",
+    "outTok": 40,
+    "priceModel": "gpt-9.9-terra",
+    "provider": "codex",
+    "sessionId": "cx-red-1",
+    "ts": 1798356001000
+   }
+  ]
+ },
+ {
+  "call": "pass",
+  "drained": false,
+  "filesFailed": 0,
+  "walk": {
+   "filesRead": 4,
+   "rollouts": {
+    "dirs": 15,
+    "entries": 21,
+    "files": 7
+   },
+   "transcripts": {
+    "dirs": 6,
+    "entries": 12,
+    "files": 5
+   }
+  }
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a5:req_a5",
+    "inTok": 0,
+    "model": "<synthetic>",
+    "outTok": 0,
+    "priceModel": "<synthetic>",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798718402000
+   },
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a6:req_a6",
+    "inTok": 1,
+    "model": "claude-opus-4-8",
+    "outTok": 1,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 0
+   },
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a7:req_a7",
+    "inTok": 2,
+    "model": "claude-opus-4-8",
+    "outTok": 2,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 0
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 4186,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl",
+   "readMark": "4186:256:256:b33a5cf7897cfe02bc818bb7764008c4",
+   "scannedTo": 4249,
+   "size": 9030
+  }
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:external",
+   "codexCwd": "C:/demo/alpha",
+   "codexModel": "gpt-5.5",
+   "codexSessionId": "cx-home-1",
+   "codexTurns": 6,
+   "lastOffset": 3694,
+   "path": "<root>/home/.codex/sessions/2026/12/20/rollout-2026-12-20T10-00-00-cx-home-1.jsonl",
+   "readMark": "3694:256:256:864f67ece5ee9baeba952357e08cf7f2",
+   "scannedTo": 3694,
+   "size": 3694
+  },
+  "events": [
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-home-1:4",
+    "inTok": 100,
+    "model": "gpt-5.5",
+    "outTok": 1,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "ts": 0
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 100,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-home-1:5",
+    "inTok": 100,
+    "model": "gpt-5.5",
+    "outTok": 97,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "ts": 1797761100000
+   }
+  ]
+ },
+ {
+  "call": "pass",
+  "drained": false,
+  "filesFailed": 0,
+  "walk": {
+   "filesRead": 2,
+   "rollouts": {
+    "dirs": 15,
+    "entries": 21,
+    "files": 7
+   },
+   "transcripts": {
+    "dirs": 6,
+    "entries": 12,
+    "files": 5
+   }
+  }
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 5446,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl",
+   "readMark": "5446:256:256:16eb37e6cbcc3aeac92325e32e05cd5a",
+   "scannedTo": 5686,
+   "size": 9030
+  }
+ },
+ {
+  "call": "pass",
+  "drained": false,
+  "filesFailed": 0,
+  "walk": {
+   "filesRead": 1,
+   "rollouts": {
+    "dirs": 15,
+    "entries": 21,
+    "files": 7
+   },
+   "transcripts": {
+    "dirs": 6,
+    "entries": 12,
+    "files": 5
+   }
+  }
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_b1:req_b1",
+    "inTok": 7,
+    "model": "claude-sonnet-4-6",
+    "outTok": 8,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1797669000000
+   },
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_b2:req_b2",
+    "inTok": 3,
+    "model": "claude-opus-4-8",
+    "outTok": 4,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798316100000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 6219,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl",
+   "readMark": "6219:256:256:0e959c4149368e0707f50cfdcc0f8e06",
+   "scannedTo": 6946,
+   "size": 9030
+  }
+ },
+ {
+  "call": "pass",
+  "drained": false,
+  "filesFailed": 0,
+  "walk": {
+   "filesRead": 1,
+   "rollouts": {
+    "dirs": 15,
+    "entries": 21,
+    "files": 7
+   },
+   "transcripts": {
+    "dirs": 6,
+    "entries": 12,
+    "files": 5
+   }
+  }
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 7719,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl",
+   "readMark": "7719:256:256:ff9c34b04ef22ffabd80a984db026da7",
+   "scannedTo": 7719,
+   "size": 9030
+  }
+ },
+ {
+  "call": "pass",
+  "drained": false,
+  "filesFailed": 0,
+  "walk": {
+   "filesRead": 1,
+   "rollouts": {
+    "dirs": 15,
+    "entries": 21,
+    "files": 7
+   },
+   "transcripts": {
+    "dirs": 6,
+    "entries": 12,
+    "files": 5
+   }
+  }
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 14,
+    "cacheReadTok": 13,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_c1:req_c1",
+    "inTok": 11,
+    "model": "claude-opus-4-8",
+    "outTok": 12,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798722005000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 8928,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl",
+   "readMark": "8928:256:256:48c4e27371286dab4d12283a5aa7c541",
+   "scannedTo": 9030,
+   "size": 9030
+  }
+ },
+ {
+  "call": "pass",
+  "drained": true,
+  "filesFailed": 0,
+  "walk": {
+   "filesRead": 1,
+   "rollouts": {
+    "dirs": 15,
+    "entries": 21,
+    "files": 7
+   },
+   "transcripts": {
+    "dirs": 6,
+    "entries": 12,
+    "files": 5
+   }
+  }
+ },
+ {
+  "call": "written-since"
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_s3:req_s3",
+    "inTok": 1,
+    "model": "claude-sonnet-4-6",
+    "outTok": 2,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798729201000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 1510,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111/subagents/agent-a1.jsonl",
+   "readMark": "1510:256:256:14d8793f4cc992279e491457babd2d41",
+   "scannedTo": 1510,
+   "size": 1510
+  }
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_part:",
+    "inTok": 0,
+    "model": "unknown",
+    "outTok": 0,
+    "priceModel": "unknown",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 0
+   },
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_f1:req_f1",
+    "inTok": 70,
+    "model": "claude-opus-4-8",
+    "outTok": 80,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798729200000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 9539,
+   "path": "<root>/home/.claude/projects/C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl",
+   "readMark": "9539:256:256:0e8381c8bcaa723a32084e8b891488c7",
+   "scannedTo": 9539,
+   "size": 9539
+  }
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "c:msg_g1:req_g1",
+    "inTok": 1,
+    "model": "claude-opus-4-8",
+    "outTok": 1,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "ts": 1798732800000
+   },
+   {
+    "cacheCreateTok": 50,
+    "cacheReadTok": 100,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "c:msg_d1:req_d1",
+    "inTok": 2000,
+    "model": "claude-opus-4-8",
+    "outTok": 400,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "ts": 1797588004000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 1225,
+   "path": "<root>/home/.claude/projects/C--demo-beta/22222222-2222-4222-8222-222222222222.jsonl",
+   "readMark": "1225:256:256:bfff6b672f6241baf6c5e8edb7e8907e",
+   "scannedTo": 1500,
+   "size": 2220
+  }
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:external",
+   "codexCwd": "C:/demo/alpha",
+   "codexModel": "gpt-5.5",
+   "codexSessionId": "cx-home-1",
+   "codexTurns": 7,
+   "lastOffset": 4140,
+   "path": "<root>/home/.codex/sessions/2026/12/20/rollout-2026-12-20T10-00-00-cx-home-1.jsonl",
+   "readMark": "4140:256:256:1647a21e7da091038e54c5831f745cbf",
+   "scannedTo": 4140,
+   "size": 4140
+  },
+  "events": [
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 50,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-home-1:6",
+    "inTok": 450,
+    "model": "gpt-5.5",
+    "outTok": 100,
+    "priceModel": "gpt-5.5",
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "ts": 1798743600000
+   }
+  ]
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:external",
+   "codexCwd": "C:/demo/alpha",
+   "codexModel": "gpt-5.3-codex",
+   "codexSessionId": "cx-sub",
+   "codexTurns": 1,
+   "lastOffset": 1077,
+   "path": "<root>/home/.codex/sessions/2026/12/28/rollout-2026-12-28T09-00-00-cx-sub.jsonl",
+   "readMark": "1077:256:256:00f94ef4384e27ad885be3f412ce69ad",
+   "scannedTo": 1077,
+   "size": 1077
+  },
+  "events": [
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 40,
+    "configId": "cfg-alpha",
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "x:cx-sub:0",
+    "inTok": 360,
+    "model": "gpt-5.3-codex",
+    "outTok": 30,
+    "priceModel": "gpt-5.3-codex",
+    "provider": "codex",
+    "sessionId": "cx-sub",
+    "ts": 1798448402000
+   }
+  ]
+ },
+ {
+  "call": "insert-with-cursor",
+  "cursor": {
+   "accountKey": "codex:acct-red",
+   "codexCwd": "C:/demo/beta",
+   "codexModel": "gpt-9.9-terra",
+   "codexSessionId": "cx-red-1",
+   "codexTurns": 4,
+   "lastOffset": 2400,
+   "path": "<root>/accounts/a1/sessions/2026/12/27/rollout-2026-12-27T07-00-00-cx-red-1.jsonl",
+   "readMark": "2400:256:256:76b33466fb9648369738ee811b4f1f11",
+   "scannedTo": 2400,
+   "size": 2400
+  },
+  "events": [
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "x:cx-red-1:3",
+    "inTok": 200,
+    "model": "gpt-9.9-terra",
+    "outTok": 20,
+    "priceModel": "gpt-9.9-terra",
+    "provider": "codex",
+    "sessionId": "cx-red-1",
+    "ts": 1798745400000
+   }
+  ]
+ },
+ {
+  "call": "pass",
+  "drained": false,
+  "filesFailed": 0,
+  "walk": {
+   "filesRead": 6,
+   "rollouts": {
+    "dirs": 15,
+    "entries": 21,
+    "files": 7
+   },
+   "transcripts": {
+    "dirs": 6,
+    "entries": 12,
+    "files": 5
+   }
+  }
+ },
+ {
+  "call": "insert",
+  "events": [
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "c:msg_d2:req_d2",
+    "inTok": 20,
+    "model": "made-up-model-9",
+    "outTok": 4,
+    "priceModel": "made-up-model-9",
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "ts": 1798452004000
+   },
+   {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "cwd": "C:/demo/beta",
+    "dedupKey": "c:msg_g2:req_g2",
+    "inTok": 2,
+    "model": "claude-opus-4-8",
+    "outTok": 2,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "ts": 1798732801000
+   }
+  ]
+ },
+ {
+  "call": "cursor",
+  "cursor": {
+   "lastOffset": 2220,
+   "path": "<root>/home/.claude/projects/C--demo-beta/22222222-2222-4222-8222-222222222222.jsonl",
+   "readMark": "2220:256:256:0e16a21b97624225c1008d2efc9cb5f6",
+   "scannedTo": 2220,
+   "size": 2220
+  }
+ },
+ {
+  "call": "pass",
+  "drained": true,
+  "filesFailed": 0,
+  "walk": {
+   "filesRead": 1,
+   "rollouts": {
+    "dirs": 15,
+    "entries": 21,
+    "files": 7
+   },
+   "transcripts": {
+    "dirs": 6,
+    "entries": 12,
+    "files": 5
+   }
+  }
+ }
+]

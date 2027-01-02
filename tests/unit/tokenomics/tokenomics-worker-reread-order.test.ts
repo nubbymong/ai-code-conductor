@@ -71,6 +71,7 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => {
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 function writeRollout(dir: string, name: string, id: string, turns: number): string {
   fs.mkdirSync(dir, { recursive: true })
@@ -129,7 +130,7 @@ describe('the one-off re-read waits for the account folders (defect 4)', () => {
             const listed = (fs.readdirSync as (p: string, o: unknown) => unknown)(p, o)
             if (!named && path.resolve(String(p)) === path.resolve(home)) {
               named = true
-              fake.post({ type: 'set-codex-realm-dirs', dirs: [{ dir: realm, accountKey: 'codex:acct-a' }] })
+              fake.post({ type: 'set-account-folders', id: 'codex', dirs: [{ dir: realm, accountKey: 'codex:acct-a' }] })
             }
             return listed
           }
@@ -158,7 +159,7 @@ describe('the one-off re-read waits for the account folders (defect 4)', () => {
       })
       const w = createTokenomicsWorker(fake.asWorkerSide(), { fs: late as unknown as typeof fs, watchDebounceMs: 0 })
       stop = () => w.stop()
-      fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: {}, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: home, codexRealmSessionsDirs: [], codexRealmDirsKnown: knownAtOpen })
+      fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: {}, configs: [], ...tkFolders(path.join(tmp, 'claude'), home, knownAtOpen === false ? null : [])})
       let bound: ReturnType<typeof setTimeout> | undefined
       await Promise.race([
         clearedOnce,
@@ -210,7 +211,7 @@ describe('the one-off re-read waits for the account folders (defect 4)', () => {
             const listed = (fs.readdirSync as (p: string, o: unknown) => unknown)(p, o)
             if (!named && path.resolve(String(p)) === path.resolve(home)) {
               named = true
-              fake.post({ type: 'set-codex-realm-dirs', dirs: [{ dir: realm, accountKey: 'codex:acct-a' }] })
+              fake.post({ type: 'set-account-folders', id: 'codex', dirs: [{ dir: realm, accountKey: 'codex:acct-a' }] })
             }
             return listed
           }
@@ -229,7 +230,7 @@ describe('the one-off re-read waits for the account folders (defect 4)', () => {
       })
       const w = createTokenomicsWorker(fake.asWorkerSide(), { fs: late as unknown as typeof fs, watchDebounceMs: 0 })
       stop = () => w.stop()
-      fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: {}, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: home, codexRealmSessionsDirs: [], codexRealmDirsKnown: knownAtOpen })
+      fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: {}, configs: [], ...tkFolders(path.join(tmp, 'claude'), home, knownAtOpen === false ? null : [])})
       let bound: ReturnType<typeof setTimeout> | undefined
       await Promise.race([
         firstIndexOnce,

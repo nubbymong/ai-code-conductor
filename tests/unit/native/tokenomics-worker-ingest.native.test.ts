@@ -6,6 +6,7 @@ import * as path from 'path'
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 
@@ -40,7 +41,7 @@ describe('tokenomics worker ingest', () => {
     const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
     track(createTokenomicsWorker(fake.asWorkerSide(), {}))
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [{ configId: 'a', label: 'App', workingDirectory: 'F:\\proj' }], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [{ configId: 'a', label: 'App', workingDirectory: 'F:\\proj' }], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await new Promise((r) => setTimeout(r, 60))
     expect(msgs.some((m) => m.type === 'ready')).toBe(true)
     expect(msgs.some((m) => m.type === 'index-complete')).toBe(true)
@@ -70,7 +71,7 @@ describe('tokenomics worker ingest', () => {
     const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
     track(createTokenomicsWorker(fake.asWorkerSide(), {}))
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await new Promise((r) => setTimeout(r, 80))
     fake.post({ type: 'query', id: 1, kind: 'summary', args: {} })
     await new Promise((r) => setTimeout(r, 10))
@@ -91,7 +92,7 @@ describe('tokenomics worker ingest', () => {
       const msgs: FromTkWorker[] = []
       fake.onMessage((m) => msgs.push(m))
       const w = track(createTokenomicsWorker(fake.asWorkerSide(), {}))
-      fake.post({ type: 'open', dbPath: dbFile, pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+      fake.post({ type: 'open', dbPath: dbFile, pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
       await new Promise((r) => setTimeout(r, 60))
       fake.post({ type: 'query', id: 1, kind: 'summary', args: {} })
       await new Promise((r) => setTimeout(r, 10))
@@ -110,7 +111,7 @@ describe('tokenomics worker ingest', () => {
     const fake = new FakeTkWorkerTransport(); const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
     const w = track(createTokenomicsWorker(fake.asWorkerSide(), {}))
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await new Promise((r) => setTimeout(r, 60))
     fs.appendFileSync(file, JSON.stringify({ type: 'assistant', timestamp: '2026-06-01T11:00:00Z', sessionId: 's1', requestId: 'r2', message: { id: 'm2', model: 'claude-opus-4-8', usage: { input_tokens: 1_000_000, output_tokens: 0 } } }) + '\n')
     w.tickNow()
@@ -129,7 +130,7 @@ describe('tokenomics worker ingest', () => {
     const fake = new FakeTkWorkerTransport(); const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
     track(createTokenomicsWorker(fake.asWorkerSide(), {}))
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await new Promise((r) => setTimeout(r, 60))
     fake.post({ type: 'query', id: 3, kind: 'index-status', args: {} })
     await new Promise((r) => setTimeout(r, 10))
@@ -149,7 +150,7 @@ describe('tokenomics worker ingest', () => {
     const fake = new FakeTkWorkerTransport(); const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
     const w = track(createTokenomicsWorker(fake.asWorkerSide(), { maxTickBytes: 200 }))  // far smaller than the file
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await new Promise((r) => setTimeout(r, 60))
     // Drive successive ticks until the cost stops growing (capped at a generous loop bound).
     let last = -1
@@ -175,7 +176,7 @@ describe('tokenomics worker ingest', () => {
     const fake = new FakeTkWorkerTransport(); const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
     const w = track(createTokenomicsWorker(fake.asWorkerSide(), { watchDebounceMs: 30 }))
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await new Promise((r) => setTimeout(r, 60))
     fs.appendFileSync(file, JSON.stringify({ type: 'assistant', timestamp: '2026-06-01T11:00:00Z', sessionId: 's1', requestId: 'r2', message: { id: 'm2', model: 'claude-opus-4-8', usage: { input_tokens: 1_000_000, output_tokens: 0 } } }) + '\n')
     await new Promise((r) => setTimeout(r, 350))   // allow fs.watch event + debounce + ingest
@@ -193,7 +194,7 @@ describe('tokenomics worker ingest', () => {
     ])
     const fake = new FakeTkWorkerTransport()
     const w = track(createTokenomicsWorker(fake.asWorkerSide(), {}))
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await new Promise((r) => setTimeout(r, 60))
     expect(() => { w.stop(); w.stop() }).not.toThrow()
   })
@@ -237,7 +238,7 @@ describe('tokenomics worker ingest', () => {
       }
       throw new Error('no answer')
     }
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await drained()
     expect([...opened].sort()).toEqual(['s1.jsonl', 's2.jsonl'])
     expect((await ask(1, 'summary')).kpis.lifeToDateCostUsd).toBeCloseTo(15, 5)
@@ -323,7 +324,7 @@ describe('codex rollouts are streamed, not slurped', () => {
     const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
     track(createTokenomicsWorker(fake.asWorkerSide(), { maxTickBytes: 1024 * 1024 }))
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: CODEX_PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: codexDir })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: CODEX_PRICING, configs: [], ...tkFolders(path.join(tmp, 'claude'), codexDir)})
     const total = await sweepUntilStable(fake, msgs)
     expect(total).toBe(40)
   })
@@ -343,7 +344,7 @@ describe('codex rollouts are streamed, not slurped', () => {
     const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
     track(createTokenomicsWorker(fake.asWorkerSide(), { fs: tracing as unknown as typeof fs, maxTickBytes: 1024 * 1024 }))
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: CODEX_PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: codexDir })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: CODEX_PRICING, configs: [], ...tkFolders(path.join(tmp, 'claude'), codexDir)})
     await sweepUntilStable(fake, msgs)
     const size = fs.statSync(file).size
     // Read once, plus the 64 KB head re-read on each resumed tick — nowhere
@@ -422,7 +423,7 @@ describe('codex rollouts are streamed, not slurped', () => {
     onMessage = (m) => {
       if (midPass === 0 && m.type === 'index-progress' && m.phase === 'incremental' && m.filesDone === 50) { midPass++; fake.post({ type: 'rescan' }) }
     }
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: { ...CODEX_PRICING, ...PRICING }, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: codexDir })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: { ...CODEX_PRICING, ...PRICING }, configs: [], ...tkFolders(claudeDir, codexDir)})
     await drained()
     onMessage = null
     expect(midPass).toBe(1)
@@ -464,7 +465,7 @@ describe('codex rollouts are streamed, not slurped', () => {
     const m1: FromTkWorker[] = []
     f1.onMessage((m) => m1.push(m))
     const w1 = track(createTokenomicsWorker(f1.asWorkerSide(), {}))
-    f1.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    f1.post({ type: 'open', dbPath, pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await new Promise((r) => setTimeout(r, 80))
     expect((m1.find((m) => m.type === 'ready') as { firstIndexComplete: boolean }).firstIndexComplete).toBe(false)
     expect(m1.some((m) => m.type === 'index-complete')).toBe(true)
@@ -474,7 +475,7 @@ describe('codex rollouts are streamed, not slurped', () => {
     const m2: FromTkWorker[] = []
     f2.onMessage((m) => m2.push(m))
     track(createTokenomicsWorker(f2.asWorkerSide(), {}))
-    f2.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    f2.post({ type: 'open', dbPath, pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await new Promise((r) => setTimeout(r, 30))
     const ready = m2.find((m) => m.type === 'ready') as { firstIndexComplete: boolean; eventsTotal: number }
     expect(ready.firstIndexComplete).toBe(true)
@@ -504,10 +505,10 @@ describe('codex rollouts are streamed, not slurped', () => {
     // once, the base as this computer's own sign-in (usage track MP9).
     const A = { dir: realmA, accountKey: 'codex:acct-a' }
     const B = { dir: realmB, accountKey: 'codex:acct-b' }
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: CODEX_PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: base, codexRealmSessionsDirs: [A, { ...A, accountKey: 'codex:acct-other' }, { dir: base, accountKey: 'codex:acct-base' }] })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: CODEX_PRICING, configs: [], ...tkFolders(path.join(tmp, 'claude'), base, [A, { ...A, accountKey: 'codex:acct-other' }, { dir: base, accountKey: 'codex:acct-base' }])})
     expect(await sweepUntilStable(fake, msgs)).toBe(2 + 3)
     // An account added: its folder joins the index.
-    fake.post({ type: 'set-codex-realm-dirs', dirs: [A, B] })
+    fake.post({ type: 'set-account-folders', id: 'codex', dirs: [A, B] })
     const completions = () => (msgs.filter((m) => m.type === 'index-complete') as Array<{ eventsTotal: number }>)
     let total = completions().at(-1)!.eventsTotal
     for (let round = 0; round < 60 && total !== 2 + 3 + 4; round++) {
@@ -551,10 +552,10 @@ describe('codex rollouts are streamed, not slurped', () => {
     fake.onMessage((m) => msgs.push(m))
     track(createTokenomicsWorker(fake.asWorkerSide(), {}))
     const bad: unknown[] = [realmA, { dir: realmA }, { dir: realmA, accountKey: 'codex:bad key' }, { dir: '', accountKey: 'codex:acct-a' }, null, 7]
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: CODEX_PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: base, codexRealmSessionsDirs: bad as never })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: CODEX_PRICING, configs: [], ...tkFolders(path.join(tmp, 'claude'), base, bad as never)})
     expect(await sweepUntilStable(fake, msgs)).toBe(0)
     msgs.length = 0
-    fake.post({ type: 'set-codex-realm-dirs', dirs: [...bad, { dir: realmA, accountKey: 'codex:acct-a' }] as never })
+    fake.post({ type: 'set-account-folders', id: 'codex', dirs: [...bad, { dir: realmA, accountKey: 'codex:acct-a' }] as never })
     expect(await sweepUntilStable(fake, msgs)).toBe(1)
   })
 })
@@ -606,7 +607,7 @@ describe('tokenomics worker: the event count is not counted after every pass', (
       for (let i = 0; i < 400 && !pred(); i++) await new Promise((r) => setTimeout(r, 10))
       if (!pred()) throw new Error(`timed out waiting for ${what}`)
     }
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await until(() => msgs.some((m) => m.type === 'ready') && completes() >= 1, 'the first pass')
     const before = completes()
     for (let i = 1; i <= 100; i++) {

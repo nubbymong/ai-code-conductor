@@ -1,0 +1,1112 @@
+{
+ "2026/12/17/rollout-2026-12-17T12-00-00-cx-blue-fork.jsonl": {
+  "forkedFrom": "cx-red-1",
+  "fromSecond": {
+   "lines": [],
+   "turns": []
+  },
+  "kept": [
+   {
+    "kept": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-17T12:00:00.000Z\",\"payload\":{\"id\":\"cx-blue-fork\",\"cwd\":\"C://demo//alpha\",\"model\":\"gpt-5.5\"}}",
+    "sessionLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-17T12:00:00.000Z\",\"payload\":{\"id\":\"cx-blue-fork\",\"cwd\":\"C://demo//alpha\",\"model\":\"gpt-5.5\"}}",
+    "usageLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-17T12:00:00.000Z\",\"payload\":{\"id\":\"cx-blue-fork\",\"cwd\":\"C://demo//alpha\",\"model\":\"gpt-5.5\"}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-17T12:00:01.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":1000,\"cached_input_tokens\":0,\"output_tokens\":100},\"last_token_usage\":{\"input_tokens\":1000,\"cached_input_tokens\":0,\"output_tokens\":100}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-17T12:00:01.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":1000,\"cached_input_tokens\":0,\"output_tokens\":100},\"last_token_usage\":{\"input_tokens\":1000,\"cached_input_tokens\":0,\"output_tokens\":100}}}}"
+   }
+  ],
+  "seeded": {
+   "lines": [
+    1
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:0",
+     "inTok": 1000,
+     "model": "seed-model",
+     "outTok": 100,
+     "priceModel": "seed-model",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1797508801000
+    }
+   ]
+  },
+  "whole": {
+   "lines": [
+    1
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-blue-fork:0",
+     "inTok": 1000,
+     "model": "gpt-5.5",
+     "outTok": 100,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-blue-fork",
+     "ts": 1797508801000
+    }
+   ]
+  },
+  "withoutHead": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHeadSeeded": {
+   "lines": [],
+   "turns": []
+  }
+ },
+ "2026/12/20/rollout-2026-12-20T10-00-00-cx-home-1.jsonl": {
+  "forkedFrom": null,
+  "fromSecond": {
+   "lines": [
+    7,
+    8,
+    9,
+    10,
+    14
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 900,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:1",
+     "inTok": 1600,
+     "model": "gpt-5.5",
+     "outTok": 700,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797760860000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 400,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:2",
+     "inTok": 0,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797760920000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:3",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797760800000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:4",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797760800000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 100,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:5",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 97,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797761100000
+    }
+   ]
+  },
+  "kept": [
+   {
+    "kept": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"payload\":{\"id\":\"cx-home-1\",\"cwd\":\"C://demo//alpha\",\"model\":\"gpt-5.5\"}}",
+    "sessionLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"payload\":{\"id\":\"cx-home-1\",\"cwd\":\"C://demo//alpha\",\"model\":\"gpt-5.5\"}}",
+    "usageLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"payload\":{\"id\":\"cx-home-1\",\"cwd\":\"C://demo//alpha\",\"model\":\"gpt-5.5\"}}"
+   },
+   {
+    "kept": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-20T10:00:01.000Z\",\"payload\":{\"model\":\"gpt-5.5\"}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-20T10:00:01.000Z\",\"payload\":{\"model\":\"gpt-5.5\"}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-20T10:00:03.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":1000,\"cached_input_tokens\":200,\"output_tokens\":300},\"last_token_usage\":{\"input_tokens\":1000,\"cached_input_tokens\":200,\"output_tokens\":300}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-20T10:00:03.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":1000,\"cached_input_tokens\":200,\"output_tokens\":300},\"last_token_usage\":{\"input_tokens\":1000,\"cached_input_tokens\":200,\"output_tokens\":300}}}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-20T10:01:00.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2500,\"cached_input_tokens\":900,\"output_tokens\":700}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-20T10:01:00.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2500,\"cached_input_tokens\":900,\"output_tokens\":700}}}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-20T10:02:00.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2600,\"cached_input_tokens\":3000,\"output_tokens\":701},\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":400,\"output_tokens\":1}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-20T10:02:00.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2600,\"cached_input_tokens\":3000,\"output_tokens\":701},\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":400,\"output_tokens\":1}}}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2700,\"cached_input_tokens\":0,\"output_tokens\":702},\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"output_tokens\":1}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2700,\"cached_input_tokens\":0,\"output_tokens\":702},\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"output_tokens\":1}}}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"no time\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2800,\"cached_input_tokens\":0,\"output_tokens\":703},\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"output_tokens\":1}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"no time\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2800,\"cached_input_tokens\":0,\"output_tokens\":703},\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"output_tokens\":1}}}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-20T10:05:00.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":3000,\"cached_input_tokens\":100,\"output_tokens\":800},\"last_token_usage\":{\"input_tokens\":200,\"cached_input_tokens\":100,\"output_tokens\":97}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-20T10:05:00.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":3000,\"cached_input_tokens\":100,\"output_tokens\":800},\"last_token_usage\":{\"input_tokens\":200,\"cached_input_tokens\":100,\"output_tokens\":97}}}}"
+   }
+  ],
+  "seeded": {
+   "lines": [
+    3,
+    7,
+    8,
+    9,
+    10,
+    14
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 200,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:0",
+     "inTok": 800,
+     "model": "gpt-5.5",
+     "outTok": 300,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1797760803000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 900,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:1",
+     "inTok": 1600,
+     "model": "gpt-5.5",
+     "outTok": 700,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1797760860000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 400,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:2",
+     "inTok": 0,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1797760920000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:3",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 0
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:4",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 0
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 100,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:5",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 97,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1797761100000
+    }
+   ]
+  },
+  "whole": {
+   "lines": [
+    3,
+    7,
+    8,
+    9,
+    10,
+    14
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 200,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:0",
+     "inTok": 800,
+     "model": "gpt-5.5",
+     "outTok": 300,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797760803000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 900,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:1",
+     "inTok": 1600,
+     "model": "gpt-5.5",
+     "outTok": 700,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797760860000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 400,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:2",
+     "inTok": 0,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797760920000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:3",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797760800000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:4",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797760800000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 100,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-home-1:5",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 97,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1797761100000
+    }
+   ]
+  },
+  "withoutHead": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHeadSeeded": {
+   "lines": [
+    7,
+    8,
+    9,
+    13
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 400,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:2",
+     "inTok": 0,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1797760920000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:3",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 0
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:4",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 0
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 100,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:5",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 97,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1797761100000
+    }
+   ]
+  }
+ },
+ "2026/12/27/rollout-2026-12-27T07-00-00-cx-red-1.jsonl": {
+  "forkedFrom": null,
+  "fromSecond": {
+   "lines": [
+    4,
+    6
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 60,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:cx-red-1:1",
+     "inTok": 140,
+     "model": "gpt-5.3-codex",
+     "outTok": 20,
+     "priceModel": "gpt-5.3-codex",
+     "provider": "codex",
+     "sessionId": "cx-red-1",
+     "ts": 1798355401000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:cx-red-1:2",
+     "inTok": 400,
+     "model": "gpt-9.9-terra",
+     "outTok": 40,
+     "priceModel": "gpt-9.9-terra",
+     "provider": "codex",
+     "sessionId": "cx-red-1",
+     "ts": 1798356001000
+    }
+   ]
+  },
+  "kept": [
+   {
+    "kept": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-27T07:00:00.000Z\",\"payload\":{\"id\":\"cx-red-1\",\"cwd\":\"C://demo//beta\"}}",
+    "sessionLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-27T07:00:00.000Z\",\"payload\":{\"id\":\"cx-red-1\",\"cwd\":\"C://demo//beta\"}}",
+    "usageLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-27T07:00:00.000Z\",\"payload\":{\"id\":\"cx-red-1\",\"cwd\":\"C://demo//beta\"}}"
+   },
+   {
+    "kept": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-27T07:00:01.000Z\",\"payload\":{\"model\":\"gpt-5.5\"}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-27T07:00:01.000Z\",\"payload\":{\"model\":\"gpt-5.5\"}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-27T07:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"output_tokens\":10},\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"output_tokens\":10}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-27T07:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"output_tokens\":10},\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"output_tokens\":10}}}}"
+   },
+   {
+    "kept": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-27T07:10:00.000Z\",\"payload\":{\"model\":\"gpt-5.3-codex\"}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-27T07:10:00.000Z\",\"payload\":{\"model\":\"gpt-5.3-codex\"}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-27T07:10:01.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":300,\"cached_input_tokens\":60,\"output_tokens\":30},\"last_token_usage\":{\"input_tokens\":200,\"cached_input_tokens\":60,\"output_tokens\":20}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-27T07:10:01.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":300,\"cached_input_tokens\":60,\"output_tokens\":30},\"last_token_usage\":{\"input_tokens\":200,\"cached_input_tokens\":60,\"output_tokens\":20}}}}"
+   },
+   {
+    "kept": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-27T07:20:00.000Z\",\"payload\":{\"model\":\"gpt-9.9-terra\"}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-27T07:20:00.000Z\",\"payload\":{\"model\":\"gpt-9.9-terra\"}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-27T07:20:01.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":700,\"cached_input_tokens\":0,\"output_tokens\":70},\"last_token_usage\":{\"input_tokens\":400,\"cached_input_tokens\":0,\"output_tokens\":40}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-27T07:20:01.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":700,\"cached_input_tokens\":0,\"output_tokens\":70},\"last_token_usage\":{\"input_tokens\":400,\"cached_input_tokens\":0,\"output_tokens\":40}}}}"
+   }
+  ],
+  "seeded": {
+   "lines": [
+    2,
+    4,
+    6
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:0",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 10,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1798354802000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 60,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:1",
+     "inTok": 140,
+     "model": "gpt-5.3-codex",
+     "outTok": 20,
+     "priceModel": "gpt-5.3-codex",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1798355401000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:2",
+     "inTok": 400,
+     "model": "gpt-9.9-terra",
+     "outTok": 40,
+     "priceModel": "gpt-9.9-terra",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1798356001000
+    }
+   ]
+  },
+  "whole": {
+   "lines": [
+    2,
+    4,
+    6
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:cx-red-1:0",
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "outTok": 10,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-red-1",
+     "ts": 1798354802000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 60,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:cx-red-1:1",
+     "inTok": 140,
+     "model": "gpt-5.3-codex",
+     "outTok": 20,
+     "priceModel": "gpt-5.3-codex",
+     "provider": "codex",
+     "sessionId": "cx-red-1",
+     "ts": 1798355401000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:cx-red-1:2",
+     "inTok": 400,
+     "model": "gpt-9.9-terra",
+     "outTok": 40,
+     "priceModel": "gpt-9.9-terra",
+     "provider": "codex",
+     "sessionId": "cx-red-1",
+     "ts": 1798356001000
+    }
+   ]
+  },
+  "withoutHead": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHeadSeeded": {
+   "lines": [
+    5
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:2",
+     "inTok": 400,
+     "model": "gpt-9.9-terra",
+     "outTok": 40,
+     "priceModel": "gpt-9.9-terra",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1798356001000
+    }
+   ]
+  }
+ },
+ "2026/12/28/rollout-2026-12-28T09-00-00-cx-sub.jsonl": {
+  "forkedFrom": "cx-home-1",
+  "fromSecond": {
+   "lines": [
+    4
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 50,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-sub:1",
+     "inTok": 450,
+     "model": "gpt-5.3-codex",
+     "outTok": 30,
+     "priceModel": "gpt-5.3-codex",
+     "provider": "codex",
+     "sessionId": "cx-sub",
+     "ts": 1798448403000
+    }
+   ]
+  },
+  "kept": [
+   {
+    "kept": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-28T09:00:00.000Z\",\"payload\":{\"id\":\"cx-sub\",\"cwd\":\"C://demo//alpha\"}}",
+    "sessionLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-28T09:00:00.000Z\",\"payload\":{\"id\":\"cx-sub\",\"cwd\":\"C://demo//alpha\"}}",
+    "usageLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-28T09:00:00.000Z\",\"payload\":{\"id\":\"cx-sub\",\"cwd\":\"C://demo//alpha\"}}"
+   },
+   {
+    "kept": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"payload\":{\"id\":\"cx-home-1\",\"cwd\":\"C://demo//beta\",\"model\":\"gpt-5.3-codex\"}}",
+    "sessionLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"payload\":{\"id\":\"cx-home-1\",\"cwd\":\"C://demo//beta\",\"model\":\"gpt-5.3-codex\"}}",
+    "usageLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"payload\":{\"id\":\"cx-home-1\",\"cwd\":\"C://demo//beta\",\"model\":\"gpt-5.3-codex\"}}"
+   },
+   {
+    "kept": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-28T09:00:01.000Z\",\"payload\":{\"model\":\"gpt-5.3-codex\"}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-28T09:00:01.000Z\",\"payload\":{\"model\":\"gpt-5.3-codex\"}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-28T09:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":400,\"cached_input_tokens\":40,\"output_tokens\":30},\"last_token_usage\":{\"input_tokens\":400,\"cached_input_tokens\":40,\"output_tokens\":30}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-28T09:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":400,\"cached_input_tokens\":40,\"output_tokens\":30},\"last_token_usage\":{\"input_tokens\":400,\"cached_input_tokens\":40,\"output_tokens\":30}}}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-28T09:00:03.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":900,\"cached_input_tokens\":90,\"output_tokens\":60},\"last_token_usage\":{\"input_tokens\":500,\"cached_input_tokens\":50,\"output_tokens\":30}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-28T09:00:03.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":900,\"cached_input_tokens\":90,\"output_tokens\":60},\"last_token_usage\":{\"input_tokens\":500,\"cached_input_tokens\":50,\"output_tokens\":30}}}}"
+   }
+  ],
+  "seeded": {
+   "lines": [
+    3,
+    4
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 40,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:0",
+     "inTok": 360,
+     "model": "gpt-5.3-codex",
+     "outTok": 30,
+     "priceModel": "gpt-5.3-codex",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1798448402000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 50,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:1",
+     "inTok": 450,
+     "model": "gpt-5.3-codex",
+     "outTok": 30,
+     "priceModel": "gpt-5.3-codex",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1798448403000
+    }
+   ]
+  },
+  "whole": {
+   "lines": [
+    3,
+    4
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 40,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-sub:0",
+     "inTok": 360,
+     "model": "gpt-5.3-codex",
+     "outTok": 30,
+     "priceModel": "gpt-5.3-codex",
+     "provider": "codex",
+     "sessionId": "cx-sub",
+     "ts": 1798448402000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 50,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-sub:1",
+     "inTok": 450,
+     "model": "gpt-5.3-codex",
+     "outTok": 30,
+     "priceModel": "gpt-5.3-codex",
+     "provider": "codex",
+     "sessionId": "cx-sub",
+     "ts": 1798448403000
+    }
+   ]
+  },
+  "withoutHead": {
+   "lines": [
+    2,
+    3
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 40,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:cx-home-1:0",
+     "inTok": 360,
+     "model": "gpt-5.3-codex",
+     "outTok": 30,
+     "priceModel": "gpt-5.3-codex",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1798448402000
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 50,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:cx-home-1:1",
+     "inTok": 450,
+     "model": "gpt-5.3-codex",
+     "outTok": 30,
+     "priceModel": "gpt-5.3-codex",
+     "provider": "codex",
+     "sessionId": "cx-home-1",
+     "ts": 1798448403000
+    }
+   ]
+  },
+  "withoutHeadSeeded": {
+   "lines": [],
+   "turns": []
+  }
+ },
+ "2026/12/29/notes.jsonl": {
+  "forkedFrom": null,
+  "fromSecond": {
+   "lines": [],
+   "turns": []
+  },
+  "kept": [],
+  "seeded": {
+   "lines": [],
+   "turns": []
+  },
+  "whole": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHead": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHeadSeeded": {
+   "lines": [],
+   "turns": []
+  }
+ },
+ "2026/12/29/rollout-2026-12-29T08-00-00-no-id.jsonl": {
+  "forkedFrom": null,
+  "fromSecond": {
+   "lines": [],
+   "turns": []
+  },
+  "kept": [
+   {
+    "kept": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-29T08:00:00.000Z\",\"payload\":{\"cwd\":\"C://demo//alpha\"}}",
+    "sessionLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-29T08:00:00.000Z\",\"payload\":{\"cwd\":\"C://demo//alpha\"}}",
+    "usageLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-29T08:00:00.000Z\",\"payload\":{\"cwd\":\"C://demo//alpha\"}}"
+   },
+   {
+    "kept": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-29T08:00:01.000Z\",\"payload\":{\"model\":\"gpt-5.5\"}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-29T08:00:01.000Z\",\"payload\":{\"model\":\"gpt-5.5\"}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-29T08:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":10,\"cached_input_tokens\":0,\"output_tokens\":1},\"last_token_usage\":{\"input_tokens\":10,\"cached_input_tokens\":0,\"output_tokens\":1}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-29T08:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":10,\"cached_input_tokens\":0,\"output_tokens\":1},\"last_token_usage\":{\"input_tokens\":10,\"cached_input_tokens\":0,\"output_tokens\":1}}}}"
+   }
+  ],
+  "seeded": {
+   "lines": [
+    2
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:0",
+     "inTok": 10,
+     "model": "gpt-5.5",
+     "outTok": 1,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1798531202000
+    }
+   ]
+  },
+  "whole": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHead": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHeadSeeded": {
+   "lines": [],
+   "turns": []
+  }
+ },
+ "2026/12/29/rollout-2026-12-29T09-00-00-cx-late.jsonl": {
+  "forkedFrom": null,
+  "fromSecond": {
+   "lines": [],
+   "turns": []
+  },
+  "kept": [
+   {
+    "kept": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-29T09:00:00.000Z\",\"payload\":{\"model\":\"gpt-5.5\"}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"turn_context\",\"timestamp\":\"2026-12-29T09:00:00.000Z\",\"payload\":{\"model\":\"gpt-5.5\"}}"
+   },
+   {
+    "kept": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-29T09:00:02.000Z\",\"payload\":{\"id\":\"cx-late\",\"cwd\":\"C://demo//beta\"}}",
+    "sessionLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-29T09:00:02.000Z\",\"payload\":{\"id\":\"cx-late\",\"cwd\":\"C://demo//beta\"}}",
+    "usageLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-29T09:00:02.000Z\",\"payload\":{\"id\":\"cx-late\",\"cwd\":\"C://demo//beta\"}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-29T09:00:03.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":20,\"cached_input_tokens\":0,\"output_tokens\":2},\"last_token_usage\":{\"input_tokens\":20,\"cached_input_tokens\":0,\"output_tokens\":2}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-29T09:00:03.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":20,\"cached_input_tokens\":0,\"output_tokens\":2},\"last_token_usage\":{\"input_tokens\":20,\"cached_input_tokens\":0,\"output_tokens\":2}}}}"
+   }
+  ],
+  "seeded": {
+   "lines": [
+    3
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:0",
+     "inTok": 20,
+     "model": "gpt-5.5",
+     "outTok": 2,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1798534803000
+    }
+   ]
+  },
+  "whole": {
+   "lines": [
+    3
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:cx-late:0",
+     "inTok": 20,
+     "model": "gpt-5.5",
+     "outTok": 2,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-late",
+     "ts": 1798534803000
+    }
+   ]
+  },
+  "withoutHead": {
+   "lines": [
+    2
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:cx-late:0",
+     "inTok": 20,
+     "model": "unknown",
+     "outTok": 2,
+     "priceModel": "unknown",
+     "provider": "codex",
+     "sessionId": "cx-late",
+     "ts": 1798534803000
+    }
+   ]
+  },
+  "withoutHeadSeeded": {
+   "lines": [],
+   "turns": []
+  }
+ },
+ "2026/12/29/rollout-empty.jsonl": {
+  "forkedFrom": null,
+  "fromSecond": {
+   "lines": [],
+   "turns": []
+  },
+  "kept": [],
+  "seeded": {
+   "lines": [],
+   "turns": []
+  },
+  "whole": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHead": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHeadSeeded": {
+   "lines": [],
+   "turns": []
+  }
+ },
+ "2026/12/30/rollout-2026-12-30T11-00-00-cx-giant.jsonl": {
+  "forkedFrom": null,
+  "fromSecond": {
+   "lines": [],
+   "turns": []
+  },
+  "kept": [
+   {
+    "kept": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-30T11:00:00.000Z\",\"payload\":{\"id\":\"cx-giant\",\"cwd\":\"C://demo//alpha\",\"model\":\"gpt-5.5\"}}",
+    "sessionLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-30T11:00:00.000Z\",\"payload\":{\"id\":\"cx-giant\",\"cwd\":\"C://demo//alpha\",\"model\":\"gpt-5.5\"}}",
+    "usageLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-30T11:00:00.000Z\",\"payload\":{\"id\":\"cx-giant\",\"cwd\":\"C://demo//alpha\",\"model\":\"gpt-5.5\"}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-30T11:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":12,\"cached_input_tokens\":0,\"output_tokens\":3},\"last_token_usage\":{\"input_tokens\":12,\"cached_input_tokens\":0,\"output_tokens\":3}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-30T11:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":12,\"cached_input_tokens\":0,\"output_tokens\":3},\"last_token_usage\":{\"input_tokens\":12,\"cached_input_tokens\":0,\"output_tokens\":3}}}}"
+   }
+  ],
+  "seeded": {
+   "lines": [
+    2
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:0",
+     "inTok": 12,
+     "model": "seed-model",
+     "outTok": 3,
+     "priceModel": "seed-model",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1798628402000
+    }
+   ]
+  },
+  "whole": {
+   "lines": [
+    2
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/alpha",
+     "dedupKey": "x:cx-giant:0",
+     "inTok": 12,
+     "model": "gpt-5.5",
+     "outTok": 3,
+     "priceModel": "gpt-5.5",
+     "provider": "codex",
+     "sessionId": "cx-giant",
+     "ts": 1798628402000
+    }
+   ]
+  },
+  "withoutHead": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHeadSeeded": {
+   "lines": [],
+   "turns": []
+  }
+ },
+ "2026/12/31/rollout-2026-12-31T18-00-00-cx-blue-2.jsonl": {
+  "forkedFrom": null,
+  "fromSecond": {
+   "lines": [],
+   "turns": []
+  },
+  "kept": [
+   {
+    "kept": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-31T18:00:00.000Z\",\"payload\":{\"id\":\"cx-blue-2\",\"cwd\":\"C://demo//beta\"}}",
+    "sessionLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-31T18:00:00.000Z\",\"payload\":{\"id\":\"cx-blue-2\",\"cwd\":\"C://demo//beta\"}}",
+    "usageLine": "{\"type\":\"session_meta\",\"timestamp\":\"2026-12-31T18:00:00.000Z\",\"payload\":{\"id\":\"cx-blue-2\",\"cwd\":\"C://demo//beta\"}}"
+   },
+   {
+    "kept": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-31T18:00:01.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":44,\"cached_input_tokens\":0,\"output_tokens\":4},\"last_token_usage\":{\"input_tokens\":44,\"cached_input_tokens\":0,\"output_tokens\":4}}}}",
+    "sessionLine": null,
+    "usageLine": "{\"type\":\"event_msg\",\"timestamp\":\"2026-12-31T18:00:01.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":44,\"cached_input_tokens\":0,\"output_tokens\":4},\"last_token_usage\":{\"input_tokens\":44,\"cached_input_tokens\":0,\"output_tokens\":4}}}}"
+   }
+  ],
+  "seeded": {
+   "lines": [
+    1
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:seed-session:0",
+     "inTok": 44,
+     "model": "seed-model",
+     "outTok": 4,
+     "priceModel": "seed-model",
+     "provider": "codex",
+     "sessionId": "seed-session",
+     "ts": 1798740001000
+    }
+   ]
+  },
+  "whole": {
+   "lines": [
+    1
+   ],
+   "turns": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "cwd": "C:/demo/beta",
+     "dedupKey": "x:cx-blue-2:0",
+     "inTok": 44,
+     "model": "unknown",
+     "outTok": 4,
+     "priceModel": "unknown",
+     "provider": "codex",
+     "sessionId": "cx-blue-2",
+     "ts": 1798740001000
+    }
+   ]
+  },
+  "withoutHead": {
+   "lines": [],
+   "turns": []
+  },
+  "withoutHeadSeeded": {
+   "lines": [],
+   "turns": []
+  }
+ }
+}

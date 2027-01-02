@@ -75,7 +75,7 @@ const GRACE = 60_000
 const READY: FromTkWorker = { type: 'ready', firstIndexComplete: true, eventsTotal: 7 }
 const sent = (fork: FakeTkWorkerTransport, type: string) => fork.workerMessages.filter((m) => m.type === type)
 const openOf = (fork: FakeTkWorkerTransport): Record<string, unknown> => sent(fork, 'open')[0] as unknown as Record<string, unknown>
-const realmNaming = (fork: FakeTkWorkerTransport) => fork.workerMessages.filter((m) => (m.type as string) === `set-${CX}-realm-dirs`)
+const realmNaming = (fork: FakeTkWorkerTransport) => fork.workerMessages.filter((m) => m.type === 'set-account-folders')
 const flush = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve() }
 const settle = async (ms: number): Promise<void> => { await vi.advanceTimersByTimeAsync(ms) }
 
@@ -393,15 +393,14 @@ describe('Tokenomics asleep (TK1)', () => {
       expect(realmNaming(forks[0])).toHaveLength(1)
       const named = (realmNaming(forks[0])[0] as unknown as { dirs: unknown[] }).dirs
       expect(named).toHaveLength(1)
-      expect(openOf(forks[0])[`${CX}RealmDirsKnown`]).toBe(false)
+      expect(openOf(forks[0]).accountFolders).toEqual([])
       await settle(GRACE)
       expect(forks[0].killed).toBe(true)
 
       holdTokenomics()
       await flush()
       expect(forks).toHaveLength(2)
-      expect(openOf(forks[1])[`${CX}RealmSessionsDirs`]).toEqual(named)
-      expect(openOf(forks[1])[`${CX}RealmDirsKnown`]).toBe(true)
+      expect(openOf(forks[1]).accountFolders).toEqual([{ id: CX, dirs: named }])
       expect(realmNaming(forks[1])).toHaveLength(0)
     })
 

@@ -1,20 +1,39 @@
 // Usage track MP12 (owner decisions Q1.4, Q1.5; the approved canvas
 // "Tokenomics with two providers", option A): what the Tokenomics page says
 // about providers and accounts. Pure: the page, the filter bar and the tables
-// read their labels, groups, notices and tooltips from here.
-import type { AccountsSnapshot, AccountView } from '../../../shared/providers'
+// read their labels, groups, notices and tooltips from here. Which assistants
+// there are, and each one's name, colour and order, are the window registry's.
+import type { AccountsSnapshot, AccountView, ProviderId } from '../../../shared/providers'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import type { TkAccountPresent, TkAccountReread, TkProvider, TkSummary, TkTokenTotals } from '../../../shared/types'
 import { accountDisplayName } from '../../stores/providerAccountsStore'
+import { listRendererProviders, tryGetRendererProvider } from '../../providers/core'
 
-export const TK_PROVIDERS: readonly TkProvider[] = ['claude', 'codex']
-export const TK_PROVIDER_LABEL: Record<TkProvider, string> = { claude: 'Claude Code', codex: 'Codex' }
-/** Each provider's colour on the page, as its ProviderMark has it. */
-export const TK_PROVIDER_COLOR: Record<TkProvider, string> = { claude: 'var(--color-peach)', codex: 'var(--color-mauve)' }
+/** The package of the assistant with this id, or null: the app has none. */
+const assistant = (id: TkProvider) => tryGetRendererProvider(id as ProviderId)
+
+/** The assistants the page lists, in its order: every one the window has. */
+export function tkProviders(): TkProvider[] {
+  return listRendererProviders().map((d) => d.id)
+}
+/** An assistant's name on the page; undefined for one the app does not have. */
+export function tkProviderLabel(id: TkProvider): string | undefined {
+  const own = assistant(id)
+  return own ? own.pageName ?? own.displayName : undefined
+}
+/** Its colour on the page, as its ProviderMark has it. */
+export function tkProviderColor(id: TkProvider): string | undefined {
+  const own = assistant(id)
+  return own ? `var(--color-${own.accentToken})` : undefined
+}
+/** What its cost figures say of themselves, where its package says something. */
+export function tkProviderCostNote(id: TkProvider): string | undefined {
+  return assistant(id)?.copy.costNote
+}
 /** Usage recorded to no account (Q1.4): older sessions, sessions run outside
  *  the app, and Codex history from before its folders were known. */
 export const TK_NOT_RECORDED = 'Not recorded'
-/** This computer's own Codex home (U3): its history, never its sign-in. */
+/** This computer's own home of an assistant (U3): its history, never its sign-in. */
 export const TK_THIS_COMPUTER = "This computer's sign-in"
 /** 2.1.3-beta.34 (TK3): what the page counts, as a state in its header: the
  *  usage on this computer. The Insights page reads this computer only. */
@@ -31,8 +50,6 @@ export function tkHeaderContext(lifeToDateCostUsd: number | null | undefined, ma
 }
 /** An account no longer in the registry. */
 export const TK_REMOVED_ACCOUNT = 'Removed account'
-/** The Codex KPI legend's tooltip (Q1.5, as the approved canvas words it). */
-export const TK_CODEX_COST_NOTE = 'ChatGPT sign-in: API-equivalent estimate. API key: Estimate at API list prices.'
 /** A cost with no price, said as briefly as the page's notice says it. */
 export const TK_NO_PRICE_NOTE = 'No price yet, so not in the totals.'
 /** What the page says while a Rescan runs (2.1.3-beta.4): a state
@@ -49,6 +66,15 @@ export const TK_RESCAN_TIP = 'Read every transcript again'
 export function tkFilesFailedNotice(filesFailed: number): string | null {
   if (!(filesFailed > 0)) return null
   return filesFailed === 1 ? '1 transcript not read' : `${filesFailed} transcripts not read`
+}
+
+/** The key of this computer's own home of an assistant. */
+const thisComputerKey = (provider: TkProvider): string => `${provider}:external`
+
+/** Whether the key is that of this computer's own home of an assistant the app has. */
+function isThisComputer(accountKey: string): boolean {
+  const provider = accountKey.slice(0, accountKey.indexOf(':'))
+  return accountKey === thisComputerKey(provider) && !!assistant(provider)
 }
 
 /** The registry account an account key names, if the snapshot has it. */
@@ -72,7 +98,7 @@ export function tkAccountColourKey(snapshot: AccountsSnapshot | null, accountKey
  *  "This computer's sign-in", or "Not recorded". */
 export function tkAccountLabel(snapshot: AccountsSnapshot | null, accountKey: string): string {
   if (accountKey === '') return TK_NOT_RECORDED
-  if (accountKey === 'codex:external') return TK_THIS_COMPUTER
+  if (isThisComputer(accountKey)) return TK_THIS_COMPUTER
   const account = tkAccountView(snapshot, accountKey)
   if (!account) return TK_REMOVED_ACCOUNT
   const name = accountDisplayName(snapshot, account)
@@ -108,7 +134,7 @@ export function tkSeriesInRange(providers: readonly TkProvider[] | undefined, da
 
 /** The providers the stored usage has, in page order. */
 export function tkProvidersWithData(present: readonly TkAccountPresent[]): TkProvider[] {
-  return TK_PROVIDERS.filter((p) => present.some((a) => a.provider === p))
+  return tkProviders().filter((p) => present.some((a) => a.provider === p))
 }
 
 export interface TkAccountOption { value: string; provider: TkProvider; accountKey: string; label: string }
@@ -123,8 +149,8 @@ export function tkParseAccountValue(value: string): { provider: TkProvider; key:
   const at = value.indexOf('|')
   if (at <= 0) return null
   const provider = value.slice(0, at)
-  if (!(TK_PROVIDERS as readonly string[]).includes(provider)) return null
-  return { provider: provider as TkProvider, key: value.slice(at + 1) }
+  if (!tkProviders().includes(provider)) return null
+  return { provider, key: value.slice(at + 1) }
 }
 
 /** The Account filter's groups (Q1.4): one per provider with usage (only
@@ -133,30 +159,31 @@ export function tkParseAccountValue(value: string): { provider: TkProvider; key:
  *  under Claude: MP9 round 1). */
 export function tkAccountGroups(present: readonly TkAccountPresent[], snapshot: AccountsSnapshot | null, only?: TkProvider): TkAccountGroup[] {
   const groups: TkAccountGroup[] = []
-  for (const provider of TK_PROVIDERS) {
+  for (const provider of tkProviders()) {
     if (only && provider !== only) continue
+    const own = thisComputerKey(provider)
     const mine = present.filter((a) => a.provider === provider)
     if (mine.length === 0) continue
     const named = mine
-      .filter((a) => a.accountKey !== '' && a.accountKey !== 'codex:external')
+      .filter((a) => a.accountKey !== '' && a.accountKey !== own)
       .map((a) => ({ value: tkAccountValue(provider, a.accountKey), provider, accountKey: a.accountKey, label: tkAccountLabel(snapshot, a.accountKey) }))
       .sort((x, y) => x.label.localeCompare(y.label))
     const options = [...named]
-    if (mine.some((a) => a.accountKey === 'codex:external')) options.push({ value: tkAccountValue(provider, 'codex:external'), provider, accountKey: 'codex:external', label: TK_THIS_COMPUTER })
+    if (mine.some((a) => a.accountKey === own)) options.push({ value: tkAccountValue(provider, own), provider, accountKey: own, label: TK_THIS_COMPUTER })
     if (mine.some((a) => a.accountKey === '')) options.push({ value: tkAccountValue(provider, ''), provider, accountKey: '', label: TK_NOT_RECORDED })
-    groups.push({ provider, label: TK_PROVIDER_LABEL[provider], options })
+    groups.push({ provider, label: tkProviderLabel(provider)!, options })
   }
   return groups
 }
 
 /** A session's cost tooltip (Q1.5, as the approved canvas draws it): an
- *  API-equivalent estimate, except a Codex account signed in with an API key,
- *  estimated at list prices; no price, said so. */
+ *  API-equivalent estimate, except an account signed in with an API key, of an
+ *  assistant that offers that sign-in, estimated at list prices; no price, said
+ *  so. */
 export function tkCostTooltip(provider: TkProvider, accountKey: string, snapshot: AccountsSnapshot | null, costUsd: number | null): string {
   if (costUsd === null) return TK_NO_PRICE_NOTE
-  if (provider === 'claude') return 'API-equivalent estimate'
-  const account = tkAccountView(snapshot, accountKey)
-  return account?.authMethod === 'apiKey' ? 'Estimate at API list prices' : 'API-equivalent estimate'
+  const byKey = !!assistant(provider)?.authMethods.some((m) => m.method === 'apiKey') && tkAccountView(snapshot, accountKey)?.authMethod === 'apiKey'
+  return byKey ? 'Estimate at API list prices' : 'API-equivalent estimate'
 }
 
 /** Tokens, compactly: 1.4M, 220k, 12. */

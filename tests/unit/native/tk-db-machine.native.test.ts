@@ -20,6 +20,7 @@ import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
 import { LOGGING_CONSENT_VERSION } from '../../../src/shared/logging-consent-version'
 import type { TranscriptFormat } from '../../../src/main/tokenomics/tk-parse'
 import { describeBothShapes, openShaped } from './tk-store-shapes'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 const T1 = Date.parse('2026-06-01T10:00:00Z')
@@ -260,7 +261,7 @@ describe('the worker and the copies of machines', () => {
     fake.onMessage((m) => msgs.push(m))
     const w = createTokenomicsWorker(fake.asWorkerSide(), { fs: watched, watchDebounceMs: 5 })
     stop = () => w.stop()
-    fake.post({ type: 'open', dbPath: path.join(tmp, 'data', 'tokenomics.db'), pricing: PRICING, configs, claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: path.join(tmp, 'data', 'tokenomics.db'), pricing: PRICING, configs, ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
     await until('the first index', () => msgs.some((m) => m.type === 'index-progress' && m.filesDone === m.filesTotal))
     return async (): Promise<number> => {
       const id = Math.floor(Math.random() * 1e9)

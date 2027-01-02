@@ -16,7 +16,7 @@ import {
 } from '../../src/shared/model-registry'
 import { shortModelName } from '../../src/renderer/providers/claude/cli-options'
 import { getAllPricing, normalizeModelForPricing } from '../../src/main/tokenomics/tk-pricing'
-import { parseClaudeUsageLine } from '../../src/main/tokenomics/tk-parse'
+import { parseClaudeUsageLine } from '../../src/main/providers/claude/figures'
 import { registerProviderPackage } from '../../src/main/providers/core'
 import { createClaudePackage } from '../../src/main/providers/claude'
 

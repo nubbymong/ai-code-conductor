@@ -1229,7 +1229,9 @@ export interface CodexReviewDailyShard {
 }
 
 // ── Tokenomics v2 (worker-backed) cross-process contract ──
-export type TkProvider = 'claude' | 'codex'
+/** An assistant's id, as usage is stored under it: one the app has, or one a
+ *  build that had it stored. */
+export type TkProvider = string
 
 /** Tokens by kind, and their sum (2.1.3-beta.4). Every model is counted,
  *  priced or not: a token count needs no price. */
@@ -1254,9 +1256,9 @@ export interface TkKpis {
 export interface TkDailyPoint {
   day: string
   costUsd: number
-  byProvider: Record<TkProvider, number>
+  byProvider: Record<string, number>
   tokens: TkTokenTotals
-  tokensByProvider: Record<TkProvider, number>
+  tokensByProvider: Record<string, number>
 }
 
 export interface TkSummary {
@@ -1264,7 +1266,7 @@ export interface TkSummary {
   machines?: boolean
   kpis: TkKpis
   /** Usage track MP11: the same figures for each provider. */
-  kpisByProvider: Record<TkProvider, TkKpis>
+  kpisByProvider: Record<string, TkKpis>
   dailySeries: TkDailyPoint[]
   /** `costUsd` is null for a model with no price (MP11), never 0. */
   modelSplit: Array<{ model: string; costUsd: number | null; tokens: number }>

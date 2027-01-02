@@ -171,6 +171,7 @@ const { agentToolRowOf } = await import('../../../src/main/conductor-tools-group
 const { shouldRegisterRun } = await import('../../../src/main/logging/should-register-run')
 const { LOGGING_CONSENT_VERSION } = await import('../../../src/shared/logging-consent-version')
 const { getAllPricing } = await import('../../../src/main/tokenomics/tk-pricing')
+const { figuresOf } = await import('../../../src/main/providers/compose-figures')
 const { tkProvidersWithData } = await import('../../../src/renderer/components/tokenomics/tk-labels')
 const { checkInsightsRunRequest } = await import('../../../src/main/ipc/insights-handlers')
 const { isSentinelProvider } = await import('../../../src/shared/sentinel-types')
@@ -473,6 +474,12 @@ const SURFACES: readonly Surface[] = [
       const model = mainCore.tryGetProviderPackage(s.id as never)?.pricing?.keys()[0]
       return model && getAllPricing()[model] ? null : 'its prices are not among the app\'s'
     },
+  },
+  // The readers the usage worker reads by. With a part listed for it, Kite's files go through the service, the worker,
+  // the sums and the page (tests/unit/native/figures-third-assistant.native.test.ts).
+  {
+    id: 'tokenomics-read', what: 'its usage files read', control: true,
+    check: (s) => (figuresOf(s.id) ? null : 'the usage worker has no reader for it'),
   },
   // The page's list of assistants that have data.
   {

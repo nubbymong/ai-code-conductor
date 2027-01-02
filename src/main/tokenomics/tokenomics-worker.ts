@@ -4,12 +4,14 @@ import * as path from 'path'
 import { createHash } from 'crypto'
 import { openTkDb, TK_REBUILD_PAGE, type TkDb, type TkFileCursor } from './tk-db'
 import { hasDiskRoom } from '../disk-room'
-import { parseClaudeUsageLine, extractCwdFromLine, codexEventsFromRollout, closerPriceModel, type CodexRolloutSeed } from './tk-parse'
+import { closerPriceModel } from './tk-parse'
+import { figuresOf, figuresOfFormat, tkSessionAccountKeyOk } from '../providers/compose-figures'
+import type { FiguresPart, LineReader, PieceReader, UsageSeed } from '../providers/parts/figures'
 import { findConfigForCwd, isJunkCwd } from './tk-config-match'
 import { accountAt, copiesRoot, CUT_END, type CopyMeta } from '../logging/machine-copies'
 import { listCopies, noteAt, takeForgotten } from '../logging/machine-copies-worker'
 import type { TkConfigDim, TkEvent, TkPricing, TkSessionsRoot, TkAccountReread, TkWalkCount, TkWalkStats } from './tk-types'
-import { tkAccountKeyOk, tkSessionUuidOk, tkClaudeAccountKeyOk, TK_CODEX_EXTERNAL } from './tk-types'
+import { tkAccountKey, tkAccountKeyOk, tkSessionUuidOk } from './tk-types'
 import type { ToTkWorker, FromTkWorker, TkWorkerHostTransport } from './tk-worker-transport'
 import { quietPost } from '../utility-post'
 
@@ -21,46 +23,13 @@ export interface TkWorkerDeps {
 export interface TokenomicsWorker { tickNow(): void; healthNow(): void; stop(): void }
 
 const READ_BUF = 256 * 1024
-/**
- * How much of a Codex rollout's head to scan for its identity lines.
- *
- * 64 KB was too small twice over on a real tree: `session_meta` alone reached
- * 47 KB, and the first `turn_context` (the line that names the model, and so
- * decides what every turn costs) was measured at 36-116 KB into the file, past
- * the window in 12 of 14 sampled rollouts. This is read at most once per file -
- * the identity is persisted on the cursor afterwards - so the window can afford
- * to be generous.
- */
-const CODEX_HEAD_BYTES = 1024 * 1024
-const CODEX_MARK_TOKEN = Buffer.from('"token_count"')
-const CODEX_MARK_META = Buffer.from('"session_meta"')
-const CODEX_MARK_TURN = Buffer.from('"turn_context"')
-/**
- * The longest line the Codex parser can possibly want. Everything past this is
- * tool output, and skipping it undecoded is the whole point of the pre-filter.
- *
- * This was 64 KB, which was not a safety margin at all: a rollout's
- * `session_meta` line carries the instruction blob AND the serialised tool
- * schemas, so it grows with the user's AGENTS.md and with every MCP server
- * they add. Measured across a real 320-rollout tree it reached 47 KB — 72 % of
- * that bound, and climbing every month. Crossing it did not degrade
- * gracefully: without `session_meta` the parser has no session id and returns
- * NOTHING, while the cursor still advanced, so the rollout's entire spend
- * disappeared silently and permanently. 1 MB is ~21x the observed maximum; a
- * `token_count` line is under 1 KB.
- */
-const CODEX_MAX_LINE = 1024 * 1024
+/** The most one read takes of a file that is read a line at a time. */
 const MAX_TICK_BYTES = 16 * 1024 * 1024
-/** Codex rollouts get a bigger tick: nearly every byte is skipped by the
- *  byte-level pre-filter without being decoded, so a tick is I/O, not CPU.
- *  16 MB on a 2.5 GB rollout meant ~160 sweeps to finish one file; 64 MB is
- *  ~40, and a sweep over an 80 GB tree stays under a minute. */
-const CODEX_TICK_BYTES = 64 * 1024 * 1024
 const YIELD_EVERY = 16 // files between event-loop yields during a sweep
 /** #302: the longest between two full walks of the transcript folders; the
  *  watcher's reports are read every 5 s in between. */
 export const TK_FULL_SWEEP_MS = 5 * 60_000
-/** #302: how many Claude transcripts the 5 s timer asks the size of at most:
+/** #302: how many transcripts the 5 s timer asks the size of at most:
  *  the ones modified last, of those a sweep looked at. */
 export const TK_ACTIVE_MAX = 200
 /** How many of a file's first bytes, and how many of the bytes before the
@@ -71,6 +40,19 @@ const MARK_BYTES_MAX = 4096
 
 /** A copy of another machine's conversation, as its note says it is. */
 type CopyAsNoted = { machine: string; accounts: CopyMeta['accounts']; len: number }
+
+/** A package's reader threw: told apart from what the file system or the database throws. It carries the error's
+ *  kind only, as its message may quote what it was reading. */
+class ReaderFault extends Error {
+  constructor(readonly id: string, cause: unknown) { super(`the ${id} reader failed (${cause instanceof Error ? cause.name : typeof cause})`) }
+}
+
+/** A package's reader, its own faults thrown as ReaderFault. */
+function guarded<R extends LineReader | PieceReader>(id: string, reader: R): R {
+  return Object.fromEntries(Object.entries(reader).map(([name, value]) => [name, typeof value !== 'function'
+    ? value
+    : (...args: unknown[]): unknown => { try { return (value as (...a: unknown[]) => unknown)(...args) } catch (err) { throw new ReaderFault(id, err) } }])) as R
+}
 
 /** What one bounded pass over a file's byte range saw. */
 export interface StreamResult {
@@ -241,21 +223,26 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   let pricing: Record<string, TkPricing> = {}
   let priceKeys: string[] = []
   let configs: TkConfigDim[] = deps.configs ?? []
-  let claudeDir = ''
-  /** The user's own Codex home's sessions folder, then (WP2, plan A13) those
-   *  of the app's Codex accounts: every realm a Codex session can write to.
-   *  Each with whose sessions it holds (usage track MP9): the user's own is
-   *  `codex:external`, an account's is its key. */
-  let codexDirs: TkSessionsRoot[] = []
-  /** MP9 round 1 (Q-4): whether the app has named its Codex account folders
-   *  yet. Until it has, the one-off attribution is not settled: a folder
-   *  named after the first drained sweep would otherwise be re-read after
-   *  the re-read was declared done, and the rollups rebuilt twice. */
-  let realmDirsKnown = false
+  /** The assistants whose usage files say no account (the app says which one
+   *  each session runs under), each with its folder on this computer. */
+  let sessionHomes: Array<{ part: FiguresPart; dir: string }> = []
+  /** The assistants whose accounts each keep their files in a folder of their
+   *  own: this computer's own sign-in's folder (`<id>:external`), then (WP2,
+   *  plan A13) those of the app's accounts, every realm a session can write
+   *  to, each with whose sessions it holds (usage track MP9). */
+  let folderHomes: Array<{ part: FiguresPart; home: TkSessionsRoot; accounts: TkSessionsRoot[] }> = []
+  /** The assistants whose account folders the app has named. */
+  let namedFolders = new Set<string>()
+  /** MP9 round 1 (Q-4): whether the app has named the account folders of every
+   *  assistant that keeps them. Until it has, the one-off attribution is not
+   *  settled: a folder named after the first drained sweep would otherwise be
+   *  re-read after the re-read was declared done, and the rollups rebuilt
+   *  twice. */
+  const foldersKnown = (): boolean => folderHomes.every((h) => namedFolders.has(h.part.id))
   /** How often the app has named its account folders (VM final pass, defect
    *  4): a sweep that listed its files before the latest naming read with an
    *  older list, so it neither settles the re-read nor counts as drained. */
-  let realmDirsSeq = 0
+  let namingSeq = 0
   /** The folders were named during a sweep: another follows it. */
   let sweepAfter = false
   let sweeping = false
@@ -296,6 +283,17 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    * page's note about files that could not be read came and went.
    */
   const sweepFailed = new Set<string>()
+  /** The packages whose reader has failed, each said once. */
+  const faultSaid = new Set<string>()
+  /** A file that could not be read: counted with the others that could not, and said in the log. A reader's own fault
+   *  is said once for its package, however many files it fails on. */
+  const readFailed = (file: string, err: unknown): void => {
+    sweepFailed.add(file)
+    if (!(err instanceof ReaderFault)) { logw('warn', `read failed for ${file}: ${String(err)}`); return }
+    if (faultSaid.has(err.id)) return
+    faultSaid.add(err.id)
+    logw('warn', `read failed for ${file}: ${err.message}; others it fails on are counted, not named`)
+  }
   /**
    * A file this sweep left with bytes to read did not move its cursor: the
    * read came back short (the file shrank while it was read). A pass repeated
@@ -310,22 +308,28 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     if (!moved) sweepStalled = true
   }
   let firstSweepDone = false
+  /** Whose a file read on its own is: the part that reads it, and the account
+   *  of the folder it is in ('' where its files say none). */
+  interface WhoseFile { part: FiguresPart; accountKey: string }
   /**
-   * Claude transcripts the watcher reported as written
-   * since the last sweep. Every change event and a 5 s timer used to re-walk
+   * The files an incremental sweep reads, each with whose it is: the
+   * transcripts (files of an assistant whose files say no account) the
+   * watcher reported as written since the last sweep, and the files the 5 s
+   * timer found grown. Every change event and a 5 s timer used to re-walk
    * all of ~/.claude/projects (thousands of files) and re-check each one;
    * with many working sessions that kept a core busy. An incremental sweep
    * now reads just these, and a full walk runs when it is due: at start, on
    * an explicit re-index, on an event only a walk can answer (no file name, a
-   * name that is gone, a folder made or moved, any event in a Codex folder),
+   * name that is gone, a folder made or moved, any event in an account folder),
    * when a file still has bytes to read, and every TK_FULL_SWEEP_MS as the
    * safety net for anything the watcher missed.
    */
-  const dirtyClaude = new Set<string>()
+  const dirtyFiles = new Map<string, WhoseFile>()
   /**
-   * #302: the Claude transcripts the 5 s timer asks the size of, each with
-   * the time it was last modified as the sweep that looked at it last found
-   * it. The watcher does not report every write: on Windows one made through
+   * #302: the files the 5 s timer asks the size of (the ones read a line at a
+   * time), each with whose it is and the time it was last modified as the
+   * sweep that looked at it last found it.
+   * The watcher does not report every write: on Windows one made through
    * a handle that stays open raises no event for the file until the handle
    * closes (measured: five writes 500 ms apart reported nothing, then one
    * 'change' at the close). The 5 s walk used to find those. The 5 s timer
@@ -353,15 +357,15 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    * dropped after ten minutes, as first written, was then found only by the
    * next timed walk.
    */
-  const activeClaude = new Map<string, number>()
-  const noteActive = (file: string, modifiedAt: number): void => {
-    activeClaude.delete(file) // back in at the end: of two modified at the same time, the one noted longer ago goes first
-    activeClaude.set(file, modifiedAt)
-    if (activeClaude.size <= TK_ACTIVE_MAX) return
+  const activeFiles = new Map<string, WhoseFile & { at: number }>()
+  const noteActive = (file: string, at: number, { part, accountKey }: WhoseFile): void => {
+    activeFiles.delete(file) // back in at the end: of two modified at the same time, the one noted longer ago goes first
+    activeFiles.set(file, { at, part, accountKey })
+    if (activeFiles.size <= TK_ACTIVE_MAX) return
     let drop = file
     let oldest = Infinity
-    for (const [f, at] of activeClaude) if (at < oldest) { oldest = at; drop = f }
-    activeClaude.delete(drop)
+    for (const [f, noted] of activeFiles) if (noted.at < oldest) { oldest = noted.at; drop = f }
+    activeFiles.delete(drop)
   }
   /** The mark of where reading stopped, for the file's cursor. None when it
    *  cannot be read: the next read then has nothing to check, as with a
@@ -390,8 +394,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    *  so one re-read is never started over by a second ask. */
   let rescanPending = false
   let lastProgress = { filesDone: 0, filesTotal: 0, eventsIngested: 0 }
-  /** The folder watchers, by folder: the Claude projects folder, this
-   *  computer's own Codex sessions folder and the Codex accounts' (that set
+  /** The folder watchers, by folder: the transcript folders, and the account
+   *  folders, this computer's own sign-in's and the accounts' (that set
    *  changes). A named folder with no watcher is tried again by the 5 s
    *  timer (#302). */
   const watchers = new Map<string, { close(): void }>()
@@ -444,11 +448,11 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     return moved ?? 0
   }
 
-  /** What a walk of the Claude projects folder found (2.1.3-beta.5): the
+  /** What a walk of the transcript folders found (2.1.3-beta.5): the
    *  transcripts to read, every transcript known to be there (those plus the
    *  ones in a subagent folder that was not listed because it had not changed),
    *  and whether the walk listed the whole tree. */
-  interface ClaudeWalk { files: string[]; present: Set<string>; complete: boolean }
+  interface SessionWalk { files: Array<{ file: string; part: FiguresPart }>; present: Set<string>; complete: boolean; quiet: string[] }
   /** 2.1.3-beta.5: a subagent folder as the last walk read it: its state then,
    *  and what it held. */
   interface SubagentFolder { key: string; files: string[]; dirs: string[] }
@@ -469,56 +473,63 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     } catch { return null }
   }
 
-  function enumerateClaude(): ClaudeWalk {
+  /** The usage files of the assistants whose files say no account. `quiet`
+   *  are the folders that gave none (not there, or listed empty). */
+  function enumerateSessions(): SessionWalk {
     // Recurse the whole tree (spec: `~/.claude/projects/**`). Session transcripts
     // live one level deep (`<proj>/<sid>.jsonl`) but subagent/sidechain transcripts
     // are nested (`<proj>/<sid>/subagents/agent-*.jsonl`) and carry real billed
     // usage — a one-level scan silently undercounts cost. Skip symlinks/junctions
     // so account-isolation reparse points can't introduce traversal cycles.
     //
-    // 2.1.3-beta.5: a folder named subagents, and the folders below it, that has
-    // not changed since the walk that last read it (its modified time, id and
-    // size are the same, and it was left alone for a moment before that) is not
-    // listed again, and its transcripts are not asked about: the watcher and
-    // the sizes the 5 s timer asks of the ones written last cover them. A
-    // transcript added to it changes the folder, so it is read. A transcript
-    // that only grew in place does not change the folder; the watcher reports
-    // it, and a Rescan reads every folder. The folders below it are asked
+    // 2.1.3-beta.5: a subagent folder (the part names it), and the folders below
+    // it, that has not changed since the walk that last read it (its modified
+    // time, id and size are the same, and it was left alone for a moment before
+    // that) is not listed again, and its transcripts are not asked about: the
+    // watcher and the sizes the 5 s timer asks of the ones written last cover
+    // them. A transcript added to it changes the folder, so it is read. A
+    // transcript that only grew in place does not change the folder; the watcher
+    // reports it, and a Rescan reads every folder. The folders below it are asked
     // about again each walk, so a change deeper down is found.
-    const out: string[] = []
+    const out: Array<{ file: string; part: FiguresPart }> = []
     const present = new Set<string>()
     const next = new Map<string, SubagentFolder>()
+    const quiet: string[] = []
     let complete = true
-    const walk = (dir: string, depth: number, inSubagents: boolean): void => {
-      if (depth > 12) return
-      const state = inSubagents ? folderState(dir) : null
-      const before = state ? subagentFolders.get(dir) : undefined
-      if (state && before && before.key === state.key) {
-        next.set(dir, before)
-        for (const f of before.files) present.add(f)
-        for (const d of before.dirs) walk(d, depth + 1, true)
-        return
+    for (const { part, dir: home } of sessionHomes) {
+      const { startsWith, endsWith } = part.files
+      let held = 0
+      const walk = (dir: string, depth: number, inSubagents: boolean): void => {
+        if (depth > 12) return
+        const state = inSubagents ? folderState(dir) : null
+        const before = state ? subagentFolders.get(dir) : undefined
+        if (state && before && before.key === state.key) {
+          next.set(dir, before)
+          for (const f of before.files) { present.add(f); held++ }
+          for (const d of before.dirs) walk(d, depth + 1, true)
+          return
+        }
+        let entries: nodeFs.Dirent[]
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { complete = false; return }
+        walkCounts.transcripts.dirs++
+        walkCounts.transcripts.entries += entries.length
+        const heldFiles: string[] = []
+        const heldDirs: string[] = []
+        for (const e of entries) {
+          if (e.isSymbolicLink()) continue
+          const full = path.join(dir, e.name)
+          if (e.isDirectory()) { heldDirs.push(full); walk(full, depth + 1, inSubagents || e.name === part.subagents) }
+          else if (e.isFile() && e.name.startsWith(startsWith) && e.name.endsWith(endsWith)) { walkCounts.transcripts.files++; held++; out.push({ file: full, part }); present.add(full); heldFiles.push(full) }
+        }
+        if (state?.settled) next.set(dir, { key: state.key, files: heldFiles, dirs: heldDirs })
       }
-      let entries: nodeFs.Dirent[]
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { complete = false; return }
-      walkCounts.transcripts.dirs++
-      walkCounts.transcripts.entries += entries.length
-      const heldFiles: string[] = []
-      const heldDirs: string[] = []
-      for (const e of entries) {
-        if (e.isSymbolicLink()) continue
-        const full = path.join(dir, e.name)
-        if (e.isDirectory()) { heldDirs.push(full); walk(full, depth + 1, inSubagents || e.name === 'subagents') }
-        else if (e.isFile() && e.name.endsWith('.jsonl')) { walkCounts.transcripts.files++; out.push(full); present.add(full); heldFiles.push(full) }
-      }
-      if (state?.settled) next.set(dir, { key: state.key, files: heldFiles, dirs: heldDirs })
+      try {
+        if (home && fs.existsSync(home)) walk(home, 0, false)
+      } catch (err) { complete = false; logw('warn', `the walk of the ${part.id} transcripts failed: ${String(err)}`) }
+      if (home && held === 0) quiet.push(home)
     }
-    try {
-      if (claudeDir && fs.existsSync(claudeDir)) walk(claudeDir, 0, false)
-      else complete = false
-    } catch (err) { complete = false; logw('warn', `enumerateClaude failed: ${String(err)}`) }
     subagentFolders = next
-    return { files: out, present, complete }
+    return { files: out, present, complete, quiet }
   }
 
   /** A file or folder's identity: its volume and file id, or its path where
@@ -563,11 +574,12 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    *  folder as linked wherever an alias sits above them all (a Windows 8.3
    *  short name, as on the CI runners, or macOS's /var link), and the order
    *  then let a linked folder take another account's sessions. */
-  function enumerateCodex(): Array<{ file: string; accountKey: string }> {
-    const out: Array<{ file: string; accountKey: string }> = []
+  function enumerateFolders(): Array<{ file: string; accountKey: string; part: FiguresPart }> {
+    const out: Array<{ file: string; accountKey: string; part: FiguresPart }> = []
     const seen = new Set<string>()
     let accountKey = ''
-    // Same guards as enumerateClaude, which this had been missing: `statSync`
+    let part!: FiguresPart
+    // Same guards as enumerateSessions, which this had been missing: `statSync`
     // follows links, so a reparse point or symlink inside the tree could yield
     // the SAME rollout under two paths. Two paths to one rollout means two
     // independent cursors over one session's ordinals, and that double-counts
@@ -582,36 +594,47 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         if (e.isSymbolicLink()) continue
         const full = path.join(dir, e.name)
         if (e.isDirectory()) { walk(full, depth + 1); continue }
-        if (!e.isFile() || !e.name.startsWith('rollout-') || !e.name.endsWith('.jsonl')) continue
+        if (!e.isFile() || !e.name.startsWith(part.files.startsWith) || !e.name.endsWith(part.files.endsWith)) continue
         let st: nodeFs.BigIntStats
         try { st = fs.statSync(full, { bigint: true }) } catch { continue }
         // One rollout, one cursor: never the same file twice, by any path.
         const id = fileIdOf(st, full)
-        if (BigInt(st.size) > 0n && !seen.has(id)) { seen.add(id); walkCounts.rollouts.files++; out.push({ file: full, accountKey }) }
+        // An empty file waits for the next walk that finds something in it.
+        if (BigInt(st.size) > 0n && !seen.has(id)) { seen.add(id); walkCounts.rollouts.files++; out.push({ file: full, accountKey, part }) }
       }
     }
-    const roots: Array<{ root: TkSessionsRoot; order: number; id: string; real: string; link: number; direct: boolean }> = []
-    codexDirs.forEach((root, order) => {
-      try {
-        if (!fs.existsSync(root.dir)) return
-        roots.push({
-          root, order, id: fileIdOf(fs.statSync(root.dir, { bigint: true }), root.dir),
-          real: realOf(root.dir), link: linkDepth(root.dir), direct: true,
-        })
-      } catch (err) { logw('warn', `enumerateCodex failed: ${String(err)}`) }
-    })
-    for (const r of roots) {
-      r.direct = !roots.some((s) => s !== r && s.link < r.link && (atOrBelow(r.real, s.real) || atOrBelow(s.real, r.real)))
-    }
-    roots.sort((a, b) => Number(b.direct) - Number(a.direct) || a.order - b.order)
-    const walked = new Set<string>()
-    for (const r of roots) {
-      if (walked.has(r.id)) continue
-      walked.add(r.id)
-      accountKey = r.root.accountKey
-      try { walk(r.root.dir, 0) } catch (err) { logw('warn', `enumerateCodex failed: ${String(err)}`) }
+    for (const of of folderHomes) {
+      part = of.part
+      const failed = (err: unknown): void => logw('warn', `the walk of the ${of.part.id} account folders failed: ${String(err)}`)
+      const roots: Array<{ root: TkSessionsRoot; order: number; id: string; real: string; link: number; direct: boolean }> = []
+      ;[of.home, ...of.accounts].forEach((root, order) => {
+        try {
+          if (!fs.existsSync(root.dir)) return
+          roots.push({
+            root, order, id: fileIdOf(fs.statSync(root.dir, { bigint: true }), root.dir),
+            real: realOf(root.dir), link: linkDepth(root.dir), direct: true,
+          })
+        } catch (err) { failed(err) }
+      })
+      for (const r of roots) {
+        r.direct = !roots.some((s) => s !== r && s.link < r.link && (atOrBelow(r.real, s.real) || atOrBelow(s.real, r.real)))
+      }
+      roots.sort((a, b) => Number(b.direct) - Number(a.direct) || a.order - b.order)
+      const walked = new Set<string>()
+      for (const r of roots) {
+        if (walked.has(r.id)) continue
+        walked.add(r.id)
+        accountKey = r.root.accountKey
+        try { walk(r.root.dir, 0) } catch (err) { failed(err) }
+      }
     }
     return out
+  }
+
+  /** Is this file name one of the part's usage files? */
+  const isUsageFile = (part: FiguresPart, name: string): boolean => {
+    const base = path.basename(name)
+    return base.startsWith(part.files.startsWith) && base.endsWith(part.files.endsWith)
   }
 
   function resolveConfigId(cwd: string): string | null {
@@ -620,8 +643,11 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     return c ? c.configId : null
   }
 
-  /** `copy` (2.1.3-beta.44): a machine's copy; its turns are the machine's, filed to no config of this computer. */
-  function ingestClaudeFile(file: string, copy?: CopyAsNoted): number {
+  /** A file read a line at a time. `accountKey` is whose folder it is in ('' where its files say no account). `copy`
+   *  (2.1.3-beta.44): a machine's copy; its turns are the machine's, filed to no config of this computer. */
+  function ingestLineFile(part: FiguresPart, reader: LineReader, file: string, accountKey: string, copy?: CopyAsNoted): number {
+    // Named on what is stored only where the file is in an account's folder.
+    const whose = accountKey && !copy ? { accountKey } : {}
     let st: nodeFs.Stats
     try { st = fs.statSync(file) } catch (err) {
       // A transcript that is gone is done with (its folder changed too, so it
@@ -637,17 +663,19 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     const cursor = db!.getFileCursor(file)
     let offset = cursor ? cursor.lastOffset : 0
     if (cursor && st.size < cursor.lastOffset) offset = 0 // truncated/rotated -> re-read
+    // Asked about by the 5 s timer from now on, and read from there by this part under this account (a copy under none).
+    const noteWritten = (): void => noteActive(file, st.mtimeMs, { part, accountKey: copy ? '' : accountKey })
     // #302 (review round 3): as the index has it, so not read, and asked
     // about all the same: it may be written next with no report.
-    if (unchangedAndFullyScanned(cursor, st, offset)) { noteActive(file, st.mtimeMs); return 0 }
+    if (unchangedAndFullyScanned(cursor, st, offset)) { noteWritten(); return 0 }
     // What was read can be checked: something was, and its cursor has a
     // mark (one from before the mark was kept has none).
     const marked = offset > 0 && !!cursor?.readMark
     // #302: changed with nothing to read yet (a transcript just made is
     // empty) is written lately too: its first lines may come with no report.
     const nothingToRead = (): number => {
-      db!.setFileCursor({ path: file, size: st.size, mtime: st.mtimeMs, lastOffset: offset, lastIngestedAt: Date.now(), scannedTo: st.size, readMark: offset > 0 ? cursor?.readMark : '' })
-      noteActive(file, st.mtimeMs)
+      db!.setFileCursor({ path: file, size: st.size, mtime: st.mtimeMs, lastOffset: offset, lastIngestedAt: Date.now(), scannedTo: st.size, ...whose, readMark: offset > 0 ? cursor?.readMark : '' })
+      noteWritten()
       return 0
     }
     if (st.size <= offset && !marked) return nothingToRead()
@@ -668,8 +696,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       // and are not stored twice.
       if (marked) {
         try { if (replacedSince(fs, fd, cursor!)) offset = 0 } catch (err) {
-          sweepFailed.add(file)
-          logw('warn', `read failed for ${file}: ${String(err)}`)
+          readFailed(file, err)
           return 0
         }
       }
@@ -690,24 +717,23 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
           const trimmed = lb[lb.length - 1] === 0x0d ? lb.subarray(0, lb.length - 1) : lb
           const line = trimmed.toString('utf8')
           if (!line) return
-          const lineCwd = extractCwdFromLine(line)
+          const lineCwd = reader.folderOf(line)
           if (lineCwd) fileCwd = lineCwd
-          const ev = parseClaudeUsageLine(line, priceKeys)
+          const ev = reader.turnOf(line, priceKeys)
           if (!ev) return
           const cwd = ev.cwd || fileCwd || db!.getSessionCwd(ev.sessionId, copy?.machine) || ''
-          batch.push({ ...ev, cwd, ...(copy ? { machine: copy.machine, accountKey: accountAt(copy.accounts, at) } : {}), configId: copy ? null : resolveConfigId(cwd) })
+          batch.push({ ...ev, cwd, ...(copy ? { machine: copy.machine, accountKey: accountAt(copy.accounts, at) } : whose), configId: copy ? null : resolveConfigId(cwd) })
           if (batch.length >= 500) flush()
         })
       } catch (err) {
         // Per-FILE containment. Letting this escape aborts the whole sweep, so
         // one locked or flaky transcript stops every later file from being read
         // and leaves the index reporting itself incomplete forever.
-        sweepFailed.add(file)
-        logw('warn', `read failed for ${file}: ${String(err)}`)
+        readFailed(file, err)
         flush()
         return inserted
       }
-      // As on the Codex path: a run at least a whole tick long can never be
+      // As for a file read in pieces: a run at least a whole tick long can never be
       // assembled, so skip it. Merely reaching the end of the file does not
       // qualify — that is a file being appended to, and its partial last line
       // must survive until the writer finishes it.
@@ -717,11 +743,11 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       if (copy && fs.existsSync(`${file}${CUT_END}`)) return inserted
       flush()
       noteScanned(res.pos, st.size, consumed > offset)
-      db!.setFileCursor({ path: file, size: st.size, mtime: st.mtimeMs, lastOffset: consumed, lastIngestedAt: Date.now(), scannedTo: res.pos, readMark: markOf(fd, consumed) })
+      db!.setFileCursor({ path: file, size: st.size, mtime: st.mtimeMs, lastOffset: consumed, lastIngestedAt: Date.now(), scannedTo: res.pos, ...whose, readMark: markOf(fd, consumed) })
       // #302: read, so asked about from now on. One that could not be read
       // is not noted: it waits for its next report or the next walk. A copy
       // is not: its folder is watched and read whole (ingestCopies).
-      if (!copy) noteActive(file, st.mtimeMs)
+      if (!copy) noteWritten()
     } finally { try { fs.closeSync(fd) } catch { /* ignore */ } }
     return inserted
   }
@@ -759,14 +785,14 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    * losing every turn in that range - and to price whatever it did produce as
    * 'unknown', which matches no pricing row and therefore costs nothing.
    */
-  function ingestCodexFile(file: string, accountKey: string, copy?: CopyAsNoted): number {
+  function ingestPieceFile(reader: PieceReader, file: string, accountKey: string, copy?: CopyAsNoted): number {
     let st: nodeFs.Stats
     try { st = fs.statSync(file) } catch { return 0 }
     if (copy) st.size = Math.min(st.size, copy.len)
     const cursor = db!.getFileCursor(file)
     let offset = cursor ? cursor.lastOffset : 0
     let turnBase = cursor?.codexTurns ?? 0
-    let seed: CodexRolloutSeed = { sessionId: cursor?.codexSessionId || undefined, cwd: cursor?.codexCwd || undefined, model: cursor?.codexModel || undefined }
+    let seed: UsageSeed = { sessionId: cursor?.codexSessionId || undefined, cwd: cursor?.codexCwd || undefined, model: cursor?.codexModel || undefined }
     // The file we counted is not this one. Re-read from the top with the
     // ordinal base back at zero, so the stored rows dedup against their own
     // keys instead of being re-inserted beside them.
@@ -778,7 +804,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     // Truncated or rotated: shorter than what was read of it.
     if (cursor && st.size < cursor.lastOffset) fromTheTop()
     if (unchangedAndFullyScanned(cursor, st, offset)) return 0
-    // As for a Claude transcript: what was read can be checked.
+    // As for a file read a line at a time: what was read can be checked.
     const marked = offset > 0 && !!cursor?.readMark
     const nothingToRead = (): number => {
       db!.setFileCursor({ path: file, size: st.size, mtime: st.mtimeMs, lastOffset: offset, lastIngestedAt: Date.now(), scannedTo: st.size, codexSessionId: seed.sessionId ?? '', codexModel: seed.model ?? '', codexCwd: seed.cwd ?? '', codexTurns: turnBase, accountKey, readMark: offset > 0 ? cursor?.readMark : '' })
@@ -788,7 +814,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
 
     // `!== undefined`, not truthiness: a caller asking for a 0-byte tick meant
     // it, and silently handing back 64 MB instead is not a kindness.
-    const tickBytes = deps.maxTickBytes !== undefined ? maxTickBytes : CODEX_TICK_BYTES
+    const tickBytes = deps.maxTickBytes !== undefined ? maxTickBytes : reader.pieceBytes
     let fd: number
     try { fd = fs.openSync(file, 'r') } catch (err) { sweepFailed.add(file); logw('warn', `open failed for ${file}: ${String(err)}`); return 0 }
     passFilesRead++
@@ -800,8 +826,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       // counted and the rest were stored as the old session's.
       if (marked) {
         try { if (replacedSince(fs, fd, cursor!)) fromTheTop() } catch (err) {
-          sweepFailed.add(file)
-          logw('warn', `read failed for ${file}: ${String(err)}`)
+          readFailed(file, err)
           return 0
         }
       }
@@ -813,20 +838,20 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       // Unlike before, this is a fallback rather than the only source: what it
       // finds is persisted on the cursor, so a head that does not hold the
       // identity is no longer silently fatal to the whole tick.
-      const head = offset > 0 && !seed.sessionId ? codexHeadLines(fd) : null
+      const head = offset > 0 && !seed.sessionId ? reader.headOf(headBytesOf(fd, reader.headBytes)) : null
       const kept: string[] = []
       // Where each of them begins: a copy's turns are filed by it.
       const keptAt: number[] = []
       let res: StreamResult
       try {
-        res = streamLines(fs, fd, offset, end, CODEX_MAX_LINE, (lb, byteLen) => {
+        res = streamLines(fs, fd, offset, end, reader.maxLineBytes, (lb, byteLen) => {
           const at = consumed
           consumed += byteLen
           // Cheap pre-filter: only lines that can carry what the parser wants
           // are decoded at all. A tool-output line of a few MB is skipped by a
           // byte scan instead of a UTF-8 decode plus JSON.parse. `null` is a
           // line already rejected for length by the reader.
-          if (!lb || !lb.length || !codexLineOfInterest(lb)) return
+          if (!lb || !lb.length || !reader.wants(lb)) return
           kept.push(lb.toString('utf8'))
           keptAt.push(at)
         })
@@ -836,8 +861,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         // first index never reports complete, and the five-second retry hits the
         // same file forever - the exact "Indexing 1700/1997" wedge this ingester
         // was written to remove, reached through a different door.
-        sweepFailed.add(file)
-        logw('warn', `read failed for ${file}: ${String(err)}`)
+        readFailed(file, err)
         return 0
       }
       // Skip past a run that can never become a line we want, rather than
@@ -864,15 +888,15 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         // header used to teach the next tick nothing, so the identity had to be
         // rediscovered from the file's head every time — the thing that silently
         // produced no events when the head did not hold it.
-        nextSeed = codexIdentityFrom([...headLines, ...kept], seed)
+        nextSeed = reader.identityOf([...headLines, ...kept], seed)
         // Parse with the identity carried IN, not the one just derived. What
-        // `codexIdentityFrom` returns is the LAST model named anywhere in this
+        // `identityOf` returns is the LAST model named anywhere in this
         // slice; seeding the parse with it stamps that model onto every turn
         // before the slice's first `turn_context` — which on a resumed tick is
         // the leading turns, and silently reprices them. The cursor's own seed
         // is the model actually in effect where this slice begins.
         const turnLines: number[] = []
-        const probe = codexEventsFromRollout(text, priceKeys, 0, seed, turnLines)
+        const probe = reader.turnsOf(text, priceKeys, 0, seed, turnLines)
         const headCount = headLines.filter(Boolean).length
         /** Whose turn `i` of this slice is: the account of the folder the rollout is in (MP9), or a copy's by where its line begins. */
         const accountOfTurn = (i: number): string => (copy ? accountAt(copy.accounts, keptAt[turnLines[i] - headCount] ?? 0) : accountKey)
@@ -890,8 +914,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
           // already own, so their own keys dedup them; a resumed read holds only
           // turns after the cursor, so they continue from the file's base.
           const keyed = (offset === 0
-            ? probe.map((ev, i) => ({ ...ev, dedupKey: `x:${sessionId}:${i}` }))
-            : probe.map((ev, i) => ({ ...ev, dedupKey: `x:${sessionId}:${turnBase + i}` })))
+            ? probe.map((ev, i) => ({ ...ev, dedupKey: reader.keyOf(sessionId, i) }))
+            : probe.map((ev, i) => ({ ...ev, dedupKey: reader.keyOf(sessionId, turnBase + i) })))
             .map((ev, i) => ({ ...ev, ...(copy ? { machine: copy.machine } : {}), configId: copy ? null : resolveConfigId(ev.cwd), accountKey: accountOfTurn(i) }))
           // A turn with no usable timestamp cannot be stored: the column is NOT
           // NULL, and `INSERT OR IGNORE` reports the rejection as changes === 0
@@ -900,7 +924,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
           // say so. Keys are already assigned, so the survivors keep theirs.
           const fresh = keyed.filter((ev) => Number.isFinite(ev.ts))
           if (fresh.length !== keyed.length) {
-            logw('warn', `codex rollout ${file}: dropped ${keyed.length - fresh.length} turn(s) with an unusable timestamp`)
+            logw('warn', `${reader.noun} ${file}: dropped ${keyed.length - fresh.length} turn(s) with an unusable timestamp`)
           }
           turnBase = offset === 0 ? Math.max(turnBase, probe.length) : turnBase + probe.length
           inserted = db!.insertEventsWithCursor(fresh, { path: file, size: st.size, mtime: st.mtimeMs, lastOffset: consumed, lastIngestedAt: Date.now(), scannedTo: res.pos, codexSessionId: nextSeed.sessionId ?? '', codexModel: nextSeed.model ?? '', codexCwd: nextSeed.cwd ?? '', codexTurns: turnBase, accountKey, readMark: markOf(fd, consumed) })
@@ -910,7 +934,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
           // Lines we wanted, but nothing to attribute them to. Advancing the
           // cursor here is how a rollout's whole spend used to vanish without a
           // trace, so say so.
-          logw('warn', `codex rollout ${file}: no session identity for ${kept.length} line(s) at offset ${offset}`)
+          logw('warn', `${reader.noun} ${file}: no session identity for ${kept.length} line(s) at offset ${offset}`)
         }
       }
       db!.setFileCursor({ path: file, size: st.size, mtime: st.mtimeMs, lastOffset: consumed, lastIngestedAt: Date.now(), scannedTo: res.pos, codexSessionId: nextSeed.sessionId ?? '', codexModel: nextSeed.model ?? '', codexCwd: nextSeed.cwd ?? '', codexTurns: turnBase, accountKey, readMark: markOf(fd, consumed) })
@@ -918,78 +942,27 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     return inserted
   }
 
-  /**
-   * What a rollout's header lines say about it, learned from whatever lines are
-   * to hand. Kept separate from event parsing on purpose: a tick can hold the
-   * header and no turns at all, and it still has to teach the next tick who
-   * this file belongs to and what model it is billing.
-   */
-  function codexIdentityFrom(lines: string[], seed: CodexRolloutSeed): CodexRolloutSeed {
-    let { sessionId, cwd, model } = seed
-    // #307: first session_meta is the file's identity; a subagent rollout's
-    // SECOND session_meta names its parent and must not steal the id (that
-    // collapsed subagent turns onto the parent and dropped ~half of them). The
-    // seed IS the header a prior read already learned, so a set seed id locks it.
-    // Model still tracks the last one named (turn_context updates continue).
-    let idLocked = !!sessionId
-    for (const line of lines) {
-      if (!line) continue
-      let evt: { type?: string; payload?: Record<string, unknown> }
-      try { evt = JSON.parse(line) } catch { continue }
-      const p = evt?.payload ?? {}
-      if (evt?.type === 'session_meta') {
-        if (idLocked) continue
-        if (p.id) { sessionId = String(p.id); idLocked = true }
-        if (p.cwd) cwd = String(p.cwd)
-        if (p.model) model = String(p.model)
-      } else if (evt?.type === 'turn_context' && p.model) model = String(p.model)
-    }
-    return { sessionId, cwd, model }
-  }
-
-  /** Byte-level "could this line matter" test, run before any decode. */
-  function codexLineOfInterest(lb: Buffer): boolean {
-    // The giant lines are tool output. The bound has to clear the largest line
-    // we actually WANT, which is `session_meta` - it carries the instruction
-    // blob and the serialised tool schemas, so it grows with the user's setup.
-    if (lb.length > CODEX_MAX_LINE) return false
-    return lb.includes(CODEX_MARK_TOKEN) || lb.includes(CODEX_MARK_META) || lb.includes(CODEX_MARK_TURN)
-  }
-
-  /**
-   * The identity lines of a rollout, read from the top of an open file. Used
-   * only to LEARN the identity once; it is then carried on the file's cursor.
-   * Returns them joined, or null when the head holds none.
-   *
-   * The window has to clear a whole `session_meta` line plus the first
-   * `turn_context`, and `session_meta` was measured at 47 KB on a real tree and
-   * growing - a 64 KB window left no margin, and running out of it produced
-   * zero events rather than a degraded result.
-   */
-  function codexHeadLines(fd: number): string | null {
-    const buf = Buffer.alloc(CODEX_HEAD_BYTES)
+  /** The first `bytes` of an open file, or none when they cannot be read. */
+  function headBytesOf(fd: number, bytes: number): Buffer {
+    const buf = Buffer.alloc(bytes)
     let n = 0
-    try { n = fs.readSync(fd, buf, 0, CODEX_HEAD_BYTES, 0) } catch { return null }
-    if (n <= 0) return null
-    // Look for the two DISTINCT things the head can tell us, not simply for the
-    // first few matching lines: taking "the first 4 markers" meant a rollout
-    // whose turn_context lines precede its session_meta yielded four models and
-    // no session id at all - and without a session id the parser returns
-    // nothing, so the whole tick was discarded.
-    const lines: string[] = []
-    let haveMeta = false
-    let turns = 0
-    let ls = 0
-    for (;;) {
-      const nl = buf.indexOf(0x0a, ls)
-      if (nl === -1 || nl >= n) break
-      const lb = buf.subarray(ls, nl)
-      ls = nl + 1
-      if (!haveMeta && lb.includes(CODEX_MARK_META)) { lines.push(lb.toString('utf8')); haveMeta = true }
-      else if (turns < 3 && lb.includes(CODEX_MARK_TURN)) { lines.push(lb.toString('utf8')); turns++ }
-      if (haveMeta && turns > 0) break
+    try { n = fs.readSync(fd, buf, 0, bytes, 0) } catch { n = 0 }
+    return buf.subarray(0, Math.max(0, n))
+  }
+
+  const guardedReaders = new Map<string, LineReader | PieceReader>()
+  /** Read on in a file of an assistant's, as its reader reads. `accountKey` is whose folder it is in. */
+  function ingestFile(part: FiguresPart, file: string, accountKey: string, copy?: CopyAsNoted): number {
+    let reader = guardedReaders.get(part.id)
+    if (!reader) guardedReaders.set(part.id, (reader = guarded(part.id, part.reader)))
+    try {
+      return reader.by === 'piece' ? ingestPieceFile(reader, file, accountKey, copy) : ingestLineFile(part, reader, file, accountKey, copy)
+    } catch (err) {
+      // A reader that throws leaves its file as one that cannot be read, and the other files are read.
+      if (!(err instanceof ReaderFault)) throw err
+      readFailed(file, err)
+      return 0
     }
-    return lines.length ? lines.join(String.fromCharCode(10)) : null
   }
 
   /** How many progress rows are looked at, and dropped, between two yields
@@ -1014,31 +987,34 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    * (they are keyed by turn), so the worst a wrong drop costs is a read again,
    * never a total.
    *
-   * Only after a walk that listed the whole projects folder: it exists, it
-   * was listed, no folder in it failed to list and it held a transcript. A
+   * Only after a walk that listed the transcript folders whole: no folder
+   * failed to list and a transcript was found; nothing is dropped under a
+   * folder that gave none (not there, or listed empty). A
    * walk that failed or fell short proves nothing is gone, and a folder
    * that lists empty is as likely a drive not mounted as a history deleted.
-   * A Claude row goes when its path is not among the transcripts the walk
-   * found (the ones it did not list because their folder had not changed
-   * count as found). A rollout row goes only when its file is not found at
-   * all, as the rollout walk's own lists vary with the account folders named.
-   * A Claude row written since the pass began (by the watcher, for a
-   * transcript made after the walk listed its folder) is kept.
+   * A transcript's row goes when its path is not among the transcripts the
+   * walk found (the ones it did not list because their folder had not changed
+   * count as found). A row of an account folder's file (a rollout), and a
+   * copy's, goes only when its file is not found at all, as that walk's own
+   * list varies with the account folders named. A transcript's row written
+   * since the pass began (by the watcher, for a transcript made after the walk
+   * listed its folder) is kept.
    * In batches, with the event loop given back between them. The first batch
    * is dropped in the turn that called this (a pass with nothing to drop,
    * the usual one, is over then); the rest is returned to be waited for.
    */
-  function pruneGoneFiles(walk: ClaudeWalk, rolloutsFound: ReadonlySet<string>, passStart: number): Promise<void> | undefined {
+  function pruneGoneFiles(walk: SessionWalk, foldersFound: ReadonlySet<string>, passStart: number): Promise<void> | undefined {
     if (!db || !walk.complete || walk.present.size === 0) return undefined
     let paths: string[] = []
     let dropped = 0
     const dropBatch = (from: number): void => {
       const gone: string[] = []
       for (const p of paths.slice(from, from + PRUNE_BATCH)) {
-        if (path.basename(p).includes('rollout-') || p.startsWith(copiesDir + path.sep)) { if (!rolloutsFound.has(p) && isGone(p)) gone.push(p) }
+        const name = path.basename(p)
+        if (folderHomes.some((h) => name.includes(h.part.files.startsWith)) || p.startsWith(copiesDir + path.sep)) { if (!foldersFound.has(p) && isGone(p)) gone.push(p) }
         // A row the watcher wrote while this pass ran is for a transcript
         // made after the walk listed the folders: not gone.
-        else if (!walk.present.has(p) && !((db!.getFileCursor(p)?.lastIngestedAt ?? 0) >= passStart)) gone.push(p)
+        else if (!walk.present.has(p) && !walk.quiet.some((home) => atOrBelow(p, home)) && !((db!.getFileCursor(p)?.lastIngestedAt ?? 0) >= passStart)) gone.push(p)
       }
       if (gone.length) dropped += db!.deleteFileRows(gone)
     }
@@ -1083,7 +1059,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         // A cut not finished: the copy may already be shorter than its note says. It is read once the cut's note has gone.
         if (fs.existsSync(`${file}${CUT_END}`)) continue
         const copy = { machine: c.did, accounts: meta.accounts, len: meta.len }
-        events += meta.format === 'codex-rollout' ? ingestCodexFile(file, accountAt(copy.accounts, Number.MAX_SAFE_INTEGER), copy) : ingestClaudeFile(file, copy)
+        const part = figuresOfFormat(meta.format)
+        if (part) events += ingestFile(part, file, accountAt(copy.accounts, Number.MAX_SAFE_INTEGER), copy)
       }
     } catch (err) { logw('warn', `the copies of other machines were not read: ${String(err)}`) }
     return events
@@ -1106,18 +1083,22 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     passFilesRead = 0
     const passStart = lastFullSweepAt
     const scanSeq = rescanSeq
-    dirtyClaude.clear()
+    dirtyFiles.clear()
+    // A file in an account's folder is asked about only while a walk finds it:
+    // this one notes it again, under the account its folder is named for now,
+    // and one of a folder no longer named is left alone.
+    for (const [file, { part }] of activeFiles) if (part.owner === 'folder') activeFiles.delete(file)
     // #302: whether the next full walk follows this one at once.
     let again = false
     try {
       // What this sweep's list was made with (defect 4): the account folders
       // as named when it began, and whether they had been named at all.
-      const dirsKnown = realmDirsKnown
-      const dirsSeq = realmDirsSeq
-      const claudeWalk = enumerateClaude()
-      const claude = claudeWalk.files
-      const codex = enumerateCodex()
-      const total = claude.length + codex.length
+      const dirsKnown = foldersKnown()
+      const dirsSeq = namingSeq
+      const sessionWalk = enumerateSessions()
+      const transcripts = sessionWalk.files
+      const rollouts = enumerateFolders()
+      const total = transcripts.length + rollouts.length
       let done = 0
       let events = 0
       // Yield to the worker event loop periodically so pending queries (summary /
@@ -1133,15 +1114,15 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       const rereadFlag = (file: string): number => db!.getFileCursor(file)?.accountReread ?? 0
       const reread = db.accountRereadPending() && dirsKnown ? { done: 0, total: 0 } : null
       if (reread) {
-        for (const f of codex) { const flag = rereadFlag(f.file); if (flag >= 1) { reread.total++; if (flag === 2) reread.done++ } }
+        for (const f of rollouts) { const flag = rereadFlag(f.file); if (flag >= 1) { reread.total++; if (flag === 2) reread.done++ } }
         rereadProgress = { stage: 'reread', ...reread }
       }
       // After each yield, bail if stop() closed the db while we were suspended
       // (the resumed continuation would otherwise deref a now-undefined db).
-      for (const f of claude) { events += ingestClaudeFile(f); done++; tick(); if (done % YIELD_EVERY === 0) { await new Promise<void>((r) => setImmediate(r)); if (!db) return } }
-      for (const f of codex) {
+      for (const f of transcripts) { events += ingestFile(f.part, f.file, ''); done++; tick(); if (done % YIELD_EVERY === 0) { await new Promise<void>((r) => setImmediate(r)); if (!db) return } }
+      for (const f of rollouts) {
         const before = reread ? rereadFlag(f.file) : 0
-        events += ingestCodexFile(f.file, f.accountKey)
+        events += ingestFile(f.part, f.file, f.accountKey)
         if (reread && before === 1 && rereadFlag(f.file) === 2) { reread.done++; rereadProgress = { stage: 'reread', ...reread } }
         done++; tick(); if (done % YIELD_EVERY === 0) { await new Promise<void>((r) => setImmediate(r)); if (!db) return }
       }
@@ -1171,7 +1152,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       // has not read them: not drained, and another sweep follows (defect 4).
       // Nor has one that began before the latest Rescan read every file
       // from its start (2.1.3-beta.4).
-      const drained = !sweepPending && realmDirsSeq === dirsSeq && rescanSeq === scanSeq
+      const drained = !sweepPending && namingSeq === dirsSeq && rescanSeq === scanSeq
       // #302: a walk that left work behind is still due. A file is read one
       // budget per pass, so a large first index or the Codex account re-read
       // takes many passes, and with the next walk up to TK_FULL_SWEEP_MS away
@@ -1188,7 +1169,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       // before the latest naming is not drained. One made before they were
       // named marked their rows done unread, and the notice cleared before
       // they were read (defect 4).
-      if (drained && realmDirsKnown) await settleAccounts(phase)
+      if (drained && foldersKnown()) await settleAccounts(phase)
       if (!db) return
       // 2.1.3-beta.4: what this pass's two walks touched.
       const now = Date.now()
@@ -1219,7 +1200,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       // 2.1.3-beta.5: after the pass has said it is complete, the progress
       // rows of transcripts that are gone are dropped (only after a walk that
       // listed the whole tree, and never any stored usage).
-      const rest = pruneGoneFiles(claudeWalk, new Set(codex.map((c) => c.file)), passStart)
+      const rest = pruneGoneFiles(sessionWalk, new Set(rollouts.map((c) => c.file)), passStart)
       if (rest) await rest
     } catch (err) {
       // #302: a walk that failed did not reach every file, so it is still
@@ -1292,7 +1273,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     }
   }
 
-  /** #302: read just the Claude transcripts the watcher reported. A file
+  /** #302: read just the transcripts the watcher reported. A file
    *  left with bytes to read makes the next sweep a full one (the per-tick
    *  byte budget is tracked per sweep, not per file). Says it is complete,
    *  as a full sweep does, so the Usage page refreshes.
@@ -1303,18 +1284,18 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    *  rebuilt. */
   async function ingestDirty(): Promise<void> {
     if (!db || sweeping) return
-    if (dirtyClaude.size === 0 && !copiesDirty && !settleDue()) return
+    if (dirtyFiles.size === 0 && !copiesDirty && !settleDue()) return
     sweeping = true
     sweepPending = false
     try {
       if (copiesDirty) { await ingestCopies(); if (!db) return }
-      const files = [...dirtyClaude]
-      dirtyClaude.clear()
+      const files = [...dirtyFiles]
+      dirtyFiles.clear()
       let done = 0
       let failedNow = false
-      for (const f of files) {
+      for (const [f, { part, accountKey }] of files) {
         sweepFailed.delete(f) // tried again now; it goes back in if it fails
-        ingestClaudeFile(f)
+        ingestFile(part, f, accountKey)
         if (sweepFailed.has(f)) failedNow = true
         if (++done % YIELD_EVERY === 0) { await new Promise<void>((r) => setImmediate(r)); if (!db) return }
       }
@@ -1369,7 +1350,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    * is handed to the sweep, which says so in the log.
    */
   function settleDue(): boolean {
-    if (!db || fullSweepDue || !realmDirsKnown) return false
+    if (!db || fullSweepDue || !foldersKnown()) return false
     try { return db.rollupsDirty() } catch { return true }
   }
 
@@ -1451,7 +1432,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
 
   /**
    * #302: what a watcher event means for the next sweep, and whether there
-   * is anything to sweep for. `perFile` is the Claude projects folder, where
+   * is anything to sweep for. `perFile` is the part of a transcript folder, where
    * the name is looked at (one lstat, never a listing) before deciding:
    *
    * - a transcript that exists, written or just made, is read on its own;
@@ -1474,10 +1455,10 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    *   reports a folder when it has dropped the events under it), so the
    *   walk it always started there stays.
    *
-   * Any event in a Codex folder makes the next sweep a full one, as every
+   * Any event in an account folder makes the next sweep a full one, as every
    * event did before.
    */
-  function noteWatchEvent(dir: string, perFile: boolean, event: unknown, filename: unknown): boolean {
+  function noteWatchEvent(dir: string, perFile: FiguresPart | null, event: unknown, filename: unknown): boolean {
     // 2.1.3-beta.44: a copy written needs the copies read, not a walk of this computer's folders.
     if (dir === copiesDir) { scheduleCopies(); return false }
     if (!perFile || typeof filename !== 'string' || filename.length === 0) { fullSweepDue = true; return true }
@@ -1492,12 +1473,12 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       fullSweepDue = true
       return true
     }
-    if (st.isFile() && filename.endsWith('.jsonl')) { dirtyClaude.add(full); return true }
+    if (st.isFile() && isUsageFile(perFile, filename)) { dirtyFiles.set(full, { part: perFile, accountKey: '' }); return true }
     // A link, or a file that is not a transcript: nothing to read, no walk.
     return false
   }
 
-  function watchDir(dir: string, perFile: boolean): { close(): void } | null {
+  function watchDir(dir: string, perFile: FiguresPart | null): { close(): void } | null {
     const warnOnce = (message: string): void => { if (!watchWarned.has(dir)) { watchWarned.add(dir); logw('warn', message) } }
     try {
       if (!fs.existsSync(dir)) return null
@@ -1525,10 +1506,11 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    *  walked by the 5 s timer, as every folder was before the changed-files
    *  sweep. A folder that does not exist costs one check and no walk. */
   function syncWatchers(): boolean {
-    const named = new Map<string, boolean>()
-    if (claudeDir) named.set(claudeDir, true)
-    for (const root of codexDirs) if (root.dir && !named.has(root.dir)) named.set(root.dir, false)
-    if (copiesDir) named.set(copiesDir, false)
+    // By folder: the part whose transcripts it holds, when their own events are looked at one by one; else null.
+    const named = new Map<string, FiguresPart | null>()
+    for (const { part, dir } of sessionHomes) if (dir) named.set(dir, part)
+    for (const { home, accounts } of folderHomes) for (const root of [home, ...accounts]) if (root.dir && !named.has(root.dir)) named.set(root.dir, null)
+    if (copiesDir) named.set(copiesDir, null)
     for (const [dir, wch] of watchers) {
       if (named.has(dir)) continue
       try { wch.close() } catch { /* ignore */ }
@@ -1537,12 +1519,12 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     let due = false
     for (const [dir, perFile] of named) {
       if (watchers.has(dir) || !fs.existsSync(dir)) continue
-      // The Claude folder has no watcher (it failed, or is being attached
+      // A transcript folder has no watcher (it failed, or is being attached
       // again): a transcript grown in place while none ran was reported to no
       // one, and its folder did not change, so no folder is remembered. The
       // walk that follows (this one makes it due) lists every folder, and so
       // does each one while the folder cannot be watched.
-      if (dir === claudeDir) subagentFolders = new Map()
+      if (perFile) subagentFolders = new Map()
       const wch = watchDir(dir, perFile)
       if (wch) watchers.set(dir, wch)
       // Copies made before their folder was watched are read by the next pass, which needs no walk of the others.
@@ -1553,7 +1535,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   }
 
   /**
-   * #302: ask the size of each transcript noted (activeClaude) and
+   * #302: ask the size of each transcript noted (activeFiles) and
    * hand the ones that moved to the next sweep, as if the watcher had
    * reported them. One lstat each, no folder listed. Skipped: a transcript
    * already reported, and one that could not be read when last tried (it
@@ -1573,31 +1555,32 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    */
   function noteActiveGrowth(): void {
     if (!db) return
-    for (const file of activeClaude.keys()) {
-      if (dirtyClaude.has(file) || sweepFailed.has(file)) continue
+    for (const [file, { part, accountKey }] of activeFiles) {
+      if (dirtyFiles.has(file) || sweepFailed.has(file)) continue
       let st: nodeFs.Stats
       try { st = fs.lstatSync(file) } catch (err) {
         const code = (err as { code?: unknown } | null)?.code
-        if (code === 'ENOENT' || code === 'ENOTDIR') activeClaude.delete(file)
+        if (code === 'ENOENT' || code === 'ENOTDIR') activeFiles.delete(file)
         continue
       }
-      if (!st.isFile()) { activeClaude.delete(file); continue }
+      if (!st.isFile()) { activeFiles.delete(file); continue }
       try {
         const cursor = db.getFileCursor(file)
-        if (!cursor || st.size !== cursor.size) dirtyClaude.add(file)
+        if (!cursor || st.size !== cursor.size) dirtyFiles.set(file, { part, accountKey })
       } catch {
         // How far it was read cannot be told: the sweep reads it, and says
         // so if the index fails there too.
-        dirtyClaude.add(file)
+        dirtyFiles.set(file, { part, accountKey })
       }
     }
   }
 
-  /** The Codex accounts' folders now (plan A13): watch the new ones, stop
+  /** An assistant's account folders now (plan A13): watch the new ones, stop
    *  watching the gone ones. A folder that does not exist yet (an account
    *  that has run no session) is watched by the 5 s timer once it does. */
-  function setCodexRealmDirs(dirs: readonly unknown[]): void {
-    const base = codexDirs[0]
+  function setAccountFolders(id: string, dirs: readonly unknown[]): void {
+    const of = folderHomes.find((h) => h.part.id === id)
+    if (!of) return
     // MP9: each a folder and whose sessions it holds; anything else is
     // dropped, and a folder listed twice (or the user's own again) keeps its
     // first entry.
@@ -1606,10 +1589,10 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       if (!d || typeof d !== 'object') continue
       const { dir, accountKey } = d as { dir?: unknown; accountKey?: unknown }
       if (typeof dir !== 'string' || dir.length === 0 || !tkAccountKeyOk(accountKey)) continue
-      if (dir === base?.dir || next.some((n) => n.dir === dir)) continue
+      if (dir === of.home.dir || next.some((n) => n.dir === dir)) continue
       next.push({ dir, accountKey })
     }
-    codexDirs = base === undefined ? next : [base, ...next]
+    of.accounts = next
     // Not watching (TK1): the folders are only named; `watch` arms them.
     if (watching) syncWatchers()
   }
@@ -1620,17 +1603,18 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   /** TK1 (read before switch): the real path of the transcript a session
    *  reported for its account change, or null when it is not read. The
    *  report is the session's own (its hooks and status line), so it is read
-   *  only when it names exactly `<session id>.jsonl`, is a plain file (not a
-   *  link, as the walks skip links), and its real path lies inside the
-   *  projects folder this worker was opened on. Anything else is not read. */
-  function reportedTranscript(sessionId: string, reported: unknown): string | null {
+   *  only when its name is exactly the part's file name start, `<session id>`
+   *  and the part's file ending, it is a plain file (not a link, as the walks
+   *  skip links), and its real path lies inside that assistant's folder this
+   *  worker was opened on. Anything else is not read. */
+  function reportedTranscript(sessionId: string, reported: unknown, of: { part: FiguresPart; dir: string }): string | null {
     if (typeof reported !== 'string' || reported.length === 0 || reported.length > REPORTED_PATH_MAX) return null
-    const name = `${sessionId}.jsonl`
+    const name = `${of.part.files.startsWith}${sessionId}${of.part.files.endsWith}`
     if (path.basename(reported) !== name) return null
     try {
       if (!fs.lstatSync(reported).isFile()) return null
       const real = fs.realpathSync.native(reported)
-      if (path.basename(real) !== name || real === claudeDir || !atOrBelow(real, claudeDir)) return null
+      if (path.basename(real) !== name || real === of.dir || !atOrBelow(real, of.dir)) return null
       return real
     } catch {
       return null
@@ -1645,24 +1629,25 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
 
   /** Read one transcript to its end, one bounded read at a time, stopping
    *  when it is read as far as it is long or a read moves nothing. */
-  function readToEnd(file: string): void {
+  function readToEnd(part: FiguresPart, file: string): void {
     for (;;) {
       let size: number
       try { size = fs.statSync(file).size } catch { return }
       const before = readUpTo(file)
-      ingestClaudeFile(file)
+      ingestFile(part, file, '')
       const after = readUpTo(file)
       if (after >= size || after <= before) return
     }
   }
 
   /** The transcripts a session wrote, read to their ends: its own and each
-   *  .jsonl in its subagents folder (one listing of that one folder, which
-   *  is not read through a link). */
-  function readSessionToEnd(sessionId: string, transcript: string): void {
-    readToEnd(transcript)
+   *  one in its subagents folder, where the part has such a folder (one
+   *  listing of that one folder, which is not read through a link). */
+  function readSessionToEnd(sessionId: string, transcript: string, part: FiguresPart): void {
+    readToEnd(part, transcript)
+    if (!part.subagents) return
     const sessionDir = path.join(path.dirname(transcript), sessionId)
-    const subagents = path.join(sessionDir, 'subagents')
+    const subagents = path.join(sessionDir, part.subagents)
     let entries: nodeFs.Dirent[]
     try {
       if (!fs.lstatSync(sessionDir).isDirectory() || !fs.lstatSync(subagents).isDirectory()) return
@@ -1670,10 +1655,10 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     } catch {
       return
     }
-    for (const e of entries) if (e.isFile() && e.name.endsWith('.jsonl')) readToEnd(path.join(subagents, e.name))
+    for (const e of entries) if (e.isFile() && isUsageFile(part, e.name)) readToEnd(part, path.join(subagents, e.name))
   }
 
-  /** Usage track MP10: record the account a Claude session runs under now
+  /** Usage track MP10: record the account a session runs under now
    *  (from then on) and attribute what the index holds of it with none yet.
    *  Anything not well formed is ignored; a failure is logged, never
    *  thrown.
@@ -1685,7 +1670,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    *  first account of a session reads nothing: the rows read later take it. */
   function setSessionAccount(msg: { sessionId?: unknown; accountKey?: unknown; transcriptPath?: unknown }): void {
     const { sessionId, accountKey } = msg
-    if (!tkSessionUuidOk(sessionId) || !tkClaudeAccountKeyOk(accountKey)) { logw('warn', 'a session attribution that was not well formed was ignored'); return }
+    if (!tkSessionUuidOk(sessionId) || !tkSessionAccountKeyOk(accountKey)) { logw('warn', 'a session attribution that was not well formed was ignored'); return }
     try {
       // Asked only when the session reported a transcript: the other call
       // (an account with no path) has nothing to read.
@@ -1693,8 +1678,9 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         storedAccountStmt ??= db!.raw.prepare('SELECT accountKey FROM tk_session_accounts WHERE sessionId = ?') as { get(sessionId: string): unknown }
         const stored = storedAccountStmt.get(sessionId) as { accountKey?: unknown } | undefined
         if (stored && stored.accountKey !== accountKey) {
-          const transcript = reportedTranscript(sessionId, msg.transcriptPath)
-          if (transcript) readSessionToEnd(sessionId, transcript)
+          const of = sessionHomes.find((h) => accountKey.startsWith(`${h.part.id}:`))
+          const transcript = of ? reportedTranscript(sessionId, msg.transcriptPath, of) : null
+          if (of && transcript) readSessionToEnd(sessionId, transcript, of.part)
           else logw('warn', 'a session transcript was not read before its account changed: it is not that session\'s own transcript in the projects folder')
         }
       }
@@ -1718,7 +1704,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       if (syncWatchers()) fullSweepDue = true
       if (Date.now() - lastFullSweepAt >= TK_FULL_SWEEP_MS) fullSweepDue = true
       if (!fullSweepDue) noteActiveGrowth()
-      if (fullSweepDue || dirtyClaude.size > 0 || settleDue()) void ingestAll('incremental')
+      if (fullSweepDue || dirtyFiles.size > 0 || settleDue()) void ingestAll('incremental')
       else if (copiesDirty) void ingestDirty()
     }, 5000)
     ;(tailTimer as unknown as { unref?: () => void }).unref?.()
@@ -1738,16 +1724,23 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     setPricing(msg.pricing)
     configs = msg.configs
     if (configs.length) db.upsertConfigs(configs)
-    // 2.1.3-beta.5: the folder's real path, once: a folder that is itself a
-    // link (the profile's) was kept under the link's path, and its files again
-    // under the real one. The path as given when it cannot be resolved.
-    claudeDir = msg.claudeProjectsDir
-    try { claudeDir = fs.realpathSync.native(msg.claudeProjectsDir) } catch { /* kept as given */ }
+    sessionHomes = []
+    folderHomes = []
     subagentFolders = new Map()
-    // The user's own Codex home: this computer's sign-in (MP9).
-    codexDirs = [{ dir: msg.codexSessionsDir, accountKey: TK_CODEX_EXTERNAL }]
-    // A caller that does not say (one predating the flag) has named them.
-    realmDirsKnown = msg.codexRealmDirsKnown !== false
+    for (const { id, dir } of msg.assistants) {
+      const part = figuresOf(id)
+      if (!part) continue
+      // A folder each account has its own of: this one is this computer's
+      // sign-in's (MP9).
+      if (part.owner === 'folder') { folderHomes.push({ part, home: { dir, accountKey: tkAccountKey(part.id, 'external') }, accounts: [] }); continue }
+      // 2.1.3-beta.5: the folder's real path, once: a folder that is itself a
+      // link (the profile's) was kept under the link's path, and its files again
+      // under the real one. The path as given when it cannot be resolved.
+      let real = dir
+      try { real = fs.realpathSync.native(dir) } catch { /* kept as given */ }
+      sessionHomes.push({ part, dir: real })
+    }
+    namedFolders = new Set((msg.accountFolders ?? []).map((f) => f.id))
     firstSweepDone = db.getMeta('firstIndexComplete') === '1'
     // Ready BEFORE the sweep so queries work during indexing - and it carries
     // what the DB already knows, so an index completed on a previous run reads
@@ -1755,7 +1748,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     // sweep does not finish).
     post({ type: 'ready', firstIndexComplete: firstSweepDone, eventsTotal: db.eventCount() })
     // Named before any watcher is armed, so one arming covers every folder.
-    setCodexRealmDirs(msg.codexRealmSessionsDirs ?? [])
+    for (const { id, dirs } of msg.accountFolders ?? []) setAccountFolders(id, dirs)
     // TK1: an open that says watch: false stops here (a short wake).
     if (msg.watch !== false) watchOn()
   }
@@ -1782,10 +1775,10 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         if (setPricing(msg.pricing) > 0) post({ type: 'index-complete', firstIndex: false, drained: false, filesFailed: sweepFailed.size, eventsTotal: db.eventCount() })
         return
       case 'set-configs': configs = msg.configs; db.upsertConfigs(configs); return
-      case 'set-codex-realm-dirs':
-        setCodexRealmDirs(Array.isArray(msg.dirs) ? msg.dirs : [])
-        realmDirsKnown = true
-        realmDirsSeq++
+      case 'set-account-folders':
+        setAccountFolders(msg.id, Array.isArray(msg.dirs) ? msg.dirs : [])
+        namedFolders.add(msg.id)
+        namingSeq++
         // A sweep running now listed its files without these: one follows it.
         fullSweepDue = true
         if (sweeping) sweepAfter = true

@@ -3,8 +3,9 @@ import { useTokenomicsStore } from '../../stores/tokenomicsStore'
 import { useOnChange } from '../../stores/paneOcclusionStore'
 import type { TkRange } from '../../stores/tokenomicsStore'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
-import { tkAccountGroups, tkAccountValue, tkParseAccountValue, tkProvidersWithData, TK_PROVIDER_LABEL } from './tk-labels'
+import { tkAccountGroups, tkAccountValue, tkParseAccountValue, tkProvidersWithData, tkProviderLabel } from './tk-labels'
 import { ProviderMark } from '../sidebar/Badges'
+import type { ProviderId } from '../../../shared/providers'
 
 const RANGE_OPTIONS: Array<{ label: string; value: TkRange }> = [
   { label: '7d', value: '7d' },
@@ -20,7 +21,7 @@ export function FilterBar() {
   const setProvider = useTokenomicsStore((s) => s.setProvider)
   const setAccount = useTokenomicsStore((s) => s.setAccount)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
-  // Usage track MP12 (Q1.4): Provider only when both providers have usage;
+  // Usage track MP12 (Q1.4): Provider only when more than one has usage;
   // Account grouped by provider, with "Not recorded" and "This computer's
   // sign-in" where they have usage.
   const providers = tkProvidersWithData(accounts)
@@ -98,8 +99,8 @@ export function FilterBar() {
                     fontWeight: active ? 600 : 400,
                   }}
                 >
-                  {p && <ProviderMark providerId={p} size={14} />}
-                  {p ? TK_PROVIDER_LABEL[p] : 'All'}
+                  {p && <ProviderMark providerId={p as ProviderId} size={14} />}
+                  {p ? tkProviderLabel(p) : 'All'}
                 </button>
               )
             })}

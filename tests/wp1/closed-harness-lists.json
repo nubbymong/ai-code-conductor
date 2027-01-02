@@ -32,9 +32,6 @@
     "src/main/sentinel/sentinel-machines.ts": 1,
     "src/main/sentinel/sentinel-state.ts": 4,
     "src/main/service-status.ts": 1,
-    "src/main/tokenomics/tk-db.ts": 1,
-    "src/main/tokenomics/tk-summary.ts": 2,
-    "src/main/tokenomics/tk-types.ts": 4,
     "src/main/watchdog/watchdog-manager.ts": 2,
     "src/preload/index.ts": 1,
     "src/renderer/components/InsightsPage.tsx": 1,
@@ -52,8 +49,6 @@
     "src/renderer/components/sentinel/SentinelPanel.tsx": 4,
     "src/renderer/components/sentinel/sentinel-report-text.ts": 4,
     "src/renderer/components/settings/CodeReviewTools.tsx": 1,
-    "src/renderer/components/tokenomics/CostOverTimeChart.tsx": 2,
-    "src/renderer/components/tokenomics/tk-labels.ts": 5,
     "src/renderer/lib/remoteHelperAccountText.ts": 2,
     "src/renderer/lib/session-capabilities.ts": 3,
     "src/renderer/providers/index.ts": 2,
@@ -69,7 +64,7 @@
     "src/shared/providers/ids.ts": 2,
     "src/shared/providers/registry.ts": 1,
     "src/shared/sentinel-types.ts": 7,
-    "src/shared/types.ts": 6
+    "src/shared/types.ts": 2
   },
   "pairs": {
     "kept": {

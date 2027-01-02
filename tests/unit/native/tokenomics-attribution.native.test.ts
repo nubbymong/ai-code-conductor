@@ -15,6 +15,7 @@ import { accountOfKey, describeBothShapes, openShaped as openTkDb, workerDeps } 
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker, ToTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 }, 'claude-sonnet-4-6': { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 }, 'gpt-5.5': { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }
 const U1 = '0b6f3c2e-9d41-4f8a-a1c2-3e4d5f607182'
@@ -258,7 +259,7 @@ describeBothShapes('the worker attributes a Claude session in either order (MP10
     const w = createTokenomicsWorker(fake.asWorkerSide(), workerDeps())
     workers.push(w)
     const claude = path.join(tmp, 'claude')
-    fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: PRICING, configs: [], claudeProjectsDir: claude, codexSessionsDir: path.join(tmp, 'codex') })
+    fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: PRICING, configs: [], ...tkFolders(claude, path.join(tmp, 'codex'))})
     let qid = 1000
     const ask = async (kind: string, args: Record<string, unknown> = {}): Promise<any> => {
       const id = ++qid
