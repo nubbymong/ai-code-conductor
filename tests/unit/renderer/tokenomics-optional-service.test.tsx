@@ -27,6 +27,8 @@
  * Host-safe: jsdom and the real stores; the preload API is faked and the
  * dashboard's parts are stand-ins.
  */
+// The page's names, colours and order are the window registry's, composed as the app composes it.
+import '../../../src/renderer/providers/compose-at-load'
 import { createElement, type ReactNode } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -472,6 +474,15 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
       act(() => { root.render(createElement(TokenomicsPage)) })
       await settleAll()
       expect(hasPart('kpi')).toBe(true)
+    })
+
+    // Mutation: the assistant read from a key with no colon -> its last letter is cut off, and this reads as Claude's.
+    it('a key with no colon names no assistant', async () => {
+      setSettings({ tokenomicsExcludedAccounts: ['claudee'] })
+      await act(async () => { root.render(createElement(TokenomicsSettings)) })
+      await settle()
+      const box = boxes().find((b) => b.getAttribute('data-account-key') === 'claudee')!
+      expect(box.parentElement!.textContent).toBe('Removed account')
     })
 
     it('a saved file without the key: nothing is added to it', () => {

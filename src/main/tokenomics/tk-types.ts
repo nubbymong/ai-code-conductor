@@ -1,4 +1,8 @@
-export type TkProvider = 'claude' | 'codex'
+import { isProviderId } from '../../shared/providers/ids'
+
+/** An assistant's id, as usage is stored under it: one the app has, or one a
+ *  build that had it stored. */
+export type TkProvider = string
 
 /**
  * Whose usage a row is (usage track MP9): `''` not recorded; `codex:external`
@@ -8,11 +12,13 @@ export type TkProvider = 'claude' | 'codex'
  */
 export type TkAccountKey = string
 export const TK_ACCOUNT_NOT_RECORDED = ''
-export const TK_CODEX_EXTERNAL = 'codex:external'
-const TK_ACCOUNT_KEY_RE = /^(claude|codex):[A-Za-z0-9_-]{1,128}$/
-/** A well-formed account key: not recorded, or a provider and an id. */
+const TK_ACCOUNT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
+/** A well-formed account key: not recorded, or an assistant the app has and an id. */
 export function tkAccountKeyOk(key: unknown): key is TkAccountKey {
-  return key === TK_ACCOUNT_NOT_RECORDED || (typeof key === 'string' && TK_ACCOUNT_KEY_RE.test(key))
+  if (key === TK_ACCOUNT_NOT_RECORDED) return true
+  if (typeof key !== 'string') return false
+  const at = key.indexOf(':')
+  return at > 0 && isProviderId(key.slice(0, at)) && TK_ACCOUNT_ID_RE.test(key.slice(at + 1))
 }
 /** An account's key: its provider and its opaque id; not recorded when
  *  either is not well formed. */
@@ -74,12 +80,6 @@ const TK_SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 export function tkSessionUuidOk(id: unknown): id is string {
   return typeof id === 'string' && TK_SESSION_UUID_RE.test(id)
 }
-/** An account a Claude session can be attributed to (MP10): a Claude
- *  account's key, never "not recorded" and never another provider's. */
-export function tkClaudeAccountKeyOk(key: unknown): key is TkAccountKey {
-  return typeof key === 'string' && key.startsWith('claude:') && tkAccountKeyOk(key)
-}
-
 /** One billable unit, normalized across providers. */
 export interface TkEvent {
   dedupKey: string        // claude: `c:${messageId}:${requestId}`  codex: `x:${sessionId}:${ordinal}`
@@ -129,9 +129,9 @@ export interface TkKpis {
 export interface TkDailyPoint {
   day: string
   costUsd: number
-  byProvider: Record<TkProvider, number>
+  byProvider: Record<string, number>
   tokens: TkTokenTotals
-  tokensByProvider: Record<TkProvider, number>
+  tokensByProvider: Record<string, number>
 }
 
 export interface TkSummary {
@@ -139,7 +139,7 @@ export interface TkSummary {
   machines?: boolean
   kpis: TkKpis
   /** Usage track MP11: the same figures for each provider. */
-  kpisByProvider: Record<TkProvider, TkKpis>
+  kpisByProvider: Record<string, TkKpis>
   dailySeries: TkDailyPoint[]
   /** `costUsd` is null for a model with no price (MP11), never 0. */
   modelSplit: Array<{ model: string; costUsd: number | null; tokens: number }>

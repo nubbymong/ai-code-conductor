@@ -23,6 +23,10 @@
 //      first use of the registry, the script deploys' loop over the registered
 //      providers; renderer/main.tsx imports the renderer root above App). A
 //      shared module importing exactly one package entry point fails.
+//      The usage reading has a root of its own, compose-figures.ts: the usage
+//      worker is a program with no registry, so this one file imports each
+//      package's figures.ts, and only it may (R4 lets it reach that file and
+//      no other, R5 holds it as the other roots).
 //      R3 also pins `applyRealmEnvPatch` to the registry: it takes its policy
 //      as an ARGUMENT, so any caller reaching past realmEnvForProvider can
 //      hand it an empty ambient list and opt out of the D3 removal entirely.
@@ -73,6 +77,9 @@ const CORE_DIRS = ['src/shared/providers/', 'src/main/providers/core/', 'src/ren
 const CORE_FILES = ['src/main/providers/index.ts', 'src/main/providers/types.ts', 'src/main/providers/host-color-scheme.ts', 'src/main/providers/start.ts']
 const ROOTS = { main: 'src/main/providers/compose.ts', renderer: 'src/renderer/providers/index.ts' }
 const ROOT_FILES = [ROOTS.main, ROOTS.renderer, 'src/renderer/providers/compose-at-load.ts']
+// The usage reading's root, and the one file of a package it imports.
+const FIGURES_ROOT = 'src/main/providers/compose-figures.ts'
+const isFiguresPart = (p: string) => PROVIDER_IDS.some((id) => p === `src/main/providers/${id}/figures.ts`)
 const REGISTER_FNS = ['registerProviderPackage', 'registerRendererProvider', 'registerProvider']
 // Applying a realm env patch directly bypasses the package's own policy; only
 // the definition, the barrel that re-exports it and the registry wrapper may
@@ -328,7 +335,8 @@ export function ruleRoots(files: FileFacts[]): string[] {
     // A file that imports two providers' packages or more (with two
     // providers: both of them).
     const both = files.filter((f) => PROVIDER_IDS.filter((id) => f.imports.some((t) => lower(t).startsWith(pkgDir(side, id)))).length >= 2).map((f) => f.path).sort()
-    if (both.join(',') !== ROOTS[side]) out.push(`R3 files importing both ${side} packages must be exactly [${ROOTS[side]}], got [${both.join(', ')}]`)
+    const roots = side === 'main' ? [FIGURES_ROOT, ROOTS.main] : [ROOTS.renderer]
+    if (both.join(',') !== roots.join(',')) out.push(`R3 files importing both ${side} packages must be exactly [${roots.join(', ')}], got [${both.join(', ')}]`)
     for (const f of files) {
       if (ROOT_FILES.includes(f.path) || packageOf(f.path)) continue
       for (const t of f.imports) {
@@ -359,6 +367,7 @@ export function ruleDeepImports(files: FileFacts[], allow: Allowlists): string[]
     for (const t of f.imports) {
       const target = packageOf(t)
       if (!target || isEntryPoint(t) || samePackage(f.path, t)) continue
+      if (f.path === FIGURES_ROOT && isFiguresPart(t)) continue
       found.add(`${f.path} -> ${t}`)
     }
   }
@@ -374,7 +383,7 @@ export function ruleDeepImports(files: FileFacts[], allow: Allowlists): string[]
 }
 
 export function ruleConditionals(files: FileFacts[], allow: string[]): string[] {
-  return files.filter((f) => isCore(f.path) || ROOT_FILES.includes(f.path)).flatMap((f) => f.conditionals).filter((h) => !allow.includes(h)).map((h) => `R5 provider-name conditional in core/root: ${h}`)
+  return files.filter((f) => isCore(f.path) || ROOT_FILES.includes(f.path) || f.path === FIGURES_ROOT).flatMap((f) => f.conditionals).filter((h) => !allow.includes(h)).map((h) => `R5 provider-name conditional in core/root: ${h}`)
 }
 
 export function ruleProviderIpc(files: FileFacts[]): string[] {
@@ -532,8 +541,9 @@ describe('WP1.55 dependency boundaries (AST)', () => {
     const base = [
       F(ROOTS.main, ['src/main/providers/claude/index.ts', 'src/main/providers/codex/index.ts'], { registerRefs: ['registerProviderPackage'] }),
       F(ROOTS.renderer, ['src/renderer/providers/claude/index.ts', 'src/renderer/providers/codex/index.ts'], { registerRefs: ['registerRendererProvider'] }),
-      F('src/main/providers/claude/index.ts', ['src/main/providers/claude/spawn.ts']), F('src/main/providers/claude/spawn.ts'),
-      F('src/main/providers/codex/index.ts', ['src/main/providers/codex/spawn.ts']), F('src/main/providers/codex/spawn.ts'),
+      F('src/main/providers/claude/index.ts', ['src/main/providers/claude/spawn.ts', 'src/main/providers/claude/figures.ts']), F('src/main/providers/claude/spawn.ts'), F('src/main/providers/claude/figures.ts'),
+      F('src/main/providers/codex/index.ts', ['src/main/providers/codex/spawn.ts', 'src/main/providers/codex/figures.ts']), F('src/main/providers/codex/spawn.ts'), F('src/main/providers/codex/figures.ts'),
+      F(FIGURES_ROOT, ['src/main/providers/claude/figures.ts', 'src/main/providers/codex/figures.ts']),
       F('src/main/providers/core/index.ts', ['src/main/providers/core/registry.ts']), F('src/main/providers/core/registry.ts'),
       F('src/renderer/providers/claude/index.ts'), F('src/renderer/providers/codex/index.ts'),
       F('src/renderer/providers/core/index.ts', ['src/renderer/providers/core/registry.ts']), F('src/renderer/providers/core/registry.ts'),
@@ -553,6 +563,7 @@ describe('WP1.55 dependency boundaries (AST)', () => {
     expect(ruleCrossPackage([...base, F('src/main/providers/claude/z.ts', ['src/main/providers/Codex/spawn.ts'])], [])[0]).toMatch(/^R2 direct/)
     // R3 a second both-importer, a stray reference, a single entry-point consumer, a root that does not register.
     expect(ruleRoots([...base, F('src/main/rogue.ts', ['src/main/providers/claude/index.ts', 'src/main/providers/codex/index.ts'])])[0]).toMatch(/^R3 files importing both main packages/)
+    expect(ruleRoots([...base, F('src/main/rogue.ts', ['src/main/providers/claude/figures.ts', 'src/main/providers/codex/figures.ts'])])[0]).toMatch(/^R3 files importing both main packages/)
     expect(ruleRoots([...base, F('src/main/rogue.ts', [], { registerRefs: ['registerProviderPackage'] })]).some((p) => /^R3 register function referenced outside/.test(p))).toBe(true)
     expect(ruleRoots(base).some((p) => /^R3 a module other than the composition root imports a package entry point: src\/main\/neutral\.ts/.test(p))).toBe(true)
     expect(ruleRoots(base.filter((f) => f.path !== 'src/main/neutral.ts'))).toEqual([])
@@ -578,6 +589,9 @@ describe('WP1.55 dependency boundaries (AST)', () => {
     // through one used to be invisible to every rule.
     expect(ruleDeepImports([...base, F('src/main/x.ts', ['src/main/providers/core/sub/index.ts'])], empty)[0]).toMatch(/^R4 new deep import .*core\/sub\/index\.ts/)
     expect(ruleDeepImports([...base, F('src/main/x.ts', ['src/main/providers/codex/sub/index.ts'])], empty)[0]).toMatch(/^R4 new deep import .*codex\/sub\/index\.ts/)
+    // The usage root reaches each package's figures part and nothing else, and no other module reaches one.
+    expect(ruleDeepImports([...base.filter((f) => f.path !== FIGURES_ROOT), F(FIGURES_ROOT, ['src/main/providers/claude/spawn.ts'])], empty)[0]).toMatch(/^R4 new deep import \(.*\): src\/main\/providers\/compose-figures\.ts -> src\/main\/providers\/claude\/spawn\.ts/)
+    expect(ruleDeepImports([...base, F('src/main/x.ts', ['src/main/providers/codex/figures.ts'])], empty)[0]).toMatch(/^R4 new deep import/)
     // The package ROOT index stays an entry point.
     expect(ruleDeepImports([...base, F('src/main/x.ts', ['src/main/providers/codex/index.ts'])], empty)).toEqual([])
     expect(ruleDeepImports(base, empty)).toEqual([])
@@ -585,6 +599,7 @@ describe('WP1.55 dependency boundaries (AST)', () => {
     expect(ruleConditionals([F('src/main/providers/core/a.ts', [], { conditionals: ['src/main/providers/core/a.ts:3 x === \'codex\''] })], [])[0]).toMatch(/^R5/)
     expect(ruleConditionals([F('src/main/providers/core/a.ts', [], { conditionals: ['src/main/providers/core/a.ts:3 x === \'codex\''] })], ['src/main/providers/core/a.ts:3 x === \'codex\''])).toEqual([])
     expect(ruleConditionals([F('src/main/elsewhere.ts', [], { conditionals: ['src/main/elsewhere.ts:3 x === \'codex\''] })], [])).toEqual([])
+    expect(ruleConditionals([F(FIGURES_ROOT, [], { conditionals: [`${FIGURES_ROOT}:3 x === 'codex'`] })], [])[0]).toMatch(/^R5/)
     expect(ruleProviderIpc([F('src/renderer/providers/core/a.ts', [], { providerIpc: ['src/renderer/providers/core/a.ts:3 IPC.CODEX_LOGIN'] })])[0]).toMatch(/^R6/)
     // R7 orphan, stale orphan entry, missing entry point, parse error.
     expect(rulePackageMembership([...base, F('src/main/providers/codex/orphan.ts')], [])[0]).toMatch(/^R7 file inside a package directory is not reachable .*codex\/orphan\.ts/)

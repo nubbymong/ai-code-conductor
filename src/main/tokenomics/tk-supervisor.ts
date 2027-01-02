@@ -19,20 +19,22 @@ import type { DiagnosticsSnapshot, ServiceMeasured, ServiceState } from '../../s
 import { createProcessCpuSampler } from '../services/process-cpu'
 import type { ProcessCpuMetric, ProcessCpuSampler } from '../services/process-cpu'
 import type { ForkedTkWorker } from './fork-tokenomics-worker'
-import type { ToTkWorker, FromTkWorker } from './tk-worker-transport'
+import type { ToTkWorker, FromTkWorker, TkAssistantHome, TkAccountFolders } from './tk-worker-transport'
 import type { TkConfigDim, TkPricing, TkIndexStatus, TkSessionsRoot, TkAccountReread, TkAccountKey, TkWalkCount, TkWalkStats } from './tk-types'
-import { tkSessionUuidOk, tkClaudeAccountKeyOk, TK_SESSION_ACCOUNTS_KEPT } from './tk-types'
+import { tkSessionUuidOk, TK_SESSION_ACCOUNTS_KEPT } from './tk-types'
+import { tkSessionAccountKeyOk } from '../providers/compose-figures'
 
 export interface TokenomicsSupervisorOptions {
   forkChild: () => ForkedTkWorker
   dbPath: string
   pricing: Record<string, TkPricing>
   configs: TkConfigDim[]
-  claudeProjectsDir: string
-  codexSessionsDir: string
-  /** WP2 (plan A13): the transcript folders of the app's Codex accounts,
-   *  each with the account's key (usage track MP9). */
-  codexRealmSessionsDirs?: TkSessionsRoot[]
+  /** The assistants whose usage is read, each with its folder on this
+   *  computer. */
+  assistants: TkAssistantHome[]
+  /** WP2 (plan A13): the account folders already named, each folder with the
+   *  account's key (usage track MP9). See TkAccountFolders. */
+  accountFolders?: TkAccountFolders[]
   /** Session attributions a supervisor stopped before this one still held
    *  (Tokenomics asleep or switched off, and awake again): kept here as its
    *  own, and sent to the worker when it is ready. Each with the transcript
@@ -127,9 +129,9 @@ export class TokenomicsSupervisor {
   private watching: boolean
   /** TK1: callers waiting for a worker that is ready (whenReady). */
   private readyWaiters = new Set<{ resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>()
-  /** MP9 round 1 (Q-4): the Codex account folders have been named (given at
-   *  construction, or set since); a restarted worker is told so. */
-  private realmDirsKnown: boolean
+  /** MP9 round 1 (Q-4): the account folders named (given at construction, or
+   *  set since), by assistant; a restarted worker is told them. */
+  private accountFolders: Map<string, TkSessionsRoot[]>
   // Set when the worker reports an UNCORRELATED error (e.g. a failed DB open,
   // which leaves the worker alive but never `ready` — no exit, no restart). The
   // renderer consumes this so the tokenomics page can stop showing 'indexing'
@@ -147,7 +149,7 @@ export class TokenomicsSupervisor {
   private cpu: ProcessCpuSampler | null = null
 
   constructor(private opts: TokenomicsSupervisorOptions) {
-    this.realmDirsKnown = Array.isArray(opts.codexRealmSessionsDirs)
+    this.accountFolders = new Map((opts.accountFolders ?? []).map((f) => [f.id, f.dirs]))
     this.watching = opts.watching === true
     this.onScreen = this.watching
     for (const [sessionId, accountKey, transcriptPath] of opts.sessionAccounts ?? []) this.keepSessionAccount(sessionId, accountKey, transcriptPath)
@@ -198,9 +200,8 @@ export class TokenomicsSupervisor {
     // MP10: the attributions kept are sent when this worker is ready (below).
     w.transport.post({
       type: 'open', dbPath: this.opts.dbPath, pricing: this.opts.pricing, configs: this.opts.configs,
-      claudeProjectsDir: this.opts.claudeProjectsDir, codexSessionsDir: this.opts.codexSessionsDir,
-      codexRealmSessionsDirs: this.opts.codexRealmSessionsDirs ?? [],
-      codexRealmDirsKnown: this.realmDirsKnown,
+      assistants: this.opts.assistants,
+      accountFolders: [...this.accountFolders].map(([id, dirs]) => ({ id, dirs })),
       watch: this.watching,
       onScreen: this.onScreen,
     })
@@ -404,7 +405,9 @@ export class TokenomicsSupervisor {
 
   private sendOrBuffer(msg: ToTkWorker): void {
     if (this.listening && this.worker) { this.worker.transport.post(msg); return }
-    const held = this.buffer.findIndex((m) => m.type === msg.type)
+    // One of each kind is kept: one per assistant for its account folders.
+    const kind = (m: ToTkWorker): string => (m.type === 'set-account-folders' ? `${m.type}:${m.id}` : m.type)
+    const held = this.buffer.findIndex((m) => kind(m) === kind(msg))
     if (held !== -1) this.buffer.splice(held, 1)
     this.buffer.push(msg)
   }
@@ -412,11 +415,10 @@ export class TokenomicsSupervisor {
   setPricing(pricing: Record<string, TkPricing>): void { this.opts.pricing = pricing; this.sendOrBuffer({ type: 'set-pricing', pricing }) }
   setConfigs(configs: TkConfigDim[]): void { this.opts.configs = configs; this.sendOrBuffer({ type: 'set-configs', configs }) }
   /** Kept for a restarted worker's `open`, and sent to the running one. */
-  setCodexRealmSessionsDirs(dirs: TkSessionsRoot[]): void {
+  setAccountFolders(id: string, dirs: TkSessionsRoot[]): void {
     const copy = dirs.map((d) => ({ dir: d.dir, accountKey: d.accountKey }))
-    this.opts.codexRealmSessionsDirs = copy
-    this.realmDirsKnown = true
-    this.sendOrBuffer({ type: 'set-codex-realm-dirs', dirs: copy.map((d) => ({ ...d })) })
+    this.accountFolders.set(id, copy)
+    this.sendOrBuffer({ type: 'set-account-folders', id, dirs: copy.map((d) => ({ ...d })) })
   }
   reindex(): void { this.sendOrBuffer({ type: 'reindex' }) }
   /** The page's Rescan (2.1.3-beta.4): every transcript is read again from
@@ -457,7 +459,7 @@ export class TokenomicsSupervisor {
    *  bound), with the transcript it reported. False when it is not well
    *  formed or is the one already kept. */
   private keepSessionAccount(sessionId: string, accountKey: TkAccountKey, transcriptPath?: string): boolean {
-    if (!tkSessionUuidOk(sessionId) || !tkClaudeAccountKeyOk(accountKey)) return false
+    if (!tkSessionUuidOk(sessionId) || !tkSessionAccountKeyOk(accountKey)) return false
     if (this.sessionAccounts.get(sessionId)?.accountKey === accountKey) return false
     this.sessionAccounts.delete(sessionId)
     this.sessionAccounts.set(sessionId, typeof transcriptPath === 'string' && transcriptPath.length > 0 ? { accountKey, transcriptPath } : { accountKey })

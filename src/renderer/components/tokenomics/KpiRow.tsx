@@ -1,6 +1,6 @@
 import React from 'react'
 import type { TkSummary, TkKpis, TkProvider, TkTokenTotals } from '../../../shared/types'
-import { TK_PROVIDER_LABEL, TK_PROVIDER_COLOR, TK_CODEX_COST_NOTE, tkTokenBreakdown, tkTokens } from './tk-labels'
+import { tkProviderLabel, tkProviderColor, tkProviderCostNote, tkTokenBreakdown, tkTokens } from './tk-labels'
 
 function formatCostKpi(usd: number): string {
   if (usd >= 1000) return `$${(usd / 1000).toFixed(1)}k`
@@ -19,8 +19,8 @@ export interface TkKpiSplit {
 }
 
 /** A KPI's two-segment bar (each provider's share of `weight`) and its
- *  legend (`show` for each provider's figure). The Codex item carries the
- *  cost wording per sign-in (Q1.5) when `costNote` is set. */
+ *  legend (`show` for each provider's figure). When `costNote` is set, an
+ *  item carries what its assistant says of its cost (Q1.5). */
 function Split({ split, weight, show, costNote }: {
   split: TkKpiSplit
   weight: (k: TkKpis) => number
@@ -33,7 +33,7 @@ function Split({ split, weight, show, costNote }: {
     <div className="mt-2" data-testid="tk-kpi-split">
       <div className="flex h-1 rounded overflow-hidden" style={{ background: 'var(--surface-stage)' }} data-testid="tk-kpi-split-bar">
         {total > 0 && parts.map((x) => x.value > 0 && (
-          <div key={x.p} style={{ width: `${(x.value / total) * 100}%`, background: TK_PROVIDER_COLOR[x.p] }} />
+          <div key={x.p} style={{ width: `${(x.value / total) * 100}%`, background: tkProviderColor(x.p) }} />
         ))}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
@@ -41,11 +41,11 @@ function Split({ split, weight, show, costNote }: {
           <span
             key={x.p}
             className="inline-flex items-center gap-1"
-            title={costNote && x.p === 'codex' ? TK_CODEX_COST_NOTE : undefined}
+            title={costNote ? tkProviderCostNote(x.p) : undefined}
             data-testid={`tk-kpi-legend-${x.p}`}
           >
-            <span className="rounded-sm shrink-0" style={{ width: 8, height: 8, background: TK_PROVIDER_COLOR[x.p] }} />
-            {TK_PROVIDER_LABEL[x.p]} {show(x.p)}
+            <span className="rounded-sm shrink-0" style={{ width: 8, height: 8, background: tkProviderColor(x.p) }} />
+            {tkProviderLabel(x.p)} {show(x.p)}
           </span>
         ))}
       </div>

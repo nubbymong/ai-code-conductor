@@ -18,6 +18,7 @@ import * as path from 'path'
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const PRICING = { 'gpt-5.5': { input: 1, output: 4, cacheRead: 0.1, cacheWrite: 0 }, 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 
@@ -54,14 +55,14 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
 
   // previousBuild: the worker stands for a build that left the stored turns as
   // a table, which the schema edits below then take back to v1.
-  function start(dbPath: string, dirs: Array<{ dir: string; accountKey: string }>, extra: { codexRealmDirsKnown?: boolean; previousBuild?: boolean } = {}, workerFs?: typeof fs, base: string = tmp) {
+  function start(dbPath: string, dirs: Array<{ dir: string; accountKey: string }>, extra: { unnamed?: boolean; previousBuild?: boolean } = {}, workerFs?: typeof fs, base: string = tmp) {
     const fake = new FakeTkWorkerTransport()
     const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
-    const { previousBuild, ...open } = extra
+    const { previousBuild, unnamed } = extra
     const w = createTokenomicsWorker(fake.asWorkerSide(), { ...(workerFs ? { fs: workerFs } : {}), ...(previousBuild ? { compact: false } : {}) })
     workers.push(w)
-    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(base, 'claude'), codexSessionsDir: path.join(base, 'home-codex'), codexRealmSessionsDirs: dirs, ...open })
+    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], ...tkFolders(path.join(base, 'claude'), path.join(base, 'home-codex'), unnamed ? null : dirs) })
     let qid = 1000
     const ask = async (kind: string, args: Record<string, unknown> = {}): Promise<any> => {
       const id = ++qid
@@ -414,13 +415,13 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
       DELETE FROM tk_meta WHERE key IN ('rollupRowid', 'rollupsDirty', 'accountReread');`)
     raw.close()
     // Not named yet: sweeps drain, the re-read waits.
-    const b = start(dbPath, [], { codexRealmDirsKnown: false })
+    const b = start(dbPath, [], { unnamed: true })
     for (let i = 0; i < 6; i++) { b.fake.post({ type: 'reindex' }); await new Promise((r) => setTimeout(r, 25)) }
     expect(b.msgs.some((m) => m.type === 'index-complete' && (m as { drained: boolean }).drained)).toBe(true)
     expect((await b.ask('index-status')).accountReread).toMatchObject({ stage: 'reread' })
     expect(b.msgs.some((m) => m.type === 'index-progress' && (m as { accountReread?: { stage: string } | null }).accountReread?.stage === 'rebuild')).toBe(false)
     // Named: the folder is re-read into its account, then settled.
-    b.fake.post({ type: 'set-codex-realm-dirs', dirs: [{ dir: realmA, accountKey: 'codex:acct-a' }] })
+    b.fake.post({ type: 'set-account-folders', id: 'codex', dirs: [{ dir: realmA, accountKey: 'codex:acct-a' }] })
     await b.settle()
     expect(await b.ask('accounts')).toEqual([{ provider: 'codex', accountKey: 'codex:acct-a' }])
   })
@@ -463,14 +464,14 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
           const listed = (fs.readdirSync as (p: string, o: unknown) => unknown)(p, o)
           if (!named && path.resolve(String(p)) === path.resolve(home)) {
             named = true
-            post.to?.({ type: 'set-codex-realm-dirs', dirs: [{ dir: realmA, accountKey: 'codex:acct-a' }] })
+            post.to?.({ type: 'set-account-folders', id: 'codex', dirs: [{ dir: realmA, accountKey: 'codex:acct-a' }] })
           }
           return listed
         }
         return (target as unknown as Record<PropertyKey, unknown>)[k]
       },
     })
-    const b = start(dbPath, [], { codexRealmDirsKnown: false }, late as unknown as typeof fs)
+    const b = start(dbPath, [], { unnamed: true }, late as unknown as typeof fs)
     post.to = (m) => b.fake.post(m as never)
     // Whenever the notice is gone, every Codex row already has its account.
     const unread = (): number => {

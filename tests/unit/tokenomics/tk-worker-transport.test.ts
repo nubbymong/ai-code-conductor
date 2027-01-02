@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { ToTkWorker, FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 describe('FakeTkWorkerTransport', () => {
   it('records posts and round-trips worker<->main', () => {
@@ -9,7 +10,7 @@ describe('FakeTkWorkerTransport', () => {
     const fromWorker: FromTkWorker[] = []
     t.onWorker((m) => fromMain.push(m))
     t.onMessage((m) => fromWorker.push(m))
-    t.post({ type: 'open', dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x' })
+    t.post({ type: 'open', dbPath: ':memory:', pricing: {}, configs: [], ...tkFolders('/c', '/x')})
     expect(t.workerMessages).toHaveLength(1)
     expect(fromMain[0].type).toBe('open')
     t.emitToMain({ type: 'ready', firstIndexComplete: true, eventsTotal: 7 })

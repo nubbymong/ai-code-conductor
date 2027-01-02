@@ -8,6 +8,8 @@
  * drawer line, and the heatmap while usage is sorted by account. Host-safe:
  * jsdom and the real stores, the preload API faked.
  */
+// The page's names, colours and order are the window registry's, composed as the app composes it.
+import '../../../src/renderer/providers/compose-at-load'
 import { createElement } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -16,7 +18,7 @@ import type { AccountsSnapshot } from '../../../src/shared/providers'
 import type { TkAccountPresent, TkSummary, TkSessionRow, TkSessionDetail } from '../../../src/shared/types'
 import {
   tkAccountLabel, tkAccountGroups, tkCostTooltip, tkUnpricedNotice, tkRereadNotice, tkKpiSplit, tkProvidersWithData,
-  tkParseAccountValue, tkAccountValue, tkSeriesInRange, TK_NOT_RECORDED, TK_THIS_COMPUTER, TK_CODEX_COST_NOTE, TK_NO_PRICE_NOTE,
+  tkParseAccountValue, tkAccountValue, tkSeriesInRange, TK_NOT_RECORDED, TK_THIS_COMPUTER, tkProviderCostNote, TK_NO_PRICE_NOTE,
 } from '../../../src/renderer/components/tokenomics/tk-labels'
 import { useTokenomicsStore } from '../../../src/renderer/stores/tokenomicsStore'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
@@ -113,7 +115,12 @@ describe('the labels (MP12)', () => {
     expect(tkCostTooltip('codex', '', SNAPSHOT, 3)).toBe('API-equivalent estimate')
     expect(tkCostTooltip('codex', `codex:${A_REVIEW}`, SNAPSHOT, null)).toBe(TK_NO_PRICE_NOTE)
     expect(TK_NO_PRICE_NOTE).toBe('No price yet, so not in the totals.')
-    expect(TK_CODEX_COST_NOTE).toBe('ChatGPT sign-in: API-equivalent estimate. API key: Estimate at API list prices.')
+    // Mutation: the account's sign-in method read without asking whether its assistant offers a key sign-in -> this
+    // says list prices.
+    const keyed = 'acct-' + 'd'.repeat(32)
+    const withKeyed = { ...SNAPSHOT, accounts: [...SNAPSHOT.accounts, { ...SNAPSHOT.accounts[0], id: keyed, authMethod: 'apiKey' }] } as AccountsSnapshot
+    expect(tkCostTooltip('claude', `claude:${keyed}`, withKeyed, 3)).toBe('API-equivalent estimate')
+    expect(tkProviderCostNote('codex')).toBe('ChatGPT sign-in: API-equivalent estimate. API key: Estimate at API list prices.')
   })
 
   it('the unpriced notice names the models and their tokens', () => {
@@ -253,8 +260,8 @@ describe('the components (MP12)', () => {
     for (const s of splits) expect(s.querySelector('[data-testid="tk-kpi-split-bar"]')).not.toBeNull()
     expect([...splits[2].querySelectorAll('[data-testid="tk-kpi-split-bar"] > div')].map((d) => (d as HTMLElement).style.width)).toEqual(['50%', '50%'])
     // The Codex cost legend carries the wording per sign-in; the others do not.
-    expect(splits[0].querySelector('[data-testid="tk-kpi-legend-codex"]')?.getAttribute('title')).toBe(TK_CODEX_COST_NOTE)
-    expect(splits[1].querySelector('[data-testid="tk-kpi-legend-codex"]')?.getAttribute('title')).toBe(TK_CODEX_COST_NOTE)
+    expect(splits[0].querySelector('[data-testid="tk-kpi-legend-codex"]')?.getAttribute('title')).toBe(tkProviderCostNote('codex'))
+    expect(splits[1].querySelector('[data-testid="tk-kpi-legend-codex"]')?.getAttribute('title')).toBe(tkProviderCostNote('codex'))
     expect(splits[2].querySelector('[data-testid="tk-kpi-legend-codex"]')?.hasAttribute('title')).toBe(false)
     expect(splits[0].querySelector('[data-testid="tk-kpi-legend-claude"]')?.hasAttribute('title')).toBe(false)
     // "no price" in muted italics.

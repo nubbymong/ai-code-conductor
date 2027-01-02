@@ -7,7 +7,9 @@ import { readConfig, readConfigChecked } from '../config-manager'
 import { onRegistryReload } from '../model-registry-service'
 import { getDataDirectory, getResourcesDirectory } from '../data-paths'
 import type { TkConfigDim, TkSessionsRoot, TkAccountKey } from './tk-types'
-import { TK_CODEX_EXTERNAL, TK_SESSION_ACCOUNTS_KEPT, tkAccountKey, tkExcludedAccounts, tkSessionUuidOk, tkClaudeAccountKeyOk } from './tk-types'
+import { TK_SESSION_ACCOUNTS_KEPT, tkAccountKey, tkExcludedAccounts, tkSessionUuidOk } from './tk-types'
+import { FIGURES_PARTS, tkSessionAccountKeyOk } from '../providers/compose-figures'
+import type { ProviderId } from '../../shared/providers/ids'
 import { getAccountsService } from '../provider-accounts'
 import { logError, logWarn } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
@@ -85,11 +87,10 @@ let _graceTimer: ReturnType<typeof setTimeout> | null = null
 /** Moved on at quit, so a release or a short wake that ends after it is of
  *  no account. */
 let _epoch = 0
-/** The Codex account folders last named, and as what key: kept across
+/** Each assistant's account folders last named, and as what key: kept across
  *  sleeps, so a worker is opened with them and told them only when they
  *  have changed (one walk per wake, not two). */
-let _realmKey = ''
-let _realmDirs: TkSessionsRoot[] | null = null
+const _folders = new Map<ProviderId, { key: string; dirs: TkSessionsRoot[] }>()
 
 /** The Tokenomics switch in a saved settings object: on unless it is exactly
  *  false, so settings saved before the switch existed read as on. Settings
@@ -115,54 +116,65 @@ function readSavedSettings(): Record<string, unknown> | null {
   }
 }
 
-/** Whose sessions a Codex folder holds (usage track MP9): this computer's own
- *  home is `codex:external`, an account's realm `codex:<accountId>`, and a
- *  realm no account owns yet is not recorded. */
-export function codexSessionsRoot(r: { dir: string; accountId: string | null; external: boolean }): TkSessionsRoot {
-  return { dir: r.dir, accountKey: r.external ? TK_CODEX_EXTERNAL : tkAccountKey('codex', r.accountId) }
+/** Whose sessions an account folder holds (usage track MP9): this computer's
+ *  own sign-in is `<id>:external`, an account's folder `<id>:<accountId>`, and
+ *  a folder no account owns yet is not recorded. */
+export function accountSessionsRoot(id: ProviderId, r: { dir: string; accountId: string | null; external: boolean }): TkSessionsRoot {
+  return { dir: r.dir, accountKey: tkAccountKey(id, r.external ? 'external' : r.accountId) }
 }
 
-/** WP2 (plan A13): each Codex account runs in its own realm and writes its
+/** Keep an assistant's account folders as named now, and tell a running worker. */
+function nameAccountFolders(id: ProviderId, dirs: TkSessionsRoot[]): void {
+  _folders.set(id, { key: JSON.stringify(dirs), dirs })
+  _sup?.setAccountFolders(id, dirs)
+}
+
+/** WP2 (plan A13): each account runs in its own folder and writes its
  *  transcripts there, so the index follows those folders as accounts are
- *  added, removed or signed out, beside the user's own ~/.codex. Each folder
- *  goes with its account's key (MP9). */
-function followCodexRealmDirs(): void {
+ *  added, removed or signed out, beside this computer's own. Each folder goes
+ *  with its account's key (MP9). One follower for each assistant whose
+ *  accounts keep folders of their own. */
+function followAccountFolders(): void {
   const svc = getAccountsService()
-  // MP9 round 1 (Q-4): the index settles its one-off attribution only once
-  // it has been told the account folders, so it is told "none" when there
-  // is no accounts service to ask.
-  if (!svc) { _realmKey = '[]'; _realmDirs = []; _sup?.setCodexRealmSessionsDirs([]); return }
-  let running = false
-  let again = false
-  // This follower is of the worker it was started with: once that is stopped
-  // it names nothing, so a late answer never reaches the next one.
-  let stopped = false
-  const refresh = async (): Promise<void> => {
-    if (running) { again = true; return }
-    running = true
-    try {
-      do {
-        again = false
-        const roots = await svc.sessionsRoots('codex')
-        if (stopped) return
-        // The registry not read yet: nothing is named until it is (lens B).
-        if (roots === null) continue
-        const dirs = roots.map(codexSessionsRoot)
-        const key = JSON.stringify(dirs)
-        if (key !== _realmKey) { _realmKey = key; _realmDirs = dirs; _sup?.setCodexRealmSessionsDirs(dirs) }
-      } while (again)
-    } catch (err) {
-      logError(`[tokenomics] Codex account folders not refreshed: ${(err as Error)?.message ?? err}`)
-      // Never named yet: none for now (Q-4), so the index is not held back;
-      // a later refresh names them.
-      if (!stopped && _realmKey === '') { _realmKey = '[]'; _realmDirs = []; _sup?.setCodexRealmSessionsDirs([]) }
-    } finally {
-      running = false
+  const stops: Array<() => void> = []
+  for (const { id, owner } of FIGURES_PARTS) {
+    if (owner !== 'folder') continue
+    // MP9 round 1 (Q-4): the index settles its one-off attribution only once
+    // it has been told the account folders, so it is told "none" when there
+    // is no accounts service to ask.
+    if (!svc) { nameAccountFolders(id, []); continue }
+    let running = false
+    let again = false
+    // This follower is of the worker it was started with: once that is stopped
+    // it names nothing, so a late answer never reaches the next one.
+    let stopped = false
+    const refresh = async (): Promise<void> => {
+      if (running) { again = true; return }
+      running = true
+      try {
+        do {
+          again = false
+          const roots = await svc.sessionsRoots(id)
+          if (stopped) return
+          // The registry not read yet: nothing is named until it is (lens B).
+          if (roots === null) continue
+          const dirs = roots.map((r) => accountSessionsRoot(id, r))
+          if (JSON.stringify(dirs) !== _folders.get(id)?.key) nameAccountFolders(id, dirs)
+        } while (again)
+      } catch (err) {
+        logError(`[tokenomics] ${id[0].toUpperCase()}${id.slice(1)} account folders not refreshed: ${(err as Error)?.message ?? err}`)
+        // Never named yet: none for now (Q-4), so the index is not held back;
+        // a later refresh names them.
+        if (!stopped && !_folders.has(id)) nameAccountFolders(id, [])
+      } finally {
+        running = false
+      }
     }
+    const unsub = svc.subscribe(() => { void refresh() })
+    stops.push(() => { stopped = true; unsub() })
+    void refresh()
   }
-  const unsub = svc.subscribe(() => { void refresh() })
-  _unsubAccounts = () => { stopped = true; unsub() }
-  void refresh()
+  _unsubAccounts = () => { for (const stop of stops) stop() }
 }
 
 // Minimal shape of a saved config we attribute usage to. Defined locally rather
@@ -307,10 +319,9 @@ function startTokenomics(emit: (channel: string, payload: unknown) => void, watc
     dbPath: join(getDataDirectory(), 'tokenomics.db'),
     pricing: getAllPricing(),
     configs: loadConfigDims(),
-    claudeProjectsDir: join(homedir(), '.claude', 'projects'),
-    codexSessionsDir: join(homedir(), '.codex', 'sessions'),
+    assistants: FIGURES_PARTS.map((p) => ({ id: p.id, dir: join(homedir(), ...p.home) })),
     // The account folders as last named (none before the first wake).
-    ...(_realmDirs ? { codexRealmSessionsDirs: _realmDirs.map((d) => ({ ...d })) } : {}),
+    accountFolders: [..._folders].map(([id, f]) => ({ id, dirs: f.dirs.map((d) => ({ ...d })) })),
     sessionAccounts: [..._keptSessionAccounts].map(([sessionId, k]) => [sessionId, k.accountKey, k.transcriptPath] as const),
     watching,
     emit,
@@ -330,7 +341,7 @@ function startTokenomics(emit: (channel: string, payload: unknown) => void, watc
   void fetchModelPricing().then(() => { _sup?.setPricing(getAllPricing()) }).catch(() => {})
   // Registry hot-reload must reach the worker's pricing CTE (spec §4 consumer 2).
   _unsubReload = onRegistryReload(() => { _sup?.setPricing(getAllPricing()) })
-  followCodexRealmDirs()
+  followAccountFolders()
 }
 
 /** Stop the worker and everything started beside it: Tokenomics switched
@@ -366,8 +377,9 @@ export function getTokenomicsSupervisor(): TokenomicsSupervisor | null { return 
  *  saved settings have not been readable since the app came up. */
 export function isTokenomicsOff(): boolean { return !_enabled }
 
-/** A Claude session and the account it runs under now (usage track MP10),
- *  from the transcript attribution in index.ts, with the transcript it
+/** A session of an assistant whose files say no account, and the account it
+ *  runs under now (usage track MP10), from the transcript attribution in
+ *  index.ts, with the transcript it
  *  reported (TK1). On, it is recorded at once by a short wake: one database
  *  write, so nothing turns "not recorded" after a quit or a crash. When the
  *  session's account changed, the worker first reads what was written to
@@ -378,7 +390,7 @@ export function isTokenomicsOff(): boolean { return !_enabled }
  *  app: the latest per session, the oldest dropped past the bound; nothing is
  *  read or written for it. False only when the pair is not well formed. */
 export function noteTokenomicsSessionAccount(sessionId: string, accountKey: TkAccountKey, transcriptPath?: string): boolean {
-  if (!tkSessionUuidOk(sessionId) || !tkClaudeAccountKeyOk(accountKey)) return false
+  if (!tkSessionUuidOk(sessionId) || !tkSessionAccountKeyOk(accountKey)) return false
   const sup = wake(_holds > 0)
   if (sup) { sup.setSessionAccount(sessionId, accountKey, transcriptPath); armGrace(); return true }
   _keptSessionAccounts.delete(sessionId)
@@ -415,8 +427,7 @@ export function shutdownTokenomics(): void {
   _epoch++
   _holds = 0
   _leases = 0
-  _realmKey = ''
-  _realmDirs = null
+  _folders.clear()
   _keptSessionAccounts.clear()
   _settingsRead = false
   _unreadableLogged = false

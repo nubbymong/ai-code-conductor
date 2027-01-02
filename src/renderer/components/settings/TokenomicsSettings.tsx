@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { Section } from '../SettingsPage'
-import { tkAccountLabel, TK_PROVIDERS, TK_PROVIDER_LABEL } from '../tokenomics/tk-labels'
-import type { TkAccountPresent, TkProvider } from '../../../shared/types'
+import { tkAccountLabel, tkProviderLabel, tkProviders } from '../tokenomics/tk-labels'
+import type { TkAccountPresent } from '../../../shared/types'
 
 /**
  * Settings, General, Tokenomics (2.1.3-beta.4): Tokenomics as an optional
@@ -31,13 +31,6 @@ const NONE: string[] = []
 export const TK_SETTINGS_LEAVE_OUT = 'Leave out of figures'
 export const TK_SETTINGS_NO_ACCOUNTS = 'No account recorded yet'
 export const TK_SETTINGS_OFF = 'Off'
-
-/** The provider an account key names, or null. */
-function providerOf(accountKey: string): TkProvider | null {
-  const at = accountKey.indexOf(':')
-  const provider = at > 0 ? accountKey.slice(0, at) : ''
-  return (TK_PROVIDERS as readonly string[]).includes(provider) ? provider as TkProvider : null
-}
 
 export function TokenomicsSettings() {
   const enabled = useSettingsStore((s) => s.settings.tokenomicsEnabled !== false)
@@ -70,11 +63,15 @@ export function TokenomicsSettings() {
   // The accounts with recorded usage, and the ones already left out. Usage
   // recorded to no account is not an account and cannot be left out.
   const keys = [...new Set([...present.map((a) => a.accountKey), ...excluded])].filter((k) => k !== '')
+  // Each assistant's accounts together, in the page's order; those of one the app does not have come after.
+  const providers = tkProviders()
   const options = keys
     .map((key) => {
-      const provider = providerOf(key)
+      // A key with no colon names no assistant.
+      const colon = key.indexOf(':')
+      const at = colon > 0 ? providers.indexOf(key.slice(0, colon)) : -1
       const name = tkAccountLabel(snapshot, key)
-      return { key, order: provider ? TK_PROVIDERS.indexOf(provider) : TK_PROVIDERS.length, label: provider ? `${TK_PROVIDER_LABEL[provider]}: ${name}` : name }
+      return { key, order: at < 0 ? providers.length : at, label: at < 0 ? name : `${tkProviderLabel(providers[at])}: ${name}` }
     })
     .sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
 

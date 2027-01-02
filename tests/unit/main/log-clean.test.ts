@@ -11,6 +11,7 @@
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest'
 import { format } from 'util'
+import { tkFolders } from '../../helpers/tk-folders'
 
 // The real logger, not the global test mock: its cleaning is the subject.
 vi.unmock('../../../src/main/debug-logger')
@@ -45,7 +46,7 @@ const spies = (['log', 'warn', 'error'] as const).map((m) =>
 const worker = new FakeTkWorkerTransport()
 const supervisor = new TokenomicsSupervisor({
   forkChild: (() => ({ transport: worker, kill: () => {}, onExit: () => {} })) as never,
-  dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x', emit: () => {},
+  dbPath: ':memory:', pricing: {}, configs: [], ...tkFolders('/c', '/x'), emit: () => {},
 })
 
 beforeAll(() => { supervisor.start() })

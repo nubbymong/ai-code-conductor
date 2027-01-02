@@ -3,7 +3,7 @@
  * normalizer (P3.12, row 31), beside Claude's transcript-normalizer.ts.
  *
  * It is the one logging module that knows Codex's rollout format (tokenomics'
- * tk-parse reads the same files for spend); everything else consumes its rows,
+ * reader, providers/codex/figures.ts, reads the same files for spend); everything else consumes its rows,
  * which have the shape Claude's normalizer gives:
  *  - the conversation as Codex shows it: the user's words and the assistant's.
  *    A rollout records that history one of two ways (Codex's rollout policy,

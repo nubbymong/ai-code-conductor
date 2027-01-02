@@ -301,7 +301,7 @@ export function codexSessionReader(excluded: (cwd: string) => boolean, turnSandb
     const p = isObject(rec.payload) ? rec.payload : null
     if (rec.type === 'session_meta') {
       // The FIRST session_meta is the file's own (a sub-agent's rollout
-      // carries a second one naming its parent; tk-parse #307).
+      // carries a second one naming its parent; #307, providers/codex/figures.ts).
       if (!meta && p) {
         meta = true
         if (typeof p.cwd === 'string' && excluded(p.cwd)) { out = true; return false }

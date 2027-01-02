@@ -14,6 +14,7 @@ import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { createServiceRegistry } from '../../../src/main/services/service-registry'
 import { TokenomicsSupervisor } from '../../../src/main/tokenomics/tk-supervisor'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 
@@ -82,7 +83,7 @@ describe('the Services page reads its picture while it is open', () => {
     const worker = new FakeTkWorkerTransport()
     const sup = new TokenomicsSupervisor({
       forkChild: () => ({ transport: worker, kill: () => worker.kill(), onExit: () => {}, pid: () => 4321 }),
-      dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/a', codexSessionsDir: '/b',
+      dbPath: ':memory:', pricing: {}, configs: [], ...tkFolders('/a', '/b'),
       emit: (channel) => { pushes.push(channel) },
     })
     const registry = createServiceRegistry({ hooks: () => null, logging: () => null, tokenomics: () => sup, watchdog: () => null, mcp: () => ({ running: false, port: 0 }) })

@@ -10,6 +10,8 @@
  * table's renders. 2.1.3-beta.4: the page hands its chart the cost series
  * and the token series, and its headline row the summary's token figures.
  */
+// The page's names, colours and order are the window registry's, composed as the app composes it.
+import '../../../src/renderer/providers/compose-at-load'
 import { createElement, type ReactNode } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'

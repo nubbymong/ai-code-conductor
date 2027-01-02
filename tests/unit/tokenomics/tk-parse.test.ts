@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { parseClaudeUsageLine, extractCwdFromLine, codexEventsFromRollout, closerPriceModel } from '../../../src/main/tokenomics/tk-parse'
+import { parseClaudeUsageLine, extractCwdFromLine } from '../../../src/main/providers/claude/figures'
+import { codexEventsFromRollout } from '../../../src/main/providers/codex/figures'
+import { closerPriceModel } from '../../../src/main/tokenomics/tk-parse'
 
 const PRICE_KEYS = ['claude-opus-4-8', 'claude-sonnet-4-6', 'gpt-5.5']
 

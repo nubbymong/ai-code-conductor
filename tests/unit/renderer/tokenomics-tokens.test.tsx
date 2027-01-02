@@ -9,6 +9,8 @@
  * own title, tooltips and top label (none for a range of zeros). Host-safe:
  * jsdom only.
  */
+// The page's names, colours and order are the window registry's, composed as the app composes it.
+import '../../../src/renderer/providers/compose-at-load'
 import { createElement } from 'react'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'

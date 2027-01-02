@@ -27,6 +27,7 @@ import * as path from 'path'
 import { createTokenomicsWorker, type TokenomicsWorker, type TkWorkerDeps } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker, ToTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 const SID = '0b6f3c2e-9d41-4f8a-a1c2-3e4d5f607182'
@@ -79,8 +80,8 @@ describe('tokenomics worker: watching on demand (TK1)', () => {
   }
   const open = (extra: { watch?: boolean } = {}): void => {
     fake.post({
-      type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: claudeDir,
-      [`${CX}SessionsDir`]: homeDir, [`${CX}RealmSessionsDirs`]: [{ ...REALM_C, dir: realmDir }], [`${CX}RealmDirsKnown`]: true, ...extra,
+      type: 'open', dbPath, pricing: PRICING, configs: [],
+      ...tkFolders(claudeDir, homeDir, [{ ...REALM_C, dir: realmDir }]), ...extra,
     } as unknown as ToTkWorker)
   }
   const send = (m: ToTkWorker): void => fake.post(m)
@@ -143,7 +144,7 @@ describe('tokenomics worker: watching on demand (TK1)', () => {
     it('naming the account folders, a re-index and a Rescan arm nothing: they are taken up at the next watch', async () => {
       open({ watch: false })
       put(transcript(), lines('x', 2))
-      send({ type: `set-${CX}-realm-dirs`, dirs: [{ ...REALM_C, dir: realmDir }, { dir: path.join(tmp, 'realm2'), accountKey: `${CX}:acct-d` }] } as unknown as ToTkWorker)
+      send({ type: 'set-account-folders', id: CX, dirs: [{ ...REALM_C, dir: realmDir }, { dir: path.join(tmp, 'realm2'), accountKey: `${CX}:acct-d` }] } as unknown as ToTkWorker)
       send({ type: 'reindex' })
       send({ type: 'rescan' })
       await settle(30 * MINUTE)

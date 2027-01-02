@@ -17,6 +17,7 @@ import { harness, claudeSnapshot } from '../../wp1/accounts-harness'
 import indexSource from '../../../src/main/index.ts?raw'
 import ptyManagerSource from '../../../src/main/pty-manager.ts?raw'
 import { isValidProfileId } from '../../../src/shared/profile-id'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const U1 = '0b6f3c2e-9d41-4f8a-a1c2-3e4d5f607182'
 const U2 = '7d2a9e10-4b3c-4d5e-8f60-718293a4b5c6'
@@ -382,7 +383,7 @@ describe('attributing a transcript to its profile\'s account (MP10)', () => {
 })
 
 describe('the supervisor hands attributions to the worker (MP10)', () => {
-  const baseOpts = () => ({ dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x', emit: () => {} })
+  const baseOpts = () => ({ dbPath: ':memory:', pricing: {}, configs: [], ...tkFolders('/c', '/x'), emit: () => {} })
   function fake(o: { ready?: boolean; maxRestarts?: number } = {}) {
     const t = new FakeTkWorkerTransport()
     const seen: ToTkWorker[] = []

@@ -6,6 +6,7 @@ import Database from 'better-sqlite3'
 import { createTokenomicsWorker, streamLines } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 // Regression tests for the defects an adversarial pass found in the Codex
 // streaming ingester. Each one FAILED against the code as first written; the
@@ -151,7 +152,7 @@ describe('tokenomics codex ingest hardening', () => {
     }))
     fake.post({
       type: 'open', dbPath: opts.dbPath ?? ':memory:', pricing: CODEX_PRICING, configs: [],
-      claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: opts.codexDir,
+      ...tkFolders(path.join(tmp, 'claude'), opts.codexDir),
     })
     return { fake, msgs, w }
   }
@@ -216,7 +217,7 @@ describe('tokenomics codex ingest hardening', () => {
     fake.post({
       type: 'open', dbPath: ':memory:', configs: [],
       pricing: { 'gpt-5.5': { input: 1, output: 4, cacheRead: 0.1, cacheWrite: 0 }, 'gpt-5-mini': { input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0 } },
-      claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: codexDir,
+      ...tkFolders(path.join(tmp, 'claude'), codexDir),
     })
     expect(await drain(fake, msgs)).toBe(4)
     fake.post({ type: 'query', id: 9, kind: 'summary', args: {} })
@@ -255,7 +256,7 @@ describe('tokenomics codex ingest hardening', () => {
     fake.post({
       type: 'open', dbPath: ':memory:', configs: [],
       pricing: { 'gpt-5.5': { input: 1, output: 4, cacheRead: 0.1, cacheWrite: 0 }, 'gpt-5-mini': { input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0 } },
-      claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: codexDir,
+      ...tkFolders(path.join(tmp, 'claude'), codexDir),
     })
     expect(await drain(fake, msgs)).toBe(8)
     fake.post({ type: 'query', id: 12, kind: 'summary', args: {} })

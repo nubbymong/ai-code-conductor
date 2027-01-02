@@ -1,0 +1,600 @@
+{
+ "C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl": [
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-30T09:00:05.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a1\",\"model\":\"claude-opus-4-8-20260101\",\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":800}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 800,
+    "cacheReadTok": 4000,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a1:req_a1",
+    "inTok": 1200,
+    "model": "claude-opus-4-8-20260101",
+    "outTok": 300,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798621205000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-30T09:00:05.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a1\",\"model\":\"claude-opus-4-8-20260101\",\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":800}}}"
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-30T09:00:05.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a1\",\"model\":\"claude-opus-4-8-20260101\",\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":800}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 800,
+    "cacheReadTok": 4000,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a1:req_a1",
+    "inTok": 1200,
+    "model": "claude-opus-4-8-20260101",
+    "outTok": 300,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798621205000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-30T09:00:05.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a1\",\"model\":\"claude-opus-4-8-20260101\",\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":800}}}"
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-22T11:00:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"message\":{\"id\":\"msg_a2\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"cache_read_input_tokens\":30,\"cache_creation_input_tokens\":40}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 40,
+    "cacheReadTok": 30,
+    "cwd": "",
+    "dedupKey": "c:msg_a2:",
+    "inTok": 10,
+    "model": "claude-sonnet-4-6",
+    "outTok": 20,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1797937200000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-22T11:00:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"message\":{\"id\":\"msg_a2\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":10,\"output_tokens\":20,\"cache_read_input_tokens\":30,\"cache_creation_input_tokens\":40}}}"
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T12:00:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a3\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a3\",\"model\":\"made-up-model-9\",\"usage\":{\"input_tokens\":500,\"output_tokens\":60,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a3:req_a3",
+    "inTok": 500,
+    "model": "made-up-model-9",
+    "outTok": 60,
+    "priceModel": "made-up-model-9",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798718400000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T12:00:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a3\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a3\",\"model\":\"made-up-model-9\",\"usage\":{\"input_tokens\":500,\"output_tokens\":60,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T12:00:01.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a4\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a4\",\"usage\":{\"input_tokens\":5,\"output_tokens\":6,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a4:req_a4",
+    "inTok": 5,
+    "model": "unknown",
+    "outTok": 6,
+    "priceModel": "unknown",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798718401000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T12:00:01.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a4\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a4\",\"usage\":{\"input_tokens\":5,\"output_tokens\":6,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T12:00:02.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a5\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a5\",\"model\":\"<synthetic>\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a5:req_a5",
+    "inTok": 0,
+    "model": "<synthetic>",
+    "outTok": 0,
+    "priceModel": "<synthetic>",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798718402000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T12:00:02.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a5\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a5\",\"model\":\"<synthetic>\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a6\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a6\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a6:req_a6",
+    "inTok": 1,
+    "model": "claude-opus-4-8",
+    "outTok": 1,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 0
+   },
+   "usageLine": "{\"type\":\"assistant\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a6\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a6\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"not a time\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a7\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a7\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":2,\"output_tokens\":2,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a7:req_a7",
+    "inTok": 2,
+    "model": "claude-opus-4-8",
+    "outTok": 2,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 0
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"not a time\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_a7\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a7\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":2,\"output_tokens\":2,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-19T08:30:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_b1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_b1\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":7,\"output_tokens\":8}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_b1:req_b1",
+    "inTok": 7,
+    "model": "claude-sonnet-4-6",
+    "outTok": 8,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1797669000000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-19T08:30:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_b1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_b1\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":7,\"output_tokens\":8}}}"
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-26T20:15:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_b2\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_b2\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":3,\"output_tokens\":4,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_b2:req_b2",
+    "inTok": 3,
+    "model": "claude-opus-4-8",
+    "outTok": 4,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798316100000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-26T20:15:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_b2\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_b2\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":3,\"output_tokens\":4,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T13:00:05.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_c1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_c1\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":11,\"output_tokens\":12,\"cache_read_input_tokens\":13,\"cache_creation_input_tokens\":14}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 14,
+    "cacheReadTok": 13,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_c1:req_c1",
+    "inTok": 11,
+    "model": "claude-opus-4-8",
+    "outTok": 12,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798722005000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T13:00:05.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_c1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_c1\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":11,\"output_tokens\":12,\"cache_read_input_tokens\":13,\"cache_creation_input_tokens\":14}}}"
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  }
+ ],
+ "C--demo-alpha/11111111-1111-4111-8111-111111111111/subagents/agent-a1.jsonl": [
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-30T09:05:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_s1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_s1\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":100,\"output_tokens\":50,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_s1:req_s1",
+    "inTok": 100,
+    "model": "claude-sonnet-4-6",
+    "outTok": 50,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798621500000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-30T09:05:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_s1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_s1\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":100,\"output_tokens\":50,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-30T09:05:10.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_s2\",\"message\":{\"id\":\"msg_s2\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":101,\"output_tokens\":51,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "",
+    "dedupKey": "c:msg_s2:req_s2",
+    "inTok": 101,
+    "model": "claude-sonnet-4-6",
+    "outTok": 51,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798621510000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-30T09:05:10.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_s2\",\"message\":{\"id\":\"msg_s2\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":101,\"output_tokens\":51,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  }
+ ],
+ "C--demo-alpha/11111111-1111-4111-8111-111111111111/subagents/agent-a1.meta.json": [
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  }
+ ],
+ "C--demo-alpha/33333333-3333-4333-8333-333333333333.jsonl": [
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": "11111111-1111-4111-8111-111111111111",
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-30T09:00:05.000Z\",\"sessionId\":\"33333333-3333-4333-8333-333333333333\",\"requestId\":\"req_a1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a1\",\"model\":\"claude-opus-4-8-20260101\",\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":800}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 800,
+    "cacheReadTok": 4000,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_a1:req_a1",
+    "inTok": 1200,
+    "model": "claude-opus-4-8-20260101",
+    "outTok": 300,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "ts": 1798621205000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-30T09:00:05.000Z\",\"sessionId\":\"33333333-3333-4333-8333-333333333333\",\"requestId\":\"req_a1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_a1\",\"model\":\"claude-opus-4-8-20260101\",\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":800}}}"
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T14:00:09.000Z\",\"sessionId\":\"33333333-3333-4333-8333-333333333333\",\"requestId\":\"req_e1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_e1\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":15,\"output_tokens\":25,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_e1:req_e1",
+    "inTok": 15,
+    "model": "claude-sonnet-4-6",
+    "outTok": 25,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "ts": 1798725609000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T14:00:09.000Z\",\"sessionId\":\"33333333-3333-4333-8333-333333333333\",\"requestId\":\"req_e1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_e1\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":15,\"output_tokens\":25,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  }
+ ],
+ "C--demo-alpha/memory/notes.md": [
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  }
+ ],
+ "C--demo-beta/22222222-2222-4222-8222-222222222222.jsonl": [
+  {
+   "folder": "C:/demo/beta",
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": "C:/demo/beta",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-18T10:00:04.000Z\",\"sessionId\":\"22222222-2222-4222-8222-222222222222\",\"requestId\":\"req_d1\",\"cwd\":\"C://demo//beta\",\"message\":{\"id\":\"msg_d1\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":2000,\"output_tokens\":400,\"cache_read_input_tokens\":100,\"cache_creation_input_tokens\":50}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 50,
+    "cacheReadTok": 100,
+    "cwd": "C:/demo/beta",
+    "dedupKey": "c:msg_d1:req_d1",
+    "inTok": 2000,
+    "model": "claude-opus-4-8",
+    "outTok": 400,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "ts": 1797588004000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-18T10:00:04.000Z\",\"sessionId\":\"22222222-2222-4222-8222-222222222222\",\"requestId\":\"req_d1\",\"cwd\":\"C://demo//beta\",\"message\":{\"id\":\"msg_d1\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":2000,\"output_tokens\":400,\"cache_read_input_tokens\":100,\"cache_creation_input_tokens\":50}}}"
+  },
+  {
+   "folder": "C:/demo/beta",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-28T10:00:04.000Z\",\"sessionId\":\"22222222-2222-4222-8222-222222222222\",\"requestId\":\"req_d2\",\"cwd\":\"C://demo//beta\",\"message\":{\"id\":\"msg_d2\",\"model\":\"made-up-model-9\",\"usage\":{\"input_tokens\":20,\"output_tokens\":4,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/beta",
+    "dedupKey": "c:msg_d2:req_d2",
+    "inTok": 20,
+    "model": "made-up-model-9",
+    "outTok": 4,
+    "priceModel": "made-up-model-9",
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "ts": 1798452004000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-28T10:00:04.000Z\",\"sessionId\":\"22222222-2222-4222-8222-222222222222\",\"requestId\":\"req_d2\",\"cwd\":\"C://demo//beta\",\"message\":{\"id\":\"msg_d2\",\"model\":\"made-up-model-9\",\"usage\":{\"input_tokens\":20,\"output_tokens\":4,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  }
+ ],
+ "C--demo-beta/empty.jsonl": [
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  }
+ ],
+ "appended/C--demo-alpha/11111111-1111-4111-8111-111111111111.jsonl": [
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  },
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T15:00:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_f1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_f1\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":70,\"output_tokens\":80,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_f1:req_f1",
+    "inTok": 70,
+    "model": "claude-opus-4-8",
+    "outTok": 80,
+    "priceModel": "claude-opus-4-8",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798729200000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T15:00:00.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_f1\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_f1\",\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":70,\"output_tokens\":80,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  }
+ ],
+ "appended/C--demo-alpha/11111111-1111-4111-8111-111111111111/subagents/agent-a1.jsonl": [
+  {
+   "folder": "C:/demo/alpha",
+   "forkedFrom": null,
+   "kept": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T15:00:01.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_s3\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_s3\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":1,\"output_tokens\":2,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}",
+   "sessionLine": null,
+   "turn": {
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "cwd": "C:/demo/alpha",
+    "dedupKey": "c:msg_s3:req_s3",
+    "inTok": 1,
+    "model": "claude-sonnet-4-6",
+    "outTok": 2,
+    "priceModel": "claude-sonnet-4-6",
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "ts": 1798729201000
+   },
+   "usageLine": "{\"type\":\"assistant\",\"timestamp\":\"2026-12-31T15:00:01.000Z\",\"sessionId\":\"11111111-1111-4111-8111-111111111111\",\"requestId\":\"req_s3\",\"cwd\":\"C://demo//alpha\",\"message\":{\"id\":\"msg_s3\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input_tokens\":1,\"output_tokens\":2,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}}"
+  },
+  {
+   "folder": null,
+   "forkedFrom": null,
+   "kept": null,
+   "sessionLine": null,
+   "turn": null,
+   "usageLine": null
+  }
+ ]
+}

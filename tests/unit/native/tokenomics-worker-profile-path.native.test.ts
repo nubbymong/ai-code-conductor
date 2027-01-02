@@ -25,6 +25,7 @@ import * as path from 'path'
 import { createTokenomicsWorker, type TokenomicsWorker, type TkWorkerDeps } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker, ToTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 const SID = '0b6f3c2e-9d41-4f8a-a1c2-3e4d5f607182'
@@ -74,8 +75,8 @@ describe('tokenomics worker: a transcript reported through the profile\'s link t
     fake.onMessage((m) => msgs.push(m))
     worker = createTokenomicsWorker(fake.asWorkerSide(), { fs: throughTheLink(), watchDebounceMs: 5, ...deps })
     fake.post({
-      type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, watch: false,
-      [`${CX}SessionsDir`]: path.join(tmp, 'home'), [`${CX}RealmSessionsDirs`]: [], [`${CX}RealmDirsKnown`]: true,
+      type: 'open', dbPath, pricing: PRICING, configs: [], watch: false,
+      ...tkFolders(claudeDir, path.join(tmp, 'home')),
     } as unknown as ToTkWorker)
   }
   const send = (m: ToTkWorker): void => fake.post(m)

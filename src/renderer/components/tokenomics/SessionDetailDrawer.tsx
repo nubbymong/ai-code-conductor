@@ -4,7 +4,7 @@ import type { TkSessionDetail } from '../../../shared/types'
 import { getModelColor, getModelShort } from './modelColors'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
-import { tkAccountLabel, tkCostTooltip, TK_PROVIDER_LABEL } from './tk-labels'
+import { tkAccountLabel, tkCostTooltip, tkProviderLabel } from './tk-labels'
 import { scrim } from '../ui/Dialog'
 import { useOccludesNativePanes } from '../../stores/paneOcclusionStore'
 
@@ -118,7 +118,7 @@ function DrawerContent({
           </div>
           <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
             <span style={{ color: 'var(--text-muted)' }}>Provider</span>
-            <span style={{ color: 'var(--text-secondary)' }}>{TK_PROVIDER_LABEL[detail.provider] ?? detail.provider}</span>
+            <span style={{ color: 'var(--text-secondary)' }}>{tkProviderLabel(detail.provider) ?? detail.provider}</span>
             <span style={{ color: 'var(--text-muted)' }}>Account</span>
             <span style={{ color: 'var(--text-secondary)' }} data-testid="tk-detail-account">{tkAccountLabel(snapshot, detail.accountKey ?? '')}</span>
             <span style={{ color: 'var(--text-muted)' }}>First</span>

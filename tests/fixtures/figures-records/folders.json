@@ -1,0 +1,251 @@
+{
+ "accounts come and go": [
+  {
+   "after": "the start",
+   "said": [
+    {
+     "accounts": [],
+     "database": "C:/data/tokenomics.db",
+     "home": {
+      "claude": "<home>/.claude/projects",
+      "codex": "<home>/.codex/sessions"
+     },
+     "named": false,
+     "said": "open"
+    },
+    {
+     "accounts": [],
+     "assistant": "codex",
+     "said": "account folders"
+    }
+   ]
+  },
+  {
+   "after": "an account is added",
+   "said": [
+    {
+     "accounts": [
+      {
+       "accountKey": "codex:acct-<id 1>",
+       "dir": "C:/res/codex-realms/realm-<id 2>/sessions"
+      }
+     ],
+     "assistant": "codex",
+     "said": "account folders"
+    }
+   ]
+  },
+  {
+   "after": "another is added",
+   "said": [
+    {
+     "accounts": [
+      {
+       "accountKey": "codex:acct-<id 1>",
+       "dir": "C:/res/codex-realms/realm-<id 2>/sessions"
+      },
+      {
+       "accountKey": "codex:acct-<id 3>",
+       "dir": "C:/res/codex-realms/realm-<id 4>/sessions"
+      }
+     ],
+     "assistant": "codex",
+     "said": "account folders"
+    }
+   ]
+  },
+  {
+   "after": "this computer's own sign-in is there",
+   "said": [
+    {
+     "accounts": [
+      {
+       "accountKey": "codex:acct-<id 1>",
+       "dir": "C:/res/codex-realms/realm-<id 2>/sessions"
+      },
+      {
+       "accountKey": "codex:acct-<id 3>",
+       "dir": "C:/res/codex-realms/realm-<id 4>/sessions"
+      },
+      {
+       "accountKey": "codex:external",
+       "dir": "C:/Users/u/.codex/sessions"
+      }
+     ],
+     "assistant": "codex",
+     "said": "account folders"
+    }
+   ]
+  },
+  {
+   "after": "an account is signed out",
+   "said": []
+  },
+  {
+   "after": "an account is made inactive",
+   "said": []
+  },
+  {
+   "after": "it is archived",
+   "said": []
+  }
+ ],
+ "registry not read yet": [
+  {
+   "after": "the start",
+   "said": [
+    {
+     "accounts": [],
+     "database": "C:/data/tokenomics.db",
+     "home": {
+      "claude": "<home>/.claude/projects",
+      "codex": "<home>/.codex/sessions"
+     },
+     "named": false,
+     "said": "open"
+    }
+   ]
+  },
+  {
+   "after": "the registry is read",
+   "said": [
+    {
+     "accounts": [
+      {
+       "accountKey": "codex:acct-<id 1>",
+       "dir": "C:/res/codex-realms/realm-<id 2>/sessions"
+      }
+     ],
+     "assistant": "codex",
+     "said": "account folders"
+    },
+    {
+     "accounts": [
+      {
+       "accountKey": "codex:acct-<id 1>",
+       "dir": "C:/res/codex-realms/realm-<id 2>/sessions"
+      },
+      {
+       "accountKey": "codex:acct-<id 3>",
+       "dir": "C:/res/codex-realms/realm-<id 4>/sessions"
+      }
+     ],
+     "assistant": "codex",
+     "said": "account folders"
+    }
+   ]
+  }
+ ],
+ "registry cannot be read": [
+  {
+   "after": "the start",
+   "said": [
+    {
+     "accounts": [],
+     "database": "C:/data/tokenomics.db",
+     "home": {
+      "claude": "<home>/.claude/projects",
+      "codex": "<home>/.codex/sessions"
+     },
+     "named": false,
+     "said": "open"
+    },
+    {
+     "accounts": [],
+     "assistant": "codex",
+     "said": "account folders"
+    }
+   ]
+  }
+ ],
+ "a look that fails": [
+  {
+   "after": "the start",
+   "said": [
+    {
+     "accounts": [],
+     "database": "C:/data/tokenomics.db",
+     "home": {
+      "claude": "<home>/.claude/projects",
+      "codex": "<home>/.codex/sessions"
+     },
+     "named": false,
+     "said": "open"
+    },
+    {
+     "accounts": [],
+     "assistant": "codex",
+     "said": "account folders"
+    }
+   ]
+  },
+  {
+   "after": "a later look answers",
+   "said": [
+    {
+     "accounts": [
+      {
+       "accountKey": "codex:acct-<id 1>",
+       "dir": "C:/res/codex-realms/realm-<id 2>/sessions"
+      }
+     ],
+     "assistant": "codex",
+     "said": "account folders"
+    }
+   ]
+  },
+  {
+   "after": "and a later one fails",
+   "said": []
+  }
+ ],
+ "no accounts service": [
+  {
+   "after": "the start",
+   "said": [
+    {
+     "accounts": [],
+     "database": "C:/data/tokenomics.db",
+     "home": {
+      "claude": "<home>/.claude/projects",
+      "codex": "<home>/.codex/sessions"
+     },
+     "named": false,
+     "said": "open"
+    },
+    {
+     "accounts": [],
+     "assistant": "codex",
+     "said": "account folders"
+    }
+   ]
+  }
+ ],
+ "CODEX_HOME inherited": [
+  {
+   "after": "the start",
+   "said": [
+    {
+     "accounts": [],
+     "database": "C:/data/tokenomics.db",
+     "home": {
+      "claude": "<home>/.claude/projects",
+      "codex": "<home>/.codex/sessions"
+     },
+     "named": false,
+     "said": "open"
+    },
+    {
+     "accounts": [
+      {
+       "accountKey": "codex:external",
+       "dir": "D:/elsewhere/codex-home/sessions"
+      }
+     ],
+     "assistant": "codex",
+     "said": "account folders"
+    }
+   ]
+  }
+ ]
+}

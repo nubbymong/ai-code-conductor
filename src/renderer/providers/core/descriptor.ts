@@ -153,6 +153,8 @@ export interface ProviderCopy {
   cliMissingHint: string
   notSignedIn: string
   signedInHint: string
+  /** What its cost figures say of themselves, on the Tokenomics page. Absent: nothing. */
+  costNote?: string
 }
 
 export interface ProviderActionContext {

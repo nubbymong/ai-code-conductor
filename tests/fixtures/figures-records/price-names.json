@@ -1,0 +1,352 @@
+[
+ {
+  "model": "claude-opus-4-8-20260101",
+  "name": "claude-opus-4-8-20260101",
+  "next": null
+ },
+ {
+  "model": "claude-opus-4-8-20260101",
+  "name": "claude-opus-4-8",
+  "next": null
+ },
+ {
+  "model": "claude-opus-4-8-20260101",
+  "name": "claude-sonnet-4-6[1m]",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8-20260101",
+  "name": "made-up-model-9",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8-20260101",
+  "name": "gpt-5.3-codex-spark",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8-20260101",
+  "name": "gpt-5.5",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8-20260101",
+  "name": "claude-opus-4.8",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8-20260101",
+  "name": "claude-opus-4",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8-20260101",
+  "name": "claude-opus",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8-20260101",
+  "name": "gpt-5",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8",
+  "name": "claude-opus-4-8-20260101",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8",
+  "name": "claude-opus-4-8",
+  "next": null
+ },
+ {
+  "model": "claude-opus-4-8",
+  "name": "claude-sonnet-4-6[1m]",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8",
+  "name": "made-up-model-9",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8",
+  "name": "gpt-5.3-codex-spark",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8",
+  "name": "gpt-5.5",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8",
+  "name": "claude-opus-4.8",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8",
+  "name": "claude-opus-4",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8",
+  "name": "claude-opus",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4-8",
+  "name": "gpt-5",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-sonnet-4-6[1m]",
+  "name": "claude-opus-4-8-20260101",
+  "next": "claude-sonnet-4-6"
+ },
+ {
+  "model": "claude-sonnet-4-6[1m]",
+  "name": "claude-opus-4-8",
+  "next": "claude-sonnet-4-6"
+ },
+ {
+  "model": "claude-sonnet-4-6[1m]",
+  "name": "claude-sonnet-4-6[1m]",
+  "next": null
+ },
+ {
+  "model": "claude-sonnet-4-6[1m]",
+  "name": "made-up-model-9",
+  "next": "claude-sonnet-4-6"
+ },
+ {
+  "model": "claude-sonnet-4-6[1m]",
+  "name": "gpt-5.3-codex-spark",
+  "next": "claude-sonnet-4-6"
+ },
+ {
+  "model": "claude-sonnet-4-6[1m]",
+  "name": "gpt-5.5",
+  "next": "claude-sonnet-4-6"
+ },
+ {
+  "model": "claude-sonnet-4-6[1m]",
+  "name": "claude-opus-4.8",
+  "next": "claude-sonnet-4-6"
+ },
+ {
+  "model": "claude-sonnet-4-6[1m]",
+  "name": "claude-opus-4",
+  "next": "claude-sonnet-4-6"
+ },
+ {
+  "model": "claude-sonnet-4-6[1m]",
+  "name": "claude-opus",
+  "next": "claude-sonnet-4-6"
+ },
+ {
+  "model": "claude-sonnet-4-6[1m]",
+  "name": "gpt-5",
+  "next": "claude-sonnet-4-6"
+ },
+ {
+  "model": "made-up-model-9",
+  "name": "claude-opus-4-8-20260101",
+  "next": null
+ },
+ {
+  "model": "made-up-model-9",
+  "name": "claude-opus-4-8",
+  "next": null
+ },
+ {
+  "model": "made-up-model-9",
+  "name": "claude-sonnet-4-6[1m]",
+  "next": null
+ },
+ {
+  "model": "made-up-model-9",
+  "name": "made-up-model-9",
+  "next": null
+ },
+ {
+  "model": "made-up-model-9",
+  "name": "gpt-5.3-codex-spark",
+  "next": null
+ },
+ {
+  "model": "made-up-model-9",
+  "name": "gpt-5.5",
+  "next": null
+ },
+ {
+  "model": "made-up-model-9",
+  "name": "claude-opus-4.8",
+  "next": null
+ },
+ {
+  "model": "made-up-model-9",
+  "name": "claude-opus-4",
+  "next": null
+ },
+ {
+  "model": "made-up-model-9",
+  "name": "claude-opus",
+  "next": null
+ },
+ {
+  "model": "made-up-model-9",
+  "name": "gpt-5",
+  "next": null
+ },
+ {
+  "model": "gpt-5.3-codex-spark",
+  "name": "claude-opus-4-8-20260101",
+  "next": "gpt-5.3-codex"
+ },
+ {
+  "model": "gpt-5.3-codex-spark",
+  "name": "claude-opus-4-8",
+  "next": "gpt-5.3-codex"
+ },
+ {
+  "model": "gpt-5.3-codex-spark",
+  "name": "claude-sonnet-4-6[1m]",
+  "next": "gpt-5.3-codex"
+ },
+ {
+  "model": "gpt-5.3-codex-spark",
+  "name": "made-up-model-9",
+  "next": "gpt-5.3-codex"
+ },
+ {
+  "model": "gpt-5.3-codex-spark",
+  "name": "gpt-5.3-codex-spark",
+  "next": null
+ },
+ {
+  "model": "gpt-5.3-codex-spark",
+  "name": "gpt-5.5",
+  "next": "gpt-5.3-codex"
+ },
+ {
+  "model": "gpt-5.3-codex-spark",
+  "name": "claude-opus-4.8",
+  "next": "gpt-5.3-codex"
+ },
+ {
+  "model": "gpt-5.3-codex-spark",
+  "name": "claude-opus-4",
+  "next": "gpt-5.3-codex"
+ },
+ {
+  "model": "gpt-5.3-codex-spark",
+  "name": "claude-opus",
+  "next": "gpt-5.3-codex"
+ },
+ {
+  "model": "gpt-5.3-codex-spark",
+  "name": "gpt-5",
+  "next": "gpt-5.3-codex"
+ },
+ {
+  "model": "gpt-5.5",
+  "name": "claude-opus-4-8-20260101",
+  "next": "gpt-5.5"
+ },
+ {
+  "model": "gpt-5.5",
+  "name": "claude-opus-4-8",
+  "next": "gpt-5.5"
+ },
+ {
+  "model": "gpt-5.5",
+  "name": "claude-sonnet-4-6[1m]",
+  "next": "gpt-5.5"
+ },
+ {
+  "model": "gpt-5.5",
+  "name": "made-up-model-9",
+  "next": "gpt-5.5"
+ },
+ {
+  "model": "gpt-5.5",
+  "name": "gpt-5.3-codex-spark",
+  "next": "gpt-5.5"
+ },
+ {
+  "model": "gpt-5.5",
+  "name": "gpt-5.5",
+  "next": null
+ },
+ {
+  "model": "gpt-5.5",
+  "name": "claude-opus-4.8",
+  "next": "gpt-5.5"
+ },
+ {
+  "model": "gpt-5.5",
+  "name": "claude-opus-4",
+  "next": "gpt-5.5"
+ },
+ {
+  "model": "gpt-5.5",
+  "name": "claude-opus",
+  "next": "gpt-5.5"
+ },
+ {
+  "model": "gpt-5.5",
+  "name": "gpt-5",
+  "next": "gpt-5.5"
+ },
+ {
+  "model": "claude-opus-4.8",
+  "name": "claude-opus-4-8-20260101",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4.8",
+  "name": "claude-opus-4-8",
+  "next": null
+ },
+ {
+  "model": "claude-opus-4.8",
+  "name": "claude-sonnet-4-6[1m]",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4.8",
+  "name": "made-up-model-9",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4.8",
+  "name": "gpt-5.3-codex-spark",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4.8",
+  "name": "gpt-5.5",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4.8",
+  "name": "claude-opus-4.8",
+  "next": null
+ },
+ {
+  "model": "claude-opus-4.8",
+  "name": "claude-opus-4",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4.8",
+  "name": "claude-opus",
+  "next": "claude-opus-4-8"
+ },
+ {
+  "model": "claude-opus-4.8",
+  "name": "gpt-5",
+  "next": "claude-opus-4-8"
+ }
+]

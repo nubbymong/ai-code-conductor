@@ -309,6 +309,8 @@ export const codexDescriptor: RendererProviderDescriptor = {
     cliMissingHint: 'Install it with the official npm package, then re-check.',
     notSignedIn: 'Not signed in yet',
     signedInHint: 'Signed in through the Codex CLI itself; the Conductor never sees your password or key.',
+    // The Tokenomics KPI legend's tooltip (Q1.5, as the approved canvas words it).
+    costNote: 'ChatGPT sign-in: API-equivalent estimate. API key: Estimate at API list prices.',
   },
   setupSteps: [
     { id: 'detect', kind: 'detect', title: 'Find the Codex CLI', capability: 'cli.discovery' },

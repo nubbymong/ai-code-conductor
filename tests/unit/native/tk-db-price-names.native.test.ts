@@ -24,6 +24,7 @@ import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { TkEvent, TkPricing } from '../../../src/main/tokenomics/tk-types'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const OLD: Record<string, TkPricing> = {
   'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
@@ -98,7 +99,7 @@ async function startWorker(claudeDir: string, pricing: Record<string, TkPricing>
     if (!answer || answer.type !== 'query-result') throw new Error(`no answer to ${kind}: ${JSON.stringify(msgs.slice(-3))}`)
     return answer.rows[0] as T
   }
-  fake.post({ type: 'open', dbPath, pricing, configs: [{ configId: 'a', label: 'App', workingDirectory: 'F:\\proj' }], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+  fake.post({ type: 'open', dbPath, pricing, configs: [{ configId: 'a', label: 'App', workingDirectory: 'F:\\proj' }], ...tkFolders(claudeDir, path.join(tmp, 'codex'))})
   return { fake, msgs, ask, completed, worker }
 }
 

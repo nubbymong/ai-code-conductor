@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "857a765acc2173692844592231b44c4d90088ce78e9380b6a71b659804af5872",
-  "manifestHead": "a736d5a62da47c7bf0b22c4bd7c8c0bbcdc645ac",
+  "manifestPathDigest": "ec8c4739ae738926f93440950800dde8c6e60088dfffdd358d814c11ff29332a",
+  "manifestHead": "ae5ed4cda201743682678631d2dfe0a8e7fc97d1",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3932,12 +3932,14 @@
       "path": "src/main/providers/codex/figures.ts",
       "predicates": [
         "P01",
+        "P04",
+        "P10",
         "P14"
       ],
       "category": "LAUNCH",
       "disposition": "added",
-      "evidence": "new module: Codex's part of the figures group of the session contract (src/main/providers/parts/figures.ts), empty so far; data only, no process, no Codex behaviour changed (WP1.55); tests/wp1/provider-conformance.test.ts, tests/wp1/dependency-boundaries.test.ts",
-      "note": "reached through the package entry point (providers/codex/index.ts)"
+      "evidence": "Codex's part of the figures group of the session contract (src/main/providers/parts/figures.ts): where its rollouts are and how one is read, the reader moved word for word from src/main/tokenomics/tk-parse.ts and tokenomics-worker.ts; data and pure functions, no process (WP1.55); tests/unit/tokenomics/tk-parse.test.ts, tests/unit/tokenomics/figures-records-reading.test.ts, tests/unit/tokenomics/figures-parts.test.ts",
+      "note": "reached through the package entry point (providers/codex/index.ts), and by the usage root (providers/compose-figures.ts), which loads it in the usage worker"
     },
     {
       "path": "src/main/providers/codex/held-tool-launch.ts",
@@ -4391,6 +4393,16 @@
       "note": "reached through the package entry point (providers/codex/index.ts)"
     },
     {
+      "path": "src/main/providers/compose-figures.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "TOKENOMICS",
+      "disposition": "added",
+      "evidence": "the usage reading's composition root: each package's figures part, for the usage worker, which is a program with no registry; tests/wp1/dependency-boundaries.test.ts R3, R4, R5 (WP1.66), tests/unit/tokenomics/figures-parts.test.ts",
+      "note": "imports each package's figures.ts and nothing else of a package"
+    },
+    {
       "path": "src/main/providers/compose.ts",
       "predicates": [
         "P14"
@@ -4398,7 +4410,7 @@
       "category": "LAUNCH",
       "disposition": "added",
       "evidence": "main composition root; tests/wp1/dependency-boundaries.test.ts R3 (WP1.66), tests/wp1/provider-conformance.test.ts; WP2 PR 4 owner answers review fix pass (a831b860, b8192838): claudeCliAuthRunner, the Claude sign-in status and sign-out run through the CLI runner shared with Codex (no shell, the executable's own folder, the whole tree ended at the time limit) (WP1.66); tests/unit/providers/claude-cli-auth-runner.test.ts",
-      "note": "the only main module importing both concrete packages"
+      "note": "the only main module importing both concrete packages' entry points; providers/compose-figures.ts imports their figures parts alone"
     },
     {
       "path": "src/main/providers/core/accounts-service.ts",
@@ -4827,12 +4839,11 @@
     {
       "path": "src/main/tokenomics/tk-db.ts",
       "predicates": [
-        "P05",
         "P14"
       ],
       "category": "TOKENOMICS",
       "disposition": "replace",
-      "evidence": "WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): schema v2 (accountKey on events, sessions and files; the daily rollup keyed by account and the hourly one by provider and account; '' for not recorded), the v1 migration, stamping at ingest and by the Codex re-read, the stepped rollup rebuild, and the provider and account filters; tests/unit/native/tk-db-schema.native.test.ts, tests/unit/native/tokenomics-reindex-accounts.native.test.ts (WP1.2); WP2 P3 usage track MP10 (owner decision 2026-09-26, Q1.4: Claude attributed from the session id and the profile recorded at launch, from now on; no manual attribution): tk_session_accounts, a Claude row of an attributed session stored with its account, and setSessionAccount re-attributing stored rows with exact rollup deltas (WP1.2); tests/unit/native/tokenomics-attribution.native.test.ts; WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5): the v2 rollups in their own tables (tk_daily2, tk_heatmap2) beside the v1 ones, kept as released and still written, so a build from before MP9 keeps working after a downgrade; a watermark catches what such a build stored; a database upgraded in place by an earlier build of this work converts; a rollout never stamps a Claude session; the rollups marked dirty once per transaction (WP1.2); tests/unit/native/tk-db-downgrade.native.test.ts, tests/unit/native/tk-db-schema.native.test.ts; WP2 P3 usage track MP11 (owner decision 2026-09-26, Q1.4: unpriced models read \"no price\", not $0; each KPI and the cost chart split by provider): a row with no price costs NULL (never $0), the unpriced models listed with their tokens, sessions with no priced model have no cost, and the figures and daily series split by provider (WP1.2); tests/unit/native/tk-db-summary.native.test.ts; WP2 P3 usage track MP10 round 1 (review fix: the transcript path decides the account): the latest account of a Claude session applies to what is stored after it; the same again records nothing (WP1.2); tests/unit/native/tokenomics-attribution.native.test.ts; WP2 P3 usage track MP12 (owner decisions 2026-09-26, Q1.4 and Q1.5; the approved canvas \"Tokenomics with two providers\", option A): each unpriced model names its provider (WP1.2); tests/unit/native/tk-db-summary.native.test.ts; WP2 P3 usage track MP11 round 1 (review fixes) and the MP9 lens B nits: a config with no priced usage has no cost (listed after the priced ones), and the unpriced list covers the range shown (WP1.2); tests/unit/native/tk-db-summary.native.test.ts; WP2 PR 3 P3.8 round 1 (row 28): stored Codex rows re-keyed once to their own model's price, and a query binds only the price keys the stored usage names (WP1.33); tests/unit/native/tk-db-codex-exact-price.native.test.ts, tests/unit/tokenomics/tk-pricing-cte.test.ts; WP2 PR 3 P3.8 round 2 (row 28): the re-key runs on every open, and the used price keys are read again only after a write (WP1.33); tests/unit/native/tk-db-codex-exact-price.native.test.ts; WP2 PR 3 P3.8 round 3 (row 28): a failed re-key is logged and the open goes on; an open that fails during setup closes its handle (WP1.33); tests/unit/tokenomics/tk-db-open-failure.test.ts, tests/unit/native/tk-db-codex-exact-price.native.test.ts; 2.1.3-beta.4 PR 5: the summary sums each kind of token beside the costs for the headline figures and each day, every model counted and per provider as the cost is (Claude and Codex); the rows become the summary in tk-summary.ts, so the provider list moved there (WP1.2); tests/unit/tokenomics/tk-summary.test.ts, tests/unit/native/tk-db-summary.native.test.ts",
+      "evidence": "WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): schema v2 (accountKey on events, sessions and files; the daily rollup keyed by account and the hourly one by provider and account; '' for not recorded), the v1 migration, stamping at ingest and by the Codex re-read, the stepped rollup rebuild, and the provider and account filters; tests/unit/native/tk-db-schema.native.test.ts, tests/unit/native/tokenomics-reindex-accounts.native.test.ts (WP1.2); WP2 P3 usage track MP10 (owner decision 2026-09-26, Q1.4: Claude attributed from the session id and the profile recorded at launch, from now on; no manual attribution): tk_session_accounts, a Claude row of an attributed session stored with its account, and setSessionAccount re-attributing stored rows with exact rollup deltas (WP1.2); tests/unit/native/tokenomics-attribution.native.test.ts; WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5): the v2 rollups in their own tables (tk_daily2, tk_heatmap2) beside the v1 ones, kept as released and still written, so a build from before MP9 keeps working after a downgrade; a watermark catches what such a build stored; a database upgraded in place by an earlier build of this work converts; a rollout never stamps a Claude session; the rollups marked dirty once per transaction (WP1.2); tests/unit/native/tk-db-downgrade.native.test.ts, tests/unit/native/tk-db-schema.native.test.ts; WP2 P3 usage track MP11 (owner decision 2026-09-26, Q1.4: unpriced models read \"no price\", not $0; each KPI and the cost chart split by provider): a row with no price costs NULL (never $0), the unpriced models listed with their tokens, sessions with no priced model have no cost, and the figures and daily series split by provider (WP1.2); tests/unit/native/tk-db-summary.native.test.ts; WP2 P3 usage track MP10 round 1 (review fix: the transcript path decides the account): the latest account of a Claude session applies to what is stored after it; the same again records nothing (WP1.2); tests/unit/native/tokenomics-attribution.native.test.ts; WP2 P3 usage track MP12 (owner decisions 2026-09-26, Q1.4 and Q1.5; the approved canvas \"Tokenomics with two providers\", option A): each unpriced model names its provider (WP1.2); tests/unit/native/tk-db-summary.native.test.ts; WP2 P3 usage track MP11 round 1 (review fixes) and the MP9 lens B nits: a config with no priced usage has no cost (listed after the priced ones), and the unpriced list covers the range shown (WP1.2); tests/unit/native/tk-db-summary.native.test.ts; WP2 PR 3 P3.8 round 1 (row 28): stored Codex rows re-keyed once to their own model's price, and a query binds only the price keys the stored usage names (WP1.33); tests/unit/native/tk-db-codex-exact-price.native.test.ts, tests/unit/tokenomics/tk-pricing-cte.test.ts; WP2 PR 3 P3.8 round 2 (row 28): the re-key runs on every open, and the used price keys are read again only after a write (WP1.33); tests/unit/native/tk-db-codex-exact-price.native.test.ts; WP2 PR 3 P3.8 round 3 (row 28): a failed re-key is logged and the open goes on; an open that fails during setup closes its handle (WP1.33); tests/unit/tokenomics/tk-db-open-failure.test.ts, tests/unit/native/tk-db-codex-exact-price.native.test.ts; 2.1.3-beta.4 PR 5: the summary sums each kind of token beside the costs for the headline figures and each day, every model counted and per provider as the cost is (Claude and Codex); the rows become the summary in tk-summary.ts, so the provider list moved there (WP1.2); tests/unit/tokenomics/tk-summary.test.ts, tests/unit/native/tk-db-summary.native.test.ts; A session's account is taken and stamped by what a package says of its files, for any assistant; the repairs of what older versions stored still name the two (WP1.2); tests/unit/native/tk-db-any-assistant.native.test.ts",
       "note": ""
     },
     {
@@ -4854,16 +4865,6 @@
       "disposition": "replace",
       "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); WP1.33 mapping: adapted in place for WP2 P3 usage track MP11 (owner decision 2026-09-26, Q1.4: unpriced models read \"no price\", not $0; each KPI and the cost chart split by provider): a Codex model with no cached tier charges cached input at its input rate (was 0), the one rule the session strip uses, so Tokenomics prices every Codex turn as the strip does (WP1.33); tests/unit/tokenomics/tk-pricing.test.ts; WP2 PR 3 P3.8 (row 28): the LiteLLM fetch also takes the OpenAI prices for Codex, saved beside Claude's and read back checked, and Tokenomics prices every Codex model the strip prices, live over the table (WP1.33, WP1.68); tests/unit/tokenomics/tk-pricing-live-codex.test.ts; WP2 PR 3 P3.8 round 1 (row 28): both providers' prices read through the same checks, the list's halves read independently, an empty OpenAI result saved, a future-dated copy stale, calls in flight sharing one request, a Claude price never replaced by a Codex one (WP1.33, WP1.68); tests/unit/tokenomics/tk-pricing-checks.test.ts, tests/unit/tokenomics/price-checks.test.ts",
       "note": ""
-    },
-    {
-      "path": "src/main/tokenomics/tk-summary.ts",
-      "predicates": [
-        "P14"
-      ],
-      "category": "TOKENOMICS",
-      "disposition": "added",
-      "evidence": "new 2.1.3-beta.4 PR 5 module (src/main/tokenomics/tk-summary.ts): the summary's headline figures and daily series made from its query rows, with the token totals beside the costs; it names Codex only as the second provider key of the per-provider split, the split every summary already carried (WP1.2); tests/unit/tokenomics/tk-summary.test.ts, tests/unit/native/tk-db-summary.native.test.ts",
-      "note": "created by 2.1.3-beta.4 PR 5; the P14 hits are the provider keys of the split, not a Codex code path"
     },
     {
       "path": "src/main/tokenomics/tk-supervisor.ts",
@@ -4894,7 +4895,9 @@
       "category": "TOKENOMICS",
       "disposition": "replace",
       "evidence": "WP2 commit 4 (plan A13): the open message gains codexRealmSessionsDirs and a set-codex-realm-dirs message; tests/unit/tokenomics/tk-supervisor.test.ts, tests/unit/native/tokenomics-worker-ingest.native.test.ts (WP1.2); WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the folder messages carry account keys and the progress message the attribution progress (WP1.2); tests/unit/native/tokenomics-worker-ingest.native.test.ts; WP2 P3 usage track MP10 (owner decision 2026-09-26, Q1.4: Claude attributed from the session id and the profile recorded at launch, from now on; no manual attribution): the set-session-account message (WP1.2); tests/unit/native/tokenomics-attribution.native.test.ts; WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5): the open message says whether the account folders are named yet (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; WP2 P3 usage track MP10 round 1 (review fix: the transcript path decides the account): the attribution message carries the account a session runs under now (WP1.2); tests/unit/native/tokenomics-attribution.native.test.ts",
-      "note": "re-dispositioned in WP2 commit 4 (was retain)"
+      "note": "re-dispositioned in WP2 commit 4 (was retain)",
+      "resolved": true,
+      "resolvedEvidence": "The usage index's messages carry each assistant's id and its folders (the open message and set-account-folders), so the file no longer names Codex (WP1.2); tests/unit/tokenomics/tk-supervisor.test.ts, tests/unit/native/tokenomics-worker-ingest.native.test.ts"
     },
     {
       "path": "src/main/tokenomics/tokenomics-service.ts",
@@ -4905,7 +4908,9 @@
       "category": "TOKENOMICS",
       "disposition": "replace",
       "evidence": "owner decision D10 option B (docs/wp1/owner-decisions-2026-09-20.md): tests/wp1/tokenomics-realm-discovery.test.ts proves sessions are discovered from every active managed Codex realm and the external-default realm (WP1.2, WP1.5); WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): each Codex folder goes with its account's key, ~/.codex as codex:external (WP1.2); tests/wp1/tokenomics-realm-discovery.test.ts; WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5): the index is told no folders when there is no accounts service or the first look fails (WP1.2); tests/wp1/tokenomics-realm-discovery.test.ts; WP2 P3 usage track MP11 round 1 (review fixes) and the MP9 lens B nits: nothing is named while the registry has not been read (WP1.2); tests/wp1/tokenomics-realm-discovery.test.ts",
-      "note": "narrow change: the indexer receives the sessions directories of the active managed Codex realms plus the external-default realm instead of one hard-coded ~/.codex/sessions; no other Tokenomics redesign"
+      "note": "narrow change: the indexer receives the sessions directories of the active managed Codex realms plus the external-default realm instead of one hard-coded ~/.codex/sessions; no other Tokenomics redesign",
+      "resolved": true,
+      "resolvedEvidence": "The service takes each assistant's folders from its package and follows the account folders of every one that keeps them, by the one rule, so the file no longer names Codex (WP1.2); tests/wp1/tokenomics-realm-discovery.test.ts, tests/unit/tokenomics/tokenomics-optional-service.test.ts"
     },
     {
       "path": "src/main/tokenomics/tokenomics-worker.ts",
@@ -5907,7 +5912,9 @@
       "category": "TOKENOMICS",
       "disposition": "replace",
       "evidence": "WP2 P3 usage track MP12 round 1 (the approved canvas \"Tokenomics with two providers\", option A; owner decision Q1.5): each KPI split between the providers has its bar and legend as drawn, the cache KPI too, and the Codex item of a cost legend carries the wording per sign-in (WP1.2); tests/unit/renderer/tokenomics-mp12.test.tsx",
-      "note": "the P11 hit is the Codex legend item the approved canvas names"
+      "note": "the P11 hit is the Codex legend item the approved canvas names",
+      "resolved": true,
+      "resolvedEvidence": "Each KPI legend takes the name, the colour and the cost note from the assistant's window package, so the file no longer names Codex (WP1.2); tests/unit/renderer/tokenomics-mp12.test.tsx, tests/unit/renderer/figures-records-page.test.tsx"
     },
     {
       "path": "src/renderer/components/tokenomics/modelColors.ts",
@@ -5923,12 +5930,11 @@
     {
       "path": "src/renderer/components/tokenomics/tk-labels.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "TOKENOMICS",
       "disposition": "added",
-      "evidence": "new WP2 P3 usage track MP12 (owner decisions 2026-09-26, Q1.4 and Q1.5; the approved canvas \"Tokenomics with two providers\", option A) module: the page's provider and account labels, the Account filter's groups (\"Not recorded\" under Codex as under Claude, \"This computer's sign-in\"), the cost wording per provider (Q1.5), the unpriced and account-sorting notices, and the KPI split (WP1.2); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 P3 usage track MP12 round 1 (the approved canvas, option A): the cost tooltips as drawn, the Codex legend wording, each account's identity colour, the chart's series only for providers with cost in the range shown, and the undrawn notices kept short (WP1.2); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 P3 usage track MP9 (VM final pass, defect 4 follow-up): stage 1 of the account re-read says it is counting its files until they are counted: \"counting files\" in the notice (WP1.2); tests/unit/renderer/tokenomics-mp12.test.tsx; 2.1.3-beta.4 PR 5: the chart's series can be of tokens, so a provider whose usage has no price (a Codex model, say) is drawn on Tokens; and a token figure's parts for its tooltip (WP1.2); tests/unit/renderer/tokenomics-tokens.test.tsx",
+      "evidence": "new WP2 P3 usage track MP12 (owner decisions 2026-09-26, Q1.4 and Q1.5; the approved canvas \"Tokenomics with two providers\", option A) module: the page's provider and account labels, the Account filter's groups (\"Not recorded\" under Codex as under Claude, \"This computer's sign-in\"), the cost wording per provider (Q1.5), the unpriced and account-sorting notices, and the KPI split (WP1.2); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 P3 usage track MP12 round 1 (the approved canvas, option A): the cost tooltips as drawn, the Codex legend wording, each account's identity colour, the chart's series only for providers with cost in the range shown, and the undrawn notices kept short (WP1.2); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 P3 usage track MP9 (VM final pass, defect 4 follow-up): stage 1 of the account re-read says it is counting its files until they are counted: \"counting files\" in the notice (WP1.2); tests/unit/renderer/tokenomics-mp12.test.tsx; 2.1.3-beta.4 PR 5: the chart's series can be of tokens, so a provider whose usage has no price (a Codex model, say) is drawn on Tokens; and a token figure's parts for its tooltip (WP1.2); tests/unit/renderer/tokenomics-tokens.test.tsx; The page's assistants, their names, colours and order come from the window registry, with no check of a provider's name (WP1.2); tests/unit/renderer/figures-records-page.test.tsx",
       "note": "the P05 hits are the Q1.5 wording, provider-specific by owner decision, and the account-key forms; the P11 hits are the Codex labels the approved canvas names"
     },
     {
@@ -9034,6 +9040,112 @@
       "note": "made-up names and ids"
     },
     {
+      "path": "tests/fixtures/figures-records/codex-rollouts.json",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test record (tests/fixtures/figures-records/codex-rollouts.json): what the rollout reader gives for the made-up rollouts (WP1.2); tests/unit/tokenomics/figures-records-reading.test.ts",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/fixtures/figures-records/corpus.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test record (tests/fixtures/figures-records/corpus.ts): the made-up transcripts, rollouts, machine copies and price list the records are made from (WP1.2); tests/unit/tokenomics/figures-records-reading.test.ts",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/fixtures/figures-records/db-answers-later-prices.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test record (tests/fixtures/figures-records/db-answers-later-prices.json): the figures database's answers for the corpus after a change of prices (WP1.2); tests/unit/native/figures-records.native.test.ts",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/fixtures/figures-records/db-answers.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test record (tests/fixtures/figures-records/db-answers.json): the figures database's answers for the corpus (WP1.2); tests/unit/native/figures-records.native.test.ts",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/fixtures/figures-records/db-tables.json",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test record (tests/fixtures/figures-records/db-tables.json): the tables and rows the figures database holds for the corpus (WP1.2); tests/unit/native/figures-records.native.test.ts",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/fixtures/figures-records/folders.json",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test record (tests/fixtures/figures-records/folders.json): the folders and account keys the usage service names to its worker (WP1.2); tests/unit/tokenomics/figures-records-folders.test.ts",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/fixtures/figures-records/page.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test record (tests/fixtures/figures-records/page.json): what the Tokenomics page and its settings show for made-up figures (WP1.2); tests/unit/renderer/figures-records-page.test.tsx",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/fixtures/figures-records/price-names.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test record (tests/fixtures/figures-records/price-names.json): how a stored price name moves for made-up model names (WP1.2); tests/unit/tokenomics/figures-records-reading.test.ts",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/fixtures/figures-records/worker-pieces.json",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test record (tests/fixtures/figures-records/worker-pieces.json): the turns, cursors and passes of the usage worker reading the corpus piece by piece (WP1.2); tests/unit/tokenomics/figures-records-reading.test.ts",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/fixtures/figures-records/worker-whole.json",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test record (tests/fixtures/figures-records/worker-whole.json): the turns, cursors and passes of the usage worker reading the corpus whole (WP1.2); tests/unit/tokenomics/figures-records-reading.test.ts",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
       "path": "tests/fixtures/held-tab-record.json",
       "predicates": [
         "P13"
@@ -9288,6 +9400,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.19 section 2 helper: a test that stands the provider registry in gives its stand-in providers the Codex package's local launch group and lifecycle object and the Claude Code package's lifecycle object, loaded at the test's top level (WP1.68); tests/unit/main/codex-resume-launch.test.ts, tests/wp1/launch-handoff-pty.test.ts",
       "note": "created by 2.1.3-beta.19 section 2"
+    },
+    {
+      "path": "tests/helpers/tk-folders.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "The two assistants' folders as the usage index's open message and its supervisor take them, shared by the tests that open one (WP1.2); tests/unit/tokenomics/tk-supervisor.test.ts",
+      "note": ""
     },
     {
       "path": "tests/integration/ask-in-place-lib.ts",
@@ -13309,6 +13432,38 @@
       "note": ""
     },
     {
+      "path": "tests/unit/native/figures-records.native.test.ts",
+      "predicates": [
+        "P04",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test (tests/unit/native/figures-records.native.test.ts): the figures database's answers, tables and rows for the made-up corpus, and a database built again from the recorded rows answering the same (WP1.2)",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/unit/native/figures-third-assistant.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "A made-up third assistant's usage is read from its folders, counted to its accounts, priced, summed apart and shown by its name, beside the two (WP1.2); tests/unit/native/figures-third-assistant.native.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/native/tk-db-any-assistant.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "The usage database takes any assistant: a third one stored, attributed and summed beside the two, an unknown one in the totals alone (WP1.2); tests/unit/native/tk-db-any-assistant.native.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/native/tk-db-codex-exact-price.native.test.ts",
       "predicates": [
         "P01",
@@ -13413,11 +13568,12 @@
     {
       "path": "tests/unit/native/tokenomics-reindex-accounts.native.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the upgrade end to end in the worker: the Codex history re-read into its accounts, the rollups rebuilt with progress, totals unchanged, a pruned rollout's history kept not recorded, Claude history not re-read, a rollout reachable twice read once (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5): a real v1 database for the upgrade case, and cases for linked and hard-linked folders, a file system with no file ids, and the attribution waiting for the account folders (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; WP2 P3 usage track MP9 (CI fix): the link cases run with the temp folder reached by its own path, through a linked parent and by its 8.3 short name, with the folders in either order; a link above an account's sessions folder and into a folder inside it; folders that do not overlap keep their order (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; WP2 P3 usage track MP9 (VM final pass, defect 4): the account folders named while the first sweep runs are re-read before the re-read is done, counted in it, with the notice until then (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts",
+      "evidence": "new WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the upgrade end to end in the worker: the Codex history re-read into its accounts, the rollups rebuilt with progress, totals unchanged, a pruned rollout's history kept not recorded, Claude history not re-read, a rollout reachable twice read once (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5): a real v1 database for the upgrade case, and cases for linked and hard-linked folders, a file system with no file ids, and the attribution waiting for the account folders (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; WP2 P3 usage track MP9 (CI fix): the link cases run with the temp folder reached by its own path, through a linked parent and by its 8.3 short name, with the folders in either order; a link above an account's sessions folder and into a folder inside it; folders that do not overlap keep their order (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; WP2 P3 usage track MP9 (VM final pass, defect 4): the account folders named while the first sweep runs are re-read before the re-read is done, counted in it, with the notice until then (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; The usage index is told its folders by assistant id, so the case names the id (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts",
       "note": ""
     },
     {
@@ -13444,11 +13600,12 @@
       "path": "tests/unit/native/tokenomics-worker-ingest.native.test.ts",
       "predicates": [
         "P04",
+        "P10",
         "P13"
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "WP2 commit 4: existing cases retained, the realm-folder case added (indexed beside ~/.codex, followed on change, each rollout read once); tests/unit/native/tokenomics-worker-ingest.native.test.ts (WP1.2; CI native suite); WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the realm-folder case now hands folders with their account keys and asserts the turns carry them; a case for folder entries that are not a folder and a key (WP1.2); tests/unit/native/tokenomics-worker-ingest.native.test.ts",
+      "evidence": "WP2 commit 4: existing cases retained, the realm-folder case added (indexed beside ~/.codex, followed on change, each rollout read once); tests/unit/native/tokenomics-worker-ingest.native.test.ts (WP1.2; CI native suite); WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the realm-folder case now hands folders with their account keys and asserts the turns carry them; a case for folder entries that are not a folder and a key (WP1.2); tests/unit/native/tokenomics-worker-ingest.native.test.ts; The usage index is told its folders by assistant id, so the case names the id (WP1.2); tests/unit/native/tokenomics-worker-ingest.native.test.ts",
       "note": "re-dispositioned in WP2 commit 4 (was retain)"
     },
     {
@@ -16037,6 +16194,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/figures-records-page.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test (tests/unit/renderer/figures-records-page.test.tsx): the labels, groups, notices and tooltips, and the rendered page and settings list, for every shape of made-up figures (WP1.2)",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
       "path": "tests/unit/renderer/fixtures/accounts-page-seeds.ts",
       "predicates": [
         "P13"
@@ -16721,16 +16888,6 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.9 (rows 39, 42): new cases pin the copy helpers for Codex (surface labels, the Codex tag, the report's version line and all-clear per assistants in use, the analysing line, the Settings and Transparency lines); the existing cases are unchanged (WP1.68); tests/unit/renderer/sentinel-report-text.test.ts; 2.1.3-beta.45: the Transparency page of the old setup went, and its line (sentinelTransparencyText) and that case with it (WP1.33)",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/services-panel-reads-while-open.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.43 lane OPT40: the open Services page reads the picture itself, a usage index walk's figures among it; the usage index is made with its two transcript folder options, which is the only place the file names either assistant; no legacy Codex code path (WP1.68); tests/unit/renderer/services-panel-reads-while-open.test.tsx",
       "note": ""
     },
     {
@@ -18783,6 +18940,71 @@
       "note": "created by WP2 PR 4 (lane ISO): enforced test isolation"
     },
     {
+      "path": "tests/unit/tokenomics/figures-parts.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "The figures parts: which there are, what they load, and which assistants' files name no account (WP1.2); tests/unit/tokenomics/figures-parts.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/tokenomics/figures-reader-fault.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test (tests/unit/tokenomics/figures-reader-fault.test.ts): a usage reader that throws leaves its file unread and the others read (WP1.2)",
+      "note": "made-up names and ids; the P hits are the provider ids and folder names of the corpus, no Codex code path"
+    },
+    {
+      "path": "tests/unit/tokenomics/figures-records-folders.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test (tests/unit/tokenomics/figures-records-folders.test.ts): the folders and account keys named to the usage worker as accounts come and go, before the registry is read and when it cannot be (WP1.2)",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/unit/tokenomics/figures-records-reading.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test (tests/unit/tokenomics/figures-records-reading.test.ts): what the readers and the usage worker give for the made-up corpus, whole files and piece by piece (WP1.2)",
+      "note": "made-up names, folders, ids and figures; the P hits are the provider ids and folder names of the corpus and its record, no Codex code path"
+    },
+    {
+      "path": "tests/unit/tokenomics/figures-worker-parts.test.ts",
+      "predicates": [
+        "P04",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "The usage worker by the parts it reads with: a file read on its own is read by its own part under its folder's account, and a rollout's identity is read from its first bytes (WP1.2); tests/unit/tokenomics/figures-worker-parts.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/tokenomics/tk-any-assistant.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "Account keys and the daily series go by the assistants the app has, whatever they are (WP1.2); tests/unit/tokenomics/tk-any-assistant.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/tokenomics/tk-parse.test.ts",
       "predicates": [
         "P13"
@@ -18834,43 +19056,25 @@
       "note": "created by 2.1.3-beta.4 PR 5; pure, no database"
     },
     {
-      "path": "tests/unit/tokenomics/tk-supervisor-measured.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new 2.1.3-beta.4 PR 5 test (tests/unit/tokenomics/tk-supervisor-measured.test.ts): the Tokenomics Services row's process id and measured cost (CPU share, files of the last full pass); the supervisor is opened with a Codex sessions folder as every supervisor test is, and nothing is read from it (WP1.2)",
-      "note": "created by 2.1.3-beta.4 PR 5; the fork, the settings read and the app's process figures are faked"
-    },
-    {
       "path": "tests/unit/tokenomics/tk-supervisor.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "WP2 commit 4: existing cases retained, the realm-folder hand-over case added; tests/unit/tokenomics/tk-supervisor.test.ts (WP1.2); WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the hand-over case now carries account keys; cases for the attribution progress and a restarted worker's folders (WP1.2); tests/unit/tokenomics/tk-supervisor.test.ts; WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5): a case for telling the worker whether the account folders are named (WP1.2); tests/unit/tokenomics/tk-supervisor.test.ts",
+      "evidence": "WP2 commit 4: existing cases retained, the realm-folder hand-over case added; tests/unit/tokenomics/tk-supervisor.test.ts (WP1.2); WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the hand-over case now carries account keys; cases for the attribution progress and a restarted worker's folders (WP1.2); tests/unit/tokenomics/tk-supervisor.test.ts; WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5): a case for telling the worker whether the account folders are named (WP1.2); tests/unit/tokenomics/tk-supervisor.test.ts; The usage index is told its folders by assistant id, so the case names the id (WP1.2); tests/unit/tokenomics/tk-supervisor.test.ts",
       "note": "re-dispositioned in WP2 commit 4 (was retain)"
-    },
-    {
-      "path": "tests/unit/tokenomics/tk-worker-transport.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "retain",
-      "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
-      "note": ""
     },
     {
       "path": "tests/unit/tokenomics/tokenomics-carried-history-once.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.3 (review round 3, C5) test: the real Tokenomics worker reads a Codex rollout from an account's old folder, then the same rollout carried into its new folder by a sign in again (a hard link and a byte copy), and every turn it offers the second time is already stored: one count (WP1.52); tests/unit/tokenomics/tokenomics-carried-history-once.test.ts",
+      "evidence": "new WP2 PR 3 P3.3 (review round 3, C5) test: the real Tokenomics worker reads a Codex rollout from an account's old folder, then the same rollout carried into its new folder by a sign in again (a hard link and a byte copy), and every turn it offers the second time is already stored: one count (WP1.52); tests/unit/tokenomics/tokenomics-carried-history-once.test.ts; The usage index is told its folders by assistant id, so the case names the id (WP1.2); tests/unit/tokenomics/tokenomics-carried-history-once.test.ts",
       "note": "created by WP2 PR 3 P3.3 review round 3"
     },
     {
@@ -18887,31 +19091,34 @@
     {
       "path": "tests/unit/tokenomics/tokenomics-worker-changed-files.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.3 test (tests/unit/tokenomics/tokenomics-worker-changed-files.test.ts): between full walks the usage worker reads only the Claude transcripts the watcher reports; any event in a Codex sessions folder still starts a full walk, so a rollout is found as before; a full walk that leaves bytes unread runs again until every file is read, for a Claude transcript and for the Codex account re-read, which is settled only by the walk that drains; a reported transcript that is a link is left alone (WP1.2)",
+      "evidence": "new 2.1.3-beta.3 test (tests/unit/tokenomics/tokenomics-worker-changed-files.test.ts): between full walks the usage worker reads only the Claude transcripts the watcher reports; any event in a Codex sessions folder still starts a full walk, so a rollout is found as before; a full walk that leaves bytes unread runs again until every file is read, for a Claude transcript and for the Codex account re-read, which is settled only by the walk that drains; a reported transcript that is a link is left alone (WP1.2); The usage index is told its folders by assistant id, so the case names the id (WP1.2); tests/unit/tokenomics/tokenomics-worker-changed-files.test.ts",
       "note": "created by the 2.1.3-beta.3 changed-transcripts usage sweep (planning 302 and 306); the real worker over temp folders with an in-memory stand-in for the index database; no process starts and no real watcher runs"
     },
     {
       "path": "tests/unit/tokenomics/tokenomics-worker-prune.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.5 test (tests/unit/tokenomics/tokenomics-worker-prune.test.ts): the usage worker opens the projects folder by its real path, drops the progress rows of transcripts that are gone only after a complete walk (never a usage row, and keeps a row written since the pass began), and does not list an unchanged subagent folder again unless a pass left a transcript unread or unopened (WP1.2)",
+      "evidence": "new 2.1.3-beta.5 test (tests/unit/tokenomics/tokenomics-worker-prune.test.ts): the usage worker opens the projects folder by its real path, drops the progress rows of transcripts that are gone only after a complete walk (never a usage row, and keeps a row written since the pass began), and does not list an unchanged subagent folder again unless a pass left a transcript unread or unopened (WP1.2); The usage index is told its folders by assistant id, so the case names the id (WP1.2); tests/unit/tokenomics/tokenomics-worker-prune.test.ts",
       "note": "created by the 2.1.3-beta.5 services and tokenomics fixes (planning 306); the real worker over temp folders with an in-memory stand-in for the index database; no process starts and no real watcher runs"
     },
     {
       "path": "tests/unit/tokenomics/tokenomics-worker-reread-order.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 P3 usage track MP9 (VM final pass, defect 4) test (tests/unit/tokenomics/tokenomics-worker-reread-order.test.ts): with the account folders named while the first sweep runs (not named at open, or named as none), every rollout is read before the sorting notice clears, stage 1 counts every rollout it will read, and a sweep asked for during a sweep follows it (WP1.2); WP2 P3 usage track MP9 (review): the race test waits on the notice clearing as an event with a generous bound, not a timed poll, and checks the counting state (WP1.2); tests/unit/tokenomics/tokenomics-worker-reread-order.test.ts",
+      "evidence": "new WP2 P3 usage track MP9 (VM final pass, defect 4) test (tests/unit/tokenomics/tokenomics-worker-reread-order.test.ts): with the account folders named while the first sweep runs (not named at open, or named as none), every rollout is read before the sorting notice clears, stage 1 counts every rollout it will read, and a sweep asked for during a sweep follows it (WP1.2); WP2 P3 usage track MP9 (review): the race test waits on the notice clearing as an event with a generous bound, not a timed poll, and checks the counting state (WP1.2); tests/unit/tokenomics/tokenomics-worker-reread-order.test.ts; The usage index is told its folders by assistant id, so the case names the id (WP1.2); tests/unit/tokenomics/tokenomics-worker-reread-order.test.ts",
       "note": "created by WP2 usage track MP9 (defect 4)"
     },
     {

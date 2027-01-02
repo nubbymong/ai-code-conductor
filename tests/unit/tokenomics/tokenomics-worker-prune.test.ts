@@ -83,6 +83,7 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => ({
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { tkFolders } from '../../helpers/tk-folders'
 
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 const line = (id: string): string => JSON.stringify({ type: 'assistant', timestamp: '2026-06-01T10:00:00Z', sessionId: 's1', requestId: `r-${id}`,
@@ -188,7 +189,7 @@ describe('tokenomics worker: dead progress rows and subagent folders (#306)', ()
     const first = nextSweep('the first sweep')
     const w = createTokenomicsWorker(fake.asWorkerSide(), { fs: wrapped, watchDebounceMs: 5, ...(maxTickBytes ? { maxTickBytes } : {}) })
     stopWorker = () => w.stop()
-    fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: PRICING, configs: [], claudeProjectsDir: given ?? claudeDir, codexSessionsDir: codexDir })
+    fake.post({ type: 'open', dbPath: path.join(tmp, 'tk.db'), pricing: PRICING, configs: [], ...tkFolders(given ?? claudeDir, codexDir)})
     await first
     await settle()
   }
@@ -197,7 +198,7 @@ describe('tokenomics worker: dead progress rows and subagent folders (#306)', ()
    *  makes one due). */
   async function fullPass(): Promise<void> {
     const pass = nextSweep('a full pass')
-    transport!.post({ type: 'set-codex-realm-dirs', dirs: [] })
+    transport!.post({ type: 'set-account-folders', id: 'codex', dirs: [] })
     await pass
     await settle()
   }
@@ -352,7 +353,7 @@ describe('tokenomics worker: dead progress rows and subagent folders (#306)', ()
         db.failNextSetMeta = true
         // A pass that threw says nothing is complete; its error is logged.
         const failed = waitFor('the failure is logged', (m) => m.type === 'log' && m.entry.level === 'error')
-        transport!.post({ type: 'set-codex-realm-dirs', dirs: [] })
+        transport!.post({ type: 'set-account-folders', id: 'codex', dirs: [] })
         await failed
         await settle()
         expect(rows()).toContain(proj('s1.jsonl'))

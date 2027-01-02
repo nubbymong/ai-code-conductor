@@ -1,0 +1,4500 @@
+{
+ "accounts": [
+  {
+   "accountKey": "",
+   "provider": "claude"
+  },
+  {
+   "accountKey": "claude:acct-one",
+   "provider": "claude"
+  },
+  {
+   "accountKey": "claude:acct-two",
+   "provider": "claude"
+  },
+  {
+   "accountKey": "",
+   "provider": "codex"
+  },
+  {
+   "accountKey": "codex:acct-blue",
+   "provider": "codex"
+  },
+  {
+   "accountKey": "codex:acct-red",
+   "provider": "codex"
+  },
+  {
+   "accountKey": "codex:external",
+   "provider": "codex"
+  }
+ ],
+ "accounts, some left out": [
+  {
+   "accountKey": "",
+   "provider": "claude"
+  },
+  {
+   "accountKey": "claude:acct-two",
+   "provider": "claude"
+  },
+  {
+   "accountKey": "",
+   "provider": "codex"
+  },
+  {
+   "accountKey": "codex:acct-red",
+   "provider": "codex"
+  },
+  {
+   "accountKey": "codex:external",
+   "provider": "codex"
+  }
+ ],
+ "session 11111111-1111-4111-8111-111111111111": {
+  "accounts left out": null,
+  "all": {
+   "accountKey": "claude:acct-one",
+   "byModel": [
+    {
+     "cacheCreateTok": 800,
+     "cacheReadTok": 4000,
+     "costUsd": 0.0287,
+     "inTok": 1200,
+     "model": "claude-opus-4-8-20260101",
+     "msgCount": 1,
+     "outTok": 300
+    },
+    {
+     "cacheCreateTok": 40,
+     "cacheReadTok": 30,
+     "costUsd": 0.002748,
+     "inTok": 218,
+     "model": "claude-sonnet-4-6",
+     "msgCount": 4,
+     "outTok": 129
+    },
+    {
+     "cacheCreateTok": 14,
+     "cacheReadTok": 13,
+     "costUsd": 0.000654,
+     "inTok": 17,
+     "model": "claude-opus-4-8",
+     "msgCount": 4,
+     "outTok": 19
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.00062,
+     "inTok": 500,
+     "model": "made-up-model-9",
+     "msgCount": 1,
+     "outTok": 60
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": null,
+     "inTok": 0,
+     "model": "<synthetic>",
+     "msgCount": 1,
+     "outTok": 0
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": null,
+     "inTok": 5,
+     "model": "unknown",
+     "msgCount": 1,
+     "outTok": 6
+    }
+   ],
+   "cacheCreateTok": 854,
+   "cacheReadTok": 4043,
+   "configId": "cfg-alpha",
+   "configLabel": "Alpha",
+   "costUsd": 0.032722,
+   "firstTs": 0,
+   "inTok": 1940,
+   "lastTs": 1798722005000,
+   "model": "claude-opus-4-8",
+   "msgCount": 12,
+   "outTok": 514,
+   "projectDir": "C:/demo/alpha",
+   "provider": "claude",
+   "sessionId": "11111111-1111-4111-8111-111111111111",
+   "unpricedTokens": 11
+  }
+ },
+ "session 11111111-1111-4111-8111-111111111111 of a machine": {
+  "accounts left out": {
+   "accountKey": "claude:acct-two",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.0036,
+     "inTok": 800,
+     "model": "claude-sonnet-4-6",
+     "msgCount": 1,
+     "outTok": 80
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 0,
+   "configId": null,
+   "configLabel": "External / no config",
+   "costUsd": 0.0036,
+   "firstTs": 1798524000000,
+   "inTok": 800,
+   "key": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab",
+   "lastTs": 1798524060000,
+   "model": "claude-sonnet-4-6",
+   "msgCount": 1,
+   "outTok": 80,
+   "projectDir": "/srv/demo",
+   "provider": "claude",
+   "sessionId": "11111111-1111-4111-8111-111111111111",
+   "unpricedTokens": 0
+  },
+  "all": {
+   "accountKey": "claude:acct-one",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.00675,
+     "inTok": 900,
+     "model": "claude-opus-4-8",
+     "msgCount": 1,
+     "outTok": 90
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.0036,
+     "inTok": 800,
+     "model": "claude-sonnet-4-6",
+     "msgCount": 1,
+     "outTok": 80
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 0,
+   "configId": null,
+   "configLabel": "External / no config",
+   "costUsd": 0.01035,
+   "firstTs": 1798524000000,
+   "inTok": 1700,
+   "key": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab",
+   "lastTs": 1798524060000,
+   "model": "claude-sonnet-4-6",
+   "msgCount": 2,
+   "outTok": 170,
+   "projectDir": "/srv/demo",
+   "provider": "claude",
+   "sessionId": "11111111-1111-4111-8111-111111111111",
+   "unpricedTokens": 0
+  }
+ },
+ "session 22222222-2222-4222-8222-222222222222": {
+  "accounts left out": {
+   "accountKey": "",
+   "byModel": [
+    {
+     "cacheCreateTok": 50,
+     "cacheReadTok": 100,
+     "costUsd": 0.0203625,
+     "inTok": 2000,
+     "model": "claude-opus-4-8",
+     "msgCount": 1,
+     "outTok": 400
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.000028,
+     "inTok": 20,
+     "model": "made-up-model-9",
+     "msgCount": 1,
+     "outTok": 4
+    }
+   ],
+   "cacheCreateTok": 50,
+   "cacheReadTok": 100,
+   "configId": "cfg-beta",
+   "configLabel": "Beta",
+   "costUsd": 0.0203905,
+   "firstTs": 1797588004000,
+   "inTok": 2020,
+   "lastTs": 1798452004000,
+   "model": "made-up-model-9",
+   "msgCount": 2,
+   "outTok": 404,
+   "projectDir": "C:/demo/beta",
+   "provider": "claude",
+   "sessionId": "22222222-2222-4222-8222-222222222222",
+   "unpricedTokens": 0
+  },
+  "all": {
+   "accountKey": "",
+   "byModel": [
+    {
+     "cacheCreateTok": 50,
+     "cacheReadTok": 100,
+     "costUsd": 0.0203625,
+     "inTok": 2000,
+     "model": "claude-opus-4-8",
+     "msgCount": 1,
+     "outTok": 400
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.000028,
+     "inTok": 20,
+     "model": "made-up-model-9",
+     "msgCount": 1,
+     "outTok": 4
+    }
+   ],
+   "cacheCreateTok": 50,
+   "cacheReadTok": 100,
+   "configId": "cfg-beta",
+   "configLabel": "Beta",
+   "costUsd": 0.0203905,
+   "firstTs": 1797588004000,
+   "inTok": 2020,
+   "lastTs": 1798452004000,
+   "model": "made-up-model-9",
+   "msgCount": 2,
+   "outTok": 404,
+   "projectDir": "C:/demo/beta",
+   "provider": "claude",
+   "sessionId": "22222222-2222-4222-8222-222222222222",
+   "unpricedTokens": 0
+  }
+ },
+ "session 33333333-3333-4333-8333-333333333333": {
+  "accounts left out": {
+   "accountKey": "claude:acct-two",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.00042,
+     "inTok": 15,
+     "model": "claude-sonnet-4-6",
+     "msgCount": 1,
+     "outTok": 25
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 0,
+   "configId": "cfg-alpha",
+   "configLabel": "Alpha",
+   "costUsd": 0.00042,
+   "firstTs": 1798725609000,
+   "inTok": 15,
+   "lastTs": 1798725609000,
+   "model": "claude-sonnet-4-6",
+   "msgCount": 1,
+   "outTok": 25,
+   "projectDir": "C:/demo/alpha",
+   "provider": "claude",
+   "sessionId": "33333333-3333-4333-8333-333333333333",
+   "unpricedTokens": 0
+  },
+  "all": {
+   "accountKey": "claude:acct-two",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.00042,
+     "inTok": 15,
+     "model": "claude-sonnet-4-6",
+     "msgCount": 1,
+     "outTok": 25
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 0,
+   "configId": "cfg-alpha",
+   "configLabel": "Alpha",
+   "costUsd": 0.00042,
+   "firstTs": 1798725609000,
+   "inTok": 15,
+   "lastTs": 1798725609000,
+   "model": "claude-sonnet-4-6",
+   "msgCount": 1,
+   "outTok": 25,
+   "projectDir": "C:/demo/alpha",
+   "provider": "claude",
+   "sessionId": "33333333-3333-4333-8333-333333333333",
+   "unpricedTokens": 0
+  }
+ },
+ "session cx-blue-2": {
+  "accounts left out": null,
+  "all": {
+   "accountKey": "codex:acct-blue",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": null,
+     "inTok": 44,
+     "model": "unknown",
+     "msgCount": 1,
+     "outTok": 4
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 0,
+   "configId": "cfg-beta",
+   "configLabel": "Beta",
+   "costUsd": null,
+   "firstTs": 1798740001000,
+   "inTok": 44,
+   "lastTs": 1798740001000,
+   "model": "unknown",
+   "msgCount": 1,
+   "outTok": 4,
+   "projectDir": "C:/demo/beta",
+   "provider": "codex",
+   "sessionId": "cx-blue-2",
+   "unpricedTokens": 48
+  }
+ },
+ "session cx-blue-fork": {
+  "accounts left out": null,
+  "all": {
+   "accountKey": "codex:acct-blue",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.0032,
+     "inTok": 1000,
+     "model": "gpt-5.5",
+     "msgCount": 1,
+     "outTok": 100
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 0,
+   "configId": "cfg-alpha",
+   "configLabel": "Alpha",
+   "costUsd": 0.0032,
+   "firstTs": 1797508801000,
+   "inTok": 1000,
+   "lastTs": 1797508801000,
+   "model": "gpt-5.5",
+   "msgCount": 1,
+   "outTok": 100,
+   "projectDir": "C:/demo/alpha",
+   "provider": "codex",
+   "sessionId": "cx-blue-fork",
+   "unpricedTokens": 0
+  }
+ },
+ "session cx-home-1": {
+  "accounts left out": {
+   "accountKey": "codex:external",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 1600,
+     "costUsd": 0.01892,
+     "inTok": 2700,
+     "model": "gpt-5.5",
+     "msgCount": 6,
+     "outTok": 1100
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 1600,
+   "configId": "cfg-alpha",
+   "configLabel": "Alpha",
+   "costUsd": 0.01892,
+   "firstTs": 1797760800000,
+   "inTok": 2700,
+   "lastTs": 1797761100000,
+   "model": "gpt-5.5",
+   "msgCount": 6,
+   "outTok": 1100,
+   "projectDir": "C:/demo/alpha",
+   "provider": "codex",
+   "sessionId": "cx-home-1",
+   "unpricedTokens": 0
+  },
+  "all": {
+   "accountKey": "codex:external",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 1600,
+     "costUsd": 0.01892,
+     "inTok": 2700,
+     "model": "gpt-5.5",
+     "msgCount": 6,
+     "outTok": 1100
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 1600,
+   "configId": "cfg-alpha",
+   "configLabel": "Alpha",
+   "costUsd": 0.01892,
+   "firstTs": 1797760800000,
+   "inTok": 2700,
+   "lastTs": 1797761100000,
+   "model": "gpt-5.5",
+   "msgCount": 6,
+   "outTok": 1100,
+   "projectDir": "C:/demo/alpha",
+   "provider": "codex",
+   "sessionId": "cx-home-1",
+   "unpricedTokens": 0
+  }
+ },
+ "session cx-late": {
+  "accounts left out": {
+   "accountKey": "codex:external",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.000064,
+     "inTok": 20,
+     "model": "gpt-5.5",
+     "msgCount": 1,
+     "outTok": 2
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 0,
+   "configId": "cfg-beta",
+   "configLabel": "Beta",
+   "costUsd": 0.000064,
+   "firstTs": 1798534803000,
+   "inTok": 20,
+   "lastTs": 1798534803000,
+   "model": "gpt-5.5",
+   "msgCount": 1,
+   "outTok": 2,
+   "projectDir": "C:/demo/beta",
+   "provider": "codex",
+   "sessionId": "cx-late",
+   "unpricedTokens": 0
+  },
+  "all": {
+   "accountKey": "codex:external",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.000064,
+     "inTok": 20,
+     "model": "gpt-5.5",
+     "msgCount": 1,
+     "outTok": 2
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 0,
+   "configId": "cfg-beta",
+   "configLabel": "Beta",
+   "costUsd": 0.000064,
+   "firstTs": 1798534803000,
+   "inTok": 20,
+   "lastTs": 1798534803000,
+   "model": "gpt-5.5",
+   "msgCount": 1,
+   "outTok": 2,
+   "projectDir": "C:/demo/beta",
+   "provider": "codex",
+   "sessionId": "cx-late",
+   "unpricedTokens": 0
+  }
+ },
+ "session cx-red-1": {
+  "accounts left out": {
+   "accountKey": "codex:acct-red",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 60,
+     "costUsd": 0.000419,
+     "inTok": 140,
+     "model": "gpt-5.3-codex",
+     "msgCount": 1,
+     "outTok": 20
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.00032,
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "msgCount": 1,
+     "outTok": 10
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": null,
+     "inTok": 400,
+     "model": "gpt-9.9-terra",
+     "msgCount": 1,
+     "outTok": 40
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 60,
+   "configId": "cfg-beta",
+   "configLabel": "Beta",
+   "costUsd": 0.000739,
+   "firstTs": 1798354802000,
+   "inTok": 640,
+   "lastTs": 1798356001000,
+   "model": "gpt-9.9-terra",
+   "msgCount": 3,
+   "outTok": 70,
+   "projectDir": "C:/demo/beta",
+   "provider": "codex",
+   "sessionId": "cx-red-1",
+   "unpricedTokens": 440
+  },
+  "all": {
+   "accountKey": "codex:acct-red",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 60,
+     "costUsd": 0.000419,
+     "inTok": 140,
+     "model": "gpt-5.3-codex",
+     "msgCount": 1,
+     "outTok": 20
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": 0.00032,
+     "inTok": 100,
+     "model": "gpt-5.5",
+     "msgCount": 1,
+     "outTok": 10
+    },
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 0,
+     "costUsd": null,
+     "inTok": 400,
+     "model": "gpt-9.9-terra",
+     "msgCount": 1,
+     "outTok": 40
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 60,
+   "configId": "cfg-beta",
+   "configLabel": "Beta",
+   "costUsd": 0.000739,
+   "firstTs": 1798354802000,
+   "inTok": 640,
+   "lastTs": 1798356001000,
+   "model": "gpt-9.9-terra",
+   "msgCount": 3,
+   "outTok": 70,
+   "projectDir": "C:/demo/beta",
+   "provider": "codex",
+   "sessionId": "cx-red-1",
+   "unpricedTokens": 440
+  }
+ },
+ "session cx-sub": {
+  "accounts left out": {
+   "accountKey": "codex:external",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 90,
+     "costUsd": 0.0018285,
+     "inTok": 810,
+     "model": "gpt-5.3-codex",
+     "msgCount": 2,
+     "outTok": 60
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 90,
+   "configId": "cfg-alpha",
+   "configLabel": "Alpha",
+   "costUsd": 0.0018285,
+   "firstTs": 1798448402000,
+   "inTok": 810,
+   "lastTs": 1798448403000,
+   "model": "gpt-5.3-codex",
+   "msgCount": 2,
+   "outTok": 60,
+   "projectDir": "C:/demo/alpha",
+   "provider": "codex",
+   "sessionId": "cx-sub",
+   "unpricedTokens": 0
+  },
+  "all": {
+   "accountKey": "codex:external",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 90,
+     "costUsd": 0.0018285,
+     "inTok": 810,
+     "model": "gpt-5.3-codex",
+     "msgCount": 2,
+     "outTok": 60
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 90,
+   "configId": "cfg-alpha",
+   "configLabel": "Alpha",
+   "costUsd": 0.0018285,
+   "firstTs": 1798448402000,
+   "inTok": 810,
+   "lastTs": 1798448403000,
+   "model": "gpt-5.3-codex",
+   "msgCount": 2,
+   "outTok": 60,
+   "projectDir": "C:/demo/alpha",
+   "provider": "codex",
+   "sessionId": "cx-sub",
+   "unpricedTokens": 0
+  }
+ },
+ "session cx-there of a machine": {
+  "accounts left out": {
+   "accountKey": "codex:acct-red",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 100,
+     "costUsd": 0.00322,
+     "inTok": 1000,
+     "model": "gpt-5.5",
+     "msgCount": 2,
+     "outTok": 100
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 100,
+   "configId": null,
+   "configLabel": "External / no config",
+   "costUsd": 0.00322,
+   "firstTs": 1798527602000,
+   "inTok": 1000,
+   "key": "cx-there\u001fabababababababababababababababab",
+   "lastTs": 1798527603000,
+   "model": "gpt-5.5",
+   "msgCount": 2,
+   "outTok": 100,
+   "projectDir": "/srv/demo",
+   "provider": "codex",
+   "sessionId": "cx-there",
+   "unpricedTokens": 0
+  },
+  "all": {
+   "accountKey": "codex:acct-red",
+   "byModel": [
+    {
+     "cacheCreateTok": 0,
+     "cacheReadTok": 100,
+     "costUsd": 0.00322,
+     "inTok": 1000,
+     "model": "gpt-5.5",
+     "msgCount": 2,
+     "outTok": 100
+    }
+   ],
+   "cacheCreateTok": 0,
+   "cacheReadTok": 100,
+   "configId": null,
+   "configLabel": "External / no config",
+   "costUsd": 0.00322,
+   "firstTs": 1798527602000,
+   "inTok": 1000,
+   "key": "cx-there\u001fabababababababababababababababab",
+   "lastTs": 1798527603000,
+   "model": "gpt-5.5",
+   "msgCount": 2,
+   "outTok": 100,
+   "projectDir": "/srv/demo",
+   "provider": "codex",
+   "sessionId": "cx-there",
+   "unpricedTokens": 0
+  }
+ },
+ "sessions: a first page": {
+  "nextCursor": {
+   "lastTs": 1798722005000,
+   "sessionId": "11111111-1111-4111-8111-111111111111"
+  },
+  "rows": [
+   {
+    "accountKey": "codex:acct-blue",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": null,
+    "inTok": 44,
+    "lastTs": 1798740001000,
+    "model": "unknown",
+    "msgCount": 1,
+    "outTok": 4,
+    "provider": "codex",
+    "sessionId": "cx-blue-2",
+    "unpricedTokens": 48
+   },
+   {
+    "accountKey": "claude:acct-two",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.00042,
+    "inTok": 15,
+    "lastTs": 1798725609000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 1,
+    "outTok": 25,
+    "provider": "claude",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "claude:acct-one",
+    "cacheCreateTok": 854,
+    "cacheReadTok": 4043,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.032722,
+    "inTok": 1940,
+    "lastTs": 1798722005000,
+    "model": "claude-opus-4-8",
+    "msgCount": 12,
+    "outTok": 514,
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "unpricedTokens": 11
+   }
+  ]
+ },
+ "sessions: a range": {
+  "nextCursor": null,
+  "rows": [
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.000064,
+    "inTok": 20,
+    "lastTs": 1798534803000,
+    "model": "gpt-5.5",
+    "msgCount": 1,
+    "outTok": 2,
+    "provider": "codex",
+    "sessionId": "cx-late",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 100,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.00322,
+    "inTok": 1000,
+    "key": "cx-there\u001fabababababababababababababababab",
+    "lastTs": 1798527603000,
+    "model": "gpt-5.5",
+    "msgCount": 2,
+    "outTok": 100,
+    "provider": "codex",
+    "sessionId": "cx-there",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "claude:acct-one",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.01035,
+    "inTok": 1700,
+    "key": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab",
+    "lastTs": 1798524060000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 2,
+    "outTok": 170,
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "",
+    "cacheCreateTok": 50,
+    "cacheReadTok": 100,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.0203905,
+    "inTok": 2020,
+    "lastTs": 1798452004000,
+    "model": "made-up-model-9",
+    "msgCount": 2,
+    "outTok": 404,
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 90,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.0018285,
+    "inTok": 810,
+    "lastTs": 1798448403000,
+    "model": "gpt-5.3-codex",
+    "msgCount": 2,
+    "outTok": 60,
+    "provider": "codex",
+    "sessionId": "cx-sub",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 60,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.000739,
+    "inTok": 640,
+    "lastTs": 1798356001000,
+    "model": "gpt-9.9-terra",
+    "msgCount": 3,
+    "outTok": 70,
+    "provider": "codex",
+    "sessionId": "cx-red-1",
+    "unpricedTokens": 440
+   }
+  ]
+ },
+ "sessions: a search": {
+  "nextCursor": null,
+  "rows": []
+ },
+ "sessions: accounts left out": {
+  "nextCursor": null,
+  "rows": [
+   {
+    "accountKey": "claude:acct-two",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.00042,
+    "inTok": 15,
+    "lastTs": 1798725609000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 1,
+    "outTok": 25,
+    "provider": "claude",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.000064,
+    "inTok": 20,
+    "lastTs": 1798534803000,
+    "model": "gpt-5.5",
+    "msgCount": 1,
+    "outTok": 2,
+    "provider": "codex",
+    "sessionId": "cx-late",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 100,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.00322,
+    "inTok": 1000,
+    "key": "cx-there\u001fabababababababababababababababab",
+    "lastTs": 1798527603000,
+    "model": "gpt-5.5",
+    "msgCount": 2,
+    "outTok": 100,
+    "provider": "codex",
+    "sessionId": "cx-there",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "",
+    "cacheCreateTok": 50,
+    "cacheReadTok": 100,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.0203905,
+    "inTok": 2020,
+    "lastTs": 1798452004000,
+    "model": "made-up-model-9",
+    "msgCount": 2,
+    "outTok": 404,
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 90,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.0018285,
+    "inTok": 810,
+    "lastTs": 1798448403000,
+    "model": "gpt-5.3-codex",
+    "msgCount": 2,
+    "outTok": 60,
+    "provider": "codex",
+    "sessionId": "cx-sub",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 60,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.000739,
+    "inTok": 640,
+    "lastTs": 1798356001000,
+    "model": "gpt-9.9-terra",
+    "msgCount": 3,
+    "outTok": 70,
+    "provider": "codex",
+    "sessionId": "cx-red-1",
+    "unpricedTokens": 440
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 1600,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.01892,
+    "inTok": 2700,
+    "lastTs": 1797761100000,
+    "model": "gpt-5.5",
+    "msgCount": 6,
+    "outTok": 1100,
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "unpricedTokens": 0
+   }
+  ]
+ },
+ "sessions: all": {
+  "nextCursor": null,
+  "rows": [
+   {
+    "accountKey": "codex:acct-blue",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": null,
+    "inTok": 44,
+    "lastTs": 1798740001000,
+    "model": "unknown",
+    "msgCount": 1,
+    "outTok": 4,
+    "provider": "codex",
+    "sessionId": "cx-blue-2",
+    "unpricedTokens": 48
+   },
+   {
+    "accountKey": "claude:acct-two",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.00042,
+    "inTok": 15,
+    "lastTs": 1798725609000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 1,
+    "outTok": 25,
+    "provider": "claude",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "claude:acct-one",
+    "cacheCreateTok": 854,
+    "cacheReadTok": 4043,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.032722,
+    "inTok": 1940,
+    "lastTs": 1798722005000,
+    "model": "claude-opus-4-8",
+    "msgCount": 12,
+    "outTok": 514,
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "unpricedTokens": 11
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.000064,
+    "inTok": 20,
+    "lastTs": 1798534803000,
+    "model": "gpt-5.5",
+    "msgCount": 1,
+    "outTok": 2,
+    "provider": "codex",
+    "sessionId": "cx-late",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 100,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.00322,
+    "inTok": 1000,
+    "key": "cx-there\u001fabababababababababababababababab",
+    "lastTs": 1798527603000,
+    "model": "gpt-5.5",
+    "msgCount": 2,
+    "outTok": 100,
+    "provider": "codex",
+    "sessionId": "cx-there",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "claude:acct-one",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.01035,
+    "inTok": 1700,
+    "key": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab",
+    "lastTs": 1798524060000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 2,
+    "outTok": 170,
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "",
+    "cacheCreateTok": 50,
+    "cacheReadTok": 100,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.0203905,
+    "inTok": 2020,
+    "lastTs": 1798452004000,
+    "model": "made-up-model-9",
+    "msgCount": 2,
+    "outTok": 404,
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 90,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.0018285,
+    "inTok": 810,
+    "lastTs": 1798448403000,
+    "model": "gpt-5.3-codex",
+    "msgCount": 2,
+    "outTok": 60,
+    "provider": "codex",
+    "sessionId": "cx-sub",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 60,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.000739,
+    "inTok": 640,
+    "lastTs": 1798356001000,
+    "model": "gpt-9.9-terra",
+    "msgCount": 3,
+    "outTok": 70,
+    "provider": "codex",
+    "sessionId": "cx-red-1",
+    "unpricedTokens": 440
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 1600,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.01892,
+    "inTok": 2700,
+    "lastTs": 1797761100000,
+    "model": "gpt-5.5",
+    "msgCount": 6,
+    "outTok": 1100,
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-blue",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.0032,
+    "inTok": 1000,
+    "lastTs": 1797508801000,
+    "model": "gpt-5.5",
+    "msgCount": 1,
+    "outTok": 100,
+    "provider": "codex",
+    "sessionId": "cx-blue-fork",
+    "unpricedTokens": 0
+   }
+  ]
+ },
+ "sessions: claude": {
+  "nextCursor": null,
+  "rows": [
+   {
+    "accountKey": "claude:acct-two",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.00042,
+    "inTok": 15,
+    "lastTs": 1798725609000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 1,
+    "outTok": 25,
+    "provider": "claude",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "claude:acct-one",
+    "cacheCreateTok": 854,
+    "cacheReadTok": 4043,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.032722,
+    "inTok": 1940,
+    "lastTs": 1798722005000,
+    "model": "claude-opus-4-8",
+    "msgCount": 12,
+    "outTok": 514,
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "unpricedTokens": 11
+   },
+   {
+    "accountKey": "claude:acct-one",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.01035,
+    "inTok": 1700,
+    "key": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab",
+    "lastTs": 1798524060000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 2,
+    "outTok": 170,
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "",
+    "cacheCreateTok": 50,
+    "cacheReadTok": 100,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.0203905,
+    "inTok": 2020,
+    "lastTs": 1798452004000,
+    "model": "made-up-model-9",
+    "msgCount": 2,
+    "outTok": 404,
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "unpricedTokens": 0
+   }
+  ]
+ },
+ "sessions: claude recorded to nobody": {
+  "nextCursor": null,
+  "rows": [
+   {
+    "accountKey": "",
+    "cacheCreateTok": 50,
+    "cacheReadTok": 100,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.0203905,
+    "inTok": 2020,
+    "lastTs": 1798452004000,
+    "model": "made-up-model-9",
+    "msgCount": 2,
+    "outTok": 404,
+    "provider": "claude",
+    "sessionId": "22222222-2222-4222-8222-222222222222",
+    "unpricedTokens": 0
+   }
+  ]
+ },
+ "sessions: codex": {
+  "nextCursor": null,
+  "rows": [
+   {
+    "accountKey": "codex:acct-blue",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": null,
+    "inTok": 44,
+    "lastTs": 1798740001000,
+    "model": "unknown",
+    "msgCount": 1,
+    "outTok": 4,
+    "provider": "codex",
+    "sessionId": "cx-blue-2",
+    "unpricedTokens": 48
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.000064,
+    "inTok": 20,
+    "lastTs": 1798534803000,
+    "model": "gpt-5.5",
+    "msgCount": 1,
+    "outTok": 2,
+    "provider": "codex",
+    "sessionId": "cx-late",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 100,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.00322,
+    "inTok": 1000,
+    "key": "cx-there\u001fabababababababababababababababab",
+    "lastTs": 1798527603000,
+    "model": "gpt-5.5",
+    "msgCount": 2,
+    "outTok": 100,
+    "provider": "codex",
+    "sessionId": "cx-there",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 90,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.0018285,
+    "inTok": 810,
+    "lastTs": 1798448403000,
+    "model": "gpt-5.3-codex",
+    "msgCount": 2,
+    "outTok": 60,
+    "provider": "codex",
+    "sessionId": "cx-sub",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 60,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.000739,
+    "inTok": 640,
+    "lastTs": 1798356001000,
+    "model": "gpt-9.9-terra",
+    "msgCount": 3,
+    "outTok": 70,
+    "provider": "codex",
+    "sessionId": "cx-red-1",
+    "unpricedTokens": 440
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 1600,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.01892,
+    "inTok": 2700,
+    "lastTs": 1797761100000,
+    "model": "gpt-5.5",
+    "msgCount": 6,
+    "outTok": 1100,
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-blue",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.0032,
+    "inTok": 1000,
+    "lastTs": 1797508801000,
+    "model": "gpt-5.5",
+    "msgCount": 1,
+    "outTok": 100,
+    "provider": "codex",
+    "sessionId": "cx-blue-fork",
+    "unpricedTokens": 0
+   }
+  ]
+ },
+ "sessions: no config": {
+  "nextCursor": null,
+  "rows": [
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 100,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.00322,
+    "inTok": 1000,
+    "key": "cx-there\u001fabababababababababababababababab",
+    "lastTs": 1798527603000,
+    "model": "gpt-5.5",
+    "msgCount": 2,
+    "outTok": 100,
+    "provider": "codex",
+    "sessionId": "cx-there",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "claude:acct-one",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.01035,
+    "inTok": 1700,
+    "key": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab",
+    "lastTs": 1798524060000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 2,
+    "outTok": 170,
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "unpricedTokens": 0
+   }
+  ]
+ },
+ "sessions: one account": {
+  "nextCursor": null,
+  "rows": [
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 100,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.00322,
+    "inTok": 1000,
+    "key": "cx-there\u001fabababababababababababababababab",
+    "lastTs": 1798527603000,
+    "model": "gpt-5.5",
+    "msgCount": 2,
+    "outTok": 100,
+    "provider": "codex",
+    "sessionId": "cx-there",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 60,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.000739,
+    "inTok": 640,
+    "lastTs": 1798356001000,
+    "model": "gpt-9.9-terra",
+    "msgCount": 3,
+    "outTok": 70,
+    "provider": "codex",
+    "sessionId": "cx-red-1",
+    "unpricedTokens": 440
+   }
+  ]
+ },
+ "sessions: one claude account, others left out": {
+  "nextCursor": null,
+  "rows": [
+   {
+    "accountKey": "claude:acct-two",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.00042,
+    "inTok": 15,
+    "lastTs": 1798725609000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 1,
+    "outTok": 25,
+    "provider": "claude",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "unpricedTokens": 0
+   }
+  ]
+ },
+ "sessions: one config": {
+  "nextCursor": null,
+  "rows": [
+   {
+    "accountKey": "claude:acct-two",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.00042,
+    "inTok": 15,
+    "lastTs": 1798725609000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 1,
+    "outTok": 25,
+    "provider": "claude",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "claude:acct-one",
+    "cacheCreateTok": 854,
+    "cacheReadTok": 4043,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.032722,
+    "inTok": 1940,
+    "lastTs": 1798722005000,
+    "model": "claude-opus-4-8",
+    "msgCount": 12,
+    "outTok": 514,
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "unpricedTokens": 11
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 90,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.0018285,
+    "inTok": 810,
+    "lastTs": 1798448403000,
+    "model": "gpt-5.3-codex",
+    "msgCount": 2,
+    "outTok": 60,
+    "provider": "codex",
+    "sessionId": "cx-sub",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 1600,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.01892,
+    "inTok": 2700,
+    "lastTs": 1797761100000,
+    "model": "gpt-5.5",
+    "msgCount": 6,
+    "outTok": 1100,
+    "provider": "codex",
+    "sessionId": "cx-home-1",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-blue",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-alpha",
+    "configLabel": "Alpha",
+    "costUsd": 0.0032,
+    "inTok": 1000,
+    "lastTs": 1797508801000,
+    "model": "gpt-5.5",
+    "msgCount": 1,
+    "outTok": 100,
+    "provider": "codex",
+    "sessionId": "cx-blue-fork",
+    "unpricedTokens": 0
+   }
+  ]
+ },
+ "sessions: one model": {
+  "nextCursor": null,
+  "rows": []
+ },
+ "sessions: recorded to nobody": {
+  "nextCursor": null,
+  "rows": []
+ },
+ "sessions: the next page": {
+  "nextCursor": {
+   "lastTs": 1798524060000,
+   "sessionId": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab"
+  },
+  "rows": [
+   {
+    "accountKey": "codex:external",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": "cfg-beta",
+    "configLabel": "Beta",
+    "costUsd": 0.000064,
+    "inTok": 20,
+    "lastTs": 1798534803000,
+    "model": "gpt-5.5",
+    "msgCount": 1,
+    "outTok": 2,
+    "provider": "codex",
+    "sessionId": "cx-late",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "codex:acct-red",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 100,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.00322,
+    "inTok": 1000,
+    "key": "cx-there\u001fabababababababababababababababab",
+    "lastTs": 1798527603000,
+    "model": "gpt-5.5",
+    "msgCount": 2,
+    "outTok": 100,
+    "provider": "codex",
+    "sessionId": "cx-there",
+    "unpricedTokens": 0
+   },
+   {
+    "accountKey": "claude:acct-one",
+    "cacheCreateTok": 0,
+    "cacheReadTok": 0,
+    "configId": null,
+    "configLabel": "External / no config",
+    "costUsd": 0.01035,
+    "inTok": 1700,
+    "key": "11111111-1111-4111-8111-111111111111\u001fabababababababababababababababab",
+    "lastTs": 1798524060000,
+    "model": "claude-sonnet-4-6",
+    "msgCount": 2,
+    "outTok": 170,
+    "provider": "claude",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "unpricedTokens": 0
+   }
+  ]
+ },
+ "summary: a range": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0.007,
+   "cacheReadUsd": 0.0028425,
+   "inputUsd": 0.019588,
+   "outputUsd": 0.017617
+  },
+  "costByConfig": [
+   {
+    "configId": "cfg-alpha",
+    "costUsd": 0.0326465,
+    "label": "Alpha",
+    "sessions": 5
+   },
+   {
+    "configId": null,
+    "costUsd": 0.01357,
+    "label": "External / no config",
+    "sessions": 2
+   },
+   {
+    "configId": "cfg-beta",
+    "costUsd": 0.000831,
+    "label": "Beta",
+    "sessions": 4
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.000739
+    },
+    "costUsd": 0.000739,
+    "day": "2026-12-27",
+    "tokens": {
+     "cacheRead": 60,
+     "cacheWrite": 0,
+     "input": 640,
+     "output": 70,
+     "total": 770
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 770
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000028,
+     "codex": 0.0018285
+    },
+    "costUsd": 0.0018565,
+    "day": "2026-12-28",
+    "tokens": {
+     "cacheRead": 90,
+     "cacheWrite": 0,
+     "input": 830,
+     "output": 64,
+     "total": 984
+    },
+    "tokensByProvider": {
+     "claude": 24,
+     "codex": 960
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.01035,
+     "codex": 0.003284
+    },
+    "costUsd": 0.013634,
+    "day": "2026-12-29",
+    "tokens": {
+     "cacheRead": 100,
+     "cacheWrite": 0,
+     "input": 2720,
+     "output": 272,
+     "total": 3092
+    },
+    "tokensByProvider": {
+     "claude": 1870,
+     "codex": 1222
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.030818,
+     "codex": 0
+    },
+    "costUsd": 0.030818,
+    "day": "2026-12-30",
+    "tokens": {
+     "cacheRead": 4000,
+     "cacheWrite": 800,
+     "input": 1401,
+     "output": 401,
+     "total": 6602
+    },
+    "tokensByProvider": {
+     "claude": 6602,
+     "codex": 0
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 7,
+    "tokens": 770
+   },
+   {
+    "bucket": 10,
+    "tokens": 5400
+   },
+   {
+    "bucket": 33,
+    "tokens": 960
+   },
+   {
+    "bucket": 34,
+    "tokens": 24
+   },
+   {
+    "bucket": 54,
+    "tokens": 1870
+   },
+   {
+    "bucket": 55,
+    "tokens": 1200
+   },
+   {
+    "bucket": 57,
+    "tokens": 22
+   },
+   {
+    "bucket": 59,
+    "tokens": 100
+   },
+   {
+    "bucket": 81,
+    "tokens": 6602
+   },
+   {
+    "bucket": 96,
+    "tokens": 6
+   },
+   {
+    "bucket": 108,
+    "tokens": 1671
+   },
+   {
+    "bucket": 109,
+    "tokens": 50
+   },
+   {
+    "bucket": 110,
+    "tokens": 40
+   },
+   {
+    "bucket": 114,
+    "tokens": 48
+   },
+   {
+    "bucket": 130,
+    "tokens": 2550
+   },
+   {
+    "bucket": 152,
+    "tokens": 15
+   },
+   {
+    "bucket": 164,
+    "tokens": 7
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 33.514148306,
+   "cacheSavingsUsd": 0.029052,
+   "last7dCostUsd": 0.0486515,
+   "last7dTokens": {
+    "cacheRead": 4263,
+    "cacheWrite": 814,
+    "input": 6169,
+    "output": 918,
+    "total": 12164
+   },
+   "lifeToDateCostUsd": 0.091854,
+   "lifeToDateTokens": {
+    "cacheRead": 5993,
+    "cacheWrite": 904,
+    "input": 11889,
+    "output": 2549,
+    "total": 21335
+   },
+   "prev7dCostUsd": 0.01955
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 42.198003667,
+    "cacheSavingsUsd": 0.0257895,
+    "last7dCostUsd": 0.0428,
+    "last7dTokens": {
+     "cacheRead": 4013,
+     "cacheWrite": 814,
+     "input": 3655,
+     "output": 682,
+     "total": 9164
+    },
+    "lifeToDateCostUsd": 0.0638825,
+    "lifeToDateTokens": {
+     "cacheRead": 4143,
+     "cacheWrite": 904,
+     "input": 5675,
+     "output": 1113,
+     "total": 11835
+    },
+    "prev7dCostUsd": 0.00063
+   },
+   "codex": {
+    "cacheEfficiencyPct": 22.941468254,
+    "cacheSavingsUsd": 0.0032625,
+    "last7dCostUsd": 0.0058515,
+    "last7dTokens": {
+     "cacheRead": 250,
+     "cacheWrite": 0,
+     "input": 2514,
+     "output": 236,
+     "total": 3000
+    },
+    "lifeToDateCostUsd": 0.0279715,
+    "lifeToDateTokens": {
+     "cacheRead": 1850,
+     "cacheWrite": 0,
+     "input": 6214,
+     "output": 1436,
+     "total": 9500
+    },
+    "prev7dCostUsd": 0.01892
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.0287,
+    "model": "claude-opus-4-8-20260101",
+    "tokens": 6300
+   },
+   {
+    "costUsd": 0.00675,
+    "model": "claude-opus-4-8",
+    "tokens": 990
+   },
+   {
+    "costUsd": 0.005718,
+    "model": "claude-sonnet-4-6",
+    "tokens": 1182
+   },
+   {
+    "costUsd": 0.003604,
+    "model": "gpt-5.5",
+    "tokens": 1332
+   },
+   {
+    "costUsd": 0.0022475,
+    "model": "gpt-5.3-codex",
+    "tokens": 1180
+   },
+   {
+    "costUsd": 0.000028,
+    "model": "made-up-model-9",
+    "tokens": 24
+   },
+   {
+    "costUsd": null,
+    "model": "gpt-9.9-terra",
+    "tokens": 440
+   }
+  ],
+  "unpriced": [
+   {
+    "model": "gpt-9.9-terra",
+    "provider": "codex",
+    "tokens": 440
+   }
+  ]
+ },
+ "summary: accounts left out": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0.0003125,
+   "cacheReadUsd": 0.0004125,
+   "inputUsd": 0.02153,
+   "outputUsd": 0.026927
+  },
+  "costByConfig": [
+   {
+    "configId": "cfg-beta",
+    "costUsd": 0.0211935,
+    "label": "Beta",
+    "sessions": 3
+   },
+   {
+    "configId": "cfg-alpha",
+    "costUsd": 0.0211685,
+    "label": "Alpha",
+    "sessions": 3
+   },
+   {
+    "configId": null,
+    "costUsd": 0.00682,
+    "label": "External / no config",
+    "sessions": 1
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0.0203625,
+     "codex": 0
+    },
+    "costUsd": 0.0203625,
+    "day": "2026-12-18",
+    "tokens": {
+     "cacheRead": 100,
+     "cacheWrite": 50,
+     "input": 2000,
+     "output": 400,
+     "total": 2550
+    },
+    "tokensByProvider": {
+     "claude": 2550,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.01892
+    },
+    "costUsd": 0.01892,
+    "day": "2026-12-20",
+    "tokens": {
+     "cacheRead": 1600,
+     "cacheWrite": 0,
+     "input": 2700,
+     "output": 1100,
+     "total": 5400
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 5400
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.000739
+    },
+    "costUsd": 0.000739,
+    "day": "2026-12-27",
+    "tokens": {
+     "cacheRead": 60,
+     "cacheWrite": 0,
+     "input": 640,
+     "output": 70,
+     "total": 770
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 770
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000028,
+     "codex": 0.0018285
+    },
+    "costUsd": 0.0018565,
+    "day": "2026-12-28",
+    "tokens": {
+     "cacheRead": 90,
+     "cacheWrite": 0,
+     "input": 830,
+     "output": 64,
+     "total": 984
+    },
+    "tokensByProvider": {
+     "claude": 24,
+     "codex": 960
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.0036,
+     "codex": 0.003284
+    },
+    "costUsd": 0.006884,
+    "day": "2026-12-29",
+    "tokens": {
+     "cacheRead": 100,
+     "cacheWrite": 0,
+     "input": 1820,
+     "output": 182,
+     "total": 2102
+    },
+    "tokensByProvider": {
+     "claude": 880,
+     "codex": 1222
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.00042,
+     "codex": 0
+    },
+    "costUsd": 0.00042,
+    "day": "2026-12-31",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 15,
+     "output": 25,
+     "total": 40
+    },
+    "tokensByProvider": {
+     "claude": 40,
+     "codex": 0
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 7,
+    "tokens": 770
+   },
+   {
+    "bucket": 10,
+    "tokens": 5400
+   },
+   {
+    "bucket": 33,
+    "tokens": 960
+   },
+   {
+    "bucket": 34,
+    "tokens": 24
+   },
+   {
+    "bucket": 54,
+    "tokens": 880
+   },
+   {
+    "bucket": 55,
+    "tokens": 1200
+   },
+   {
+    "bucket": 57,
+    "tokens": 22
+   },
+   {
+    "bucket": 110,
+    "tokens": 40
+   },
+   {
+    "bucket": 130,
+    "tokens": 2550
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 19.58814666,
+   "cacheSavingsUsd": 0.0037125,
+   "last7dCostUsd": 0.0098995,
+   "last7dTokens": {
+    "cacheRead": 250,
+    "cacheWrite": 0,
+    "input": 3305,
+    "output": 341,
+    "total": 3896
+   },
+   "lifeToDateCostUsd": 0.049182,
+   "lifeToDateTokens": {
+    "cacheRead": 1950,
+    "cacheWrite": 50,
+    "input": 8005,
+    "output": 1841,
+    "total": 11846
+   },
+   "prev7dCostUsd": 0.01892
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 3.407155026,
+    "cacheSavingsUsd": 0.00045,
+    "last7dCostUsd": 0.004048,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 835,
+     "output": 109,
+     "total": 944
+    },
+    "lifeToDateCostUsd": 0.0244105,
+    "lifeToDateTokens": {
+     "cacheRead": 100,
+     "cacheWrite": 50,
+     "input": 2835,
+     "output": 509,
+     "total": 3494
+    },
+    "prev7dCostUsd": 0
+   },
+   "codex": {
+    "cacheEfficiencyPct": 26.353276353,
+    "cacheSavingsUsd": 0.0032625,
+    "last7dCostUsd": 0.0058515,
+    "last7dTokens": {
+     "cacheRead": 250,
+     "cacheWrite": 0,
+     "input": 2470,
+     "output": 232,
+     "total": 2952
+    },
+    "lifeToDateCostUsd": 0.0247715,
+    "lifeToDateTokens": {
+     "cacheRead": 1850,
+     "cacheWrite": 0,
+     "input": 5170,
+     "output": 1332,
+     "total": 8352
+    },
+    "prev7dCostUsd": 0.01892
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.022524,
+    "model": "gpt-5.5",
+    "tokens": 6732
+   },
+   {
+    "costUsd": 0.0203625,
+    "model": "claude-opus-4-8",
+    "tokens": 2550
+   },
+   {
+    "costUsd": 0.00402,
+    "model": "claude-sonnet-4-6",
+    "tokens": 920
+   },
+   {
+    "costUsd": 0.0022475,
+    "model": "gpt-5.3-codex",
+    "tokens": 1180
+   },
+   {
+    "costUsd": 0.000028,
+    "model": "made-up-model-9",
+    "tokens": 24
+   },
+   {
+    "costUsd": null,
+    "model": "gpt-9.9-terra",
+    "tokens": 440
+   }
+  ],
+  "unpriced": [
+   {
+    "model": "gpt-9.9-terra",
+    "provider": "codex",
+    "tokens": 440
+   }
+  ]
+ },
+ "summary: all": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0.00755,
+   "cacheReadUsd": 0.003228,
+   "inputUsd": 0.037669,
+   "outputUsd": 0.043407
+  },
+  "costByConfig": [
+   {
+    "configId": "cfg-alpha",
+    "costUsd": 0.0570905,
+    "label": "Alpha",
+    "sessions": 5
+   },
+   {
+    "configId": "cfg-beta",
+    "costUsd": 0.0211935,
+    "label": "Beta",
+    "sessions": 4
+   },
+   {
+    "configId": null,
+    "costUsd": 0.01357,
+    "label": "External / no config",
+    "sessions": 2
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0.00009,
+     "codex": 0
+    },
+    "costUsd": 0.00009,
+    "day": "1970-01-01",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 3,
+     "output": 3,
+     "total": 6
+    },
+    "tokensByProvider": {
+     "claude": 6,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.0032
+    },
+    "costUsd": 0.0032,
+    "day": "2026-12-17",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 1000,
+     "output": 100,
+     "total": 1100
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 1100
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.0203625,
+     "codex": 0
+    },
+    "costUsd": 0.0203625,
+    "day": "2026-12-18",
+    "tokens": {
+     "cacheRead": 100,
+     "cacheWrite": 50,
+     "input": 2000,
+     "output": 400,
+     "total": 2550
+    },
+    "tokensByProvider": {
+     "claude": 2550,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000141,
+     "codex": 0
+    },
+    "costUsd": 0.000141,
+    "day": "2026-12-19",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 7,
+     "output": 8,
+     "total": 15
+    },
+    "tokensByProvider": {
+     "claude": 15,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.01892
+    },
+    "costUsd": 0.01892,
+    "day": "2026-12-20",
+    "tokens": {
+     "cacheRead": 1600,
+     "cacheWrite": 0,
+     "input": 2700,
+     "output": 1100,
+     "total": 5400
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 5400
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000489,
+     "codex": 0
+    },
+    "costUsd": 0.000489,
+    "day": "2026-12-22",
+    "tokens": {
+     "cacheRead": 30,
+     "cacheWrite": 40,
+     "input": 10,
+     "output": 20,
+     "total": 100
+    },
+    "tokensByProvider": {
+     "claude": 100,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000115,
+     "codex": 0
+    },
+    "costUsd": 0.000115,
+    "day": "2026-12-26",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 3,
+     "output": 4,
+     "total": 7
+    },
+    "tokensByProvider": {
+     "claude": 7,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.000739
+    },
+    "costUsd": 0.000739,
+    "day": "2026-12-27",
+    "tokens": {
+     "cacheRead": 60,
+     "cacheWrite": 0,
+     "input": 640,
+     "output": 70,
+     "total": 770
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 770
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000028,
+     "codex": 0.0018285
+    },
+    "costUsd": 0.0018565,
+    "day": "2026-12-28",
+    "tokens": {
+     "cacheRead": 90,
+     "cacheWrite": 0,
+     "input": 830,
+     "output": 64,
+     "total": 984
+    },
+    "tokensByProvider": {
+     "claude": 24,
+     "codex": 960
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.01035,
+     "codex": 0.003284
+    },
+    "costUsd": 0.013634,
+    "day": "2026-12-29",
+    "tokens": {
+     "cacheRead": 100,
+     "cacheWrite": 0,
+     "input": 2720,
+     "output": 272,
+     "total": 3092
+    },
+    "tokensByProvider": {
+     "claude": 1870,
+     "codex": 1222
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.030818,
+     "codex": 0
+    },
+    "costUsd": 0.030818,
+    "day": "2026-12-30",
+    "tokens": {
+     "cacheRead": 4000,
+     "cacheWrite": 800,
+     "input": 1401,
+     "output": 401,
+     "total": 6602
+    },
+    "tokensByProvider": {
+     "claude": 6602,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.001489,
+     "codex": 0
+    },
+    "costUsd": 0.001489,
+    "day": "2026-12-31",
+    "tokens": {
+     "cacheRead": 13,
+     "cacheWrite": 14,
+     "input": 575,
+     "output": 107,
+     "total": 709
+    },
+    "tokensByProvider": {
+     "claude": 661,
+     "codex": 48
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 7,
+    "tokens": 770
+   },
+   {
+    "bucket": 10,
+    "tokens": 5400
+   },
+   {
+    "bucket": 33,
+    "tokens": 960
+   },
+   {
+    "bucket": 34,
+    "tokens": 24
+   },
+   {
+    "bucket": 54,
+    "tokens": 1870
+   },
+   {
+    "bucket": 55,
+    "tokens": 1200
+   },
+   {
+    "bucket": 57,
+    "tokens": 22
+   },
+   {
+    "bucket": 59,
+    "tokens": 100
+   },
+   {
+    "bucket": 81,
+    "tokens": 6602
+   },
+   {
+    "bucket": 96,
+    "tokens": 6
+   },
+   {
+    "bucket": 108,
+    "tokens": 1671
+   },
+   {
+    "bucket": 109,
+    "tokens": 50
+   },
+   {
+    "bucket": 110,
+    "tokens": 40
+   },
+   {
+    "bucket": 114,
+    "tokens": 48
+   },
+   {
+    "bucket": 130,
+    "tokens": 2550
+   },
+   {
+    "bucket": 152,
+    "tokens": 15
+   },
+   {
+    "bucket": 164,
+    "tokens": 7
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 33.514148306,
+   "cacheSavingsUsd": 0.029052,
+   "last7dCostUsd": 0.0486515,
+   "last7dTokens": {
+    "cacheRead": 4263,
+    "cacheWrite": 814,
+    "input": 6169,
+    "output": 918,
+    "total": 12164
+   },
+   "lifeToDateCostUsd": 0.091854,
+   "lifeToDateTokens": {
+    "cacheRead": 5993,
+    "cacheWrite": 904,
+    "input": 11889,
+    "output": 2549,
+    "total": 21335
+   },
+   "prev7dCostUsd": 0.01955
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 42.198003667,
+    "cacheSavingsUsd": 0.0257895,
+    "last7dCostUsd": 0.0428,
+    "last7dTokens": {
+     "cacheRead": 4013,
+     "cacheWrite": 814,
+     "input": 3655,
+     "output": 682,
+     "total": 9164
+    },
+    "lifeToDateCostUsd": 0.0638825,
+    "lifeToDateTokens": {
+     "cacheRead": 4143,
+     "cacheWrite": 904,
+     "input": 5675,
+     "output": 1113,
+     "total": 11835
+    },
+    "prev7dCostUsd": 0.00063
+   },
+   "codex": {
+    "cacheEfficiencyPct": 22.941468254,
+    "cacheSavingsUsd": 0.0032625,
+    "last7dCostUsd": 0.0058515,
+    "last7dTokens": {
+     "cacheRead": 250,
+     "cacheWrite": 0,
+     "input": 2514,
+     "output": 236,
+     "total": 3000
+    },
+    "lifeToDateCostUsd": 0.0279715,
+    "lifeToDateTokens": {
+     "cacheRead": 1850,
+     "cacheWrite": 0,
+     "input": 6214,
+     "output": 1436,
+     "total": 9500
+    },
+    "prev7dCostUsd": 0.01892
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.0287,
+    "model": "claude-opus-4-8-20260101",
+    "tokens": 6300
+   },
+   {
+    "costUsd": 0.0277665,
+    "model": "claude-opus-4-8",
+    "tokens": 3603
+   },
+   {
+    "costUsd": 0.025724,
+    "model": "gpt-5.5",
+    "tokens": 7832
+   },
+   {
+    "costUsd": 0.006768,
+    "model": "claude-sonnet-4-6",
+    "tokens": 1337
+   },
+   {
+    "costUsd": 0.0022475,
+    "model": "gpt-5.3-codex",
+    "tokens": 1180
+   },
+   {
+    "costUsd": 0.000648,
+    "model": "made-up-model-9",
+    "tokens": 584
+   },
+   {
+    "costUsd": null,
+    "model": "<synthetic>",
+    "tokens": 0
+   },
+   {
+    "costUsd": null,
+    "model": "gpt-9.9-terra",
+    "tokens": 440
+   },
+   {
+    "costUsd": null,
+    "model": "unknown",
+    "tokens": 59
+   }
+  ],
+  "unpriced": [
+   {
+    "model": "gpt-9.9-terra",
+    "provider": "codex",
+    "tokens": 440
+   },
+   {
+    "model": "unknown",
+    "provider": "codex",
+    "tokens": 48
+   },
+   {
+    "model": "unknown",
+    "provider": "claude",
+    "tokens": 11
+   },
+   {
+    "model": "<synthetic>",
+    "provider": "claude",
+    "tokens": 0
+   }
+  ]
+ },
+ "summary: claude": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0.00755,
+   "cacheReadUsd": 0.0028655,
+   "inputUsd": 0.026604,
+   "outputUsd": 0.026863
+  },
+  "costByConfig": [
+   {
+    "configId": "cfg-alpha",
+    "costUsd": 0.033142,
+    "label": "Alpha",
+    "sessions": 2
+   },
+   {
+    "configId": "cfg-beta",
+    "costUsd": 0.0203905,
+    "label": "Beta",
+    "sessions": 1
+   },
+   {
+    "configId": null,
+    "costUsd": 0.01035,
+    "label": "External / no config",
+    "sessions": 1
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0.00009,
+     "codex": 0
+    },
+    "costUsd": 0.00009,
+    "day": "1970-01-01",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 3,
+     "output": 3,
+     "total": 6
+    },
+    "tokensByProvider": {
+     "claude": 6,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.0203625,
+     "codex": 0
+    },
+    "costUsd": 0.0203625,
+    "day": "2026-12-18",
+    "tokens": {
+     "cacheRead": 100,
+     "cacheWrite": 50,
+     "input": 2000,
+     "output": 400,
+     "total": 2550
+    },
+    "tokensByProvider": {
+     "claude": 2550,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000141,
+     "codex": 0
+    },
+    "costUsd": 0.000141,
+    "day": "2026-12-19",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 7,
+     "output": 8,
+     "total": 15
+    },
+    "tokensByProvider": {
+     "claude": 15,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000489,
+     "codex": 0
+    },
+    "costUsd": 0.000489,
+    "day": "2026-12-22",
+    "tokens": {
+     "cacheRead": 30,
+     "cacheWrite": 40,
+     "input": 10,
+     "output": 20,
+     "total": 100
+    },
+    "tokensByProvider": {
+     "claude": 100,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000115,
+     "codex": 0
+    },
+    "costUsd": 0.000115,
+    "day": "2026-12-26",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 3,
+     "output": 4,
+     "total": 7
+    },
+    "tokensByProvider": {
+     "claude": 7,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000028,
+     "codex": 0
+    },
+    "costUsd": 0.000028,
+    "day": "2026-12-28",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 20,
+     "output": 4,
+     "total": 24
+    },
+    "tokensByProvider": {
+     "claude": 24,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.01035,
+     "codex": 0
+    },
+    "costUsd": 0.01035,
+    "day": "2026-12-29",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 1700,
+     "output": 170,
+     "total": 1870
+    },
+    "tokensByProvider": {
+     "claude": 1870,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.030818,
+     "codex": 0
+    },
+    "costUsd": 0.030818,
+    "day": "2026-12-30",
+    "tokens": {
+     "cacheRead": 4000,
+     "cacheWrite": 800,
+     "input": 1401,
+     "output": 401,
+     "total": 6602
+    },
+    "tokensByProvider": {
+     "claude": 6602,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.001489,
+     "codex": 0
+    },
+    "costUsd": 0.001489,
+    "day": "2026-12-31",
+    "tokens": {
+     "cacheRead": 13,
+     "cacheWrite": 14,
+     "input": 531,
+     "output": 103,
+     "total": 661
+    },
+    "tokensByProvider": {
+     "claude": 661,
+     "codex": 0
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 34,
+    "tokens": 24
+   },
+   {
+    "bucket": 54,
+    "tokens": 1870
+   },
+   {
+    "bucket": 59,
+    "tokens": 100
+   },
+   {
+    "bucket": 81,
+    "tokens": 6602
+   },
+   {
+    "bucket": 96,
+    "tokens": 6
+   },
+   {
+    "bucket": 108,
+    "tokens": 571
+   },
+   {
+    "bucket": 109,
+    "tokens": 50
+   },
+   {
+    "bucket": 110,
+    "tokens": 40
+   },
+   {
+    "bucket": 130,
+    "tokens": 2550
+   },
+   {
+    "bucket": 152,
+    "tokens": 15
+   },
+   {
+    "bucket": 164,
+    "tokens": 7
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 42.198003667,
+   "cacheSavingsUsd": 0.0257895,
+   "last7dCostUsd": 0.0428,
+   "last7dTokens": {
+    "cacheRead": 4013,
+    "cacheWrite": 814,
+    "input": 3655,
+    "output": 682,
+    "total": 9164
+   },
+   "lifeToDateCostUsd": 0.0638825,
+   "lifeToDateTokens": {
+    "cacheRead": 4143,
+    "cacheWrite": 904,
+    "input": 5675,
+    "output": 1113,
+    "total": 11835
+   },
+   "prev7dCostUsd": 0.00063
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 42.198003667,
+    "cacheSavingsUsd": 0.0257895,
+    "last7dCostUsd": 0.0428,
+    "last7dTokens": {
+     "cacheRead": 4013,
+     "cacheWrite": 814,
+     "input": 3655,
+     "output": 682,
+     "total": 9164
+    },
+    "lifeToDateCostUsd": 0.0638825,
+    "lifeToDateTokens": {
+     "cacheRead": 4143,
+     "cacheWrite": 904,
+     "input": 5675,
+     "output": 1113,
+     "total": 11835
+    },
+    "prev7dCostUsd": 0.00063
+   },
+   "codex": {
+    "cacheEfficiencyPct": 0,
+    "cacheSavingsUsd": 0,
+    "last7dCostUsd": 0,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "lifeToDateCostUsd": 0,
+    "lifeToDateTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "prev7dCostUsd": 0
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.0287,
+    "model": "claude-opus-4-8-20260101",
+    "tokens": 6300
+   },
+   {
+    "costUsd": 0.0277665,
+    "model": "claude-opus-4-8",
+    "tokens": 3603
+   },
+   {
+    "costUsd": 0.006768,
+    "model": "claude-sonnet-4-6",
+    "tokens": 1337
+   },
+   {
+    "costUsd": 0.000648,
+    "model": "made-up-model-9",
+    "tokens": 584
+   },
+   {
+    "costUsd": null,
+    "model": "<synthetic>",
+    "tokens": 0
+   },
+   {
+    "costUsd": null,
+    "model": "unknown",
+    "tokens": 11
+   }
+  ],
+  "unpriced": [
+   {
+    "model": "unknown",
+    "provider": "claude",
+    "tokens": 11
+   },
+   {
+    "model": "<synthetic>",
+    "provider": "claude",
+    "tokens": 0
+   }
+  ]
+ },
+ "summary: claude recorded to nobody": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0.0003125,
+   "cacheReadUsd": 0.00005,
+   "inputUsd": 0.01002,
+   "outputUsd": 0.010008
+  },
+  "costByConfig": [
+   {
+    "configId": "cfg-beta",
+    "costUsd": 0.0203905,
+    "label": "Beta",
+    "sessions": 1
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0.0203625,
+     "codex": 0
+    },
+    "costUsd": 0.0203625,
+    "day": "2026-12-18",
+    "tokens": {
+     "cacheRead": 100,
+     "cacheWrite": 50,
+     "input": 2000,
+     "output": 400,
+     "total": 2550
+    },
+    "tokensByProvider": {
+     "claude": 2550,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000028,
+     "codex": 0
+    },
+    "costUsd": 0.000028,
+    "day": "2026-12-28",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 20,
+     "output": 4,
+     "total": 24
+    },
+    "tokensByProvider": {
+     "claude": 24,
+     "codex": 0
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 34,
+    "tokens": 24
+   },
+   {
+    "bucket": 130,
+    "tokens": 2550
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 4.716981132,
+   "cacheSavingsUsd": 0.00045,
+   "last7dCostUsd": 0.000028,
+   "last7dTokens": {
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "input": 20,
+    "output": 4,
+    "total": 24
+   },
+   "lifeToDateCostUsd": 0.0203905,
+   "lifeToDateTokens": {
+    "cacheRead": 100,
+    "cacheWrite": 50,
+    "input": 2020,
+    "output": 404,
+    "total": 2574
+   },
+   "prev7dCostUsd": 0
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 4.716981132,
+    "cacheSavingsUsd": 0.00045,
+    "last7dCostUsd": 0.000028,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 20,
+     "output": 4,
+     "total": 24
+    },
+    "lifeToDateCostUsd": 0.0203905,
+    "lifeToDateTokens": {
+     "cacheRead": 100,
+     "cacheWrite": 50,
+     "input": 2020,
+     "output": 404,
+     "total": 2574
+    },
+    "prev7dCostUsd": 0
+   },
+   "codex": {
+    "cacheEfficiencyPct": 0,
+    "cacheSavingsUsd": 0,
+    "last7dCostUsd": 0,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "lifeToDateCostUsd": 0,
+    "lifeToDateTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "prev7dCostUsd": 0
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.0203625,
+    "model": "claude-opus-4-8",
+    "tokens": 2550
+   },
+   {
+    "costUsd": 0.000028,
+    "model": "made-up-model-9",
+    "tokens": 24
+   }
+  ],
+  "unpriced": []
+ },
+ "summary: codex": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0,
+   "cacheReadUsd": 0.0003625,
+   "inputUsd": 0.011065,
+   "outputUsd": 0.016544
+  },
+  "costByConfig": [
+   {
+    "configId": "cfg-alpha",
+    "costUsd": 0.0239485,
+    "label": "Alpha",
+    "sessions": 3
+   },
+   {
+    "configId": null,
+    "costUsd": 0.00322,
+    "label": "External / no config",
+    "sessions": 1
+   },
+   {
+    "configId": "cfg-beta",
+    "costUsd": 0.000803,
+    "label": "Beta",
+    "sessions": 3
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.0032
+    },
+    "costUsd": 0.0032,
+    "day": "2026-12-17",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 1000,
+     "output": 100,
+     "total": 1100
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 1100
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.01892
+    },
+    "costUsd": 0.01892,
+    "day": "2026-12-20",
+    "tokens": {
+     "cacheRead": 1600,
+     "cacheWrite": 0,
+     "input": 2700,
+     "output": 1100,
+     "total": 5400
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 5400
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.000739
+    },
+    "costUsd": 0.000739,
+    "day": "2026-12-27",
+    "tokens": {
+     "cacheRead": 60,
+     "cacheWrite": 0,
+     "input": 640,
+     "output": 70,
+     "total": 770
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 770
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.0018285
+    },
+    "costUsd": 0.0018285,
+    "day": "2026-12-28",
+    "tokens": {
+     "cacheRead": 90,
+     "cacheWrite": 0,
+     "input": 810,
+     "output": 60,
+     "total": 960
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 960
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.003284
+    },
+    "costUsd": 0.003284,
+    "day": "2026-12-29",
+    "tokens": {
+     "cacheRead": 100,
+     "cacheWrite": 0,
+     "input": 1020,
+     "output": 102,
+     "total": 1222
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 1222
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0
+    },
+    "costUsd": 0,
+    "day": "2026-12-31",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 44,
+     "output": 4,
+     "total": 48
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 48
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 7,
+    "tokens": 770
+   },
+   {
+    "bucket": 10,
+    "tokens": 5400
+   },
+   {
+    "bucket": 33,
+    "tokens": 960
+   },
+   {
+    "bucket": 55,
+    "tokens": 1200
+   },
+   {
+    "bucket": 57,
+    "tokens": 22
+   },
+   {
+    "bucket": 108,
+    "tokens": 1100
+   },
+   {
+    "bucket": 114,
+    "tokens": 48
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 22.941468254,
+   "cacheSavingsUsd": 0.0032625,
+   "last7dCostUsd": 0.0058515,
+   "last7dTokens": {
+    "cacheRead": 250,
+    "cacheWrite": 0,
+    "input": 2514,
+    "output": 236,
+    "total": 3000
+   },
+   "lifeToDateCostUsd": 0.0279715,
+   "lifeToDateTokens": {
+    "cacheRead": 1850,
+    "cacheWrite": 0,
+    "input": 6214,
+    "output": 1436,
+    "total": 9500
+   },
+   "prev7dCostUsd": 0.01892
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 0,
+    "cacheSavingsUsd": 0,
+    "last7dCostUsd": 0,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "lifeToDateCostUsd": 0,
+    "lifeToDateTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "prev7dCostUsd": 0
+   },
+   "codex": {
+    "cacheEfficiencyPct": 22.941468254,
+    "cacheSavingsUsd": 0.0032625,
+    "last7dCostUsd": 0.0058515,
+    "last7dTokens": {
+     "cacheRead": 250,
+     "cacheWrite": 0,
+     "input": 2514,
+     "output": 236,
+     "total": 3000
+    },
+    "lifeToDateCostUsd": 0.0279715,
+    "lifeToDateTokens": {
+     "cacheRead": 1850,
+     "cacheWrite": 0,
+     "input": 6214,
+     "output": 1436,
+     "total": 9500
+    },
+    "prev7dCostUsd": 0.01892
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.025724,
+    "model": "gpt-5.5",
+    "tokens": 7832
+   },
+   {
+    "costUsd": 0.0022475,
+    "model": "gpt-5.3-codex",
+    "tokens": 1180
+   },
+   {
+    "costUsd": null,
+    "model": "gpt-9.9-terra",
+    "tokens": 440
+   },
+   {
+    "costUsd": null,
+    "model": "unknown",
+    "tokens": 48
+   }
+  ],
+  "unpriced": [
+   {
+    "model": "gpt-9.9-terra",
+    "provider": "codex",
+    "tokens": 440
+   },
+   {
+    "model": "unknown",
+    "provider": "codex",
+    "tokens": 48
+   }
+  ]
+ },
+ "summary: no config": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0,
+   "cacheReadUsd": 0.00002,
+   "inputUsd": 0.0089,
+   "outputUsd": 0.00465
+  },
+  "costByConfig": [
+   {
+    "configId": null,
+    "costUsd": 0.01357,
+    "label": "External / no config",
+    "sessions": 2
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0.01035,
+     "codex": 0.00322
+    },
+    "costUsd": 0.01357,
+    "day": "2026-12-29",
+    "tokens": {
+     "cacheRead": 100,
+     "cacheWrite": 0,
+     "input": 2700,
+     "output": 270,
+     "total": 3070
+    },
+    "tokensByProvider": {
+     "claude": 1870,
+     "codex": 1200
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 54,
+    "tokens": 1870
+   },
+   {
+    "bucket": 55,
+    "tokens": 1200
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 3.571428571,
+   "cacheSavingsUsd": 0.00018,
+   "last7dCostUsd": 0.01357,
+   "last7dTokens": {
+    "cacheRead": 100,
+    "cacheWrite": 0,
+    "input": 2700,
+    "output": 270,
+    "total": 3070
+   },
+   "lifeToDateCostUsd": 0.01357,
+   "lifeToDateTokens": {
+    "cacheRead": 100,
+    "cacheWrite": 0,
+    "input": 2700,
+    "output": 270,
+    "total": 3070
+   },
+   "prev7dCostUsd": 0
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 0,
+    "cacheSavingsUsd": 0,
+    "last7dCostUsd": 0.01035,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 1700,
+     "output": 170,
+     "total": 1870
+    },
+    "lifeToDateCostUsd": 0.01035,
+    "lifeToDateTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 1700,
+     "output": 170,
+     "total": 1870
+    },
+    "prev7dCostUsd": 0
+   },
+   "codex": {
+    "cacheEfficiencyPct": 9.090909091,
+    "cacheSavingsUsd": 0.00018,
+    "last7dCostUsd": 0.00322,
+    "last7dTokens": {
+     "cacheRead": 100,
+     "cacheWrite": 0,
+     "input": 1000,
+     "output": 100,
+     "total": 1200
+    },
+    "lifeToDateCostUsd": 0.00322,
+    "lifeToDateTokens": {
+     "cacheRead": 100,
+     "cacheWrite": 0,
+     "input": 1000,
+     "output": 100,
+     "total": 1200
+    },
+    "prev7dCostUsd": 0
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.00675,
+    "model": "claude-opus-4-8",
+    "tokens": 990
+   },
+   {
+    "costUsd": 0.0036,
+    "model": "claude-sonnet-4-6",
+    "tokens": 880
+   },
+   {
+    "costUsd": 0.00322,
+    "model": "gpt-5.5",
+    "tokens": 1200
+   }
+  ],
+  "unpriced": []
+ },
+ "summary: one account": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0,
+   "cacheReadUsd": 0.000017,
+   "inputUsd": 0.00133,
+   "outputUsd": 0.0008
+  },
+  "costByConfig": [
+   {
+    "configId": null,
+    "costUsd": 0.001408,
+    "label": "External / no config",
+    "sessions": 1
+   },
+   {
+    "configId": "cfg-beta",
+    "costUsd": 0.000739,
+    "label": "Beta",
+    "sessions": 1
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.000739
+    },
+    "costUsd": 0.000739,
+    "day": "2026-12-27",
+    "tokens": {
+     "cacheRead": 60,
+     "cacheWrite": 0,
+     "input": 640,
+     "output": 70,
+     "total": 770
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 770
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.001408
+    },
+    "costUsd": 0.001408,
+    "day": "2026-12-29",
+    "tokens": {
+     "cacheRead": 40,
+     "cacheWrite": 0,
+     "input": 460,
+     "output": 40,
+     "total": 540
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 540
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 7,
+    "tokens": 770
+   },
+   {
+    "bucket": 55,
+    "tokens": 540
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 8.333333333,
+   "cacheSavingsUsd": 0.000153,
+   "last7dCostUsd": 0.002147,
+   "last7dTokens": {
+    "cacheRead": 100,
+    "cacheWrite": 0,
+    "input": 1100,
+    "output": 110,
+    "total": 1310
+   },
+   "lifeToDateCostUsd": 0.002147,
+   "lifeToDateTokens": {
+    "cacheRead": 100,
+    "cacheWrite": 0,
+    "input": 1100,
+    "output": 110,
+    "total": 1310
+   },
+   "prev7dCostUsd": 0
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 0,
+    "cacheSavingsUsd": 0,
+    "last7dCostUsd": 0,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "lifeToDateCostUsd": 0,
+    "lifeToDateTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "prev7dCostUsd": 0
+   },
+   "codex": {
+    "cacheEfficiencyPct": 8.333333333,
+    "cacheSavingsUsd": 0.000153,
+    "last7dCostUsd": 0.002147,
+    "last7dTokens": {
+     "cacheRead": 100,
+     "cacheWrite": 0,
+     "input": 1100,
+     "output": 110,
+     "total": 1310
+    },
+    "lifeToDateCostUsd": 0.002147,
+    "lifeToDateTokens": {
+     "cacheRead": 100,
+     "cacheWrite": 0,
+     "input": 1100,
+     "output": 110,
+     "total": 1310
+    },
+    "prev7dCostUsd": 0
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.001728,
+    "model": "gpt-5.5",
+    "tokens": 650
+   },
+   {
+    "costUsd": 0.000419,
+    "model": "gpt-5.3-codex",
+    "tokens": 220
+   },
+   {
+    "costUsd": null,
+    "model": "gpt-9.9-terra",
+    "tokens": 440
+   }
+  ],
+  "unpriced": [
+   {
+    "model": "gpt-9.9-terra",
+    "provider": "codex",
+    "tokens": 440
+   }
+  ]
+ },
+ "summary: one claude account, others left out": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0,
+   "cacheReadUsd": 0,
+   "inputUsd": 0.002445,
+   "outputUsd": 0.001575
+  },
+  "costByConfig": [
+   {
+    "configId": null,
+    "costUsd": 0.0036,
+    "label": "External / no config",
+    "sessions": 0
+   },
+   {
+    "configId": "cfg-alpha",
+    "costUsd": 0.00042,
+    "label": "Alpha",
+    "sessions": 1
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0.0036,
+     "codex": 0
+    },
+    "costUsd": 0.0036,
+    "day": "2026-12-29",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 800,
+     "output": 80,
+     "total": 880
+    },
+    "tokensByProvider": {
+     "claude": 880,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.00042,
+     "codex": 0
+    },
+    "costUsd": 0.00042,
+    "day": "2026-12-31",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 15,
+     "output": 25,
+     "total": 40
+    },
+    "tokensByProvider": {
+     "claude": 40,
+     "codex": 0
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 54,
+    "tokens": 880
+   },
+   {
+    "bucket": 110,
+    "tokens": 40
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 0,
+   "cacheSavingsUsd": 0,
+   "last7dCostUsd": 0.00402,
+   "last7dTokens": {
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "input": 815,
+    "output": 105,
+    "total": 920
+   },
+   "lifeToDateCostUsd": 0.00402,
+   "lifeToDateTokens": {
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "input": 815,
+    "output": 105,
+    "total": 920
+   },
+   "prev7dCostUsd": 0
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 0,
+    "cacheSavingsUsd": 0,
+    "last7dCostUsd": 0.00402,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 815,
+     "output": 105,
+     "total": 920
+    },
+    "lifeToDateCostUsd": 0.00402,
+    "lifeToDateTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 815,
+     "output": 105,
+     "total": 920
+    },
+    "prev7dCostUsd": 0
+   },
+   "codex": {
+    "cacheEfficiencyPct": 0,
+    "cacheSavingsUsd": 0,
+    "last7dCostUsd": 0,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "lifeToDateCostUsd": 0,
+    "lifeToDateTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "prev7dCostUsd": 0
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.00402,
+    "model": "claude-sonnet-4-6",
+    "tokens": 920
+   }
+  ],
+  "unpriced": []
+ },
+ "summary: one config": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0.0072375,
+   "cacheReadUsd": 0.003149,
+   "inputUsd": 0.018299,
+   "outputUsd": 0.028405
+  },
+  "costByConfig": [
+   {
+    "configId": "cfg-alpha",
+    "costUsd": 0.0570905,
+    "label": "Alpha",
+    "sessions": 5
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0.00009,
+     "codex": 0
+    },
+    "costUsd": 0.00009,
+    "day": "1970-01-01",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 3,
+     "output": 3,
+     "total": 6
+    },
+    "tokensByProvider": {
+     "claude": 6,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.0032
+    },
+    "costUsd": 0.0032,
+    "day": "2026-12-17",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 1000,
+     "output": 100,
+     "total": 1100
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 1100
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000141,
+     "codex": 0
+    },
+    "costUsd": 0.000141,
+    "day": "2026-12-19",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 7,
+     "output": 8,
+     "total": 15
+    },
+    "tokensByProvider": {
+     "claude": 15,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.01892
+    },
+    "costUsd": 0.01892,
+    "day": "2026-12-20",
+    "tokens": {
+     "cacheRead": 1600,
+     "cacheWrite": 0,
+     "input": 2700,
+     "output": 1100,
+     "total": 5400
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 5400
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000489,
+     "codex": 0
+    },
+    "costUsd": 0.000489,
+    "day": "2026-12-22",
+    "tokens": {
+     "cacheRead": 30,
+     "cacheWrite": 40,
+     "input": 10,
+     "output": 20,
+     "total": 100
+    },
+    "tokensByProvider": {
+     "claude": 100,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.000115,
+     "codex": 0
+    },
+    "costUsd": 0.000115,
+    "day": "2026-12-26",
+    "tokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 3,
+     "output": 4,
+     "total": 7
+    },
+    "tokensByProvider": {
+     "claude": 7,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.0018285
+    },
+    "costUsd": 0.0018285,
+    "day": "2026-12-28",
+    "tokens": {
+     "cacheRead": 90,
+     "cacheWrite": 0,
+     "input": 810,
+     "output": 60,
+     "total": 960
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 960
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.030818,
+     "codex": 0
+    },
+    "costUsd": 0.030818,
+    "day": "2026-12-30",
+    "tokens": {
+     "cacheRead": 4000,
+     "cacheWrite": 800,
+     "input": 1401,
+     "output": 401,
+     "total": 6602
+    },
+    "tokensByProvider": {
+     "claude": 6602,
+     "codex": 0
+    }
+   },
+   {
+    "byProvider": {
+     "claude": 0.001489,
+     "codex": 0
+    },
+    "costUsd": 0.001489,
+    "day": "2026-12-31",
+    "tokens": {
+     "cacheRead": 13,
+     "cacheWrite": 14,
+     "input": 531,
+     "output": 103,
+     "total": 661
+    },
+    "tokensByProvider": {
+     "claude": 661,
+     "codex": 0
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 10,
+    "tokens": 5400
+   },
+   {
+    "bucket": 33,
+    "tokens": 960
+   },
+   {
+    "bucket": 59,
+    "tokens": 100
+   },
+   {
+    "bucket": 81,
+    "tokens": 6602
+   },
+   {
+    "bucket": 96,
+    "tokens": 6
+   },
+   {
+    "bucket": 108,
+    "tokens": 1671
+   },
+   {
+    "bucket": 109,
+    "tokens": 50
+   },
+   {
+    "bucket": 110,
+    "tokens": 40
+   },
+   {
+    "bucket": 152,
+    "tokens": 15
+   },
+   {
+    "bucket": 164,
+    "tokens": 7
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 46.999508116,
+   "cacheSavingsUsd": 0.028341,
+   "last7dCostUsd": 0.0342505,
+   "last7dTokens": {
+    "cacheRead": 4103,
+    "cacheWrite": 814,
+    "input": 2745,
+    "output": 568,
+    "total": 8230
+   },
+   "lifeToDateCostUsd": 0.0570905,
+   "lifeToDateTokens": {
+    "cacheRead": 5733,
+    "cacheWrite": 854,
+    "input": 6465,
+    "output": 1799,
+    "total": 14851
+   },
+   "prev7dCostUsd": 0.01955
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 67.405801934,
+    "cacheSavingsUsd": 0.0253395,
+    "last7dCostUsd": 0.032422,
+    "last7dTokens": {
+     "cacheRead": 4013,
+     "cacheWrite": 814,
+     "input": 1935,
+     "output": 508,
+     "total": 7270
+    },
+    "lifeToDateCostUsd": 0.033142,
+    "lifeToDateTokens": {
+     "cacheRead": 4043,
+     "cacheWrite": 854,
+     "input": 1955,
+     "output": 539,
+     "total": 7391
+    },
+    "prev7dCostUsd": 0.00063
+   },
+   "codex": {
+    "cacheEfficiencyPct": 27.258064516,
+    "cacheSavingsUsd": 0.0030015,
+    "last7dCostUsd": 0.0018285,
+    "last7dTokens": {
+     "cacheRead": 90,
+     "cacheWrite": 0,
+     "input": 810,
+     "output": 60,
+     "total": 960
+    },
+    "lifeToDateCostUsd": 0.0239485,
+    "lifeToDateTokens": {
+     "cacheRead": 1690,
+     "cacheWrite": 0,
+     "input": 4510,
+     "output": 1260,
+     "total": 7460
+    },
+    "prev7dCostUsd": 0.01892
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.0287,
+    "model": "claude-opus-4-8-20260101",
+    "tokens": 6300
+   },
+   {
+    "costUsd": 0.02212,
+    "model": "gpt-5.5",
+    "tokens": 6500
+   },
+   {
+    "costUsd": 0.003168,
+    "model": "claude-sonnet-4-6",
+    "tokens": 457
+   },
+   {
+    "costUsd": 0.0018285,
+    "model": "gpt-5.3-codex",
+    "tokens": 960
+   },
+   {
+    "costUsd": 0.000654,
+    "model": "claude-opus-4-8",
+    "tokens": 63
+   },
+   {
+    "costUsd": 0.00062,
+    "model": "made-up-model-9",
+    "tokens": 560
+   },
+   {
+    "costUsd": null,
+    "model": "<synthetic>",
+    "tokens": 0
+   },
+   {
+    "costUsd": null,
+    "model": "unknown",
+    "tokens": 11
+   }
+  ],
+  "unpriced": [
+   {
+    "model": "unknown",
+    "provider": "claude",
+    "tokens": 11
+   },
+   {
+    "model": "<synthetic>",
+    "provider": "claude",
+    "tokens": 0
+   }
+  ]
+ },
+ "summary: one model": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0.007,
+   "cacheReadUsd": 0.0028,
+   "inputUsd": 0.0084,
+   "outputUsd": 0.0105
+  },
+  "costByConfig": [
+   {
+    "configId": "cfg-alpha",
+    "costUsd": 0.0287,
+    "label": "Alpha",
+    "sessions": 0
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0.0287,
+     "codex": 0
+    },
+    "costUsd": 0.0287,
+    "day": "2026-12-30",
+    "tokens": {
+     "cacheRead": 4000,
+     "cacheWrite": 800,
+     "input": 1200,
+     "output": 300,
+     "total": 6300
+    },
+    "tokensByProvider": {
+     "claude": 6300,
+     "codex": 0
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 81,
+    "tokens": 6300
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 76.923076923,
+   "cacheSavingsUsd": 0.0252,
+   "last7dCostUsd": 0.0287,
+   "last7dTokens": {
+    "cacheRead": 4000,
+    "cacheWrite": 800,
+    "input": 1200,
+    "output": 300,
+    "total": 6300
+   },
+   "lifeToDateCostUsd": 0.0287,
+   "lifeToDateTokens": {
+    "cacheRead": 4000,
+    "cacheWrite": 800,
+    "input": 1200,
+    "output": 300,
+    "total": 6300
+   },
+   "prev7dCostUsd": 0
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 76.923076923,
+    "cacheSavingsUsd": 0.0252,
+    "last7dCostUsd": 0.0287,
+    "last7dTokens": {
+     "cacheRead": 4000,
+     "cacheWrite": 800,
+     "input": 1200,
+     "output": 300,
+     "total": 6300
+    },
+    "lifeToDateCostUsd": 0.0287,
+    "lifeToDateTokens": {
+     "cacheRead": 4000,
+     "cacheWrite": 800,
+     "input": 1200,
+     "output": 300,
+     "total": 6300
+    },
+    "prev7dCostUsd": 0
+   },
+   "codex": {
+    "cacheEfficiencyPct": 0,
+    "cacheSavingsUsd": 0,
+    "last7dCostUsd": 0,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "lifeToDateCostUsd": 0,
+    "lifeToDateTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "prev7dCostUsd": 0
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.0287,
+    "model": "claude-opus-4-8-20260101",
+    "tokens": 6300
+   }
+  ],
+  "unpriced": []
+ },
+ "summary: recorded to nobody": {
+  "cacheSplit": {
+   "cacheCreateUsd": 0,
+   "cacheReadUsd": 0.000012,
+   "inputUsd": 0.00108,
+   "outputUsd": 0.00072
+  },
+  "costByConfig": [
+   {
+    "configId": null,
+    "costUsd": 0.001812,
+    "label": "External / no config",
+    "sessions": 0
+   }
+  ],
+  "dailySeries": [
+   {
+    "byProvider": {
+     "claude": 0,
+     "codex": 0.001812
+    },
+    "costUsd": 0.001812,
+    "day": "2026-12-29",
+    "tokens": {
+     "cacheRead": 60,
+     "cacheWrite": 0,
+     "input": 540,
+     "output": 60,
+     "total": 660
+    },
+    "tokensByProvider": {
+     "claude": 0,
+     "codex": 660
+    }
+   }
+  ],
+  "heatmap": [
+   {
+    "bucket": 55,
+    "tokens": 660
+   }
+  ],
+  "kpis": {
+   "cacheEfficiencyPct": 10,
+   "cacheSavingsUsd": 0.000108,
+   "last7dCostUsd": 0.001812,
+   "last7dTokens": {
+    "cacheRead": 60,
+    "cacheWrite": 0,
+    "input": 540,
+    "output": 60,
+    "total": 660
+   },
+   "lifeToDateCostUsd": 0.001812,
+   "lifeToDateTokens": {
+    "cacheRead": 60,
+    "cacheWrite": 0,
+    "input": 540,
+    "output": 60,
+    "total": 660
+   },
+   "prev7dCostUsd": 0
+  },
+  "kpisByProvider": {
+   "claude": {
+    "cacheEfficiencyPct": 0,
+    "cacheSavingsUsd": 0,
+    "last7dCostUsd": 0,
+    "last7dTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "lifeToDateCostUsd": 0,
+    "lifeToDateTokens": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "input": 0,
+     "output": 0,
+     "total": 0
+    },
+    "prev7dCostUsd": 0
+   },
+   "codex": {
+    "cacheEfficiencyPct": 10,
+    "cacheSavingsUsd": 0.000108,
+    "last7dCostUsd": 0.001812,
+    "last7dTokens": {
+     "cacheRead": 60,
+     "cacheWrite": 0,
+     "input": 540,
+     "output": 60,
+     "total": 660
+    },
+    "lifeToDateCostUsd": 0.001812,
+    "lifeToDateTokens": {
+     "cacheRead": 60,
+     "cacheWrite": 0,
+     "input": 540,
+     "output": 60,
+     "total": 660
+    },
+    "prev7dCostUsd": 0
+   }
+  },
+  "machines": true,
+  "modelSplit": [
+   {
+    "costUsd": 0.001812,
+    "model": "gpt-5.5",
+    "tokens": 660
+   }
+  ],
+  "unpriced": []
+ }
+}

@@ -5,6 +5,7 @@ import type { ToTkWorker } from '../../../src/main/tokenomics/tk-worker-transpor
 import type { ForkedTkWorker } from '../../../src/main/tokenomics/fork-tokenomics-worker'
 import { IPC } from '../../../src/shared/ipc-channels'
 import type { DiagnosticsSnapshot } from '../../../src/shared/service-health'
+import { tkFolders } from '../../helpers/tk-folders'
 
 // The service's own lines in the main debug log, kept out of the real logger.
 const logs = vi.hoisted(() => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
@@ -19,7 +20,8 @@ function fakeFork() {
   return { transport: t, kill: () => t.kill(), onExit: () => {}, _t: t }
 }
 
-const baseOpts = () => ({ dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x', emit: () => {} })
+// No account folders named yet, as the service starts one before its first look.
+const baseOpts = () => ({ dbPath: ':memory:', pricing: {}, configs: [], ...tkFolders('/c', '/x', null), emit: () => {} })
 
 describe('TokenomicsSupervisor', () => {
   it('starts, opens, and resolves queries', async () => {
@@ -150,6 +152,24 @@ describe('TokenomicsSupervisor', () => {
     expect(() => sup.shutdown()).not.toThrow()
   })
 
+  // Mutation: one naming kept for all assistants while the worker is not ready turns this red: only the last is sent.
+  it('keeps the latest naming of each assistant\'s account folders for a worker that is not ready yet', () => {
+    const t = new FakeTkWorkerTransport()
+    const sup = new TokenomicsSupervisor({ forkChild: (() => ({ transport: t, kill: () => {}, onExit: () => {} })) as any, ...baseOpts() })
+    sup.start()
+    sup.setAccountFolders('codex', [{ dir: '/r/a', accountKey: 'codex:acct-a' }])
+    sup.setAccountFolders('kite', [{ dir: '/k/a', accountKey: 'kite:acct-k' }])
+    sup.setAccountFolders('codex', [{ dir: '/r/b', accountKey: 'codex:acct-b' }])
+    const named = (): ToTkWorker[] => t.workerMessages.filter((m) => m.type === 'set-account-folders')
+    expect(named()).toEqual([])
+    t.emitToMain({ type: 'ready', firstIndexComplete: false, eventsTotal: 0 })
+    expect(named()).toEqual([
+      { type: 'set-account-folders', id: 'kite', dirs: [{ dir: '/k/a', accountKey: 'kite:acct-k' }] },
+      { type: 'set-account-folders', id: 'codex', dirs: [{ dir: '/r/b', accountKey: 'codex:acct-b' }] },
+    ])
+    sup.shutdown()
+  })
+
   // WP2 plan A13: each Codex account writes its transcripts in its own realm.
   // Usage track MP9: each folder goes with whose sessions it holds.
   it('hands the worker the Codex account folders with their account keys at open, and every change after', () => {
@@ -161,12 +181,12 @@ describe('TokenomicsSupervisor', () => {
     })
     const A = { dir: '/r/a/sessions', accountKey: 'codex:acct-a' }
     const B = { dir: '/r/b/sessions', accountKey: 'codex:acct-b' }
-    const sup = new TokenomicsSupervisor({ forkChild: (() => ({ transport: t, kill: () => {}, onExit: () => {} })) as any, ...baseOpts(), codexRealmSessionsDirs: [A] })
+    const sup = new TokenomicsSupervisor({ forkChild: (() => ({ transport: t, kill: () => {}, onExit: () => {} })) as any, ...baseOpts(), accountFolders: [{ id: 'codex', dirs: [A] }] })
     sup.start()
-    expect(seen.find((m) => m.type === 'open')).toMatchObject({ codexSessionsDir: '/x', codexRealmSessionsDirs: [A] })
+    expect(seen.find((m) => m.type === 'open')).toMatchObject({ assistants: [{ id: 'claude', dir: '/c' }, { id: 'codex', dir: '/x' }], accountFolders: [{ id: 'codex', dirs: [A] }] })
     const next = [A, B]
-    sup.setCodexRealmSessionsDirs(next)
-    expect(seen.at(-1)).toEqual({ type: 'set-codex-realm-dirs', dirs: [A, B] })
+    sup.setAccountFolders('codex', next)
+    expect(seen.at(-1)).toEqual({ type: 'set-account-folders', id: 'codex', dirs: [A, B] })
     // A copy: the caller's array changing later changes nothing sent.
     next[1].accountKey = 'codex:acct-z'
     expect(seen.at(-1).dirs[1].accountKey).toBe('codex:acct-b')
@@ -183,11 +203,11 @@ describe('TokenomicsSupervisor', () => {
     const sup = new TokenomicsSupervisor({ forkChild: (() => ({ transport: t, kill: () => {}, onExit: (cb: () => void) => { exit = cb } })) as any, ...baseOpts() })
     sup.start()
     const next = [{ dir: '/r/a/sessions', accountKey: 'codex:acct-a' }]
-    sup.setCodexRealmSessionsDirs(next)
+    sup.setAccountFolders('codex', next)
     next[0].accountKey = 'codex:acct-z'
     exit()
     for (let i = 0; i < 100 && seen.filter((m) => m.type === 'open').length < 2; i++) await new Promise((r) => setTimeout(r, 10))
-    expect(seen.filter((m) => m.type === 'open').at(-1).codexRealmSessionsDirs).toEqual([{ dir: '/r/a/sessions', accountKey: 'codex:acct-a' }])
+    expect(seen.filter((m) => m.type === 'open').at(-1).accountFolders).toEqual([{ id: 'codex', dirs: [{ dir: '/r/a/sessions', accountKey: 'codex:acct-a' }] }])
     sup.shutdown()
   })
 
@@ -203,19 +223,19 @@ describe('TokenomicsSupervisor', () => {
     })
     const sup = new TokenomicsSupervisor({ forkChild: (() => ({ transport: t, kill: () => {}, onExit: (cb: () => void) => { exit = cb } })) as any, ...baseOpts() })
     sup.start()
-    expect(seen.find((m) => m.type === 'open').codexRealmDirsKnown).toBe(false)
-    sup.setCodexRealmSessionsDirs([])
+    expect(seen.find((m) => m.type === 'open').accountFolders).toEqual([])
+    sup.setAccountFolders('codex', [])
     exit()
     for (let i = 0; i < 100 && seen.filter((m) => m.type === 'open').length < 2; i++) await new Promise((r) => setTimeout(r, 10))
-    expect(seen.filter((m) => m.type === 'open').at(-1).codexRealmDirsKnown).toBe(true)
+    expect(seen.filter((m) => m.type === 'open').at(-1).accountFolders).toEqual([{ id: 'codex', dirs: [] }])
     sup.shutdown()
     // Given at construction: named from the start.
     const t2 = new FakeTkWorkerTransport()
     const seen2: any[] = []
     t2.onWorker((m) => { seen2.push(m) })
-    const sup2 = new TokenomicsSupervisor({ forkChild: (() => ({ transport: t2, kill: () => {}, onExit: () => {} })) as any, ...baseOpts(), codexRealmSessionsDirs: [] })
+    const sup2 = new TokenomicsSupervisor({ forkChild: (() => ({ transport: t2, kill: () => {}, onExit: () => {} })) as any, ...baseOpts(), accountFolders: [{ id: 'codex', dirs: [] }] })
     sup2.start()
-    expect(seen2.find((m) => m.type === 'open').codexRealmDirsKnown).toBe(true)
+    expect(seen2.find((m) => m.type === 'open').accountFolders).toEqual([{ id: 'codex', dirs: [] }])
     sup2.shutdown()
   })
 
@@ -254,7 +274,7 @@ function harness(opts: { maxRestarts?: number; stableResetMs?: number; autoReady
   })
   // The supervisor says only that its row changed (null); a test that listens gets the row as it is at that moment.
   const sup: TokenomicsSupervisor = new TokenomicsSupervisor({
-    forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x',
+    forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], ...tkFolders('/c', '/x'),
     emit: (channel: string) => heard?.(channel, sup.getDiagnosticsSnapshot()), ...supOpts,
   })
   sup.start()
@@ -276,15 +296,15 @@ describe('usage index: the while-down buffer is bounded (B9)', () => {
     for (let i = 0; i < 500; i++) h.sup.setPricing(price(i))
     for (let i = 0; i < 300; i++) h.sup.setConfigs(config(`c${i}`))
     for (let i = 0; i < 200; i++) h.sup.reindex()
-    h.sup.setCodexRealmSessionsDirs([{ dir: '/r/a/sessions', accountKey: 'codex:acct-a' }])
-    h.sup.setCodexRealmSessionsDirs([{ dir: '/r/b/sessions', accountKey: 'codex:acct-b' }])
+    h.sup.setAccountFolders('codex', [{ dir: '/r/a/sessions', accountKey: 'codex:acct-a' }])
+    h.sup.setAccountFolders('codex', [{ dir: '/r/b/sessions', accountKey: 'codex:acct-b' }])
     expect(h.kids[0].got.map((m) => m.type)).toEqual(['open'])   // nothing sent before ready
     h.ready()
     expect(h.kids[0].got.slice(1)).toEqual([
       { type: 'set-pricing', pricing: price(499) },
       { type: 'set-configs', configs: config('c299') },
       { type: 'reindex' },
-      { type: 'set-codex-realm-dirs', dirs: [{ dir: '/r/b/sessions', accountKey: 'codex:acct-b' }] },
+      { type: 'set-account-folders', id: 'codex', dirs: [{ dir: '/r/b/sessions', accountKey: 'codex:acct-b' }] },
     ])
   })
 
@@ -1055,7 +1075,7 @@ describe('usage index: watching on demand (TK1)', () => {
     h.sup.setSessionAccount(A, 'claude:acct-a', '/p/a.jsonl')
     expect(h.sup.keptSessionAccounts()).toEqual([[A, 'claude:acct-a', '/p/a.jsonl']])
     const handedOn = new TokenomicsSupervisor({
-      forkChild: (() => { throw new Error('never started') }) as never, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x', emit: () => {},
+      forkChild: (() => { throw new Error('never started') }) as never, dbPath: ':memory:', pricing: {}, configs: [], ...tkFolders('/c', '/x'), emit: () => {},
       sessionAccounts: [[A, 'claude:acct-a', '/p/a.jsonl']],
     })
     expect(handedOn.keptSessionAccounts()).toEqual([[A, 'claude:acct-a', '/p/a.jsonl']])
