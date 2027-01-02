@@ -16,8 +16,8 @@ import {
 } from '../../../src/main/window-hears'
 import { DEFAULT_SHORTCUTS } from '../../../src/renderer/utils/shortcuts'
 
-/** A page: whether it hears, from when it is drawn, whether it answers, whether it is hidden. A page loaded again is the next of `pages`. */
-interface PageIs { hears: boolean; drawnAfterMs?: number; answers?: boolean; throws?: boolean; hidden?: boolean }
+/** A page: whether it hears, from when it is drawn, whether it answers (or until when), whether it is hidden. A page loaded again is the next of `pages`. */
+interface PageIs { hears: boolean; drawnAfterMs?: number; answers?: boolean; silentAfterMs?: number; throws?: boolean; hidden?: boolean }
 
 function standIn(pages: PageIs[], opts: { platform?: NodeJS.Platform; shown?: boolean } = {}) {
   const at = { page: 0, since: Date.now() }
@@ -36,7 +36,7 @@ function standIn(pages: PageIs[], opts: { platform?: NodeJS.Platform; shown?: bo
       executeJavaScriptInIsolatedWorld: (world, scripts) => {
         expect(world).toBe(HEARING_WORLD_ID)
         if (is().throws) return Promise.reject(new Error('the page is gone'))
-        if (is().answers === false) return new Promise(() => { /* never */ })
+        if (is().answers === false || Date.now() - at.since >= (is().silentAfterMs ?? Infinity)) return new Promise(() => { /* never */ })
         const waits = !scripts[0].code.includes('|| 0 === 0')
         const say = (): HearingAnswer => ({ heard, drawn: drawn(), empty: !is().hidden && !painted() })
         return waits && !heard ? new Promise((resolve) => setTimeout(() => resolve(say()), ROUND_MS)) : Promise.resolve(say())
@@ -185,6 +185,19 @@ describe('the window is asked whether it hears a key, at the start of its page',
     w.ask()
     await vi.advanceTimersByTimeAsync(ROUND_MS)
     expect(q.at).not.toBeNull()
+  })
+
+  // Mutant: one empty answer holds the longer limit to its end.
+  it('a shown page that was empty and then does not answer has its answer the usual time after it was last empty', async () => {
+    const w = standIn([{ hears: false, drawnAfterMs: 1e9, silentAfterMs: 4_000 }])
+    const q = w.ask()
+    await vi.advanceTimersByTimeAsync(LIMIT_MS + ROUND_MS * 2)
+    expect(q.at).toBeNull()
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(q.at).not.toBeNull()
+    expect(q.at!).toBeGreaterThan(4_000 + LIMIT_MS - ROUND_MS * 2)
+    expect(q.at!).toBeLessThanOrEqual(4_000 + LIMIT_MS + ROUND_MS)
+    expect(w.reloaded).toEqual([])
   })
 
   // Mutant: no limit at all for an empty page.
