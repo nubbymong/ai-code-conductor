@@ -88,7 +88,8 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 }))
 vi.mock('../../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
 vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => () => {}, waitForProfileRefresh: async () => {} }))
-vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }), withProfileHome: (env: unknown) => env }))
+vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }) }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: unknown) => env }))
 vi.mock('node-pty', () => ({
   spawn: () => { h.ptySpawns++; return { onData: () => {}, onExit: (cb: (e: { exitCode: number }) => void) => { queueMicrotask(() => cb({ exitCode: 0 })) }, write: () => {}, kill: () => {} } },
 }))

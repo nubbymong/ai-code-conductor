@@ -46,7 +46,8 @@ vi.mock('../../../src/main/profile-consumers', () => ({
   acquireProfileConsumer: () => () => {},
   waitForProfileRefresh: async () => { if (h.offAt === 'refresh-wait') h.claude = 'off' },
 }))
-vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }), withProfileHome: (env: unknown) => env }))
+vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }) }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: unknown) => env }))
 const ptySpawn = vi.fn(() => ({
   onData: () => {},
   onExit: (cb: (e: { exitCode: number }) => void) => {

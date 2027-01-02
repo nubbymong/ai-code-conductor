@@ -101,7 +101,7 @@ the first new field.
      differs between the starts is
      the row `pty-manager.ts` gives them. Claude Code keeps its `claude-shell` row: pty-manager runs its prologue and its
      finish and then calls the package's start with the finished environment, so its list holds the function that builds
-     the environment, the account's launch (`account-profiles.ts`: the home it runs in, the stores moved with it, the git
+     the environment, the account's launch (`providers/claude/account-home.ts`: the home it runs in, the stores moved with it, the git
      and npm pins), the finish (the config folder, the gate's folders, the worktree, the git ceiling of an Ask session),
      the package's start function (the agent templates' variable, the tab name's) and the direct start on Windows. The
      second assistant has no row: pty-manager calls its package's start first and never finishes the environment for it,
@@ -190,7 +190,8 @@ than it is.
     `buildSpawnCommand` and `claudeTerminalTabEnv` (they hand on what a read function gives), `terminalTabEnvOf` (it
     merges each registered package's `terminalTabEnv`, today only Claude Code's, and writes no name of its own) and the
     package's `terminalTabEnv` (it hands back `claudeTerminalTabEnv`, so `claudeProtectiveEnv`'s names, read), `elevatedKeptVariables`
-    (it reads four names for sudo's words), `realmEnvForProvider` and `applyRealmEnvPatch` (the patch they set is
+    (it reads four names for sudo's words), `withAccountHome` (it hands the environment to the package that keeps the
+    home, whose composition is read), `realmEnvForProvider` and `applyRealmEnvPatch` (the patch they set is
     profileRealmSet's, read; they take the package's ambient authority variables away), `withProfileDifference` (the
     names the user's PowerShell profile changes: data and not code, so no list can name them; then the lookup rule
     again, read), `claudeShellLine` and `claudeShellLineTextRoom` (they read the environment for the typed line, which

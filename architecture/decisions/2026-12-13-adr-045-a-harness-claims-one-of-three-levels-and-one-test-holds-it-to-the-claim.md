@@ -7,6 +7,11 @@
 - Changed: 2026-12-22 (ADR-068, #846): the checklist holds 20 items. The 13 of
   point 1 became 19 with the harness definition, and `settings` was added at
   Full: the user's own settings of the program reach an account the app added.
+- Changed: 2027-01-02 (#1037): no claim holds a built-in row. The kind
+  `builtIn` and the `firstParty` mark are gone from the types, the judge and the
+  tests: a cell is its package's own members or a gap by name, and a row of any
+  other kind is refused. Points 2 and 4 and the consequences below that speak of
+  them describe what was.
 - Related: ADR-009 (adversarial review; tabled to the round before stable),
   ADR-044 (the last ADR before this one)
 

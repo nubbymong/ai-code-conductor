@@ -38,7 +38,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   setupProfileLinks: vi.fn(),
   listProfiles: () => [],
 }))
-vi.mock('../../../src/main/pty-manager', () => ({ withProfileHome: (env: Record<string, string>) => env }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => env }))
 vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => () => {}, waitForProfileRefresh: async () => {} }))
 const gateManagedLaunch = vi.fn(async () => null)
 vi.mock('../../../src/main/managed-launch-diagnostics', async (importOriginal) => ({

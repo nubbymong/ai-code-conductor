@@ -2,9 +2,9 @@
  * The marker a managed-launch refusal carries, and the sentence inside it.
  *
  * On its own, with no imports, so modules that must stay free of the
- * account-profiles graph (claude-headless, which is unit-tested against a stub
- * pty-manager with no electron) can still turn a refusal into text a user
- * reads. account-profiles re-exports both.
+ * account-profiles graph (claude-headless, whose tests replace
+ * providers/account-start) can still turn a refusal into text a user reads.
+ * account-profiles re-exports both.
  */
 
 /** Prefix every managed-launch refusal carries, so a caller can tell an

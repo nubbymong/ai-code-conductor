@@ -314,7 +314,8 @@ vi.mock('node:fs', async (orig) => wrapFs(await orig()))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resourcesDir, registerSetupHandlers: () => {} }))
 vi.mock('../../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
 vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => () => {}, waitForProfileRefresh: async () => {} }))
-vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }), withProfileHome: (env: unknown) => env }))
+vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }) }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: unknown) => env }))
 // A Claude Code terminal only where a case gives it a step (`ptyRun`): it
 // does that step and ends at once with exit code 0.
 vi.mock('node-pty', () => ({

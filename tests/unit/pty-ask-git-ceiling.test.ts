@@ -57,6 +57,7 @@ vi.mock('child_process', async (importOriginal) => {
 // The account: a folder under the test's own root. Its home is passed
 // through as it is (the owner-only folder work is the account store's own,
 // tested there).
+vi.mock('../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => ({ ...env }) }))
 vi.mock('../../src/main/account-profiles', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/account-profiles')>()
   const nodePath = require('path') as typeof import('path')
@@ -66,7 +67,6 @@ vi.mock('../../src/main/account-profiles', async (importOriginal) => {
     getProfileConfigDir: (id: string) => nodePath.join(h.root, 'profiles', id),
     getPrimaryProfileId: () => null,
     setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
-    withProfileHome: (env: Record<string, string>) => ({ ...env }),
   }
 })
 vi.mock('../../src/main/managed-launch-diagnostics', async (importOriginal) => ({

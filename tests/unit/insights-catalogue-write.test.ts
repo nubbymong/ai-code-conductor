@@ -24,7 +24,8 @@ vi.mock('../../src/main/ipc/setup-handlers', () => ({
   registerSetupHandlers: () => {}
 }))
 vi.mock('../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
-vi.mock('../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }), withProfileHome: (e: unknown) => e }))
+vi.mock('../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }) }))
+vi.mock('../../src/main/providers/account-start', () => ({ withAccountHome: (e: unknown) => e }))
 vi.mock('../../src/main/claude-headless', () => ({ spawnClaudeHeadless: async () => ({ code: 0, stdout: '', stderr: '' }) }))
 vi.mock('node-pty', () => ({ spawn: () => ({ onData: () => {}, onExit: () => {}, write: () => {}, kill: () => {} }) }))
 vi.mock('../../src/main/debug-logger', async (importOriginal) => ({

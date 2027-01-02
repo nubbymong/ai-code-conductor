@@ -62,9 +62,13 @@ vi.mock('../../src/main/providers/claude/launch-walk', () => ({
     h.steps.push('walk ended')
   },
 }))
+// The account's start is the real composition. The door in front of it asks which package keeps the home, and these
+// cases' homes are stand-in folders outside the accounts' root, so it is passed over (account-start.test.ts).
+vi.mock('../../src/main/providers/account-start', async () => ({
+  withAccountHome: (await vi.importActual<typeof import('../../src/main/providers/claude/account-home')>('../../src/main/providers/claude/account-home')).withProfileHome,
+}))
 vi.mock('../../src/main/pty-manager', async () => ({
   resolveClaudeForPty: () => { h.steps.push('resolved'); return { cmd: RESOLVED, args: [] } },
-  withProfileHome: (await vi.importActual<typeof import('../../src/main/account-profiles')>('../../src/main/account-profiles')).withProfileHome,
 }))
 vi.mock('node-pty', () => ({
   spawn: (file: string) => {

@@ -13,6 +13,9 @@
     "sentinel": "Sentinel checks the registered assistants",
     "watchdog": "a package gives the Watchdog the patterns of its own screen",
     "ask-conductor": "Ask Conductor is chosen among every assistant in use",
-    "command-row": "the command row takes its assistant and its name from the tab"
+    "command-row": "the command row takes its assistant and its name from the tab",
+    "own-home-terminal": "a start takes an account's home from the package that keeps it, not from Claude Code's list of accounts",
+    "own-home-agent": "a cloud agent on an account a package keeps is started in the home the package composes; today only Claude Code's agents are given a home, and another assistant's take a registry account and a background operation",
+    "own-home-headless": "a headless run in a home a package keeps waits for the folder's settings check and a renewal, and holds the account"
   }
 }

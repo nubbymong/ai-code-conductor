@@ -1,0 +1,122 @@
+{
+ "as the app registers them, on win32": [
+  [
+   "claude",
+   false
+  ],
+  [
+   "codex",
+   true
+  ]
+ ],
+ "as the app registers them, on darwin": [
+  [
+   "claude",
+   false
+  ],
+  [
+   "codex",
+   true
+  ]
+ ],
+ "as the app registers them, on linux": [
+  [
+   "claude",
+   false
+  ],
+  [
+   "codex",
+   true
+  ]
+ ],
+ "as each package comes with nothing handed to it": [
+  [
+   "claude",
+   false
+  ],
+  [
+   "codex",
+   false
+  ]
+ ],
+ "in the service with accounts": [
+  [
+   "claude",
+   false
+  ],
+  [
+   "codex",
+   true
+  ]
+ ],
+ "Claude Code: a new account": {
+  "ok": false,
+  "code": "unsupported",
+  "message": "This provider does not offer that here."
+ },
+ "Claude Code: a key for its account": {
+  "ok": false,
+  "code": "unsupported",
+  "message": "This provider does not offer that here."
+ },
+ "Claude Code: signing its account in": {
+  "ok": false,
+  "code": "not-found",
+  "message": "That account or setup no longer exists."
+ },
+ "Claude Code: signing its account in again": {
+  "ok": false,
+  "code": "unsupported",
+  "message": "This provider does not offer that here."
+ },
+ "Claude Code: the first sign-in": {
+  "ok": false,
+  "code": "unsupported",
+  "message": "This provider does not offer that here."
+ },
+ "Codex: a new account": {
+  "ok": true,
+  "accountId": "acct-<id>"
+ },
+ "Codex: a key for it": {
+  "ok": true
+ },
+ "Codex: signing it in": {
+  "ok": true,
+  "state": "signed-in"
+ },
+ "Codex: finishing it": {
+  "ok": true,
+  "accountId": "acct-<id>"
+ },
+ "Codex: signing it in again": {
+  "ok": false,
+  "code": "sign-in-changed",
+  "message": "This account now holds a different sign-in than before. Review it in Accounts and confirm it before continuing.",
+  "state": "signed-in"
+ },
+ "Codex: the first sign-in": {
+  "ok": false,
+  "code": "already-signed-in",
+  "message": "This app already has an account of this assistant. Sign in to it in Settings, Accounts."
+ },
+ "what the CLI was run with": [
+  "login status",
+  "login --with-api-key",
+  "login status",
+  "login status",
+  "login status",
+  "login status",
+  "login",
+  "login status"
+ ],
+ "Codex: the first sign-in with no account held": {
+  "ok": true,
+  "signIn": {
+   "outcome": "signed-in",
+   "who": {
+    "checked": false
+   }
+  }
+ }
+}

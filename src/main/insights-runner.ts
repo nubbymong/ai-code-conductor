@@ -25,7 +25,8 @@ import { guardPtyIo } from './pty-input-guard'
 import { stripSpoofableText } from '../shared/safe-text'
 import { BrowserWindow } from 'electron'
 import { logInfo, logWarn, logError } from './debug-logger'
-import { resolveClaudeForPty, withProfileHome } from './pty-manager'
+import { resolveClaudeForPty } from './pty-manager'
+import { withAccountHome } from './providers/account-start'
 import { gateManagedLaunch } from './managed-launch-diagnostics'
 import { spawnClaudeHeadless } from './claude-headless'
 import { acquireProfileConsumer, waitForProfileRefresh } from './profile-consumers'
@@ -550,7 +551,7 @@ async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs
   const cwd = findTrustedCwd()
   // The project gate, before the PTY exists: the run happens in `cwd`, whose
   // own settings files are gated like any other launch's. A refusal throws
-  // from withProfileHome below and rejects this promise.
+  // from withAccountHome below and rejects this promise.
   const projectGate = home ? await gateManagedLaunch(cwd) : null
   // ADR-025: this can be the first start of a Claude Code that updated
   // itself, which on Windows holds the start call while the OS checks the new
@@ -580,7 +581,7 @@ async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs
       cols: 120,
       rows: 30,
       cwd,
-      env: insightsTerminalEnv(withProfileHome(process.env as Record<string, string>, home, { launchId: 'insights', cwd, probe: false, projectGate }))
+      env: insightsTerminalEnv(withAccountHome(process.env as Record<string, string>, home, { launchId: 'insights', cwd, probe: false, projectGate }))
     }))
     // P3.15 round 4 (P2): an error on this PTY's input (the app types
     // /insights into it) or output never quits the app; the run settles on its

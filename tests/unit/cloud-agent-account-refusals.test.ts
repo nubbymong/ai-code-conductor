@@ -49,15 +49,16 @@ vi.mock('../../src/main/account-profiles', async (importOriginal) => ({
   setupProfileLinks: vi.fn(),
 }))
 // The Mac rule itself is tested in account-launch-refusals.test.ts; here the
-// launch environment only throws what it throws on a Mac.
-vi.mock('../../src/main/pty-manager', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../src/main/pty-manager')>()
+// launch environment only throws what it throws on a Mac. Otherwise it is the
+// real composition: these homes are stand-in folders outside the accounts' root,
+// so the door that asks which package keeps a home is passed over.
+vi.mock('../../src/main/providers/account-start', async () => {
+  const composition = await vi.importActual<typeof import('../../src/main/providers/claude/account-home')>('../../src/main/providers/claude/account-home')
   const prof = await import('../../src/main/account-profiles')
   return {
-    ...real,
-    withProfileHome: (...a: Parameters<typeof real.withProfileHome>) => {
+    withAccountHome: (...a: Parameters<typeof composition.withProfileHome>) => {
       if (st.macRefusal) throw new Error(`${prof.MANAGED_LAUNCH_REFUSAL}: ${st.macRefusal}`)
-      return real.withProfileHome(...a)
+      return composition.withProfileHome(...a)
     },
   }
 })

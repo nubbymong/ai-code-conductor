@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-02T02:02:17.245Z",
-  "head": "6e6b8f02636eea1b830f53310ef0253aed6a06a6",
-  "tree": "ceee154976f9f7fb5b639b7b938987efa6746e2a",
+  "generatedAt": "2027-01-02T03:51:04.550Z",
+  "head": "eb89a39e3256931376fe0778792d203aafa32c59",
+  "tree": "5456c78966c7f451e0ebf5c82ae3b46db937e3ac",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7190,
-  "excludedFileCount": 1297,
-  "scannedFileCount": 5893,
+  "trackedFileCount": 7211,
+  "excludedFileCount": 1298,
+  "scannedFileCount": 5913,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1619,
-  "pathDigest": "720f404077d49ad57d02242027e501d3074657fb1c94dd0b6d9119cb248d64d6",
+  "matchedPathCount": 1623,
+  "pathDigest": "c2e02c8d8df9f43c72303f0735ee7f268c326ee13af4327cd7bb0ca9951273d6",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -4837,6 +4837,13 @@
       "lineCount": 4
     },
     {
+      "path": "tests/fixtures/account-home-record/accounts.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 12
+    },
+    {
       "path": "tests/fixtures/codex-rollouts/malformed.jsonl",
       "predicates": [
         "P01"
@@ -6866,6 +6873,14 @@
         "P13"
       ],
       "lineCount": 22
+    },
+    {
+      "path": "tests/unit/main/accounts-managed-record.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 12
     },
     {
       "path": "tests/unit/main/app-session-durability.test.ts",
@@ -9059,6 +9074,13 @@
       "lineCount": 7
     },
     {
+      "path": "tests/unit/providers/account-start.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "tests/unit/providers/claude-cli-auth-runner.test.ts",
       "predicates": [
         "P13"
@@ -9787,6 +9809,15 @@
         "P13"
       ],
       "lineCount": 181
+    },
+    {
+      "path": "tests/unit/providers/core/account-home.test.ts",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "lineCount": 18
     },
     {
       "path": "tests/unit/providers/core/start-members.test.ts",

@@ -14,6 +14,11 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 // windows-program-lookup.test.ts covers: the answer is always recent here. It is an npm claude.cmd,
 // which cmd.exe starts at once; a claude.exe started directly first awaits its first-start warm-up
 // (ADR-025, tests/unit/main/first-start-auth-status.test.ts).
+// The account's start is the real composition. The door in front of it asks which package keeps the home, and these
+// cases' homes are stand-in folders outside the accounts' root, so it is passed over (account-start.test.ts).
+vi.mock('../../src/main/providers/account-start', async () => ({
+  withAccountHome: (await vi.importActual<typeof import('../../src/main/providers/claude/account-home')>('../../src/main/providers/claude/account-home')).withProfileHome,
+}))
 vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => 'C:\\Tools\\claude.cmd',

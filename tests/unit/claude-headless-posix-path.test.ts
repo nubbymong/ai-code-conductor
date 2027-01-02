@@ -92,7 +92,7 @@ vi.mock('../../src/main/windows-programs', async (importOriginal) => ({
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 // env -i: the run's environment is h.env alone, never this process's.
-vi.mock('../../src/main/pty-manager', () => ({ withProfileHome: () => ({ ...h.env }) }))
+vi.mock('../../src/main/providers/account-start', () => ({ withAccountHome: () => ({ ...h.env }) }))
 vi.mock('../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
 vi.mock('../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null }))
 vi.mock('../../src/main/profile-id', () => ({ profileIdFromHome: () => null }))

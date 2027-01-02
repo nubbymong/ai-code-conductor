@@ -55,6 +55,7 @@ import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-aut
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
 import { providerMembers, tryGetProvider, startHarnessesAtBoot, discoverAfterStarts } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
+import { getProviderPackage } from './providers/core'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
 import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired, makeRegistryInactiveForItsDay } from './provider-accounts'
 import { webSignInFinished } from './account-signed-in'
@@ -796,10 +797,11 @@ if (!gotTheLock) {
       // runs and accepted SSH "Launch Claude"s too (provider-in-use.ts).
       initProviderAccounts({
         unleasedSessions: (id) => providerUseWithoutLease(id),
-        // P3.2: a Claude profile a live session runs on is not made inactive
-        // or archived through the accounts service either (the sessions-only
-        // check the profile handlers' Make inactive makes).
-        legacyRecordInUse: (id, legacyId) => id === 'claude' && sessionsOnProfile(legacyId).length > 0,
+        // P3.2: a profile a live session runs on, in an account whose home its
+        // package keeps, is not made inactive or archived through the accounts
+        // service either (the sessions-only check the profile handlers' Make
+        // inactive makes).
+        legacyRecordInUse: (id, legacyId) => getProviderPackage(id).accountsManagedBy === 'package' && sessionsOnProfile(legacyId).length > 0,
         // An assistant's own first sign-in runs in a terminal main owns (assistant-run.ts).
         signInTerminal: (providerId, command, opts) => runSignInTerminal(command, providerId, opts),
       })

@@ -121,6 +121,7 @@ vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
   readConfigChecked: (key: string) => ({ value: key === 'settings' ? h.settings : {}, outcome: 'ok' }),
   getConfigDir: () => os.tmpdir(),
 }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>, home: string | null) => (home ? { ...env, USERPROFILE: home, ANTHROPIC_CONFIG_DIR: `${home}\\anthropic`, CLAUDE_SECURESTORAGE_CONFIG_DIR: `${home}\\.claude` } : env) }))
 vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/account-profiles')>()
   const nodeFs = await import('node:fs')
@@ -135,7 +136,6 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
   setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
   // The account's environment as the app makes it: its home as the profile folder, and the two folder names the app sets
   // for an account (profileRealmSet).
-  withProfileHome: (env: Record<string, string>, home: string | null) => (home ? { ...env, USERPROFILE: home, ANTHROPIC_CONFIG_DIR: `${home}\\anthropic`, CLAUDE_SECURESTORAGE_CONFIG_DIR: `${home}\\.claude` } : env),
   assertAccountActive: () => {},
   }
 })

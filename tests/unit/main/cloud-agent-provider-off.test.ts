@@ -80,7 +80,7 @@ vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/claude-cli-probe')>()),
   claudeProgramOffWindows: async () => '/opt/test/bin/claude',
 }))
-vi.mock('../../../src/main/pty-manager', () => ({ withProfileHome: (env: Record<string, string>) => env }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => env }))
 const waitForProfileRefresh = vi.fn(async () => { if (h.refresh) await h.refresh })
 vi.mock('../../../src/main/profile-consumers', () => ({
   acquireProfileConsumer: () => { if (h.acquireThrows) throw new Error('hold refused'); return () => {} },

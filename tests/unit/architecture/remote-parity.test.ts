@@ -42,7 +42,7 @@
 //     a binding declared outside the function; the variable of a for-of or for-in over an environment; an Object or Reflect write onto
 //     a field, `direct.env`). What differs between the starts is the row pty-manager gives them: Claude Code keeps its
 //     `claude-shell` row, so pty-manager runs its prologue and its finish and then calls its package's start function, and its list has
-//     the builder, the account's launch (account-profiles.ts: the home it runs in, the stores moved with it, the git and npm pins; its
+//     the builder, the account's launch (providers/claude/account-home.ts: the home it runs in, the stores moved with it, the git and npm pins; its
 //     two sides keep an account apart in different ways, which one entry says, N2), the finish, the start function and the direct start
 //     on Windows. The second assistant has no row, so pty-manager calls its package's start first and does not finish the environment
 //     for it: its list has that start function (the worktree it designates) and its builders, not the finish.
@@ -112,7 +112,7 @@
 //      (it leaves through its package's local launch), so its side does not change. Before the finish was read, the four variables it
 //      sets (CCC_CONFIG_DIR, GIT_CEILING_DIRECTORIES, CCC_GATED_DIRS, CCC_SESSION_WORKTREE) were not on the list.
 //  17  a variable added to the realm set of an account's local launch (`realmSet.CCC_NEW_ACCOUNT_VARIABLE = home` in profileRealmSet,
-//      src/main/account-profiles.ts, after the secure storage's): "scan B (start) found a difference the list does not name: ..."
+//      src/main/providers/claude/account-home.ts, after the secure storage's): "scan B (start) found a difference the list does not name: ..."
 //      with 'B:claude:env:CCC_NEW_ACCOUNT_VARIABLE'. Before the account's launch was read this was green, and so would a variable
 //      added to withProfileHome, to the base it starts from or to the git and npm pins have been.
 //  16  a `-c` key that is only the start of a longer remote one, added to the SECOND assistant's local start (`flags.push('-c', 'hooks.Pre=x')`
@@ -172,7 +172,7 @@
 //      (src/main/providers/claude/direct-launch.ts): 'B:claude:env:<unreadable env[name]>'.
 //  36  the tab name's line in startClaudeLocalLaunch with `const SESSION_NAME_ENV = String(nameValue)` before the write, shadowing the
 //      constant: 'B:claude:env:<unreadable finalSpawnEnv[SESSION_NAME_ENV]>'.
-//  37  the PATH lookup in profileHomeLaunchBase (src/main/account-profiles.ts) ending `?? 'PATHS'`: 'B:claude:env:<unreadable next[pathKey]>'.
+//  37  the PATH lookup in profileHomeLaunchBase (src/main/providers/claude/account-home.ts) ending `?? 'PATHS'`: 'B:claude:env:<unreadable next[pathKey]>'.
 //  38  `run.logLater = logSup` after the finish's `run.logSup = logSup` (a write no record names): 'B:claude:env:logLater'.
 //  39  `name = name.trim()` as the first line of the second assistant's setter, setOwned: 'B:<its id>:env:<unreadable setOwned()>'.
 //  40  P15: a top-level `const putVar = (env, name, value): void => { env[name] = value }` in the second assistant's spawn.ts, called

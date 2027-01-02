@@ -191,9 +191,14 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
     syncPrimaryCredentialsWithGlobal: () => { rec('primary sign-in sync') },
     backupProfileHomeToCanonical: () => {},
     checkProfileCredentialFolders: async (id: string) => { rec('account folders checked', id) },
-    withProfileHome: (env: Record<string, string>, home: string | null, context?: Rec) => {
+  }
+})
+vi.mock('../../../src/main/providers/account-start', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/providers/account-start')>()
+  return {
+    withAccountHome: (env: Record<string, string>, home: string | null, context?: Rec) => {
       rec('account variables asked', { home, context: context ?? null })
-      return real.withProfileHome(env, home, context as never)
+      return real.withAccountHome(env, home, context as never)
     },
   }
 })

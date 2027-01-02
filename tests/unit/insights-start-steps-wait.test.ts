@@ -57,12 +57,14 @@ vi.mock('../../src/main/account-profiles', async (importOriginal) => ({
   setupProfileLinks: () => {},
 }))
 vi.mock('../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
-// The launch environment is the real one (account-profiles' withProfileHome,
+// The launch environment is the real one (the Claude Code package's composition,
 // which refuses an account whose sign-in folders have no passing verdict).
-vi.mock('../../src/main/pty-manager', async () => {
-  const ap = await import('../../src/main/account-profiles')
-  return { resolveClaudeForPty: () => ({ cmd: 'claude' }), withProfileHome: ap.withProfileHome }
-})
+// The account's start is the real composition. The door in front of it asks which package keeps the home, and these
+// cases' homes are stand-in folders outside the accounts' root, so it is passed over (account-start.test.ts).
+vi.mock('../../src/main/providers/account-start', async () => ({
+  withAccountHome: (await vi.importActual<typeof import('../../src/main/providers/claude/account-home')>('../../src/main/providers/claude/account-home')).withProfileHome,
+}))
+vi.mock('../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }) }))
 vi.mock('node-pty', () => ({
   spawn: (_cmd: string, _args: string[], opts: { env: Record<string, string> }) => {
     h.spawns.push({ env: opts.env })

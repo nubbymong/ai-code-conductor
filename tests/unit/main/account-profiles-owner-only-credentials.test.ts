@@ -54,13 +54,14 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 import {
   _setRootsForTest, _setCredentialFolderRuleForTest, getProfileConfigDir, getAccountIdentityDir, getProfilesRoot,
-  writeCanonicalIdentity, withProfileHome, profileRealmLaunch, credentialFoldersVerdict,
+  writeCanonicalIdentity, credentialFoldersVerdict,
   checkProfileCredentialFolders, _checkEveryProfileCredentialFoldersForTest, startOwnerOnlyCredentialFolders,
   startProfileStepsSettled, startProfileStepsPending, profileCredentialFoldersChecked, _readyHomeAfterStepsSettledForTest,
   upsertProfile, setPrimaryProfile, syncPrimaryCredentialsWithGlobal, sharedRoot, captureGlobalLogin,
   restoreProfileIdentityFromCanonical, listProfiles, cleanupSessionHomes, getSessionHomesRoot, SHARED_DIR_NAMES,
   CREDENTIAL_FOLDER_REFUSAL, CREDENTIAL_FOLDER_PENDING, CREDENTIAL_FOLDER_UNCHECKED, MANAGED_LAUNCH_REFUSAL,
 } from '../../../src/main/account-profiles'
+import { profileRealmLaunch, withProfileHome } from '../../../src/main/providers/claude/account-home'
 import { createClaudePackage } from '../../../src/main/providers/claude'
 import { registerProviderPackage, _resetProviderRegistryForTest } from '../../../src/main/providers/core'
 

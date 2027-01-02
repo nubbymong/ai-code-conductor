@@ -41,7 +41,7 @@ const h = vi.hoisted(() => ({
   asked: 0,
   bin: '',
   notFound: false,
-  /** The home each launch environment was composed for (withProfileHome). */
+  /** The home each launch environment was composed for (withAccountHome). */
   homes: [] as Array<string | null>,
   /** What the launch rule answers when a held launch's wait ends (null: it may start). */
   refusal: null as Refusal | null,
@@ -102,12 +102,14 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
     getPrimaryProfileId: () => null,
     setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
     checkProfileCredentialFolders: () => Promise.resolve(),
-    withProfileHome: (env: Record<string, string>, home: string | null) => {
-      h.homes.push(home)
-      return home ? { ...env, USERPROFILE: home } : { ...env }
-    },
   }
 })
+vi.mock('../../../src/main/providers/account-start', () => ({
+  withAccountHome: (env: Record<string, string>, home: string | null) => {
+    h.homes.push(home)
+    return home ? { ...env, USERPROFILE: home } : { ...env }
+  },
+}))
 // Main's launch rule, asked again when a held launch's wait ends: scripted.
 vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/provider-launch-gate')>()),

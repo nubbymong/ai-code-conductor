@@ -1,0 +1,78 @@
+{
+ "platform": "darwin",
+ "envs": [
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "ANTHROPIC_API_KEY": "made-up key",
+   "CLAUDE_CONFIG_DIR": "made-up dir",
+   "USERPROFILE": "made-up-profile"
+  }
+ ],
+ "cases": {
+  "the primary account": {
+   "result": {
+    "home": "<root>/home-plain",
+    "baseEnv": "env 0",
+    "realmEnv": {
+     "set": {}
+    },
+    "sessionsDir": "<root>/home-plain/.claude/projects"
+   },
+   "told": []
+  },
+  "another account": {
+   "result": {
+    "refused": "On macOS only your normal Claude sign-in can run Claude reviews."
+   },
+   "told": []
+  },
+  "not an account id": {
+   "result": {
+    "threw": "invalid profile id"
+   },
+   "told": []
+  },
+  "everything inherited": {
+   "result": {
+    "refused": "On macOS only your normal Claude sign-in can run Claude reviews."
+   },
+   "told": []
+  },
+  "own git and npm files": {
+   "result": {
+    "home": "<root>/home-files",
+    "baseEnv": "env 0",
+    "realmEnv": {
+     "set": {}
+    },
+    "sessionsDir": "<root>/home-files/.claude/projects"
+   },
+   "told": []
+  },
+  "own git and npm files, another account": {
+   "result": {
+    "refused": "On macOS only your normal Claude sign-in can run Claude reviews."
+   },
+   "told": []
+  },
+  "the list cannot be read": {
+   "result": {
+    "refused": "This app could not tell which Claude account is your normal sign-in on this Mac."
+   },
+   "told": []
+  },
+  "a list with no primary": {
+   "result": {
+    "refused": "This app could not tell which Claude account is your normal sign-in on this Mac."
+   },
+   "told": []
+  },
+  "through the port": {
+   "result": {
+    "refused": "On macOS only your normal Claude sign-in can run Claude reviews."
+   }
+  }
+ }
+}

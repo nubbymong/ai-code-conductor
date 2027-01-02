@@ -2,12 +2,12 @@
  * The harness contract: the judge's own rows (src/main/providers/core/harness.ts harnessProblems), each problem it
  * names shown reachable, and a THIRD HARNESS, made up in this test only. Claiming Basic it passes with Basic's items
  * alone, claiming Middle without Middle's items it fails by name, claiming Middle with members alone (its own and its
- * window's) it passes, and any built-in row fails it. That is the proof a third harness has a checklist to build
+ * window's) it passes, and a cell of any other kind fails it. That is the proof a third harness has a checklist to build
  * against. The checklist is 21 items in three levels; a member may name the window's part of the harness
  * (`descriptor.<path>`), resolved on the window descriptor the caller hands the judge for the same id. The two shipped
  * packages are held to their claims by the conformance block (tests/wp1/provider-conformance.test.ts).
  *
- * Names no provider by its word (the WP1 gate): a first-party id is read from PROVIDER_IDS.
+ * Names no provider by its word (the WP1 gate): a registrable id is read from PROVIDER_IDS.
  */
 import { describe, it, expect } from 'vitest'
 import { HARNESS_ITEMS, HARNESS_LEVELS, HARNESS_PLACES, HARNESS_PRICE_BASES, HARNESS_SEAM_GAP, HARNESS_STATUSES } from '../../../src/shared/providers/harness'
@@ -80,8 +80,10 @@ const MIDDLE_ONLY = {
   agentTools: placed(m('session.configureMcpServer'), m('session.configureMcpServer'), m('session.remoteLaunch.launch')),
 } as const
 const third = (harness: unknown, id = 'third') => ({ id, displayName: 'Third', mark: 'third-mark', session: new ThirdSession(), harness })
-const claim = (level: string, items: Record<string, unknown>, firstParty?: unknown): HarnessClaim => ({ level, items, ...(firstParty === undefined ? {} : { firstParty }) } as unknown as HarnessClaim)
+const claim = (level: string, items: Record<string, unknown>): HarnessClaim => ({ level, items } as unknown as HarnessClaim)
+/** A row that names the app's own code, which no cell may hold. */
 const BUILT_IN = { builtIn: { file: 'src/main/pty-manager.ts', export: 'spawnPty' } }
+const NOT_A_KIND = '"builtIn" is not a kind of cell; a cell is exactly one of members or a gap'
 
 describe('the checklist', () => {
   it('three levels in order, three places, twenty-one items; only a name, an icon, a launch line, the options and tokenomics have no place', () => {
@@ -123,24 +125,14 @@ describe('the third harness: a third harness has a checklist to build against', 
     ])
   })
 
-  it('claiming Middle with members alone, its own and its window\'s, it passes: no built-in row, no exemption', () => {
+  it('claiming Middle with members alone, its own and its window\'s, it passes: no exemption', () => {
     expect(harnessProblems(third(claim('middle', { ...BASIC, ...MIDDLE_ONLY })), WINDOW)).toEqual([])
-  })
-
-  it('the same Middle claim with a built-in row fails, at the place and item the row is in (unchanged)', () => {
-    expect(harnessProblems(third(claim('middle', { ...BASIC, ...MIDDLE_ONLY, modelEffort: placed(m('descriptor.modelControl'), m('descriptor.modelControl'), BUILT_IN) })), WINDOW))
-      .toEqual(['modelEffort at helperThere: a built-in row, for third, whose claim is not first-party'])
   })
 
   it('claiming Full with Middle\'s items, it fails on each Full item', () => {
     expect(harnessProblems(third(claim('full', { ...BASIC, ...MIDDLE_ONLY })), WINDOW)).toEqual(
       HARNESS_ITEMS.filter((i) => i.level === 'full').map((i) => `${i.id}: missing (a full item)`),
     )
-  })
-
-  it('any built-in row fails it: built in is for the first-party harnesses only', () => {
-    expect(harnessProblems(third(claim('basic', { ...BASIC, icon: BUILT_IN })), WINDOW)).toEqual(['icon: a built-in row, for third, whose claim is not first-party'])
-    expect(harnessProblems(third(claim('basic', { ...BASIC, tab: placed(BASIC.tab.local, BASIC.tab.helperHere, BUILT_IN) })), WINDOW)).toEqual(['tab at helperThere: a built-in row, for third, whose claim is not first-party'])
   })
 
   it('a known gap by name is a cell like any other', () => {
@@ -151,7 +143,7 @@ describe('the third harness: a third harness has a checklist to build against', 
     expect(harnessProblems(third(claim('basic', { ...BASIC, options: { gap: HARNESS_SEAM_GAP } })), WINDOW)).toEqual([])
     expect(harnessProblems(third(claim('middle', { ...BASIC, ...MIDDLE_ONLY, agentTools: placed(m('session.configureMcpServer'), { gap: HARNESS_SEAM_GAP }, m('session.remoteLaunch.launch')) })), WINDOW)).toEqual([])
     // Not a cell kind of its own: it has to be the gap's own form (one name, no members beside it).
-    expect(harnessProblems(third(claim('basic', { ...BASIC, options: { gap: HARNESS_SEAM_GAP, members: ['descriptor.options'] } })), WINDOW)).toEqual(['options: a cell is exactly one of members, built in or a gap'])
+    expect(harnessProblems(third(claim('basic', { ...BASIC, options: { gap: HARNESS_SEAM_GAP, members: ['descriptor.options'] } })), WINDOW)).toEqual(['options: a cell is exactly one of members or a gap'])
   })
 })
 
@@ -241,10 +233,11 @@ describe('the judge\'s rows', () => {
     expect(harnessProblems(third(claim('basic', { ...BASIC, status: m('session.programStatus') })), WINDOW)).toEqual(['status: is owed at each place (local, helperHere, helperThere)'])
   })
 
-  it('a cell is exactly one of members, built in or a gap', () => {
-    for (const bad of [{}, { members: ['displayName'], gap: 'twoKinds' }, { members: ['displayName'], note: 'x' }]) {
-      expect(harnessProblems(third(claim('basic', { ...BASIC, name: bad })), WINDOW), JSON.stringify(bad)).toEqual(['name: a cell is exactly one of members, built in or a gap'])
+  it('a cell is exactly one of members or a gap', () => {
+    for (const bad of [{}, { members: ['displayName'], gap: 'twoKinds' }]) {
+      expect(harnessProblems(third(claim('basic', { ...BASIC, name: bad })), WINDOW), JSON.stringify(bad)).toEqual(['name: a cell is exactly one of members or a gap'])
     }
+    expect(harnessProblems(third(claim('basic', { ...BASIC, name: { members: ['displayName'], note: 'x' } })), WINDOW)).toEqual(['name: "note" is not a kind of cell; a cell is exactly one of members or a gap'])
     expect(harnessProblems(third(claim('basic', { ...BASIC, name: { members: [] } })), WINDOW)).toEqual(['name: members name at least one member'])
     expect(harnessProblems(third(claim('basic', { ...BASIC, name: m('displayName', 'displayName') })), WINDOW)).toEqual(['name: a member is named twice'])
   })
@@ -275,28 +268,16 @@ describe('the judge\'s rows', () => {
     expect(harnessProblems(third(claim('basic', { ...BASIC, launchLine: m('session.buildSpawnCommand', 'session.resolveBinary') })), WINDOW)).toEqual(['launchLine: member session.resolveBinary does not resolve on the package'])
   })
 
-  it('a built-in row: first-party only, naming a source file under src/ and an exported name', () => {
-    expect(harnessProblems(third(claim('basic', { ...BASIC, icon: BUILT_IN }, true)), WINDOW)).toEqual([])
-    for (const builtIn of [{ file: 'src/main/../pty-manager.ts', export: 'spawnPty' }, { file: 'docs/x.md', export: 'x' }, { file: 'src\\main\\pty-manager.ts', export: 'spawnPty' }, { file: 'src/main/pty-manager.ts', export: 'not a name' }, { file: 'src/main/pty-manager.ts' }]) {
-      expect(harnessProblems(third(claim('basic', { ...BASIC, icon: { builtIn } }, true)), WINDOW), JSON.stringify(builtIn)).toEqual(['icon: a built-in row names a source file under src/ and the name it exports'])
-    }
-  })
-
-  it('first-party is a fact the claim declares, not a name the judge tests: a registrable id that does not claim it is refused a built-in row', () => {
-    // The first id the registry accepts: before, the judge took every registrable id as first-party, so this row passed.
+  // Mutation to prove this can fail: take a cell's unknown field for a kind the judge knows, or pass over it.
+  it('a claim that still carries a built-in row is refused, as a kind no cell has: at a place, at an item with none, and under any id', () => {
     const registrable = PROVIDER_IDS[0]
-    expect(harnessProblems(third(claim('basic', { ...BASIC, icon: BUILT_IN }), registrable), { ...WINDOW, id: registrable })).toEqual([`icon: a built-in row, for ${registrable}, whose claim is not first-party`])
-    expect(harnessProblems(third(claim('basic', { ...BASIC, icon: BUILT_IN }, true), registrable), { ...WINDOW, id: registrable })).toEqual([])
-    // And the other way: the id decides nothing; a claim that declares it carries the row.
-    expect(harnessProblems(third(claim('basic', { ...BASIC, icon: BUILT_IN }, true), 'third'), WINDOW)).toEqual([])
-    // A claim with no built-in row needs no declaration.
-    expect(harnessProblems(third(claim('basic', BASIC, true), registrable), { ...WINDOW, id: registrable })).toEqual([])
-  })
-
-  it('first-party is true or not there', () => {
-    for (const firstParty of [false, 'yes', 1, null, {}]) {
-      expect(harnessProblems(third(claim('basic', BASIC, firstParty)), WINDOW), JSON.stringify(firstParty)).toEqual(['firstParty is true, or not in the claim'])
-    }
+    expect(harnessProblems(third(claim('basic', { ...BASIC, icon: BUILT_IN })), WINDOW)).toEqual([`icon: ${NOT_A_KIND}`])
+    expect(harnessProblems(third(claim('basic', { ...BASIC, tab: placed(BASIC.tab.local, BASIC.tab.helperHere, BUILT_IN as unknown as HarnessCell) })), WINDOW)).toEqual([`tab at helperThere: ${NOT_A_KIND}`])
+    // Nothing a claim declares of itself lets one in.
+    const declaring = { ...claim('basic', { ...BASIC, icon: BUILT_IN }), firstParty: true } as unknown as HarnessClaim
+    expect(harnessProblems(third(declaring, registrable), { ...WINDOW, id: registrable })).toEqual([`icon: ${NOT_A_KIND}`])
+    // Beside members it is no more a cell than alone.
+    expect(harnessProblems(third(claim('basic', { ...BASIC, name: { ...m('displayName'), ...BUILT_IN } })), WINDOW)).toEqual([`name: ${NOT_A_KIND}`])
   })
 
   it('a gap with no name', () => {

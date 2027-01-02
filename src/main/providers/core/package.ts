@@ -20,6 +20,7 @@ import type { HarnessClaim, HarnessPriceBasis } from '../../../shared/providers/
 import type { SessionProvider } from '../types'
 import type { LegacyAccountsPort } from './account-registry-store'
 import type { LaunchLeaseKind } from './consumer-leases'
+import type { ProviderAccountHomeOperations } from './account-home'
 
 export interface DiscoveryResult {
   state: DiscoveryState
@@ -898,7 +899,7 @@ export interface ProviderPackage {
   readonly capabilities: ProviderCapabilities
   /** S2.7.3, the harness contract: the level this harness claims against the
    *  one checklist (src/shared/providers/harness.ts) and, for every item at or
-   *  below it, how it is done (its own members, a built-in row, or a known gap
+   *  below it, how it is done (its own members, or a known gap
    *  by name). Judged by core/harness.ts harnessProblems; the conformance test
    *  holds every registered package to it. Not read at registration. */
   readonly harness: HarnessClaim
@@ -956,9 +957,17 @@ export interface ProviderPackage {
    *  second harness's static one). Tokenomics reads every package's prices
    *  through it and holds none. */
   readonly pricing?: ProviderPricingOperations
+  /** Who manages this package's accounts: the app's registry (which signs them in through `auth` and makes their
+   *  folders through `realmFolders`), or the package itself (which keeps their homes, `accountHome`). The accounts
+   *  service manages only accounts stated as the registry's. Registration refuses `realmFolders` without 'registry',
+   *  `accountHome` without 'package', and 'package' without `accountHome`. Absent for a package with neither. */
+  readonly accountsManagedBy?: 'registry' | 'package'
   /** Present when the provider's managed accounts each get an app-managed
    *  folder (Codex); absent for providers that keep their own (Claude). */
   readonly realmFolders?: ProviderRealmFolderOperations
+  /** Present when the package keeps its accounts' homes itself (Claude Code's profile homes): which folders are its,
+   *  and the environment of a start in one (account-home.ts). */
+  readonly accountHome?: ProviderAccountHomeOperations
   /** Present when the provider keeps its own account store the registry must
    *  mirror (Claude's profiles.json during 2.1.1). Creating it does no I/O;
    *  only the registry store calls it. */

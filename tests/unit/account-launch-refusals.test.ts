@@ -12,9 +12,10 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AccountProfile } from '../../src/shared/account-types'
 import {
-  _setRootsForTest, upsertProfile, withProfileHome, profileLaunchRefusal, inactiveAccountRefusal, assertAccountActive, launchRefusalText, refusalSentenceOrMessage, sharedConfigPins,
+  _setRootsForTest, upsertProfile, profileLaunchRefusal, inactiveAccountRefusal, assertAccountActive, launchRefusalText, refusalSentenceOrMessage,
   MAC_NON_PRIMARY_REFUSAL, MAC_PRIMARY_UNKNOWN_REFUSAL, MANAGED_LAUNCH_REFUSAL, _resetMacNoPrimaryLogForTest, getProfilesRoot,
 } from '../../src/main/account-profiles'
+import { sharedConfigPins, withProfileHome } from '../../src/main/providers/claude/account-home'
 import { composeProviders } from '../../src/main/providers/compose'
 import { APP_KNOWLEDGE_SECTIONS } from '../../src/shared/app-knowledge'
 import { logWarn } from '../../src/main/debug-logger'

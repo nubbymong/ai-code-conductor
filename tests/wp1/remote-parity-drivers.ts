@@ -371,7 +371,7 @@ const TERMINAL_TAB = 'src/main/terminal-tab.ts'
 const START_PREPARATION = 'src/main/start-preparation.ts'
 const CLAUDE_PREPARE = 'src/main/providers/claude/prepare.ts'
 const WINDOWS_PROGRAMS = 'src/main/windows-programs.ts'
-const ACCOUNT_PROFILES = 'src/main/account-profiles.ts'
+const ACCOUNT_HOME = 'src/main/providers/claude/account-home.ts'
 const PTY_MANAGER = 'src/main/pty-manager.ts'
 const CLAUDE_DIRECT = 'src/main/providers/claude/direct-launch.ts'
 const SESSION_HELPER = 'src/main/session-helper/manager.ts'
@@ -1203,8 +1203,9 @@ export type CallRow =
   | { readonly file: string; readonly fn: string; readonly read: 'no'; readonly why: string }
 
 
-/** The functions of account-profiles.ts that make up the local launch of an account: withProfileHome composes it through the
- *  other three (the home and the stores it moves, the base it starts from, the git and npm files it points back at). */
+/** The functions of the Claude Code package's account-home.ts that make up the local launch of an account: withProfileHome
+ *  composes it through the other three (the home and the stores it moves, the base it starts from, the git and npm files it
+ *  points back at). */
 const ACCOUNT_LAUNCH_FUNCTIONS = ['withProfileHome', 'profileHomeLaunchBase', 'profileRealmSet', 'sharedConfigPins']
 
 /** The spawn of a local session's PTY, the last step of both starts. */
@@ -1231,7 +1232,8 @@ export const CLAUDE_LOCAL_START: readonly CallRow[] = [
   { file: WINDOWS_PROGRAMS, fn: 'withFullyQualifiedProgramLookup', read: 'all' },
   { file: WINDOWS_PROGRAMS, fn: 'withoutCurrentFolderLookup', read: 'all' },
   { file: CLAUDE_SPAWN, fn: 'elevatedKeptVariables', read: 'no', why: 'it reads five names of the environment and gives NAME=value words for sudo to run; it writes no environment' },
-  ...ACCOUNT_LAUNCH_FUNCTIONS.map((fn): CallRow => ({ file: ACCOUNT_PROFILES, fn, read: 'all' })),
+  { file: 'src/main/providers/account-start.ts', fn: 'withAccountHome', read: 'no', why: 'it asks the package that keeps the home and hands it the environment, the home and the context: its composition (withProfileHome, next rows) builds what comes back, and this function writes no name of its own' },
+  ...ACCOUNT_LAUNCH_FUNCTIONS.map((fn): CallRow => ({ file: ACCOUNT_HOME, fn, read: 'all' })),
   { file: 'src/main/providers/core/registry.ts', fn: 'realmEnvForProvider', read: 'no', why: 'it hands the base and the patch withProfileHome builds (profileRealmSet\'s names, read) to applyRealmEnvPatch, with the package\'s ambient and owned names; it writes nothing' },
   { file: 'src/shared/providers/realm-env.ts', fn: 'applyRealmEnvPatch', read: 'no', why: 'it copies the base, takes the package\'s ambient authority variables away and sets the names of the patch it is handed, which are read where the patch is built' },
   {
@@ -1297,7 +1299,7 @@ export function localLaunchFinishNames(): string[] {
  *  reader, since the launch cannot be run here (it needs the account's folders and checks them). A machine keeps an account apart
  *  another way (its own folder, named by CLAUDE_CONFIG_DIR, in a home that is not redirected). */
 export function localAccountNames(program?: N): string[] {
-  const rows = ACCOUNT_LAUNCH_FUNCTIONS.map((fn): CallRow => ({ file: ACCOUNT_PROFILES, fn, read: 'all' }))
+  const rows = ACCOUNT_LAUNCH_FUNCTIONS.map((fn): CallRow => ({ file: ACCOUNT_HOME, fn, read: 'all' }))
   return namesSetAlong(rows, program === undefined ? programOf : () => program, CLAUDE_LOCAL_START)
 }
 

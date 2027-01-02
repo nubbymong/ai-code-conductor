@@ -215,6 +215,7 @@ vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
   getConfigDir: () => h.root,
 }))
 const PROFILE = 'ledgerprofile01'
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => ({ ...env }) }))
 vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
   const nodePath = await import('node:path')
   return {
@@ -225,7 +226,6 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
     assertAccountActive: () => {},
     setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
     checkProfileCredentialFolders: () => Promise.resolve(),
-    withProfileHome: (env: Record<string, string>) => ({ ...env }),
     // The account capture reads these: this test's own folder, never the user's home.
     sharedRoot: () => nodePath.join(h.root, 'home', '.claude'),
     readProfileAccountEmail: (id: string) => (id === PROFILE ? 'ledger@example.invalid' : null),

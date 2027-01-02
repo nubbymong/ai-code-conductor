@@ -33,8 +33,8 @@ vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
   claudeProgramOffWindows: async () => '/opt/test/bin/claude',
 }))
-// withProfileHome pulls in the heavy pty-manager graph (reaches electron); stub it.
-vi.mock('../../src/main/pty-manager', () => ({ withProfileHome: (env: any) => env }))
+// The environment of the account's start is not what these cases are about; stub it.
+vi.mock('../../src/main/providers/account-start', () => ({ withAccountHome: (env: any) => env }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
 
 const { spawnClaudeHeadless } = await import('../../src/main/claude-headless')

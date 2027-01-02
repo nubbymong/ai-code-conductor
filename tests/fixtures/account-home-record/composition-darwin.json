@@ -1,0 +1,585 @@
+{
+ "platform": "darwin",
+ "inherited": [
+  "AGENT_PROXY_AUTH_TOKEN",
+  "AGENT_PROXY_URL",
+  "ANTHROPIC_API_HOST",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_ASSETS_HOST",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_AWS_API_KEY",
+  "ANTHROPIC_AWS_BASE_URL",
+  "ANTHROPIC_AWS_WORKSPACE_ID",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_BEDROCK_BASE_URL",
+  "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
+  "ANTHROPIC_BEDROCK_REGION_PREFIX",
+  "ANTHROPIC_CONFIG_DIR",
+  "ANTHROPIC_CUSTOM_HEADERS",
+  "ANTHROPIC_ENVIRONMENT_KEY",
+  "ANTHROPIC_FEDERATION_RULE_ID",
+  "ANTHROPIC_FOUNDRY_API_KEY",
+  "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+  "ANTHROPIC_FOUNDRY_BASE_URL",
+  "ANTHROPIC_FOUNDRY_RESOURCE",
+  "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
+  "ANTHROPIC_GOOGLE_CLOUD_LOCATION",
+  "ANTHROPIC_GOOGLE_CLOUD_PROJECT",
+  "ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID",
+  "ANTHROPIC_IDENTITY_TOKEN",
+  "ANTHROPIC_IDENTITY_TOKEN_FILE",
+  "ANTHROPIC_ORGANIZATION_ID",
+  "ANTHROPIC_PROFILE",
+  "ANTHROPIC_SCOPE",
+  "ANTHROPIC_SERVICE_ACCOUNT_ID",
+  "ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION",
+  "ANTHROPIC_UNIX_SOCKET",
+  "ANTHROPIC_VERTEX_BASE_URL",
+  "ANTHROPIC_VERTEX_PROJECT_ID",
+  "ANTHROPIC_WORKSPACE_ID",
+  "CCR_OAUTH_TOKEN_FILE",
+  "CCR_SESSION_ACCOUNT_EMAIL",
+  "CCR_SESSION_PROFILE",
+  "CLAUDEAI_SUCCESS_URL",
+  "CLAUDE_AI_HOST",
+  "CLAUDE_AI_ORIGIN",
+  "CLAUDE_ARTIFACT_HOST_GRANT",
+  "CLAUDE_BG_AUTH_SNAPSHOT_PATH",
+  "CLAUDE_BG_CLAIM_AUTH",
+  "CLAUDE_BG_DISPATCHER_RATE_LIMIT_TIER",
+  "CLAUDE_BG_DISPATCHER_SUBSCRIPTION_TYPE",
+  "CLAUDE_BG_PTY_AUTH",
+  "CLAUDE_BG_RV_AUTH",
+  "CLAUDE_BG_SOCKET_TOKENS_PATH",
+  "CLAUDE_BRIDGE_BASE_URL",
+  "CLAUDE_BRIDGE_OAUTH_TOKEN",
+  "CLAUDE_BRIDGE_REATTACH_OWNER_ACCT",
+  "CLAUDE_BRIDGE_REATTACH_OWNER_ORG",
+  "CLAUDE_BRIDGE_SESSION_INGRESS_URL",
+  "CLAUDE_CODE_ACCOUNT_TAGGED_ID",
+  "CLAUDE_CODE_ACCOUNT_UUID",
+  "CLAUDE_CODE_API_BASE_URL",
+  "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+  "CLAUDE_CODE_ARTIFACTS_API_BASE_URL",
+  "CLAUDE_CODE_ARTIFACTS_API_TOKEN",
+  "CLAUDE_CODE_ARTIFACT_ASSET_BASE_URL",
+  "CLAUDE_CODE_ARTIFACT_LIVE_BASE_URL",
+  "CLAUDE_CODE_ARTIFACT_SYNC_BASE_URL",
+  "CLAUDE_CODE_ARTIFACT_VIEWER_BASE_URL",
+  "CLAUDE_CODE_BRIDGE_CHILD_MACHINE_SETTINGS",
+  "CLAUDE_CODE_BRIDGE_OWNER_ACCOUNT_UUID",
+  "CLAUDE_CODE_BRIDGE_OWNER_ORG_UUID",
+  "CLAUDE_CODE_CUSTOM_OAUTH_URL",
+  "CLAUDE_CODE_DESIGN_OAUTH_CLIENT_ID",
+  "CLAUDE_CODE_DISABLE_ADMIN_ENV_UNION",
+  "CLAUDE_CODE_ENTRYPOINT",
+  "CLAUDE_CODE_ENVIRONMENT_KIND",
+  "CLAUDE_CODE_FEDERATION_CACHE_DIR",
+  "CLAUDE_CODE_FORCE_WINDOWS_CREDMAN",
+  "CLAUDE_CODE_GATEWAY_HINT_HEADERS",
+  "CLAUDE_CODE_GATEWAY_TOKEN",
+  "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR",
+  "CLAUDE_CODE_HFI_BEARER_TOKEN",
+  "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
+  "CLAUDE_CODE_HOST_AUTH_REFRESH_TIMEOUT_MS",
+  "CLAUDE_CODE_HOST_CREDS_FILE",
+  "CLAUDE_CODE_MANAGED_SETTINGS_PATH",
+  "CLAUDE_CODE_MCP_ALLOWLIST_ENV",
+  "CLAUDE_CODE_MCP_SERVE_AUTH_TOKEN",
+  "CLAUDE_CODE_MEMORY_API_BASE_URL",
+  "CLAUDE_CODE_MEMORY_API_TOKEN",
+  "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN",
+  "CLAUDE_CODE_MOCK_REMOTE_SETTINGS",
+  "CLAUDE_CODE_MODEL_CATALOG_URL",
+  "CLAUDE_CODE_OAUTH_CLIENT_ID",
+  "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+  "CLAUDE_CODE_OAUTH_SCOPES",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+  "CLAUDE_CODE_ORGANIZATION_UUID",
+  "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
+  "CLAUDE_CODE_PROXY_AUTHENTICATE",
+  "CLAUDE_CODE_PROXY_HOST",
+  "CLAUDE_CODE_PROXY_URL",
+  "CLAUDE_CODE_RATE_LIMIT_TIER",
+  "CLAUDE_CODE_REMOTE_SESSION_ID",
+  "CLAUDE_CODE_REMOTE_SETTINGS_PATH",
+  "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH",
+  "CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH",
+  "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+  "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
+  "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
+  "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+  "CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK",
+  "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+  "CLAUDE_CODE_SKIP_MANTLE_AUTH",
+  "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+  "CLAUDE_CODE_SLACK_TAG_TOKEN",
+  "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
+  "CLAUDE_CODE_SUBSCRIPTION_TYPE",
+  "CLAUDE_CODE_USER_EMAIL",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_GATEWAY",
+  "CLAUDE_CODE_USE_MANTLE",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR",
+  "CLAUDE_CONFIG_DIR",
+  "CLAUDE_GATEWAY_ALLOW_LOOPBACK",
+  "CLAUDE_GATEWAY_PROXY_IS_EGRESS_BOUNDARY",
+  "CLAUDE_INTERNAL_FC_OVERRIDES",
+  "CLAUDE_LOCAL_OAUTH_API_BASE",
+  "CLAUDE_LOCAL_OAUTH_APPS_BASE",
+  "CLAUDE_LOCAL_OAUTH_CONSOLE_BASE",
+  "CLAUDE_REMOTE_TOOLS_BRIDGE_URL",
+  "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+  "CLAUDE_SESSION_INGRESS_TOKEN_FILE",
+  "CLAUDE_TRUSTED_DEVICE_TOKEN",
+  "ENVIRONMENT_SERVICE_KEY",
+  "SESSION_INGRESS_URL",
+  "USE_LOCAL_OAUTH",
+  "USE_STAGING_OAUTH",
+  "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL",
+  "USERPROFILE",
+  "HOME",
+  "ANTHROPIC_CONFIG_DIR",
+  "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+ ],
+ "envs": [
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "GIT_CONFIG_COUNT": "1",
+   "GIT_CONFIG_KEY_0": "user.name",
+   "GIT_CONFIG_VALUE_0": "Made Up",
+   "npm_config_userconfig": "made-up-npmrc",
+   "npm_config_registry": "https://registry.invalid",
+   "HOME": "made-up-home",
+   "USERPROFILE": "made-up-profile"
+  },
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b|<root>/resources/account-profiles/profile-made-up-0/.local/bin",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "GIT_CONFIG_COUNT": "1",
+   "GIT_CONFIG_KEY_0": "user.name",
+   "GIT_CONFIG_VALUE_0": "Made Up",
+   "npm_config_userconfig": "made-up-npmrc",
+   "npm_config_registry": "https://registry.invalid",
+   "HOME": "made-up-home",
+   "USERPROFILE": "<root>/resources/account-profiles/profile-made-up-0"
+  },
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b|<root>/elsewhere/profile-made-up-1/.local/bin",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "GIT_CONFIG_COUNT": "1",
+   "GIT_CONFIG_KEY_0": "user.name",
+   "GIT_CONFIG_VALUE_0": "Made Up",
+   "npm_config_userconfig": "made-up-npmrc",
+   "npm_config_registry": "https://registry.invalid",
+   "HOME": "made-up-home",
+   "USERPROFILE": "<root>/elsewhere/profile-made-up-1"
+  },
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b|<root>/resources/account-profiles/Not An Id/.local/bin",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "GIT_CONFIG_COUNT": "1",
+   "GIT_CONFIG_KEY_0": "user.name",
+   "GIT_CONFIG_VALUE_0": "Made Up",
+   "npm_config_userconfig": "made-up-npmrc",
+   "npm_config_registry": "https://registry.invalid",
+   "HOME": "made-up-home",
+   "USERPROFILE": "<root>/resources/account-profiles/Not An Id"
+  },
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b|<root>/resources/account-profiles/profile-made-up-1/.claude/.local/bin",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "GIT_CONFIG_COUNT": "1",
+   "GIT_CONFIG_KEY_0": "user.name",
+   "GIT_CONFIG_VALUE_0": "Made Up",
+   "npm_config_userconfig": "made-up-npmrc",
+   "npm_config_registry": "https://registry.invalid",
+   "HOME": "made-up-home",
+   "USERPROFILE": "<root>/resources/account-profiles/profile-made-up-1/.claude"
+  },
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b|<root>/resources/account-profiles/profile-made-up-1/.local/bin",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "GIT_CONFIG_COUNT": "1",
+   "GIT_CONFIG_KEY_0": "user.name",
+   "GIT_CONFIG_VALUE_0": "Made Up",
+   "npm_config_userconfig": "made-up-npmrc",
+   "npm_config_registry": "https://registry.invalid",
+   "HOME": "made-up-home",
+   "USERPROFILE": "<root>/resources/account-profiles/profile-made-up-1"
+  }
+ ],
+ "cases": {
+  "tab-made-up, verdict clean": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "tab-made-up, verdict refused": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "headless, verdict clean": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "headless, verdict refused": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "cloud-agent, verdict clean": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "cloud-agent, verdict refused": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "insights, verdict clean": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "insights, verdict refused": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "auth-status, verdict clean": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "auth-status, verdict refused": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "auth-logout, verdict clean": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "auth-logout, verdict refused": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "setup-token, verdict clean": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "setup-token, verdict refused": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "tab, verdict not scanned": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "tab, verdict none": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "tab, a directory and no verdict": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "probe, a directory and no verdict": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "tab, no directory and no verdict": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "tab, no directory, verdict refused": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "tab, a pinned program": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "no context": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "the platform left to the process": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "no home": {
+   "result": {
+    "same": "env 0"
+   },
+   "told": []
+  },
+  "an empty home": {
+   "result": {
+    "same": "env 0"
+   },
+   "told": []
+  },
+  "no home and a refused verdict": {
+   "result": {
+    "same": "env 0"
+   },
+   "told": []
+  },
+  "the primary account": {
+   "result": {
+    "env": "env 1"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/profile-made-up-0",
+     []
+    ],
+    [
+     "preflight",
+     "tab-made-up",
+     "profile-made-up-0",
+     "<root>/resources/account-profiles/profile-made-up-0",
+     "the returned environment",
+     {
+      "status": "clean"
+     },
+     "launch",
+     {}
+    ]
+   ]
+  },
+  "a home outside the accounts folder": {
+   "result": {
+    "env": "env 2"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/elsewhere/profile-made-up-1",
+     []
+    ],
+    [
+     "warn",
+     "[managed-launch] tab-made-up: no profile id resolves from this launch home, so no preflight was recorded"
+    ]
+   ]
+  },
+  "a home no account id can be read from": {
+   "result": {
+    "env": "env 3"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/Not An Id",
+     []
+    ],
+    [
+     "warn",
+     "[managed-launch] tab-made-up: no profile id resolves from this launch home, so no preflight was recorded"
+    ]
+   ]
+  },
+  "a folder inside an account home": {
+   "result": {
+    "env": "env 4"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/profile-made-up-1/.claude",
+     []
+    ],
+    [
+     "warn",
+     "[managed-launch] tab-made-up: no profile id resolves from this launch home, so no preflight was recorded"
+    ]
+   ]
+  },
+  "everything inherited": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "no PATH": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "an empty PATH": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "PATH spelled Path": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "PATH under two spellings": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "PATH already holding the folder": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "own git and npm files": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "own git and npm files, and settings of the caller's": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "own git file beside a second one": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "a second git file named by the caller": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "a linked git file beside a second one": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "a linked git file, after the caller's own entries": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "a linked git file, and a count that cannot be read": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  },
+  "the list cannot be read": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: This app could not tell which Claude account is your normal sign-in on this Mac, so it did not start. Check the Accounts page, then try again."
+   },
+   "told": []
+  },
+  "the list cannot be read, no account id": {
+   "result": {
+    "env": "env 2"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/elsewhere/profile-made-up-1",
+     []
+    ],
+    [
+     "warn",
+     "[managed-launch] tab-made-up: no profile id resolves from this launch home, so no preflight was recorded"
+    ]
+   ]
+  },
+  "a list with no primary": {
+   "result": {
+    "env": "env 5"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/profile-made-up-1",
+     []
+    ],
+    [
+     "preflight",
+     "tab-made-up",
+     "profile-made-up-1",
+     "<root>/resources/account-profiles/profile-made-up-1",
+     "the returned environment",
+     {
+      "status": "clean"
+     },
+     "launch",
+     {}
+    ]
+   ]
+  },
+  "no package registered": {
+   "result": {
+    "refused": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+   },
+   "told": []
+  }
+ }
+}

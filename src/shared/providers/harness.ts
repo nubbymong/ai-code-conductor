@@ -90,14 +90,6 @@ export const HARNESS_ITEMS = [
 ] as const satisfies ReadonlyArray<{ readonly id: string; readonly level: HarnessLevel; readonly places: boolean }>
 export type HarnessItemId = (typeof HARNESS_ITEMS)[number]['id']
 
-/** A row of the app's own code that does an item for a first-party harness
- *  today: the file (from the repository root, with forward slashes) and the
- *  name it exports. */
-export interface HarnessBuiltIn {
-  readonly file: string
-  readonly export: string
-}
-
 /** The one gap name for an item the app's own code still does for a harness,
  *  where its package has no member that does it yet. A gap like any other for
  *  the judge; the conformance test pins a list of them of its own, with a
@@ -108,11 +100,10 @@ export const HARNESS_SEAM_GAP = 'doneInAppCode'
 /** How one item, or one item at one place, is done: exactly one of the
  *  package's own seam members (dotted paths from the package, such as
  *  `session.buildSpawnCommand`; or from the harness's window part, such as
- *  `descriptor.icon`, resolved on the window descriptor for the same id), a
- *  built-in row, or a known gap by name. */
+ *  `descriptor.icon`, resolved on the window descriptor for the same id), or a
+ *  known gap by name. */
 export type HarnessCell =
   | { readonly members: readonly string[] }
-  | { readonly builtIn: HarnessBuiltIn }
   | { readonly gap: string }
 
 /** An item with places: one cell at each place. */
@@ -122,12 +113,6 @@ export type HarnessPlacedCells = Readonly<Record<HarnessPlace, HarnessCell>>
  *  every item at or below that level. */
 export interface HarnessClaim {
   readonly level: HarnessLevel
-  /** Declared by a first-party harness (the two the app ships), the only claims
-   *  that may carry a built-in row: the judge refuses a built-in row in any
-   *  other claim. It is a fact of the claim, not a test of the harness's id: a
-   *  harness added to the registry is not first-party until its claim says so,
-   *  and the conformance test pins which claims do. */
-  readonly firstParty?: true
   readonly items: Readonly<Partial<Record<HarnessItemId, HarnessCell | HarnessPlacedCells>>>
 }
 

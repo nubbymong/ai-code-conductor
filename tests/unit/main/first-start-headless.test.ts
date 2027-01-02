@@ -42,8 +42,8 @@ vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
   claudeProgramOffWindows: async () => { h.posixLookups += 1; return '/opt/test/bin/claude' },
   findClaudeOnWindowsAsync: async () => h.bin,
 }))
-// withProfileHome pulls in the heavy pty-manager graph (reaches electron); stub it.
-vi.mock('../../../src/main/pty-manager', () => ({ withProfileHome: (env: Record<string, string>) => env }))
+// The environment of the account's start is not what these cases are about; stub it.
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => env }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/first-start-warmup', () => ({
   warmFirstStart: async (program: string, env: () => unknown) => {

@@ -69,7 +69,7 @@ vi.mock('../../../src/main/assistant-install-folder', async (importOriginal) => 
   findInInstallFolder: async () => h.installed,
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
-vi.mock('../../../src/main/pty-manager', () => ({ withProfileHome: () => ({ ...h.env }) }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: () => ({ ...h.env }) }))
 vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ AUTH_STATUS_LAUNCH_ID: 'auth-status', gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
 vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, holdProfileForRun: async () => () => {}, pendingProfileRefresh: () => null }))
 vi.mock('../../../src/main/profile-id', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/profile-id')>()), profileIdFromHome: () => null }))

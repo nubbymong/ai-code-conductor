@@ -10,7 +10,8 @@ import { resolveHostColorScheme } from './providers/host-color-scheme'
 import { terminalTabEnvOf, terminalTabKeepsOf, tryGetProvider } from './providers'
 import { buildTerminalShell } from './terminal-tab'
 import { assertSignInTabAccountActive, signInTabAccountRefusal } from './local-sign-in-tab'
-import { getProfileConfigDir, setupProfileLinks, syncPrimaryCredentialsWithGlobal, withProfileHome, checkProfileCredentialFolders, MANAGED_LAUNCH_REFUSAL } from './account-profiles'
+import { getProfileConfigDir, setupProfileLinks, syncPrimaryCredentialsWithGlobal, checkProfileCredentialFolders, MANAGED_LAUNCH_REFUSAL } from './account-profiles'
+import { withAccountHome } from './providers/account-start'
 import { gateManagedLaunchDirs, gatePickerSiblingDirs, recordManagedLaunchPreflight, displayPath } from './managed-launch-diagnostics'
 import { pendingProfileRefresh } from './profile-consumers'
 import { describePathForLog } from '../shared/safe-text'
@@ -76,7 +77,7 @@ export function refreshHold(account: string | undefined, refreshAwaited: boolean
  * directory's own settings files are checked for a credential helper, an account pin, a provider switch or an endpoint
  * redirect. The check is asynchronous and bounded (it must never block the main thread on a dead share -- see
  * managed-launch-diagnostics), so the start is HELD exactly as it is for a renewal, and asked again with the verdict.
- * withProfileHome then enforces it: a refusal throws, and on a held start the throw is what the tab is told, file and
+ * The start's composition then enforces it: a refusal throws, and on a held start the throw is what the tab is told, file and
  * key named. The verdict is main-internal: pty:spawn never copies it from the renderer.
  *
  * EVERY directory the start can land in is gated, not just the configured one (`gateDirs`), and every worktree a resume
@@ -164,14 +165,14 @@ export function accountHomeEnv(start: {
     try { setupProfileLinks(account) } catch (e) { logWarn(`[profiles] session ${sessionId}: home refresh failed: ${e}`) }
     home = getProfileConfigDir(account)
   }
-  // Layer 4 (the preflight report on this launch) is recorded by withProfileHome itself, from the launch context passed
+  // Layer 4 (the preflight report on this launch) is recorded by the composition itself, from the launch context passed
   // here: `cwd` so the report can name project-owned settings the host control is suppressing; the files themselves are
   // never read for anything else and never modified.
   const recordUnverifiedDirectory = (directory: string): void => {
     if (home && account) recordManagedLaunchPreflight(sessionId, account, home, start.env, options?.projectGate ?? null, 'launch', { launchDirectoryUnverified: directory })
   }
   assertGatedDirectory(options, cwd, 'working directory', recordUnverifiedDirectory)
-  const env = withProfileHome(start.env, home, { launchId: sessionId, cwd, probe: false, projectGate: options?.projectGate ?? null })
+  const env = withAccountHome(start.env, home, { launchId: sessionId, cwd, probe: false, projectGate: options?.projectGate ?? null })
   // The config folder, for the resume list run inside this terminal: it labels conversations with their work names.
   // Read-only, best-effort -- never blocks the start (#130).
   try { env.CCC_CONFIG_DIR = getConfigDir() } catch { /* best-effort */ }

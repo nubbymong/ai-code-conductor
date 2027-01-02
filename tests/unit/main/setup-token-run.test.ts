@@ -6,11 +6,13 @@ const h = vi.hoisted(() => ({ folder: true, off: null as { message: string } | n
 vi.mock('node:fs/promises', () => ({ stat: async () => { if (!h.folder) throw new Error('none'); return { isDirectory: () => true } } }))
 vi.mock('../../../src/main/account-profiles', () => ({
   getProfilesRoot: () => 'root',
-  withProfileHome: (env: Record<string, string>, home: string) => ({ ...env, CLAUDE_CONFIG_DIR: `${home}/.claude` }),
   checkProfileCredentialFolders: async () => {},
   profileCredentialFoldersChecked: () => true,
   profileLaunchRefusal: () => h.refusal,
   MAC_NON_PRIMARY_REFUSAL: 'primary only',
+}))
+vi.mock('../../../src/main/providers/claude/account-home', () => ({
+  withProfileHome: (env: Record<string, string>, home: string) => ({ ...env, CLAUDE_CONFIG_DIR: `${home}/.claude` }),
 }))
 vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => () => { h.released++ }, pendingProfileRefresh: () => null }))
 vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({}) }))

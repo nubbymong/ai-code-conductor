@@ -15,7 +15,7 @@ import { logInfo, logWarn, logError } from './debug-logger'
 import { cleanLogHead, optionNames } from './log-clean'
 import { LEGACY_PIN_NOT_USED } from '../shared/legacy-version'
 import { getProfileConfigDir, getPrimaryProfileId, setupProfileLinks, listProfiles, isValidProfileId, startProfileStepsPending, startProfileStepsSettled, profileCredentialFoldersChecked, checkProfileCredentialFolders, inactiveAccountRefusal, launchRefusalText, MANAGED_LAUNCH_REFUSAL } from './account-profiles'
-import { withProfileHome } from './pty-manager'
+import { withAccountHome } from './providers/account-start'
 import { gateManagedLaunch } from './managed-launch-diagnostics'
 import type { ProjectGateResult, ProviderLaunchRefused, ProviderId } from '../shared/providers'
 import { acquireProfileConsumer, waitForProfileRefresh } from './profile-consumers'
@@ -77,7 +77,7 @@ export interface CloudAgentData {
  * As a local launch does, it first waits for the start's profile steps when
  * they are still to run (they may be making the primary account from the
  * user's own sign-in), and then for the chosen account's sign-in folders to
- * have their owner-only verdict in this run, so withProfileHome reads a
+ * have their owner-only verdict in this run, so withAccountHome reads a
  * verdict instead of refusing for want of one. Each wait only when pending.
  */
 async function resolveAgentEnv(profileId: string | undefined, projectPath: string, projectGate: ProjectGateResult): Promise<{
@@ -115,7 +115,7 @@ async function resolveAgentEnv(profileId: string | undefined, projectPath: strin
   try { setupProfileLinks(resolvedProfileId) } catch (e) { logWarn(`[cloud-agent] home refresh failed for ${resolvedProfileId}: ${e}`) }
   const home = getProfileConfigDir(resolvedProfileId)
   const accountEmail = listProfiles().find(p => p.id === resolvedProfileId)?.accountEmail || undefined
-  return { env: withProfileHome(baseEnv, home, { launchId: 'cloud-agent', cwd: projectPath, probe: false, projectGate }), resolvedProfileId, accountEmail }
+  return { env: withAccountHome(baseEnv, home, { launchId: 'cloud-agent', cwd: projectPath, probe: false, projectGate }), resolvedProfileId, accountEmail }
 }
 
 const MAX_OUTPUT_BYTES = 512 * 1024 // 500KB cap per agent
@@ -325,7 +325,7 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
   try {
     // The project gate FIRST: the agent runs `claude` in the project directory,
     // so that directory's own settings files are checked before anything is
-    // composed, and a refusal is thrown from withProfileHome below -- before an
+    // composed, and a refusal is thrown from withAccountHome below -- before an
     // agent record exists to be stamped with a session that never started.
     const projectGate = await gateManagedLaunch(params.projectPath)
     // Resolve the per-account isolated environment up front so the agent record

@@ -6,9 +6,10 @@
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  getProfilesRoot, withProfileHome, checkProfileCredentialFolders, profileCredentialFoldersChecked, profileLaunchRefusal,
+  getProfilesRoot, checkProfileCredentialFolders, profileCredentialFoldersChecked, profileLaunchRefusal,
   MAC_NON_PRIMARY_REFUSAL,
 } from '../../account-profiles'
+import { withProfileHome } from './account-home'
 import { acquireProfileConsumer, pendingProfileRefresh } from '../../profile-consumers'
 import { gateManagedLaunch } from '../../managed-launch-diagnostics'
 import { withLoginShellFolders } from '../../login-shell'

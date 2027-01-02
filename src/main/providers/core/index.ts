@@ -10,6 +10,8 @@ export type {
   ProviderUsageOperations, TabUsageSession, UsageReading, UsageLookup, UsageReadOutcome, UsageReadResult, UsageReadOptions, ModelListReadResult,
   ProviderPricingOperations, ModelPrice,
 } from './package'
+// A package that keeps its accounts' homes itself (ProviderPackage.accountHome).
+export type { AccountStartContext, ProviderAccountHomeOperations } from './account-home'
 export {
   registerProvider, getProvider, tryGetProvider, providerMembers,
   registerProviderPackage, packageRegistrationProblem, getProviderPackage, tryGetProviderPackage, listProviderPackages,

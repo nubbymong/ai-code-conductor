@@ -1,0 +1,1775 @@
+{
+ "a Claude Code tab on linux, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "the start's own"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "used": {
+   "added": {
+    "CCC_CONFIG_DIR": "<root>/resources/CONFIG"
+   },
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "home": "<root>/resources/account-profiles/profile-made-up-0",
+   "sameEnvironment": false
+  }
+ },
+ "a Claude Code tab on linux, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "the start's own"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: the project's own settings could redirect this account -- settings.json: apiKeyHelper. Remove those keys from .claude/settings.json or settings.local.json in that directory (the app never edits them), then start the session again."
+  }
+ },
+ "a Claude Code tab on linux, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "the start's own"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+  }
+ },
+ "a Claude Code tab on linux, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "the start's own"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: The app is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
+  }
+ },
+ "a Claude Code tab on linux, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "the start's own"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: the launch environment could not be hardened (made up)"
+  }
+ },
+ "a terminal tab on linux, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "another set"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "used": {
+   "added": {
+    "CCC_CONFIG_DIR": "<root>/resources/CONFIG",
+    "CCC_GATED_DIRS": {
+     "json": [
+      "<root>/project"
+     ]
+    }
+   },
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "home": "<root>/resources/account-profiles/profile-made-up-0",
+   "account": "profile-made-up-0"
+  }
+ },
+ "a terminal tab on linux, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "another set"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: the project's own settings could redirect this account -- settings.json: apiKeyHelper. Remove those keys from .claude/settings.json or settings.local.json in that directory (the app never edits them), then start the session again."
+  }
+ },
+ "a terminal tab on linux, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "another set"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+  }
+ },
+ "a terminal tab on linux, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "another set"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: The app is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
+  }
+ },
+ "a terminal tab on linux, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "another set"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: the launch environment could not be hardened (made up)"
+  }
+ },
+ "a sign-in tab on linux, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "another set"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "used": {
+   "added": {
+    "CCC_CONFIG_DIR": "<root>/resources/CONFIG",
+    "CCC_GATED_DIRS": {
+     "json": [
+      "<root>/project"
+     ]
+    }
+   },
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "home": "<root>/resources/account-profiles/profile-made-up-0",
+   "account": "profile-made-up-0"
+  }
+ },
+ "a sign-in tab on linux, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "another set"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: the project's own settings could redirect this account -- settings.json: apiKeyHelper. Remove those keys from .claude/settings.json or settings.local.json in that directory (the app never edits them), then start the session again."
+  }
+ },
+ "a sign-in tab on linux, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "another set"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+  }
+ },
+ "a sign-in tab on linux, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "another set"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: The app is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
+  }
+ },
+ "a sign-in tab on linux, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "another set"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "threw": "[profiles] refusing a managed Claude launch: the launch environment could not be hardened (made up)"
+  }
+ },
+ "a headless run on linux, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "headless",
+     "cwd": "<cwd>",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<cwd>"
+  ],
+  "refreshed": [],
+  "spawned": 1,
+  "used": {
+   "added": {
+    "MADE_UP_LOGIN_FOLDERS": "added"
+   },
+   "removed": [],
+   "changed": {
+    "PATH": "/opt/test/bin|/usr/bin|/bin"
+   }
+  },
+  "outcome": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ },
+ "a headless run on linux, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "headless",
+     "cwd": "<cwd>",
+     "probe": true,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<cwd>"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "The project's own settings could redirect this account -- settings.json: apiKeyHelper. Remove those keys from .claude/settings.json or settings.local.json in that directory (the app never edits them), then start the session again."
+  }
+ },
+ "a headless run on linux, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "headless",
+     "cwd": "<cwd>",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<cwd>"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+  }
+ },
+ "a headless run on linux, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "headless",
+     "cwd": "<cwd>",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<cwd>"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "The app is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
+  }
+ },
+ "a headless run on linux, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "headless",
+     "cwd": "<cwd>",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<cwd>"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "The launch environment could not be hardened (made up)"
+  }
+ },
+ "a cloud agent on linux, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "cloud-agent",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 1,
+  "used": {
+   "added": {
+    "MADE_UP_LOGIN_FOLDERS": "added"
+   },
+   "removed": [],
+   "changed": {
+    "PATH": "/opt/test/bin|/usr/bin|/bin"
+   }
+  },
+  "outcome": {
+   "agent": true
+  }
+ },
+ "a cloud agent on linux, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "cloud-agent",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "rejected": "The project's own settings could redirect this account -- settings.json: apiKeyHelper. Remove those keys from .claude/settings.json or settings.local.json in that directory (the app never edits them), then start the session again."
+  }
+ },
+ "a cloud agent on linux, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "cloud-agent",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "rejected": "On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+  }
+ },
+ "a cloud agent on linux, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "cloud-agent",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "rejected": "The app is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
+  }
+ },
+ "a cloud agent on linux, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "cloud-agent",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "rejected": "The launch environment could not be hardened (made up)"
+  }
+ },
+ "an Insights run on linux, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "insights",
+     "cwd": "<root>/install",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "process.env itself"
+   }
+  ],
+  "gated": [
+   "<root>/install"
+  ],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 1,
+  "used": {
+   "added": {},
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "status": "failed",
+   "error": "Failed to copy report files"
+  }
+ },
+ "an Insights run on linux, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "insights",
+     "cwd": "<root>/install",
+     "probe": false,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "process.env itself"
+   }
+  ],
+  "gated": [
+   "<root>/install"
+  ],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "status": "failed",
+   "error": "The project's own settings could redirect this account -- settings.json: apiKeyHelper. Remove those keys from .claude/settings.json or settings.local.json in that directory (the app never edits them), then start the session again."
+  }
+ },
+ "an Insights run on linux, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "insights",
+     "cwd": "<root>/install",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "process.env itself"
+   }
+  ],
+  "gated": [
+   "<root>/install"
+  ],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "status": "failed",
+   "error": "On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+  }
+ },
+ "an Insights run on linux, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "insights",
+     "cwd": "<root>/install",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "process.env itself"
+   }
+  ],
+  "gated": [
+   "<root>/install"
+  ],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "status": "failed",
+   "error": "The app is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
+  }
+ },
+ "an Insights run on linux, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "insights",
+     "cwd": "<root>/install",
+     "probe": false,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "process.env itself"
+   }
+  ],
+  "gated": [
+   "<root>/install"
+  ],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "outcome": {
+   "status": "failed",
+   "error": "The launch environment could not be hardened (made up)"
+  }
+ },
+ "the sign-in check on linux, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-status",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "used": {
+   "added": {
+    "HOME": "<root>/resources/account-profiles/profile-made-up-0",
+    "MADE_UP_LOGIN_FOLDERS": "added"
+   },
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "authenticated": false,
+   "email": "<undefined>",
+   "orgName": "<undefined>",
+   "subscriptionType": "<undefined>",
+   "source": "cli-status"
+  }
+ },
+ "the sign-in check on linux, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-status",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "authenticated": false
+  }
+ },
+ "the sign-in check on linux, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-status",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "authenticated": false,
+   "notChecked": "On a Mac, only your normal Claude sign-in can be checked here, so this account is not checked."
+  }
+ },
+ "the sign-in check on linux, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-status",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "authenticated": false
+  }
+ },
+ "the sign-in check on linux, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-status",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "authenticated": false
+  }
+ },
+ "the sign-in check on darwin, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-status",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "used": {
+   "added": {
+    "MADE_UP_LOGIN_FOLDERS": "added"
+   },
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "authenticated": false,
+   "email": "<undefined>",
+   "orgName": "<undefined>",
+   "subscriptionType": "<undefined>",
+   "source": "cli-status"
+  }
+ },
+ "the sign-in check on darwin, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-status",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "authenticated": false
+  }
+ },
+ "the sign-in check on darwin, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-status",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "authenticated": false,
+   "notChecked": "On a Mac, only your normal Claude sign-in can be checked here, so this account is not checked."
+  }
+ },
+ "the sign-in check on darwin, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-status",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "authenticated": false
+  }
+ },
+ "the sign-in check on darwin, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-status",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "authenticated": false
+  }
+ },
+ "the sign-out on linux, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-logout",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "used": {
+   "added": {
+    "HOME": "<root>/resources/account-profiles/profile-made-up-0",
+    "MADE_UP_LOGIN_FOLDERS": "added"
+   },
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "ran": true,
+   "after": {
+    "authenticated": false,
+    "email": "<undefined>",
+    "orgName": "<undefined>",
+    "subscriptionType": "<undefined>",
+    "source": "cli-status"
+   }
+  }
+ },
+ "the sign-out on linux, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-logout",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "ran": false,
+   "after": null,
+   "refused": "project-gate"
+  }
+ },
+ "the sign-out on linux, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-logout",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "ran": false,
+   "after": null,
+   "refused": "mac-not-primary"
+  }
+ },
+ "the sign-out on linux, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-logout",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "ran": false,
+   "after": null,
+   "refused": "host-control"
+  }
+ },
+ "the sign-out on linux, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-logout",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "ran": false,
+   "after": null,
+   "refused": "host-control"
+  }
+ },
+ "the sign-out on darwin, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-logout",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "used": {
+   "added": {
+    "MADE_UP_LOGIN_FOLDERS": "added"
+   },
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "ran": true,
+   "after": {
+    "authenticated": false,
+    "email": "<undefined>",
+    "orgName": "<undefined>",
+    "subscriptionType": "<undefined>",
+    "source": "cli-status"
+   }
+  }
+ },
+ "the sign-out on darwin, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-logout",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "ran": false,
+   "after": null,
+   "refused": "project-gate"
+  }
+ },
+ "the sign-out on darwin, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-logout",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "ran": false,
+   "after": null,
+   "refused": "mac-not-primary"
+  }
+ },
+ "the sign-out on darwin, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-logout",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "ran": false,
+   "after": null,
+   "refused": "host-control"
+  }
+ },
+ "the sign-out on darwin, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "auth-logout",
+     "cwd": "<root>/project",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/project"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "ran": false,
+   "after": null,
+   "refused": "host-control"
+  }
+ },
+ "the setup token run on linux, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "setup-token",
+     "cwd": "<root>/resources/account-profiles/profile-made-up-0",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/resources/account-profiles/profile-made-up-0"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "used": {
+   "added": {
+    "HOME": "<root>/resources/account-profiles/profile-made-up-0",
+    "MADE_UP_LOGIN_FOLDERS": "added"
+   },
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "file": "/opt/test/bin/claude",
+   "args": [
+    "setup-token"
+   ],
+   "cwd": "<root>/resources/account-profiles/profile-made-up-0"
+  }
+ },
+ "the setup token run on linux, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "setup-token",
+     "cwd": "<root>/resources/account-profiles/profile-made-up-0",
+     "probe": true,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/resources/account-profiles/profile-made-up-0"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "refused": "Claude Code could not be started for this account."
+  }
+ },
+ "the setup token run on linux, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "setup-token",
+     "cwd": "<root>/resources/account-profiles/profile-made-up-0",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/resources/account-profiles/profile-made-up-0"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "refused": "On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+  }
+ },
+ "the setup token run on linux, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "setup-token",
+     "cwd": "<root>/resources/account-profiles/profile-made-up-0",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/resources/account-profiles/profile-made-up-0"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "refused": "Claude Code could not be started for this account."
+  }
+ },
+ "the setup token run on linux, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "setup-token",
+     "cwd": "<root>/resources/account-profiles/profile-made-up-0",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/resources/account-profiles/profile-made-up-0"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "refused": "Claude Code could not be started for this account."
+  }
+ },
+ "the setup token run on darwin, composed": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "setup-token",
+     "cwd": "<root>/resources/account-profiles/profile-made-up-0",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/resources/account-profiles/profile-made-up-0"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "used": {
+   "added": {
+    "MADE_UP_LOGIN_FOLDERS": "added"
+   },
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "file": "/opt/test/bin/claude",
+   "args": [
+    "setup-token"
+   ],
+   "cwd": "<root>/resources/account-profiles/profile-made-up-0"
+  }
+ },
+ "the setup token run on darwin, project": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "setup-token",
+     "cwd": "<root>/resources/account-profiles/profile-made-up-0",
+     "probe": true,
+     "projectGate": {
+      "status": "refused",
+      "keys": [
+       "settings.json: apiKeyHelper"
+      ]
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/resources/account-profiles/profile-made-up-0"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "refused": "Claude Code could not be started for this account."
+  }
+ },
+ "the setup token run on darwin, mac": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "setup-token",
+     "cwd": "<root>/resources/account-profiles/profile-made-up-0",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/resources/account-profiles/profile-made-up-0"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "refused": "On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again."
+  }
+ },
+ "the setup token run on darwin, folders": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "setup-token",
+     "cwd": "<root>/resources/account-profiles/profile-made-up-0",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/resources/account-profiles/profile-made-up-0"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "refused": "Claude Code could not be started for this account."
+  }
+ },
+ "the setup token run on darwin, hardening": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "setup-token",
+     "cwd": "<root>/resources/account-profiles/profile-made-up-0",
+     "probe": true,
+     "projectGate": {
+      "status": "clean"
+     }
+    },
+    "platform": "<undefined>",
+    "env": "a copy of process.env"
+   }
+  ],
+  "gated": [
+   "<root>/resources/account-profiles/profile-made-up-0"
+  ],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "refused": "Claude Code could not be started for this account."
+  }
+ },
+ "a tab with no account": {
+  "asked": [],
+  "gated": [],
+  "refreshed": [],
+  "spawned": 0,
+  "outcome": {
+   "home": null,
+   "sameEnvironment": true
+  }
+ },
+ "a tab whose start carries no verdict": {
+  "asked": [
+   {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "context": {
+     "launchId": "s-made-up",
+     "cwd": "<root>/project",
+     "probe": false,
+     "projectGate": null
+    },
+    "platform": "<undefined>",
+    "env": "the start's own"
+   }
+  ],
+  "gated": [],
+  "refreshed": [
+   "profile-made-up-0"
+  ],
+  "spawned": 0,
+  "used": {
+   "added": {
+    "CCC_CONFIG_DIR": "<root>/resources/CONFIG"
+   },
+   "removed": [],
+   "changed": {}
+  },
+  "outcome": {
+   "home": "<root>/resources/account-profiles/profile-made-up-0",
+   "sameEnvironment": false
+  }
+ },
+ "a headless run with no home": {
+  "asked": [],
+  "gated": [],
+  "refreshed": [],
+  "spawned": 1,
+  "outcome": {
+   "code": 0,
+   "stdout": "",
+   "stderr": ""
+  }
+ }
+}
