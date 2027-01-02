@@ -1,0 +1,1571 @@
+{
+  "mode": "claude",
+  "runs": [
+    {
+      "name": "f15-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "f15-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "f13-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-name-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-name-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-rename-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-rename-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-78-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-77-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-76-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-75-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-74-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-73-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-72-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-71-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-70-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-69-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-118-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-117-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-116-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-115-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-114-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-113-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-112-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-111-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-110-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "border-fit-109-claude-120",
+      "reached": true,
+      "why": null
+    }
+  ],
+  "version": "2.1.332",
+  "hookLines": 21,
+  "statusLines": 6,
+  "border": [
+    {
+      "name": "border-name-claude-80",
+      "cols": 80,
+      "nameLength": 200,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0… ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0…",
+        "nameDrawn": 76,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-name-claude-80",
+      "cols": 80,
+      "nameLength": 200,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0… ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0…",
+        "nameDrawn": 76,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-name-claude-120",
+      "cols": 120,
+      "nameLength": 200,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1… ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1…",
+        "nameDrawn": 116,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-name-claude-120",
+      "cols": 120,
+      "nameLength": 200,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1… ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1…",
+        "nameDrawn": 116,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-rename-claude-80",
+      "cols": 80,
+      "nameLength": 200,
+      "mark": "before-rename",
+      "reading": {
+        "promptRow": 37,
+        "top": "────────────────────────────────────────────────────────────────────────────────",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 80,
+        "spacesBefore": 0,
+        "shown": "",
+        "nameDrawn": 0,
+        "relation": "no name",
+        "ellipsis": false,
+        "spacesAfter": 0,
+        "trailingRules": 0,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-rename-claude-80",
+      "cols": 80,
+      "nameLength": 200,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0… ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0…",
+        "nameDrawn": 76,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-rename-claude-80",
+      "cols": 80,
+      "nameLength": 200,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0… ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0…",
+        "nameDrawn": 76,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-rename-claude-120",
+      "cols": 120,
+      "nameLength": 200,
+      "mark": "before-rename",
+      "reading": {
+        "promptRow": 37,
+        "top": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 120,
+        "spacesBefore": 0,
+        "shown": "",
+        "nameDrawn": 0,
+        "relation": "no name",
+        "ellipsis": false,
+        "spacesAfter": 0,
+        "trailingRules": 0,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-rename-claude-120",
+      "cols": 120,
+      "nameLength": 200,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1… ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1…",
+        "nameDrawn": 116,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-rename-claude-120",
+      "cols": 120,
+      "nameLength": 200,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1… ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1…",
+        "nameDrawn": 116,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-78-claude-80",
+      "cols": 80,
+      "nameLength": 78,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 L0… ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 L0…",
+        "nameDrawn": 76,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-78-claude-80",
+      "cols": 80,
+      "nameLength": 78,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 L0… ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 L0…",
+        "nameDrawn": 76,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-77-claude-80",
+      "cols": 80,
+      "nameLength": 77,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n06 L077 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n06 L077",
+        "nameDrawn": 77,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-77-claude-80",
+      "cols": 80,
+      "nameLength": 77,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n06 L077 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n06 L077",
+        "nameDrawn": 77,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-76-claude-80",
+      "cols": 80,
+      "nameLength": 76,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "─ B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n0 L076 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 1,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n0 L076",
+        "nameDrawn": 76,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-76-claude-80",
+      "cols": 80,
+      "nameLength": 76,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "─ B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n0 L076 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 1,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n0 L076",
+        "nameDrawn": 76,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-75-claude-80",
+      "cols": 80,
+      "nameLength": 75,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n L075 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 2,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n L075",
+        "nameDrawn": 75,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-75-claude-80",
+      "cols": 80,
+      "nameLength": 75,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n L075 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 2,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n L075",
+        "nameDrawn": 75,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-74-claude-80",
+      "cols": 80,
+      "nameLength": 74,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "─── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064- L074 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 3,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064- L074",
+        "nameDrawn": 74,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-74-claude-80",
+      "cols": 80,
+      "nameLength": 74,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "─── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064- L074 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 3,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064- L074",
+        "nameDrawn": 74,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-73-claude-80",
+      "cols": 80,
+      "nameLength": 73,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "──── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 L073 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 4,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 L073",
+        "nameDrawn": 73,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-73-claude-80",
+      "cols": 80,
+      "nameLength": 73,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "──── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 L073 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 4,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 L073",
+        "nameDrawn": 73,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-72-claude-80",
+      "cols": 80,
+      "nameLength": 72,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "───── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n06 L072 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 5,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n06 L072",
+        "nameDrawn": 72,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-72-claude-80",
+      "cols": 80,
+      "nameLength": 72,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "───── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n06 L072 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 5,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n06 L072",
+        "nameDrawn": 72,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-71-claude-80",
+      "cols": 80,
+      "nameLength": 71,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n0 L071 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 6,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n0 L071",
+        "nameDrawn": 71,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-71-claude-80",
+      "cols": 80,
+      "nameLength": 71,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n0 L071 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 6,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n0 L071",
+        "nameDrawn": 71,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-70-claude-80",
+      "cols": 80,
+      "nameLength": 70,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "─────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n L070 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 7,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n L070",
+        "nameDrawn": 70,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-70-claude-80",
+      "cols": 80,
+      "nameLength": 70,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "─────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n L070 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 7,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n L070",
+        "nameDrawn": 70,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-69-claude-80",
+      "cols": 80,
+      "nameLength": 69,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "──────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059- L069 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 8,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059- L069",
+        "nameDrawn": 69,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-69-claude-80",
+      "cols": 80,
+      "nameLength": 69,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "──────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059- L069 ─",
+        "length": 80,
+        "codePoints": 80,
+        "indent": 0,
+        "leadingRules": 8,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059- L069",
+        "nameDrawn": 69,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                            ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-118-claude-120",
+      "cols": 120,
+      "nameLength": 118,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 L1… ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 L1…",
+        "nameDrawn": 116,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-118-claude-120",
+      "cols": 120,
+      "nameLength": 118,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 L1… ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 L1…",
+        "nameDrawn": 116,
+        "relation": "cut at its end",
+        "ellipsis": true,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-117-claude-120",
+      "cols": 120,
+      "nameLength": 117,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n10 L117 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n10 L117",
+        "nameDrawn": 117,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-117-claude-120",
+      "cols": 120,
+      "nameLength": 117,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": " B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n10 L117 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 1,
+        "leadingRules": 0,
+        "spacesBefore": 0,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n10 L117",
+        "nameDrawn": 117,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-116-claude-120",
+      "cols": 120,
+      "nameLength": 116,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "─ B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n1 L116 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 1,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n1 L116",
+        "nameDrawn": 116,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-116-claude-120",
+      "cols": 120,
+      "nameLength": 116,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "─ B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n1 L116 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 1,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n1 L116",
+        "nameDrawn": 116,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-115-claude-120",
+      "cols": 120,
+      "nameLength": 115,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n L115 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 2,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n L115",
+        "nameDrawn": 115,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-115-claude-120",
+      "cols": 120,
+      "nameLength": 115,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n L115 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 2,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n L115",
+        "nameDrawn": 115,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-114-claude-120",
+      "cols": 120,
+      "nameLength": 114,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "─── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104- L114 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 3,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104- L114",
+        "nameDrawn": 114,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-114-claude-120",
+      "cols": 120,
+      "nameLength": 114,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "─── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104- L114 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 3,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104- L114",
+        "nameDrawn": 114,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-113-claude-120",
+      "cols": 120,
+      "nameLength": 113,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "──── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 L113 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 4,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 L113",
+        "nameDrawn": 113,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-113-claude-120",
+      "cols": 120,
+      "nameLength": 113,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "──── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 L113 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 4,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 L113",
+        "nameDrawn": 113,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-112-claude-120",
+      "cols": 120,
+      "nameLength": 112,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "───── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n10 L112 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 5,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n10 L112",
+        "nameDrawn": 112,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-112-claude-120",
+      "cols": 120,
+      "nameLength": 112,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "───── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n10 L112 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 5,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n10 L112",
+        "nameDrawn": 112,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-111-claude-120",
+      "cols": 120,
+      "nameLength": 111,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n1 L111 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 6,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n1 L111",
+        "nameDrawn": 111,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-111-claude-120",
+      "cols": 120,
+      "nameLength": 111,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n1 L111 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 6,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n1 L111",
+        "nameDrawn": 111,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-110-claude-120",
+      "cols": 120,
+      "nameLength": 110,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "─────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n L110 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 7,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n L110",
+        "nameDrawn": 110,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-110-claude-120",
+      "cols": 120,
+      "nameLength": 110,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "─────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n L110 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 7,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n L110",
+        "nameDrawn": 110,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    },
+    {
+      "name": "border-fit-109-claude-120",
+      "cols": 120,
+      "nameLength": 109,
+      "mark": "ready-empty",
+      "reading": {
+        "promptRow": 37,
+        "top": "──────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099- L109 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 8,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099- L109",
+        "nameDrawn": 109,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯  "
+      }
+    },
+    {
+      "name": "border-fit-109-claude-120",
+      "cols": 120,
+      "nameLength": 109,
+      "mark": "ready-typed",
+      "reading": {
+        "promptRow": 37,
+        "top": "──────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099- L109 ─",
+        "length": 120,
+        "codePoints": 120,
+        "indent": 0,
+        "leadingRules": 8,
+        "spacesBefore": 1,
+        "shown": "B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099- L109",
+        "nameDrawn": 109,
+        "relation": "whole",
+        "ellipsis": false,
+        "spacesAfter": 1,
+        "trailingRules": 1,
+        "trailingSpaces": 0,
+        "above": [
+          "",
+          "                                                                                                    ◐ medium · /effort"
+        ],
+        "promptRowText": "❯ check the CI runs "
+      }
+    }
+  ],
+  "lines": [
+    "border border-name-claude-80 (80 columns) ready-empty: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0… ─\"; 80 characters (80 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 76 of 200 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-name-claude-80 (80 columns) ready-typed: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0… ─\"; 80 characters (80 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 76 of 200 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-name-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-name-claude-120 (120 columns) ready-empty: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1… ─\"; 120 characters (120 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 116 of 200 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-name-claude-120 (120 columns) ready-typed: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1… ─\"; 120 characters (120 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 116 of 200 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-name-claude-120: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-rename-claude-80 (80 columns) before-rename: top border row \"────────────────────────────────────────────────────────────────────────────────\"; 80 characters (80 code points), indent 0, leading rules 80, spaces before the name 0, name drawn 0 of 200 characters (no name), no ellipsis, spaces after 0, trailing rules 0, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-rename-claude-80 (80 columns) ready-empty: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0… ─\"; 80 characters (80 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 76 of 200 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-rename-claude-80 (80 columns) ready-typed: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n0… ─\"; 80 characters (80 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 76 of 200 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-rename-claude-80: 5 window title(s) set; the last \"\" (0 characters)",
+    "border border-rename-claude-120 (120 columns) before-rename: top border row \"────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\"; 120 characters (120 code points), indent 0, leading rules 120, spaces before the name 0, name drawn 0 of 200 characters (no name), no ellipsis, spaces after 0, trailing rules 0, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-rename-claude-120 (120 columns) ready-empty: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1… ─\"; 120 characters (120 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 116 of 200 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-rename-claude-120 (120 columns) ready-typed: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 n1… ─\"; 120 characters (120 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 116 of 200 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-rename-claude-120: 5 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-78-claude-80 (80 columns) ready-empty: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 L0… ─\"; 80 characters (80 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 76 of 78 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-78-claude-80 (80 columns) ready-typed: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 L0… ─\"; 80 characters (80 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 76 of 78 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-78-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-77-claude-80 (80 columns) ready-empty: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n06 L077 ─\"; 80 characters (80 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 77 of 77 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-77-claude-80 (80 columns) ready-typed: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n06 L077 ─\"; 80 characters (80 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 77 of 77 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-77-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-76-claude-80 (80 columns) ready-empty: top border row \"─ B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n0 L076 ─\"; 80 characters (80 code points), indent 0, leading rules 1, spaces before the name 1, name drawn 76 of 76 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-76-claude-80 (80 columns) ready-typed: top border row \"─ B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n0 L076 ─\"; 80 characters (80 code points), indent 0, leading rules 1, spaces before the name 1, name drawn 76 of 76 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-76-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-75-claude-80 (80 columns) ready-empty: top border row \"── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n L075 ─\"; 80 characters (80 code points), indent 0, leading rules 2, spaces before the name 1, name drawn 75 of 75 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-75-claude-80 (80 columns) ready-typed: top border row \"── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n L075 ─\"; 80 characters (80 code points), indent 0, leading rules 2, spaces before the name 1, name drawn 75 of 75 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-75-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-74-claude-80 (80 columns) ready-empty: top border row \"─── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064- L074 ─\"; 80 characters (80 code points), indent 0, leading rules 3, spaces before the name 1, name drawn 74 of 74 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-74-claude-80 (80 columns) ready-typed: top border row \"─── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064- L074 ─\"; 80 characters (80 code points), indent 0, leading rules 3, spaces before the name 1, name drawn 74 of 74 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-74-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-73-claude-80 (80 columns) ready-empty: top border row \"──── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 L073 ─\"; 80 characters (80 code points), indent 0, leading rules 4, spaces before the name 1, name drawn 73 of 73 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-73-claude-80 (80 columns) ready-typed: top border row \"──── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 L073 ─\"; 80 characters (80 code points), indent 0, leading rules 4, spaces before the name 1, name drawn 73 of 73 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-73-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-72-claude-80 (80 columns) ready-empty: top border row \"───── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n06 L072 ─\"; 80 characters (80 code points), indent 0, leading rules 5, spaces before the name 1, name drawn 72 of 72 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-72-claude-80 (80 columns) ready-typed: top border row \"───── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n06 L072 ─\"; 80 characters (80 code points), indent 0, leading rules 5, spaces before the name 1, name drawn 72 of 72 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-72-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-71-claude-80 (80 columns) ready-empty: top border row \"────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n0 L071 ─\"; 80 characters (80 code points), indent 0, leading rules 6, spaces before the name 1, name drawn 71 of 71 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-71-claude-80 (80 columns) ready-typed: top border row \"────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n0 L071 ─\"; 80 characters (80 code points), indent 0, leading rules 6, spaces before the name 1, name drawn 71 of 71 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-71-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-70-claude-80 (80 columns) ready-empty: top border row \"─────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n L070 ─\"; 80 characters (80 code points), indent 0, leading rules 7, spaces before the name 1, name drawn 70 of 70 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-70-claude-80 (80 columns) ready-typed: top border row \"─────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n L070 ─\"; 80 characters (80 code points), indent 0, leading rules 7, spaces before the name 1, name drawn 70 of 70 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-70-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-69-claude-80 (80 columns) ready-empty: top border row \"──────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059- L069 ─\"; 80 characters (80 code points), indent 0, leading rules 8, spaces before the name 1, name drawn 69 of 69 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-69-claude-80 (80 columns) ready-typed: top border row \"──────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059- L069 ─\"; 80 characters (80 code points), indent 0, leading rules 8, spaces before the name 1, name drawn 69 of 69 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                            ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-69-claude-80: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-118-claude-120 (120 columns) ready-empty: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 L1… ─\"; 120 characters (120 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 116 of 118 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-118-claude-120 (120 columns) ready-typed: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n109 L1… ─\"; 120 characters (120 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 116 of 118 characters (cut at its end), then an ellipsis (not counted), spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-118-claude-120: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-117-claude-120 (120 columns) ready-empty: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n10 L117 ─\"; 120 characters (120 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 117 of 117 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-117-claude-120 (120 columns) ready-typed: top border row \" B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n10 L117 ─\"; 120 characters (120 code points), indent 1, leading rules 0, spaces before the name 0, name drawn 117 of 117 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-117-claude-120: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-116-claude-120 (120 columns) ready-empty: top border row \"─ B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n1 L116 ─\"; 120 characters (120 code points), indent 0, leading rules 1, spaces before the name 1, name drawn 116 of 116 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-116-claude-120 (120 columns) ready-typed: top border row \"─ B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n1 L116 ─\"; 120 characters (120 code points), indent 0, leading rules 1, spaces before the name 1, name drawn 116 of 116 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-116-claude-120: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-115-claude-120 (120 columns) ready-empty: top border row \"── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n L115 ─\"; 120 characters (120 code points), indent 0, leading rules 2, spaces before the name 1, name drawn 115 of 115 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-115-claude-120 (120 columns) ready-typed: top border row \"── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 n L115 ─\"; 120 characters (120 code points), indent 0, leading rules 2, spaces before the name 1, name drawn 115 of 115 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-115-claude-120: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-114-claude-120 (120 columns) ready-empty: top border row \"─── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104- L114 ─\"; 120 characters (120 code points), indent 0, leading rules 3, spaces before the name 1, name drawn 114 of 114 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-114-claude-120 (120 columns) ready-typed: top border row \"─── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104- L114 ─\"; 120 characters (120 code points), indent 0, leading rules 3, spaces before the name 1, name drawn 114 of 114 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-114-claude-120: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-113-claude-120 (120 columns) ready-empty: top border row \"──── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 L113 ─\"; 120 characters (120 code points), indent 0, leading rules 4, spaces before the name 1, name drawn 113 of 113 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-113-claude-120 (120 columns) ready-typed: top border row \"──── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n104 L113 ─\"; 120 characters (120 code points), indent 0, leading rules 4, spaces before the name 1, name drawn 113 of 113 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-113-claude-120: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-112-claude-120 (120 columns) ready-empty: top border row \"───── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n10 L112 ─\"; 120 characters (120 code points), indent 0, leading rules 5, spaces before the name 1, name drawn 112 of 112 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-112-claude-120 (120 columns) ready-typed: top border row \"───── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n10 L112 ─\"; 120 characters (120 code points), indent 0, leading rules 5, spaces before the name 1, name drawn 112 of 112 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-112-claude-120: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-111-claude-120 (120 columns) ready-empty: top border row \"────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n1 L111 ─\"; 120 characters (120 code points), indent 0, leading rules 6, spaces before the name 1, name drawn 111 of 111 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-111-claude-120 (120 columns) ready-typed: top border row \"────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n1 L111 ─\"; 120 characters (120 code points), indent 0, leading rules 6, spaces before the name 1, name drawn 111 of 111 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-111-claude-120: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-110-claude-120 (120 columns) ready-empty: top border row \"─────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n L110 ─\"; 120 characters (120 code points), indent 0, leading rules 7, spaces before the name 1, name drawn 110 of 110 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-110-claude-120 (120 columns) ready-typed: top border row \"─────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099 n L110 ─\"; 120 characters (120 code points), indent 0, leading rules 7, spaces before the name 1, name drawn 110 of 110 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-110-claude-120: 2 window title(s) set; the last \"\" (0 characters)",
+    "border border-fit-109-claude-120 (120 columns) ready-empty: top border row \"──────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099- L109 ─\"; 120 characters (120 code points), indent 0, leading rules 8, spaces before the name 1, name drawn 109 of 109 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯  \"",
+    "border border-fit-109-claude-120 (120 columns) ready-typed: top border row \"──────── B32-HEAD n009 n014 n019 n024 n029 n034 n039 n044 n049 n054 n059 n064 n069 n074 n079 n084 n089 n094 n099- L109 ─\"; 120 characters (120 code points), indent 0, leading rules 8, spaces before the name 1, name drawn 109 of 109 characters (whole), no ellipsis, spaces after 1, trailing rules 1, trailing spaces 0; the two rows over it [\"\",\"                                                                                                    ◐ medium · /effort\"]; the prompt row \"❯ check the CI runs \"",
+    "border border-fit-109-claude-120: 2 window title(s) set; the last \"\" (0 characters)"
+  ]
+}

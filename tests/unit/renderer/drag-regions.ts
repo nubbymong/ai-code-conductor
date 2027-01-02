@@ -1,6 +1,6 @@
 /**
- * Drag regions as Electron would see them, for jsdom tests (aicc_planning
- * #211). jsdom has no app regions of its own, so these apply styles.css's own
+ * Drag regions as Electron would see them, for jsdom tests.
+ * jsdom has no app regions of its own, so these apply styles.css's own
  * -webkit-app-region rules (the cascade: specificity, then source order) to
  * what React rendered, and list the regions in DOM order, the order Electron
  * folds them in. Shared by onboarding-shell-window-controls.test.tsx,

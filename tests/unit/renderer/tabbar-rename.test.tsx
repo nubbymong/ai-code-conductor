@@ -17,8 +17,11 @@ import { act } from 'react'
 vi.mock('../../../src/renderer/components/TerminalView', () => ({ killSessionPty: vi.fn() }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypography: () => ({}) }))
+// The tab's Close session runs the close the tab's own x runs.
+const requestCloseSession = vi.fn()
+vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ requestCloseSession: (id: string) => requestCloseSession(id) }))
 
-const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
+const { default: TabBar, tabMenu } = await import('../../../src/renderer/components/TabBar')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
@@ -89,5 +92,56 @@ describe('TabBar rename', () => {
     input.value = '   '
     act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
     expect(useSessionStore.getState().sessions[0].customName).toBeUndefined()
+  })
+})
+
+// 2.1.3-beta.38 lane MENU38: the tab's right-click menu (10) is the one menu
+// part's. Each press runs what it ran, once, behind the closing menu.
+describe("the tab's menu", () => {
+  const openMenu = async () => {
+    render()
+    const tab = tabButton()!
+    tab.focus()
+    await act(async () => { tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 12, button: 2 })) })
+    return tab
+  }
+  const byTest = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+
+  it('a pure menu: Rename… and Close session, red; each press runs its one handler once', () => {
+    const onRename = vi.fn(); const onClose = vi.fn()
+    const items = tabMenu({ onRename, onClose })
+    expect(items.map((e) => ('label' in e ? e.label : e.kind))).toEqual(['Rename\u2026', 'Close session'])
+    expect(items.map((e) => ('red' in e ? !!e.red : false))).toEqual([false, true])
+  })
+
+  it('Rename… puts the name editor in the tab, once; the menu goes', async () => {
+    await openMenu()
+    expect(byTest('tab-menu')).not.toBeNull()
+    const spy = vi.spyOn(useSessionStore.getState(), 'beginRename')
+    await act(async () => { byTest('tab-menu-rename')!.click() })
+    expect(byTest('tab-menu')).toBeNull()
+    expect(useSessionStore.getState().renamingSessionId).toBe('s1')
+    expect(container.querySelector('input')).not.toBeNull()
+    spy.mockRestore()
+  })
+
+  it('Close session asks to close that session, once; the menu goes, the focus back on the tab', async () => {
+    requestCloseSession.mockClear()
+    const tab = await openMenu()
+    expect(byTest('tab-menu-close')!.hasAttribute('data-red')).toBe(true)
+    await act(async () => { byTest('tab-menu-close')!.click(); byTest('tab-menu-close')?.click() })
+    expect(requestCloseSession).toHaveBeenCalledTimes(1)
+    expect(requestCloseSession).toHaveBeenCalledWith('s1')
+    expect(byTest('tab-menu')).toBeNull()
+    expect(document.activeElement).toBe(tab)
+  })
+
+  it('Escape closes it, and runs nothing', async () => {
+    requestCloseSession.mockClear()
+    await openMenu()
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(byTest('tab-menu')).toBeNull()
+    expect(requestCloseSession).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().renamingSessionId).toBeNull()
   })
 })

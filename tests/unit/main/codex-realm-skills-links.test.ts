@@ -1,4 +1,5 @@
 // HOST QUARANTINE: plants junctions and symbolic links. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * WP2 PR 4, P4.1 (row 51): the managed-realm skills staging
  * (src/main/canvas/codex-realm-skills.ts) refuses a link of any kind at the
@@ -9,7 +10,7 @@
  * attack: a write or a recursive delete that followed one would land in
  * whatever it points at, with the user's own rights.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'

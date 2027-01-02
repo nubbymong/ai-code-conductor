@@ -56,9 +56,10 @@ import {
 } from './authority-manifest'
 import { summariseNames, stripLeadingBom } from '../../../shared/providers'
 import type {
-  SanitizedManagedSettings, ManagedCliCompatibility, PreflightFinding,
+  ManagedCliCompatibility, PreflightFinding,
   ManagedLaunchPreflightInput, ManagedLaunchPreflight, ProjectScanSkipReason,
 } from '../../../shared/providers'
+import type { ProviderSettingsPart } from '../core'
 
 /**
  * The authority set is no longer written by hand. It is GENERATED from the
@@ -80,7 +81,7 @@ import type {
  *   - `isClaudeAuthorityEnvVariable` drives `sanitizeClaudeManagedSettings`,
  *     which strips keys from the `env` block of the app-owned settings copy.
  * A transport setting (a corporate `HTTPS_PROXY`, a `NODE_EXTRA_CA_CERTS`) is
- * stripped from the settings copy but KEPT in the ambient environment: removing
+ * KEPT, both in the settings copy and in the inherited environment: removing
  * it would break the user's connectivity without protecting the account.
  */
 export type { AuthorityKind, AuthorityEntry } from './authority-manifest'
@@ -108,9 +109,10 @@ export function claudeAuthorityEnvVariables(): readonly string[] {
 
 /** Is this key authority-bearing in a settings `env` block?
  *
- *  Case-insensitive on every platform, and prefix-rule aware: the CLI's own
- *  predicate matches open-ended families (`AWS_ENDPOINT_URL*`,
- *  `VERTEX_REGION_CLAUDE_*`) that no enumeration can list. */
+ *  Case-insensitive on every platform, by the names the manifest lists. The
+ *  two families the CLI matches by prefix (`AWS_ENDPOINT_URL*`,
+ *  `VERTEX_REGION_CLAUDE_*`) are recorded as provenance and do not drive
+ *  this (`./authority-manifest`). */
 export function isClaudeAuthorityEnvVariable(name: string): boolean {
   return isClaudeSettingsEnvAuthority(name)
 }
@@ -142,7 +144,7 @@ export function isClaudeAuthorityEnvVariable(name: string): boolean {
  *  select the model account, its credentials or its provider, so it stays (D13
  *  item 3). The remaining command-executing keys -- `fileSuggestion`,
  *  `processWrapper`, `policyHelpers`, `statusLine`, `subagentStatusLine` -- are
- *  unrelated settings and are preserved too (D13 item 4). AICC does not sandbox
+ *  unrelated settings and are preserved too (D13 item 4). The app does not sandbox
  *  code the same OS user can already run (D17). */
 export const CLAUDE_CREDENTIAL_HELPER_SETTINGS_KEYS: readonly string[] = Object.freeze([
   'apiKeyHelper',
@@ -233,7 +235,7 @@ function jsonErrorPosition(e: unknown): string {
  *  instruction: the reader cannot act on any of these, and a dead-end action
  *  is the same defect as a dead-end `action` string. */
 const PROJECT_SCAN_SKIP_DETAIL: Record<ProjectScanSkipReason, string> = {
-  'network-path': 'The working directory is on a network path, which AI Code Conductor never reads on the launch path because a slow share was measured freezing the app.',
+  'network-path': 'The working directory is on a network path, which the app never reads on the launch path because a slow share was measured freezing the app.',
   'thread-ceiling': 'Earlier project checks never returned (a wedged mount holds each one), so this session\'s check could not be started in time.',
   'timed-out': 'The project settings check did not answer within its deadline.',
   'unreadable': 'A project settings file, or the git file that says which repository root Claude Code reads settings from, could not be read in full, so what applies is unknown.',
@@ -243,7 +245,17 @@ const PROJECT_SCAN_SKIP_DETAIL: Record<ProjectScanSkipReason, string> = {
   'path-spelling': 'The working directory is spelled with a folder name ending in a dot or a space, which Windows removes when it starts a program, so the folder the session runs in could not be checked under that spelling.',
 }
 
-export function sanitizeClaudeManagedSettings(raw: string): SanitizedManagedSettings {
+/** What the cleaner gives: the copy's text (null: write none), the settings paths it removed, and why it refused. */
+export interface CleanedSettings {
+  text: string | null
+  /** Settings paths removed, dotted (`apiKeyHelper`, `env.ANTHROPIC_API_KEY`). */
+  removed: readonly string[]
+  /** Set when the input could not be cleaned and so must NOT be copied. Fail closed: a file that cannot be parsed is a
+   *  file that cannot be vouched for, and copying it unchanged would carry whatever is in it into the account. */
+  refused?: string
+}
+
+export function sanitizeClaudeManagedSettings(raw: string): CleanedSettings {
   let parsed: unknown
   try {
     // A leading BOM is dropped exactly as the CLI drops it (see stripLeadingBom):
@@ -295,6 +307,23 @@ export function sanitizeClaudeManagedSettings(raw: string): SanitizedManagedSett
     return { text: null, removed: [], refused: 'settings.json is nested too deeply to copy safely' }
   }
 }
+
+/** Claude Code's settings part (ADR-068): the account's `.claude/settings.json` is the app's copy of the user's
+ *  own, made by the cleaner above. Nothing of the account's file is kept, so its text is not read. */
+export const CLAUDE_SETTINGS: ProviderSettingsPart = Object.freeze({
+  file: 'settings.json',
+  accountFolder: '.claude',
+  whole: true,
+  // CLAUDE.md is not a plain copy: the home build writes it with a header and the account's own overlay
+  // (account-profiles.ts writeUserScopeClaudeMd).
+  instructions: null,
+  choices: Object.freeze([]),
+  compose(user: string | null) {
+    if (user === null) return { text: null, leftOut: [], own: [] }
+    const { text, removed, refused } = sanitizeClaudeManagedSettings(user)
+    return { text, leftOut: removed, own: [], ...(refused !== undefined ? { refused } : {}) }
+  },
+})
 
 /** The longest value a transport variable is taken with. */
 const TRANSPORT_VALUE_MAX = 4096
@@ -395,7 +424,7 @@ export function claudeManagedCliCompatibility(found: string | null | undefined):
       state: 'unknown',
       required,
       found: null,
-      message: `Claude Code's version has not been confirmed (the version check has not answered yet, or could not run the CLI), so multi-account isolation cannot be confirmed. AI Code Conductor requires ${required} or newer for managed multi-account sessions.`,
+      message: `Claude Code's version has not been confirmed (the version check has not answered yet, or could not run the CLI), so multi-account isolation cannot be confirmed. Managed multi-account sessions need ${required} or newer.`,
     }
   }
   const version = found.trim()
@@ -408,7 +437,7 @@ export function claudeManagedCliCompatibility(found: string | null | undefined):
     state: 'too-old',
     required,
     found: version,
-    message: `Claude Code ${version} is older than ${required}, the oldest version managed multi-account launches have been verified on. Update Claude Code (\`claude update\`, or re-run the native installer) before relying on multiple accounts in AI Code Conductor.`,
+    message: `Claude Code ${version} is older than ${required}, the oldest version managed multi-account launches have been verified on. Update Claude Code (\`claude update\`, or re-run the native installer) before relying on multiple accounts in the app.`,
   }
 }
 
@@ -464,7 +493,7 @@ export function claudeManagedLaunchPreflight(input: ManagedLaunchPreflightInput)
       severity: 'blocked',
       title: 'Claude Code version not yet verified',
       detail: compatibility.message,
-      action: `Run \`claude --version\` in a terminal and confirm it reports ${compatibility.required} or newer. If it does and this stays, the app log lines marked [claude-version] say why the check could not run it. If AI Code Conductor cannot find the CLI at all, check that \`claude\` is on your PATH (on macOS and Linux, the PATH your login shell sets).`,
+      action: `Run \`claude --version\` in a terminal and confirm it reports ${compatibility.required} or newer. If it does and this stays, the app log lines marked [claude-version] say why the check could not run it. If the app cannot find the CLI at all, check that \`claude\` is on your PATH (on macOS and Linux, the PATH your login shell sets).`,
     })
   }
 
@@ -483,7 +512,7 @@ export function claudeManagedLaunchPreflight(input: ManagedLaunchPreflightInput)
       // No instruction: the reader cannot act on this, and a dead-end action is
       // the same defect as a dead-end `action` string. It is here to stop the
       // report reading as "checked, all clear", and nothing more.
-      detail: 'AI Code Conductor writes a sanitised copy of your shared settings into each account when it builds that account\'s home. This launch did not build one, so this report says nothing about that copy either way.',
+      detail: 'The app writes a sanitised copy of your shared settings into each account when it builds that account\'s home. This launch did not build one, so this report says nothing about that copy either way.',
     })
   } else if (s?.refused) {
     findings.push({
@@ -503,7 +532,7 @@ export function claudeManagedLaunchPreflight(input: ManagedLaunchPreflightInput)
       // name under N case variants yields N entries, and the result is stored in
       // a ring, crossed over IPC and rendered as a single list item
       // (adversarial round 4).
-      detail: `Removed from the copy AI Code Conductor writes (your own settings.json is unchanged): ${summariseNames(s.removed)}.`,
+      detail: `Removed from the copy the app writes (your own settings.json is unchanged): ${summariseNames(s.removed)}.`,
     })
   }
 
@@ -537,8 +566,8 @@ export function claudeManagedLaunchPreflight(input: ManagedLaunchPreflightInput)
       id: 'repository-settings-refused',
       severity: 'blocked',
       title: 'This project carries settings that could redirect the account, so the session was not started',
-      detail: `Found in the project's own settings files: ${summariseNames(input.repositorySettingsKeys)}. AI Code Conductor does not modify project or repository files, and has no control that makes a managed session safe to start under them.`,
-      action: 'Remove those keys from the project\'s .claude/settings.json or settings.local.json (or move them to your own shared settings, which AI Code Conductor sanitises per account), then start the session again. A session outside a managed account is not gated.',
+      detail: `Found in the project's own settings files: ${summariseNames(input.repositorySettingsKeys)}. The app does not modify project or repository files, and has no control that makes a managed session safe to start under them.`,
+      action: 'Remove those keys from the project\'s .claude/settings.json or settings.local.json (or move them to your own shared settings, which the app sanitises per account), then start the session again. A session outside a managed account is not gated.',
     })
   }
   //    A verdict is a verdict FOR the directories it was formed for. When the

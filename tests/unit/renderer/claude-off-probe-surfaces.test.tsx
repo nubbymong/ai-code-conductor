@@ -3,10 +3,10 @@
  * WP2: where main answers "off" instead of running the Claude CLI, the
  * surface that asked says Claude Code is off -- not an error:
  *
- *  - onboarding's version check (`cli:version` answered with the refusal):
- *    the reason, and no "Couldn't read the version" warning;
- *  - the account panel (`accountWeb:status` with `cli.notChecked`): the Code
- *    session line says it was not checked, and why;
+ *  - (the account panel's Code session line went with Settings' account
+ *    rows: the Accounts page
+ *    asks only for the web session, and with Claude Code off it shows the
+ *    one line saying so; accounts-page.test.tsx, account-web-status-split);
  *  - the SSH flow card: main's refusal of "Launch Claude" is shown, and
  *    cleared once the switch changes (off and back on), so a stale refusal
  *    never outlives it.
@@ -43,8 +43,6 @@ const ssh = {
 }
 ;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, cli, accountWeb, ssh }
 
-const { VersionConsentCard } = await import('../../../src/renderer/onboarding/VersionConsentCard')
-const { AccountWebSession } = await import('../../../src/renderer/components/settings/AccountWebSession')
 const { default: SshFlowOverlay } = await import('../../../src/renderer/components/SshFlowOverlay')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -82,38 +80,6 @@ describe("the renderer's Claude-off sentence is main's", () => {
     // the two changed.
     expect(CLAUDE_OFF_SOURCE).toContain("export const CLAUDE_OFF = providerOffMessage('Claude Code')")
     expect(CLAUDE_OFF_SOURCE).not.toContain("'Claude Code is off. Turn it on in Settings, Accounts.'")
-  })
-})
-
-describe('onboarding version check, answered "off"', () => {
-  it('says why; no version, and no "could not read" warning', async () => {
-    const onVersion = vi.fn()
-    await act(async () => { root.render(<VersionConsentCard desc="d" onVersion={onVersion} />) })
-    await act(async () => { (container.querySelector('button.run') as HTMLButtonElement).click() })
-    await flush()
-    expect(byTest('version-consent-refused')!.textContent).toBe(OFF)
-    expect(container.textContent).not.toContain("Couldn't read the version")
-    expect(onVersion).not.toHaveBeenCalled()
-  })
-
-  it('a version still reads as before (the control)', async () => {
-    cli.version.mockResolvedValueOnce('2.1.281')
-    const onVersion = vi.fn()
-    await act(async () => { root.render(<VersionConsentCard desc="d" onVersion={onVersion} />) })
-    await act(async () => { (container.querySelector('button.run') as HTMLButtonElement).click() })
-    await flush()
-    expect(onVersion).toHaveBeenCalledWith('2.1.281')
-    expect(byTest('version-consent-refused')).toBeNull()
-  })
-})
-
-describe('the account panel, answered "not checked"', () => {
-  it('the Code session line says it was not checked, and why', async () => {
-    await act(async () => { root.render(<AccountWebSession profileId="profile-aaa111" accountName="Work" />) })
-    await flush()
-    expect(byTest('account-cli-not-checked')!.textContent).toBe(OFF)
-    expect(container.textContent).toContain('Code session (not checked)')
-    expect(container.textContent).not.toContain('Sign in from a running session')
   })
 })
 

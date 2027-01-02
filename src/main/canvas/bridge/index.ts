@@ -17,7 +17,7 @@
 // and it only ever makes this script quieter: with `enabled` false the bridge
 // does no per-mousemove work and emits no pointer events, and with `clicks`
 // false it emits no click events (a plan keeps clicks while its pointer stream
-// is off, aicc_planning#107). There is no value of either that makes the bridge
+// is off). There is no value of either that makes the bridge
 // report more than it does by default, draw, or touch the document.
 //
 // Trust model: requests are accepted ONLY from the direct parent window
@@ -72,7 +72,7 @@ const MAX_BOXMAP_NODES = 2000
 
 /**
  * Whether the unsolicited pointer stream is live: off under x-ray Off (#367)
- * and on every plan (aicc_planning#107).
+ * and on every plan.
  *
  * The host flips this with a `hoverReporting` request. While it is false the
  * bridge emits no `pointer`, so a page under review does ZERO per-mousemove
@@ -90,7 +90,7 @@ let hoverReporting = true
 
 /**
  * Whether a click inside the page is reported (`contentClick`): off only under
- * x-ray Off (aicc_planning#107).
+ * x-ray Off.
  *
  * Split from `hoverReporting` because a PLAN needs one without the other: it
  * resolves no hover (live hover flashed and corrupted the pane), so its frame
@@ -269,7 +269,7 @@ function handle(msg: IncomingRequest): Promise<unknown> {
     // Anything that is not an explicit `false` leaves the hover surface live:
     // a malformed request must not be able to silently blind the pane.
     hoverReporting = msg.enabled !== false
-    // Clicks are their own switch (aicc_planning#107), under the same rule:
+    // Clicks are their own switch, under the same rule:
     // only an explicit `false` silences them. Absent, they follow `enabled`,
     // which is what this request meant before the split.
     clickReporting = msg.clicks === undefined ? hoverReporting : msg.clicks !== false
@@ -371,7 +371,7 @@ function install(): void {
   // — it never prevented or retargeted anything, and re-adding it on a mode
   // change would move it later in the capture order than the page's own.
   //
-  // Gated on `clickReporting`, NOT on `hoverReporting` (aicc_planning#107):
+  // Gated on `clickReporting`, NOT on `hoverReporting`:
   // a plan turns the pointer stream off and still needs its clicks, which
   // select the section a note points at.
   document.addEventListener(

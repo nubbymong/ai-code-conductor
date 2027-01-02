@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { useConfigStore, TerminalConfig, ConfigGroup, ConfigSection } from '../../../src/renderer/stores/configStore'
+import { useConfigStore, TerminalConfig, ConfigGroup } from '../../../src/renderer/stores/configStore'
 
 function makeConfig(overrides: Partial<TerminalConfig> = {}): TerminalConfig {
   return {
@@ -15,20 +15,18 @@ function makeConfig(overrides: Partial<TerminalConfig> = {}): TerminalConfig {
 
 describe('configStore', () => {
   beforeEach(() => {
-    useConfigStore.setState({ configs: [], groups: [], sections: [], isLoaded: false })
+    useConfigStore.setState({ configs: [], groups: [], isLoaded: false })
   })
 
   describe('hydrate', () => {
-    it('hydrates configs, groups, sections and marks loaded', () => {
+    it('hydrates configs and groups and marks loaded', () => {
       const configs = [makeConfig({ id: 'c1' })]
       const groups: ConfigGroup[] = [{ id: 'g1', name: 'Group 1' }]
-      const sections: ConfigSection[] = [{ id: 's1', name: 'Section 1' }]
-      useConfigStore.getState().hydrate(configs, groups, sections)
+      useConfigStore.getState().hydrate(configs, groups)
       const state = useConfigStore.getState()
       expect(state.isLoaded).toBe(true)
       expect(state.configs).toHaveLength(1)
       expect(state.groups).toHaveLength(1)
-      expect(state.sections).toHaveLength(1)
     })
   })
 
@@ -131,40 +129,42 @@ describe('configStore', () => {
     })
   })
 
-  describe('section operations', () => {
-    it('adds a section', () => {
-      useConfigStore.getState().addSection({ id: 's1', name: 'Prod' })
-      expect(useConfigStore.getState().sections).toHaveLength(1)
+  // The sidebar's drag and Alt+Up/Down hand the store a new
+  // order. It is only ever a reorder of what the store holds.
+  describe('reorderConfigs', () => {
+    const order = () => useConfigStore.getState().configs.map((c) => c.id)
+    beforeEach(() => {
+      useConfigStore.setState({ configs: ['a', 'b', 'c'].map((id) => makeConfig({ id, label: id })) })
     })
 
-    it('renames a section', () => {
-      useConfigStore.getState().addSection({ id: 's1', name: 'Old' })
-      useConfigStore.getState().renameSection('s1', 'New')
-      expect(useConfigStore.getState().sections[0].name).toBe('New')
+    it('takes the new order', () => {
+      const [a, b, c] = useConfigStore.getState().configs
+      useConfigStore.getState().reorderConfigs([c, a, b])
+      expect(order()).toEqual(['c', 'a', 'b'])
     })
 
-    it('removes section and clears sectionId from groups and configs', () => {
-      useConfigStore.getState().addSection({ id: 's1', name: 'S' })
-      useConfigStore.getState().addGroup({ id: 'g1', name: 'G', sectionId: 's1' })
-      useConfigStore.getState().addConfig(makeConfig({ id: 'c1', sectionId: 's1' }))
-      useConfigStore.getState().removeSection('s1')
-      expect(useConfigStore.getState().sections).toHaveLength(0)
-      expect(useConfigStore.getState().groups[0].sectionId).toBeUndefined()
-      expect(useConfigStore.getState().configs[0].sectionId).toBeUndefined()
+    it('keeps each config\'s newest record: an order built before an edit does not undo the edit', () => {
+      const stale = useConfigStore.getState().configs
+      useConfigStore.getState().updateConfig('a', { label: 'renamed' })
+      useConfigStore.getState().reorderConfigs([stale[2], stale[0], stale[1]])
+      expect(order()).toEqual(['c', 'a', 'b'])
+      expect(useConfigStore.getState().configs[1].label).toBe('renamed')
     })
 
-    it('moves group to section', () => {
-      useConfigStore.getState().addGroup({ id: 'g1', name: 'G' })
-      useConfigStore.getState().addSection({ id: 's1', name: 'S' })
-      useConfigStore.getState().moveGroupToSection('g1', 's1')
-      expect(useConfigStore.getState().groups[0].sectionId).toBe('s1')
+    it('refuses an order that drops, adds or repeats a config, and changes nothing', () => {
+      const before = useConfigStore.getState().configs
+      const [a, b, c] = before
+      useConfigStore.getState().reorderConfigs([c, a])
+      useConfigStore.getState().reorderConfigs([c, a, b, makeConfig({ id: 'd' })])
+      useConfigStore.getState().reorderConfigs([a, a, b])
+      useConfigStore.getState().reorderConfigs([c, a, makeConfig({ id: 'd' })])
+      expect(useConfigStore.getState().configs).toBe(before)
     })
 
-    it('moves config to section', () => {
-      useConfigStore.getState().addConfig(makeConfig({ id: 'c1' }))
-      useConfigStore.getState().addSection({ id: 's1', name: 'S' })
-      useConfigStore.getState().moveConfigToSection('c1', 's1')
-      expect(useConfigStore.getState().configs[0].sectionId).toBe('s1')
+    it('an order equal to the current one changes nothing', () => {
+      const before = useConfigStore.getState().configs
+      useConfigStore.getState().reorderConfigs([...before])
+      expect(useConfigStore.getState().configs).toBe(before)
     })
   })
 })

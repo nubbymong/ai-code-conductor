@@ -31,13 +31,14 @@ import { promisify } from 'node:util'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { logError, logInfo, logWarn } from '../debug-logger'
-import { gateManagedLaunch, peekGateVerdict } from '../managed-launch-diagnostics'
-import { getProfileConfigDir, getProfilesRoot, getPrimaryProfileId, withProfileHome, readProfilesStrict, removeProfileIdentityCredentials, checkProfileCredentialFolders, profileCredentialFoldersChecked, MANAGED_LAUNCH_REFUSAL } from '../account-profiles'
+import { AUTH_STATUS_LAUNCH_ID, gateManagedLaunch, peekGateVerdict } from '../managed-launch-diagnostics'
+import { getProfileConfigDir, getProfilesRoot, getPrimaryProfileId, withProfileHome, readProfilesStrict, removeProfileIdentityCredentials, checkProfileCredentialFolders, profileCredentialFoldersChecked, profileLaunchRefusal, MAC_NON_PRIMARY_REFUSAL, MAC_NOT_CHECKABLE, MANAGED_LAUNCH_REFUSAL } from '../account-profiles'
 import { acquireProfileConsumer, holdProfileForRun, pendingProfileRefresh } from '../profile-consumers'
 import { isProfileInUseByLiveSession, sessionsOnProfile } from '../claude-account-identity'
 import { DEFAULT_CLI_AUTH_METHOD, PROFILE_ID_RE, isCliAuthMethod, type CliAuthMethod } from '../../shared/account-web-session'
 import { windowsStartCommand } from '../windows-programs'
-import { CLAUDE_NOT_ON_PATH, findClaudeOnWindowsAsync, recentClaudeOnWindows } from '../claude-cli-probe'
+import { CLAUDE_NOT_IN_LOGIN_FOLDERS, CLAUDE_NOT_ON_PATH, claudeProgramOffWindows, claudeRunEnvOffWindows, findClaudeOnWindowsAsync, recentClaudeOnWindows } from '../claude-cli-probe'
+import { withLoginShellFolders } from '../login-shell'
 import { warmFirstStart, FIRST_START_CALLER_BOUND_MS } from '../first-start-warmup'
 import { quitHold } from '../quit-hold'
 import { claudeVersionRunEnv } from '../providers/review-support'
@@ -59,21 +60,28 @@ type AuthStatusStart = { file: string; args: string[]; options: ExecFileOptions 
  *  claude.cmd through the system cmd.exe -- and the child looks for programs
  *  it starts by name only in PATH's folders; it REJECTS when Claude Code is in
  *  none of them or cannot be started that way, which the caller reads as "CLI
- *  absent" (it then reads the credential file). Elsewhere `claude` through
- *  `sh`, as before. Exported for the test. */
+ *  absent" (it then reads the credential file). Elsewhere by its full path
+ *  too (claudeProgramOffWindows), with no shell; it REJECTS when there is
+ *  none. Exported for the test. */
 export async function claudeAuthStatusCommand(
   env: Record<string, string>,
   platform: NodeJS.Platform = process.platform,
 ): Promise<AuthStatusStart> {
-  return authStatusStart(env, platform, platform === 'win32' ? recentClaudeOnWindows(env) ?? await findClaudeOnWindowsAsync(env) : null)
+  const bin = platform === 'win32'
+    ? recentClaudeOnWindows(env) ?? await findClaudeOnWindowsAsync(env)
+    : await claudeProgramOffWindows(env, platform)
+  return authStatusStart(env, platform, bin)
 }
 
-/** claudeAuthStatusCommand's start once Claude Code is known (`bin`, Windows
- *  only), synchronously: the probe below takes this path while the PATH
- *  walk's answer is recent, so the lookup adds no wait of its own. */
+/** claudeAuthStatusCommand's start once Claude Code is known (`bin`),
+ *  synchronously: the probe below takes this path while the answer is already
+ *  known, so the lookup adds no wait of its own. */
 function authStatusStart(env: Record<string, string>, platform: NodeJS.Platform, bin: string | null): AuthStatusStart {
   const base = { encoding: 'utf-8' as const, timeout: STATUS_TIMEOUT_MS, windowsHide: true }
-  if (platform !== 'win32') return { file: 'claude', args: ['auth', 'status'], options: { ...base, shell: true, env } }
+  if (platform !== 'win32') {
+    if (!bin) throw new Error(CLAUDE_NOT_IN_LOGIN_FOLDERS)
+    return { file: bin, args: ['auth', 'status'], options: { ...base, env: claudeRunEnvOffWindows(env, bin, platform) } }
+  }
   if (!bin) throw new Error(CLAUDE_NOT_ON_PATH)
   const how = windowsStartCommand(bin, ['auth', 'status'], env)
   if ('refused' in how) throw new Error(`Claude Code could not be started: ${how.refused}`)
@@ -274,9 +282,10 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
   //    Awaited ONLY when a rotation is actually in flight, when the project
   //    gate has no recent verdict for this process's directory (the first
   //    probe, and once per reuse window after), or when the account's
-  //    sign-in folders have no verdict yet this run (Windows), and behind the
+  //    sign-in folders have no verdict yet this run (Windows), behind the
   //    first-start warm-up of a claude.exe started directly (Windows,
-  //    ADR-025); otherwise the path stays synchronous up to the spawn.
+  //    ADR-025), and for the lookup of Claude Code (off Windows, at most
+  //    25 s); otherwise the path stays synchronous up to the spawn.
   //    Overlapping probes for one profile share a single subprocess either
   //    way (authProbesInFlight).
   //
@@ -292,6 +301,12 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
     : acquireProfileConsumer(profileId, { maxAgeMs: STATUS_TIMEOUT_MS + FIRST_START_CALLER_BOUND_MS + CLI_HOLD_GRACE_MS })
   let kill: Promise<void> | undefined
   try {
+    // On a Mac only the primary account's sign-in can be read (every
+    // profile's CLI would answer with the Mac's own sign-in). The other
+    // accounts are not checked, which is neither a fault nor "signed out":
+    // answered before any wait, and before the credential file is looked at
+    // (on a Mac the sign-in is in the keychain, so its absence says nothing).
+    if (profileLaunchRefusal(profileId) === MAC_NON_PRIMARY_REFUSAL) return { authenticated: false, notChecked: MAC_NOT_CHECKABLE }
     const rotation = pendingProfileRefresh(profileId)
     if (rotation) await rotation
     // The project gate for the directory the CLI runs in (the one this probe
@@ -314,7 +329,7 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
       // run, asynchronously) before the CLI first runs in its home, and the
       // environment below reads their verdict.
       if (!profileCredentialFoldersChecked(profileId)) await checkProfileCredentialFolders(profileId)
-      const env = Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: 'auth-status', cwd: probeCwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home })
+      const env = withLoginShellFolders(Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: AUTH_STATUS_LAUNCH_ID, cwd: probeCwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
       if (runner) {
         // Once the before-quit teardown has run, the status is not read, on
         // any platform and for any program (quit-hold.ts): the account hold
@@ -327,10 +342,15 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
         const parsed = r.refused !== undefined || r.spawnError !== undefined || r.timedOut ? null : parseAuthStatus(r.stdout)
         if (parsed) return parsed
       } else {
-        // A recent answer of Windows' PATH walk is used at once (see above);
-        // without one the walk runs off the event loop.
+        // A Claude Code already known (Windows: a recent answer of the PATH
+        // walk) starts at once, see above; without one the lookup runs off the
+        // event loop.
+        // Off Windows the lookup below can start a login shell: once the app is
+        // quitting it is not made either (quit-hold.ts).
+        const quitting = process.platform === 'win32' ? null : quitHold<ClaudeCliAuthStatus>('claude auth status')
+        if (quitting) return quitting
         const recent = process.platform === 'win32' ? recentClaudeOnWindows(env) : null
-        const run = process.platform === 'win32' && !recent ? await claudeAuthStatusCommand(env) : authStatusStart(env, process.platform, recent)
+        const run = recent ? authStatusStart(env, process.platform, recent) : await claudeAuthStatusCommand(env)
         // ADR-025: a claude.exe started directly (not an npm claude.cmd, which
         // cmd.exe starts) may be a new file this run has not started yet, whose
         // first start holds the start call while the OS checks it. That first
@@ -372,6 +392,8 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
     // it reads a file rather than launching the CLI, so it cannot act as the
     // wrong account -- but the silence was not.
     const message = (e as Error)?.message ?? String(e)
+    // A Mac's other accounts are an expected state, not a fault: say so.
+    if (message.includes(MAC_NON_PRIMARY_REFUSAL)) return { authenticated: false, notChecked: MAC_NOT_CHECKABLE }
     if (message.includes(MANAGED_LAUNCH_REFUSAL)) {
       logWarn(`[account-web] profile ${profileId}: the CLI auth probe was refused -- ${message}. Falling back to the credential file; this is an isolation fault, not a missing CLI.`)
     }
@@ -410,7 +432,7 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
 export interface ClaudeCliLogoutResult {
   ran: boolean
   after: ClaudeCliAuthStatus | null
-  refused?: 'invalid-profile' | 'in-use' | 'no-home' | 'project-gate' | 'host-control' | 'cli-unavailable' | 'computer-sign-in'
+  refused?: 'invalid-profile' | 'in-use' | 'no-home' | 'project-gate' | 'host-control' | 'cli-unavailable' | 'computer-sign-in' | 'mac-not-primary'
   timedOut?: boolean
 }
 
@@ -473,6 +495,10 @@ const refusedLogout = (refused: NonNullable<ClaudeCliLogoutResult['refused']>): 
  */
 export async function logoutClaudeCli(profileId: string, opts: ClaudeCliLogoutOptions = {}): Promise<ClaudeCliLogoutResult> {
   if (!PROFILE_ID_RE.test(profileId)) return refusedLogout('invalid-profile')
+  // On a Mac only the primary account runs the CLI at all, so the sign-out of
+  // another account is refused up front, before the user is asked to confirm
+  // something that cannot happen.
+  if (profileLaunchRefusal(profileId) === MAC_NON_PRIMARY_REFUSAL) return refusedLogout('mac-not-primary')
   if (opts.acknowledgeComputerSignIn !== true && profileSharesComputerSignIn(profileId)) return refusedLogout('computer-sign-in')
   const runner = opts.runner
   if (!runner) return refusedLogout('cli-unavailable')
@@ -510,9 +536,10 @@ async function runLogout(profileId: string, runner: ClaudeCliAuthRunner): Promis
     if (!profileCredentialFoldersChecked(profileId)) await checkProfileCredentialFolders(profileId)
     let env: Record<string, string>
     try {
-      env = Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: 'auth-logout', cwd: runner.cwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home })
+      env = withLoginShellFolders(Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: 'auth-logout', cwd: runner.cwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
     } catch (e) {
       logWarn(`[account-web] profile ${profileId}: the CLI sign-out was refused -- ${(e as Error)?.message ?? String(e)}. Nothing was run.`)
+      if (((e as Error)?.message ?? '').includes(MAC_NON_PRIMARY_REFUSAL)) return refusedLogout('mac-not-primary')
       // The project gate's refusal, or the environment could not be
       // hardened: each says its own reason to the user.
       return refusedLogout(projectGate?.status === 'refused' ? 'project-gate' : 'host-control')
@@ -584,6 +611,67 @@ export function claudeAuthCommand(method: CliAuthMethod = DEFAULT_CLI_AUTH_METHO
   // human and may be written into a terminal, so it does not get to carry
   // whatever happened to be in the profile record.
   return /^[^\s"'`;&|<>$()]+@[^\s"'`;&|<>$()]+$/.test(email) ? `${base} --email ${email}` : base
+}
+
+/** Claude Code with `args` on this computer's own sign-in (no account's home): the program the app's sessions start,
+ *  found the same way, with no shell. On Windows an npm claude.cmd goes through the system cmd.exe. Null where there is
+ *  none that can be started. */
+async function computerClaude(args: readonly string[], env: Record<string, string>, platform: NodeJS.Platform): Promise<{ file: string; args: string[]; env: Record<string, string>; verbatim: boolean } | null> {
+  if (platform !== 'win32') {
+    const file = await claudeProgramOffWindows(env, platform)
+    if (!file) {
+      logWarn(`[account-web] ${CLAUDE_NOT_IN_LOGIN_FOLDERS}`)
+      return null
+    }
+    return { file, args: [...args], env: claudeRunEnvOffWindows(env, file, platform), verbatim: false }
+  }
+  const bin = recentClaudeOnWindows(env) ?? await findClaudeOnWindowsAsync(env)
+  if (!bin) return null
+  const how = windowsStartCommand(bin, [...args], env)
+  if ('refused' in how) {
+    logWarn(`[account-web] Claude Code could not be started: ${how.refused}`)
+    return null
+  }
+  // ADR-025: a new claude.exe's first start is made off the main thread first.
+  if (/\\claude\.exe$/i.test(how.file)) await warmFirstStart(how.file, () => ({ env: claudeVersionRunEnv(process.env, 'win32') }))
+  return { file: how.file, args: how.args, env: how.env as Record<string, string>, verbatim: how.windowsVerbatimArguments }
+}
+
+/** This computer's own Claude Code sign-in, as the CLI reports it: for the first sign-in, before there is any account
+ *  of the app's. */
+export async function readComputerClaudeAuth(env: Record<string, string>, platform: NodeJS.Platform = process.platform): Promise<ClaudeCliAuthStatus> {
+  const off = providerProbeRefusal('claude')
+  if (off) return { authenticated: false, notChecked: off.message }
+  const held = quitHold<ClaudeCliAuthStatus>('claude auth status')
+  if (held) return held
+  const unknown: ClaudeCliAuthStatus = { authenticated: false, error: 'could not determine CLI auth state' }
+  try {
+    const own = await computerClaude(['auth', 'status'], env, platform)
+    if (!own) return platform === 'win32' ? unknown : { ...unknown, error: CLAUDE_NOT_IN_LOGIN_FOLDERS }
+    // The app may have begun to quit while Claude Code was looked for.
+    const quitting = quitHold<ClaudeCliAuthStatus>('claude auth status')
+    if (quitting) return quitting
+    const { stdout } = await execFileAsync(own.file, own.args, {
+      encoding: 'utf-8', timeout: STATUS_TIMEOUT_MS, windowsHide: true, env: own.env,
+      ...(own.verbatim ? { windowsVerbatimArguments: true } : {}),
+    })
+    return parseAuthStatus(stdout) ?? unknown
+  } catch (e) {
+    // `claude auth status` exits 1 when signed out, its answer on stdout.
+    const out = (e as { stdout?: unknown }).stdout
+    return (typeof out === 'string' ? parseAuthStatus(out) : null) ?? unknown
+  }
+}
+
+/** `claude auth login` for this computer's own sign-in, ready for a terminal of the app's own. A Windows command line
+ *  cmd.exe is to read verbatim is one string. */
+export async function computerClaudeLoginCommand(env: Record<string, string>, platform: NodeJS.Platform = process.platform): Promise<{ file: string; args: string[] | string; env: Record<string, string> } | null> {
+  if (providerProbeRefusal('claude')) return null
+  // Off Windows the lookup can start a login shell: none once the app is quitting (quit-hold.ts).
+  const held = platform === 'win32' ? null : quitHold<null>('claude auth login')
+  if (held) return held
+  const run = await computerClaude(['auth', 'login', `--${DEFAULT_CLI_AUTH_METHOD}`], env, platform)
+  return run && { file: run.file, args: run.verbatim ? run.args.join(' ') : run.args, env: run.env }
 }
 
 export function logAuthHandoff(profileId: string): void {

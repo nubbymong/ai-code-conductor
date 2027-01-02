@@ -2,9 +2,9 @@
  * P3.12 (row 31): the Codex rollout normalizer, beside Claude's
  * (transcript-normalizer.ts). What Codex shows as the conversation becomes the
  * same rows Claude's normalizer makes: the user's and the assistant's words, a
- * tool_call row per tool call with Claude's bounded preview, and an unknown
- * record type kept as an unsupported entry. Injected context, reasoning and tool
- * outputs are skipped, as Claude skips thinking and tool results.
+ * tool_call row per tool call with Claude's bounded preview. Injected context,
+ * reasoning and tool outputs are skipped, as Claude skips thinking and tool
+ * results; a record type the app does not read is counted and named, not stored.
  *
  * Fixtures: real rollouts recorded on the test VM (P3.1) for 0.153.4 and 0.155.1
  * (paginated history), and the older anonymised sample (legacy history).
@@ -17,6 +17,7 @@ import { resolve } from 'node:path'
 import {
   makeCodexRolloutNormalizer,
   readCodexRolloutLine,
+  classifyCodexUserText,
   CODEX_PARSER_VERSION,
 } from '../../../src/main/logging/codex-rollout-normalizer'
 import type { NewMessage } from '../../../src/main/logging/transcripts-db'
@@ -37,7 +38,7 @@ const completed = (it: object, ts = T) => event({ type: 'item_completed', thread
 
 describe('the Codex rollout normalizer (P3.12, row 31)', () => {
   it('has its own parser version', () => {
-    expect(CODEX_PARSER_VERSION).toBe(1)
+    expect(CODEX_PARSER_VERSION).toBe(3)
   })
 
   it('0.155.1 edit rollout: the user turn, the assistant turns and the edit as a tool call, in order; nothing injected, no reasoning, no tool output', () => {
@@ -160,13 +161,55 @@ describe('the Codex rollout normalizer (P3.12, row 31)', () => {
     expect(stats.unknown).toBe(0)
   })
 
-  it('keeps an unknown record type as an unsupported entry with its line (Claude\'s rule), capped', () => {
+  it('does not store an unknown record type: no row, counted, its type named (LOG1)', () => {
     const raw = L({ timestamp: T, type: 'brand_new_record', payload: { big: 'y'.repeat(40_000) } })
-    const { rows, stats } = run([raw])
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ idx: 0, role: 'system', kind: 'unknown', content: '' })
-    expect(rows[0].raw!.length).toBeLessThanOrEqual(32 * 1024 + 20)
-    expect(stats.unknown).toBe(1)
+    const { rows, stats } = run([raw, raw])
+    expect(rows).toEqual([])
+    expect(stats.unknown).toBe(2)
+    expect(stats.unknownTypes).toEqual(['brand_new_record'])
+    expect(stats.skippedMeta).toBe(0)
+  })
+
+  it('an unknown record takes no idx, and the rows around it carry on from each other (LOG1)', () => {
+    const { rows } = run([
+      event({ type: 'user_message', message: 'one' }),
+      L({ timestamp: T, type: 'brand_new_record', payload: {} }),
+      event({ type: 'user_message', message: 'two' }),
+    ])
+    expect(rows.map((r) => [r.idx, r.content])).toEqual([[0, 'one'], [1, 'two']])
+  })
+
+  it('names are bounded: a type that is not 1 to 64 safe characters is (other), and at most 32 names are kept (LOG1)', () => {
+    const lines = [
+      L({ timestamp: T, type: 'x'.repeat(65), payload: {} }),
+      L({ timestamp: T, type: 'has space', payload: {} }),
+      L({ timestamp: T, payload: {} }),
+      L({ timestamp: T, type: 7, payload: {} }),
+      ...Array.from({ length: 40 }, (_, i) => L({ timestamp: T, type: `novel_${i}`, payload: {} })),
+    ]
+    const { stats } = run(lines)
+    expect(stats.unknown).toBe(44)
+    expect(stats.unknownTypes).toHaveLength(32)
+    expect(stats.unknownTypes[0]).toBe('(other)')
+    expect(stats.unknownTypes[1]).toBe('novel_0')
+  })
+
+  it('the line reader carries the unknown record\'s type, through the name bound (LOG1)', () => {
+    expect(readCodexRolloutLine(L({ timestamp: T, type: 'brand_new_record', payload: {} }))).toEqual({ ts: Date.parse(T), entries: [{ kind: 'unknown', type: 'brand_new_record' }] })
+    expect(readCodexRolloutLine(L({ timestamp: T, type: 'has space' }))!.entries).toEqual([{ kind: 'unknown', type: '(other)' }])
+    expect(readCodexRolloutLine(L({ timestamp: T }))!.entries).toEqual([{ kind: 'unknown', type: '(other)' }])
+  })
+
+  it('under skip, a stretch of only unknown records leaves no divider; one holding a message still does (LOG1)', () => {
+    const at = (ms: number) => new Date(ms).toISOString()
+    const inWindow = (ts: number | null) => ts !== null && ts >= 2000 && ts < 4000
+    const unknownAt = (ms: number) => L({ timestamp: at(ms), type: 'brand_new_record', payload: {} })
+    const only = makeCodexRolloutNormalizer({ skip: inWindow, skippedLabel: 'OFF' })
+    const onlyRows = [event({ type: 'user_message', message: 'kept-1' }, at(1000)), unknownAt(2000), unknownAt(2500), event({ type: 'user_message', message: 'kept-2' }, at(4000))].flatMap((l) => only.push(l))
+    expect(onlyRows.map((r) => [r.kind, r.content])).toEqual([['message', 'kept-1'], ['message', 'kept-2']])
+    const withMessage = makeCodexRolloutNormalizer({ skip: inWindow, skippedLabel: 'OFF' })
+    const rows = [unknownAt(2000), event({ type: 'user_message', message: 'skipped' }, at(2500)), event({ type: 'user_message', message: 'kept' }, at(4000))].flatMap((l) => withMessage.push(l))
+    expect(rows.map((r) => [r.kind, r.content])).toEqual([['clear', 'OFF'], ['message', 'kept']])
   })
 
   it('images in a turn read [image], as Claude\'s do; empty turns make no row', () => {
@@ -282,5 +325,41 @@ describe('the Codex rollout normalizer: a record\'s time (P3.12 round 6, Z3)', (
     const rows = [stamped('2026-09-30T10:00:00.000Z'), stamped('2026-09-30T11:30:00'), stamped('2026-09-30T10:00:05.000Z')].flatMap((l) => n.push(l))
     expect(seen).toEqual([Date.UTC(2026, 8, 30, 10, 0, 0), Date.UTC(2026, 8, 30, 10, 0, 0), Date.UTC(2026, 8, 30, 10, 0, 5)])
     expect(rows.map((r) => r.ts)).toEqual([Date.UTC(2026, 8, 30, 10, 0, 0), Date.UTC(2026, 8, 30, 10, 0, 0), Date.UTC(2026, 8, 30, 10, 0, 5)])
+  })
+})
+
+describe('the kind of a user row in a rollout (LOGS40)', () => {
+  const CASES: Array<[string, string, string]> = [
+    ['interrupt', 'a turn the user stopped', '<turn_aborted>\nThe user interrupted the previous turn on purpose.\n</turn_aborted>'],
+    ['context', 'the environment the harness added', '<environment_context>\n  <cwd>/work/alpha</cwd>\n</environment_context>'],
+    ['context', 'the user instructions it added', '<user_instructions>Be brief.</user_instructions>'],
+    ['context', 'the project instructions it added', '# AGENTS.md instructions for /work/alpha\n\n<INSTRUCTIONS>\nUse tabs.\n</INSTRUCTIONS>'],
+    ['command', 'a shell line the user ran', '<user_shell_command>\n<command>ls</command>\n</user_shell_command>'],
+    ['message', 'the user\'s own words', 'summarise the open questions in the notes'],
+    ['message', 'a pasted block that quotes a tag in the middle', 'what does this mean?\n<turn_aborted>\nx\n</turn_aborted>'],
+  ]
+
+  it.each(CASES)('reads %s as the kind it is: %s', (kind, _what, text) => {
+    expect(classifyCodexUserText(text)).toBe(kind)
+  })
+
+  it('the normalizer makes the kind from a completed user item, and an assistant item keeps its own', () => {
+    for (const [kind, , text] of CASES) {
+      const rows = run([completed({ type: 'UserMessage', content: [{ type: 'input_text', text }] })]).rows
+      expect(rows.map((r) => [r.role, r.kind])).toEqual([['user', kind]])
+    }
+    const a = run([completed({ type: 'AgentMessage', content: [{ type: 'output_text', text: '<turn_aborted>x</turn_aborted>' }] })]).rows
+    expect(a.map((r) => [r.role, r.kind])).toEqual([['assistant', 'message']])
+  })
+
+  it('a plain user_message event is read the same way', () => {
+    const rows = run([event({ type: 'user_message', kind: 'plain', message: '<turn_aborted>\nstopped\n</turn_aborted>' })]).rows
+    expect(rows.map((r) => r.kind)).toEqual(['interrupt'])
+  })
+
+  it('it has no title to report: its facts are empty', () => {
+    const n = makeCodexRolloutNormalizer()
+    n.push(event({ type: 'user_message', kind: 'plain', message: 'hello there friend' }))
+    expect(n.takeFacts()).toEqual({})
   })
 })

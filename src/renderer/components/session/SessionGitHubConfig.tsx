@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useGitHubStore } from '../../stores/githubStore'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useRunsOnAMachine } from '../../hooks/useRunsOnAMachine'
 import { useConfigStore } from '../../stores/configStore'
 import { trackUsage } from '../../stores/tipsStore'
 import { parseRepoUrlClient } from './parseRepoUrlClient'
@@ -25,6 +26,9 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
   const [detected, setDetected] = useState<string | null>(null)
   const [testResult, setTestResult] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // A tab that runs on a machine is not asked about: main's records may not hold a tab that
+  // was just opened, and would read a folder of the same name on this computer.
+  const onAMachine = useRunsOnAMachine(sessionId)
 
   // Sync enabled from enabledByDefault when the github config hydrates after
   // mount. useState initializers run once, so if the store hadn't loaded yet
@@ -39,10 +43,12 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
   useEffect(() => {
     // Guard state updates against unmount / rapid cwd change. Without this,
     // a stale repoDetect resolving after the component has moved on would
-    // call setDetected on a dead component.
+    // call setDetected on a dead component. The session's id goes with the folder:
+    // main answers notRead, with no repository, for a session that runs on another
+    // machine.
     let cancelled = false
-    if (!initial?.repoUrl && cwd) {
-      window.electronAPI.github.repoDetect(cwd).then((r) => {
+    if (!initial?.repoUrl && cwd && !onAMachine) {
+      window.electronAPI.github.repoDetect(cwd, sessionId).then((r) => {
         if (cancelled) return
         if (r.ok && r.slug) setDetected(r.slug)
       })
@@ -50,7 +56,7 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
     return () => {
       cancelled = true
     }
-  }, [cwd, initial?.repoUrl])
+  }, [cwd, sessionId, initial?.repoUrl, onAMachine])
 
   const slug = parseRepoUrlClient(repoUrl)
 
@@ -161,7 +167,7 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
       {detected && !repoUrl && (
         <div className="bg-mantle p-2 rounded text-xs">
           Detected <strong>{detected}</strong>.{' '}
-          <button onClick={useDetected} className="text-blue underline">
+          <button data-testid="github-session-use" onClick={useDetected} className="text-blue underline">
             Use this
           </button>
         </div>
@@ -197,6 +203,7 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
 
       <div className="flex gap-2">
         <button
+          data-testid="github-session-save"
           onClick={save}
           disabled={saving || (!!repoUrl && !slug) || (enabled && !slug)}
           className="bg-blue text-base px-3 py-1 rounded text-sm"

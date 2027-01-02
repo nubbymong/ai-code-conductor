@@ -8,8 +8,8 @@
 // utils/accountChip's and utils/switchAccountItems'.
 import { useMemo } from 'react'
 import { useProviderAccountsStore, accountDisplayName } from '../stores/providerAccountsStore'
-import { providerAccountChip, chipColourKeyForEmail } from '../utils/accountChip'
-import type { ChipSources, ProviderAccountChip } from '../utils/accountChip'
+import { providerAccountChip, chipColourKeyForEmail, sessionAccountAddress } from '../utils/accountChip'
+import type { AddressedSession, ChipSources, ProviderAccountChip } from '../utils/accountChip'
 import { switchAccountItems } from '../utils/switchAccountItems'
 import type { SwitchAccountItem } from '../utils/switchAccountItems'
 import type { IdentityColorKey } from '../../shared/identity-colors'
@@ -30,6 +30,12 @@ export function useProviderAccountChip(session: ChipSession | null | undefined):
   )
 }
 
+/** The address the app knows for the account a session runs on, or '' (see
+ *  sessionAccountAddress). */
+export function useSessionAccountAddress(session: AddressedSession | null | undefined, profiles: Parameters<typeof sessionAccountAddress>[1]['profiles']): string {
+  return useProviderAccountsStore((s) => (session ? sessionAccountAddress(session, { profiles, snapshot: s.snapshot }) : ''))
+}
+
 /** The colour key of a chip that names a Claude account by its email (see
  *  chipColourKeyForEmail). */
 export function useEmailChipColourKey(email: string | undefined, sources: Omit<ChipSources, 'snapshot'>, fallback: IdentityColorKey | undefined): IdentityColorKey {
@@ -37,11 +43,14 @@ export function useEmailChipColourKey(email: string | undefined, sources: Omit<C
 }
 
 /** The Switch account list for a session (see switchAccountItems), read as
- *  its own text so an unchanged list is the same list. */
+ *  its own text so an unchanged list is the same list. `host`: a helper
+ *  tab's machine (2.1.3-beta.20 section 5), whose last read marks each
+ *  account's sign-in there. */
 export function useSwitchAccountItems(
   session: Parameters<typeof switchAccountItems>[0],
   sources: Omit<Parameters<typeof switchAccountItems>[1], 'snapshot'>,
+  host?: Parameters<typeof switchAccountItems>[2],
 ): SwitchAccountItem[] {
-  const key = useProviderAccountsStore((s) => JSON.stringify(switchAccountItems(session, { ...sources, snapshot: s.snapshot })))
+  const key = useProviderAccountsStore((s) => JSON.stringify(switchAccountItems(session, { ...sources, snapshot: s.snapshot }, host)))
   return useMemo(() => JSON.parse(key) as SwitchAccountItem[], [key])
 }

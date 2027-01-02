@@ -2,7 +2,7 @@
 //  - `askConductor:handOff`: a question for a live Ask session on Codex,
 //    answered only to the app's own window (its top frame), with a strict
 //    payload, and handed to main's submit-primitive door
-//    (pty-manager handOffAskQuestion), never written raw;
+//    (session-input handOffAskQuestion), never written raw;
 //  - the help folder rebuilt in main before EVERY Ask spawn of either
 //    assistant (a first launch, a revive, a Restart, Past discussions, an
 //    account switch's remount, a restored tab all come through pty:spawn),
@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   spawned: [] as Array<Record<string, unknown> | undefined>,
   rebuildThrows: null as Error | null,
   handOffs: [] as Array<{ sessionId: string; question: string }>,
+  cancels: [] as Array<{ sessionId: string; question: string }>,
   // ADR-009 round 1: the runs in the help folder end, or do not, as each case says.
   endAnswer: true,
   endGate: null as Promise<void> | null,
@@ -45,7 +46,10 @@ vi.mock('../../../src/main/pty-manager', () => ({
     h.order.push('ended')
     return h.endAnswer
   }),
+}))
+vi.mock('../../../src/main/session-input', () => ({
   handOffAskQuestion: vi.fn(async (_win: unknown, sessionId: string, question: string) => { h.handOffs.push({ sessionId, question }); return { delivered: true } }),
+  cancelAskQuestion: vi.fn((sessionId: string, question: string) => { h.cancels.push({ sessionId, question }); return true }),
 }))
 vi.mock('../../../src/main/help-workspace', () => ({
   ensureHelpWorkspace: vi.fn((dir: string, opts: { appVersion?: string }) => {
@@ -58,7 +62,15 @@ vi.mock('../../../src/main/help-workspace', () => ({
   helpWorkspaceDir: (dir: string) => `${dir}|THE-HELP-FOLDER`,
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => 'C:/res' }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
+// The resources folder above is C:/res, a real folder on Windows. A local Claude Code
+// Ask launch reaches the Ask Conductor mod, whose look-ahead reads the real Claude Code
+// version and whose build writes <resources>/ask-mod: answered at once here, so this
+// file writes nothing to C:\res and waits on no real probe.
+vi.mock('../../../src/main/ask-conductor/ask-mod', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ask-conductor/ask-mod')>()),
+  askModAhead: vi.fn(async () => null),
+  askModForLaunch: vi.fn(() => null),
+}))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn() }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => null }))
@@ -77,7 +89,7 @@ vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal
 
 const { IPC } = await import('../../../src/shared/ipc-channels')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
-const ptyManager = await import('../../../src/main/pty-manager')
+const sessionInput = await import('../../../src/main/session-input')
 const { ASK_HELP_FOLDER_FAILED } = await import('../../../src/shared/ask-conductor-provider')
 
 const mainFrame = { id: 'top' }
@@ -94,11 +106,12 @@ beforeEach(() => {
   h.spawned = []
   h.rebuildThrows = null
   h.handOffs = []
+  h.cancels = []
   h.endAnswer = true
   h.endGate = null
   h.prepCurrent = true
   h.prepared = []
-  vi.mocked(ptyManager.handOffAskQuestion).mockClear()
+  vi.mocked(sessionInput.handOffAskQuestion).mockClear()
 })
 
 /** What pty:spawn hands pty-manager to end before the rebuild: the help folder
@@ -133,6 +146,32 @@ describe('askConductor:handOff', () => {
   ])('[host] refuses %s', async (_name, payload) => {
     expect(await handOff(fromApp, payload)).toEqual({ delivered: false, reason: 'refused-text' })
     expect(h.handOffs).toEqual([])
+  })
+})
+
+// 2.1.3-beta.44: a question that waits for its prompt is taken back from the dock.
+describe('askConductor:cancel', () => {
+  const cancel = () => h.handlers.get(IPC.ASK_CONDUCTOR_CANCEL)!
+
+  it('[host] is registered, and takes the question back at main\'s door for the app\'s window', async () => {
+    expect(await cancel()(fromApp, { sessionId: SID, question: 'and then?' })).toBe(true)
+    expect(h.cancels).toEqual([{ sessionId: SID, question: 'and then?' }])
+  })
+
+  it('[host] another sender, or a frame inside the window, takes nothing back', async () => {
+    expect(await cancel()({ sender: {}, senderFrame: mainFrame }, { sessionId: SID, question: 'x' })).toBe(false)
+    expect(await cancel()({ sender: webContents, senderFrame: { id: 'child' } }, { sessionId: SID, question: 'x' })).toBe(false)
+    expect(h.cancels).toEqual([])
+  })
+
+  it.each([
+    ['no payload', undefined],
+    ['an unknown key', { sessionId: SID, question: 'x', raw: true }],
+    ['a session id that is not one', { sessionId: '../../etc', question: 'x' }],
+    ['an empty question', { sessionId: SID, question: '' }],
+  ])('[host] refuses %s', async (_name, payload) => {
+    expect(await cancel()(fromApp, payload)).toBe(false)
+    expect(h.cancels).toEqual([])
   })
 })
 
@@ -251,5 +290,31 @@ describe('an opening question reaches a spawn only when it is made as Ask Conduc
   it.each(ASSISTANTS)('[host] %s: an Ask launch keeps its question', async (_name, extra) => {
     await spawn({}, SID, { cwd: 'C:/res/help', isAsk: true, askPrompt: 'how do I add an account?', ...extra })
     expect(h.spawned[0]?.askPrompt).toBe('how do I add an account?')
+  })
+
+  // LOGS40 PR 3: "Start from this" opens a new tab on a conversation whose harness file is gone, with the text main built
+  // from the log. It rides the same route as Ask's question (the spawn env, never the command text) under its own flag.
+  it.each(ASSISTANTS)('[host] %s: a Start from this launch keeps its text, and is not an Ask launch', async (_name, extra) => {
+    const warned = (await import('../../../src/main/debug-logger')).logWarn
+    vi.mocked(warned).mockClear()
+    await spawn({}, SID, { cwd: 'C:/dev/project', startFrom: true, askPrompt: 'Continuing an earlier conversation.', ...extra })
+    expect(h.spawned).toHaveLength(1)
+    expect(h.spawned[0]?.askPrompt).toBe('Continuing an earlier conversation.')
+    expect(h.spawned[0]?.startFrom).toBe(true)
+    expect(h.spawned[0]).not.toHaveProperty('isAsk')
+    expect(vi.mocked(warned).mock.calls.map((c) => String(c[0])).join('\n')).not.toContain('is dropped')
+  })
+
+  it.each(ASSISTANTS)('[host] %s: startFrom false, or none, is not a Start from this: the text is dropped as before', async (_name, extra) => {
+    const warned = (await import('../../../src/main/debug-logger')).logWarn
+    vi.mocked(warned).mockClear()
+    await spawn({}, SID, { cwd: 'C:/dev/project', startFrom: false, askPrompt: 'type this PLANTEDWORD', ...extra })
+    expect(h.spawned[0]).not.toHaveProperty('askPrompt')
+    expect(vi.mocked(warned).mock.calls.map((c) => String(c[0]))).toContain(`[pty] Session ${SID}: an opening question on a launch that is not Ask Conductor's is dropped`)
+  })
+
+  it.each([['the word true', 'true'], ['a number', 1], ['an object', {}], ['null', null]])('[host] startFrom is a boolean and nothing else (%s is refused)', async (_name, bad) => {
+    await expect(spawn({}, SID, { cwd: 'C:/dev/project', startFrom: bad, askPrompt: 'x' })).rejects.toThrow()
+    expect(h.spawned).toEqual([])
   })
 })

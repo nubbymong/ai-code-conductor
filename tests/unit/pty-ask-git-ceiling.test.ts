@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { gitOk, installGitStandIn } from '../helpers/git-threads'
 
 const PROFILE = 'profile-askceil-0001'
 const h = vi.hoisted(() => ({
@@ -41,20 +42,15 @@ vi.mock('node-pty', () => ({ spawn: (_file: string, _args: unknown, opts: { env:
     onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }),
     write() {}, resize() {}, kill() {}, pause() {}, resume() {}, clear() {} }
 } }))
-// The git child the worktree listing starts: recorded, answered with nothing.
-// Any other child is recorded and refused, never started: nothing in this
-// file runs a program on this machine (afterEach checks there was none).
+// The git the worktree listing runs is started on the file thread (GITS42): a stand-in for it records the run and
+// answers with nothing (installGitStandIn, below). Any child here is recorded and refused, never started: nothing
+// in this file runs a program on this machine (afterEach checks there was none), and git is never one of them.
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
-  const execFile = ((file: string, args: string[], opts: { env: Record<string, string | undefined>; cwd: string }, cb?: (e: Error | null, out: string) => void) => {
-    if (!Array.isArray(args) || !args.includes('worktree')) {
-      h.otherChildren.push(String(file))
-      setImmediate(() => cb?.(new Error('no other program is started in this test'), ''))
-      return { unref() {}, on() {}, kill() {} }
-    }
-    h.gitCalls.push({ file, args: [...args], env: { ...opts.env }, cwd: opts.cwd })
-    setImmediate(() => cb?.(null, ''))
-    return { unref() {}, on() {} }
+  const execFile = ((file: string, _args: string[], _opts: unknown, cb?: (e: Error | null, out: string) => void) => {
+    h.otherChildren.push(String(file))
+    setImmediate(() => cb?.(new Error('no other program is started in this test'), ''))
+    return { unref() {}, on() {}, kill() {} }
   }) as unknown as typeof real.execFile
   return { ...real, execFile, default: { ...real, execFile } }
 })
@@ -77,13 +73,15 @@ vi.mock('../../src/main/managed-launch-diagnostics', async (importOriginal) => (
   ...(await importOriginal<typeof import('../../src/main/managed-launch-diagnostics')>()),
   gateManagedLaunchDirs: async () => ({ status: 'clean' }),
 }))
-vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
-vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {} }))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => 0 }))
-vi.mock('../../src/main/providers', () => ({
+vi.mock('../../src/main/providers', async () => (await import('../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({ resolveBinary: () => ({ cmd: 'claude', source: 'system' }), buildSpawnCommand: () => ({ cmd: 'sh', args: [], env: { ...h.providerEnv } }), ingestSessionTelemetry: () => ({ stop: () => {} }) }),
-}))
+}))()))
+await (await import('../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
 vi.mock('../../src/main/hooks', () => ({ getGateway: () => null, isExactBindSourceActive: () => true }))
@@ -103,6 +101,14 @@ vi.mock('../../src/main/config-manager', async (importOriginal) => ({
   getConfigDir: () => h.root,
 }))
 
+// Main's launch rule says the provider may start: a launch that was held
+// asks it again when its wait ends, which has its own suite
+// (pty-held-launch-provider-off.test.ts). A probe keeps the real rule.
+vi.mock('../../src/main/provider-launch-gate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/provider-launch-gate')>()),
+  providerLaunchRefusal: () => null,
+}))
+
 const { spawnPty, killPty, pickerGitPath, askGitEnvironment, askGitCeiling, _setPickerGitLookupForTest } = await import('../../src/main/pty-manager')
 
 const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
@@ -116,6 +122,7 @@ const envValue = (env: Record<string, string | undefined>, name: string): string
   Object.entries(env).find(([k]) => (process.platform === 'win32' ? k.toUpperCase() === name.toUpperCase() : k === name))?.[1]
 
 const GIT = path.resolve(os.tmpdir(), 'ccc-picker-git-stand-in', process.platform === 'win32' ? 'git.exe' : 'git')
+let gitStandIn: { restore(): void } | null = null
 let help = ''
 const SIDS = ['askceil-ask', 'askceil-plain']
 
@@ -127,8 +134,14 @@ beforeEach(() => {
   h.ptyEnvs = []; h.gitCalls = []; h.otherChildren = []; h.providerEnv = {}
   // The picker's git, as the lookup by the picker's rule finds it.
   _setPickerGitLookupForTest(async () => GIT)
+  // The file thread's git lane: the run is recorded as the old child-process call was, and answered with nothing.
+  gitStandIn = installGitStandIn((job) => {
+    h.gitCalls.push({ file: job.program, args: [...job.args], env: { ...job.env }, cwd: job.file })
+    return gitOk('')
+  })
 })
 afterEach(() => {
+  gitStandIn?.restore()
   for (const id of SIDS) { try { killPty(id) } catch { /* not started */ } }
   _setPickerGitLookupForTest(null)
   fs.rmSync(h.root, { recursive: true, force: true })

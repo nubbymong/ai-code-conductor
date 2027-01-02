@@ -1,5 +1,4 @@
 import type { HookEvent, HooksGatewayStatus } from '../../shared/hook-types'
-import type { RingBufferEntry } from './hooks-types'
 import { readConfig } from '../config-manager'
 
 /** The gateway surface consumers use via getGateway(). Implemented by both the
@@ -8,11 +7,13 @@ import { readConfig } from '../config-manager'
 export interface HooksGatewayLike {
   registerSession(sessionId: string): string
   unregisterSession(sessionId: string): void
-  getBuffer(sessionId: string): RingBufferEntry[]
+  /** Whether the session's run holds a token here now (its run is not over). */
+  hasSecret(sessionId: string): boolean
+  /** Where the end of a session's run (unregisterSession) is told, or null. */
+  setSessionEndedSink(sink: ((sessionId: string) => void) | null): void
   status(): HooksGatewayStatus
   start(): Promise<HooksGatewayStatus>
   stop(): Promise<void>
-  setPermissionGateActive(active: boolean): void
   subscribe(cb: (e: HookEvent) => void): () => void
 }
 
@@ -45,7 +46,8 @@ export function setGateway(gw: HooksGatewayLike): void {
  * later setGateway. What `bind` returns (the gateway's unsubscribe) is called when
  * another gateway is set or this binding ends, so a consumer hears the gateway set
  * now and no other. A consumer started before src/main/index.ts sets the gateway
- * (the rules engine) hears it all the same. Returns a function that ends the binding.
+ * (the session signals module, src/main/session-signals/hooks.ts) hears it all the
+ * same. Returns a function that ends the binding.
  */
 export function onGateway(bind: (gw: HooksGatewayLike) => (() => void) | void): () => void {
   const b: GatewayBinding = { bind, release: null }

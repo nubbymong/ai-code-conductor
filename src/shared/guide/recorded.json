@@ -1,0 +1,390 @@
+{
+  "v": 1,
+  "run": 53262368384,
+  "commit": "289ad013096bdbbdf279074598e6840aa614f92e",
+  "version": "2.2.0",
+  "packs": [
+    {
+      "name": "accounts-dark.pack",
+      "size": 203999,
+      "sha256": "40ff2787a8d8cdde4ab84b4076efa99ba6d025f5c9e6fa3f8309097b85c10204"
+    },
+    {
+      "name": "accounts-light.pack",
+      "size": 209827,
+      "sha256": "365ab0bf4a3b9f892e61b38fa41949263b070670db92453c8f5de7f9769adf97"
+    },
+    {
+      "name": "agent-tools-dark.pack",
+      "size": 138354,
+      "sha256": "be6adfba7451a836471578cb9f8c0a75403c79238ebc14c0a66523ce90a270b4"
+    },
+    {
+      "name": "agent-tools-light.pack",
+      "size": 134495,
+      "sha256": "1169698d4d7be22e952bd10adfdfb6ddf8e2f2ab0ee5c7cdc5366cffb7be3ccf"
+    },
+    {
+      "name": "ask-dark.pack",
+      "size": 291120,
+      "sha256": "dd055694f4eee8c3eb09cacb3415138e1abb0676a1f6c0418a436b0c5c2eff76"
+    },
+    {
+      "name": "ask-light.pack",
+      "size": 304515,
+      "sha256": "e22d95e68e1ceb816b6e9d3cf1a06abaa0dbcde714cdf91688bfb5021cdc1ee1"
+    },
+    {
+      "name": "assistants-dark.pack",
+      "size": 428272,
+      "sha256": "96c3ebfa449222c12b316f7554e7c0a63b9eb246ab42abffc506d8febc287daa"
+    },
+    {
+      "name": "assistants-light.pack",
+      "size": 481411,
+      "sha256": "7129582a90934e8fc53fc63b518b906e9955cfe5664a347fa7ade5597b4c11c6"
+    },
+    {
+      "name": "canvas-dark.pack",
+      "size": 385069,
+      "sha256": "25ce508862a500075767ddae4951e69b802db24127e6303ba813836dd2e098a8"
+    },
+    {
+      "name": "canvas-light.pack",
+      "size": 379579,
+      "sha256": "29ad255ca359670cd7b9ac4adaff013d99b5a21cca17c239af209d0f259a5e11"
+    },
+    {
+      "name": "code-review-dark.pack",
+      "size": 565037,
+      "sha256": "5f15444a4731062da205eb34b9245095ba368942d0a3105326896922bbbb5be6"
+    },
+    {
+      "name": "code-review-light.pack",
+      "size": 593491,
+      "sha256": "c36f34a88f1190d4f98a5341541ad9c54d4191c494f8245afc3090efdda31197"
+    },
+    {
+      "name": "coming-back-dark.pack",
+      "size": 493064,
+      "sha256": "d9ad425f0f3e6b9c3ca8820c6d75d998c1dafe3d1d1a4264888f31dd6684d540"
+    },
+    {
+      "name": "coming-back-light.pack",
+      "size": 503003,
+      "sha256": "902c05610b3ef3bdf1552948651383f14460faaf9dc48d3bebd5c80d047a9bad"
+    },
+    {
+      "name": "command-buttons-dark.pack",
+      "size": 297353,
+      "sha256": "2183b3c61ce2d28abb68bfb20e3809b533245458283d5491b8f70cf2919247c3"
+    },
+    {
+      "name": "command-buttons-light.pack",
+      "size": 362804,
+      "sha256": "10b43ca645c38581a1ee59809dbabf33839ec5a7634cb7f670193fa7eda45653"
+    },
+    {
+      "name": "credits-dark.pack",
+      "size": 219301,
+      "sha256": "365d27d753764bc283f4b5f1bc245098e166253d5bbb36eb5db7604871578d92"
+    },
+    {
+      "name": "credits-light.pack",
+      "size": 239699,
+      "sha256": "b7fe9844967323590634033eeebe58130627c9cf0039ceba49e3a97c03738350"
+    },
+    {
+      "name": "dynamic-workflows-dark.pack",
+      "size": 250460,
+      "sha256": "75c8ff3befc5825017827ddc4b3ec001b32e36c349cc09b38a1b87288c60c627"
+    },
+    {
+      "name": "dynamic-workflows-light.pack",
+      "size": 294433,
+      "sha256": "52b749a41e58f0d1b3b4f5fb5dda8d16c58096b0114c3d19e6d6f5165a8634ce"
+    },
+    {
+      "name": "excalidraw-dark.pack",
+      "size": 214126,
+      "sha256": "118b88e099a2d179291ea1cd277a3a6bf67e16d81bdd199ae8ee3a380ede3959"
+    },
+    {
+      "name": "excalidraw-light.pack",
+      "size": 220215,
+      "sha256": "77d28f3788bf8669a89935caa6afbaf5e554d0b056c435af60d34d23e9d6c8c5"
+    },
+    {
+      "name": "first-config-dark.pack",
+      "size": 432794,
+      "sha256": "f5fc1fd6d1535d6244a44a7ddc063555f8e9ea7033eb32ff8e66167c0142dbc5"
+    },
+    {
+      "name": "first-config-light.pack",
+      "size": 508612,
+      "sha256": "def25985fbd2c150baed0bcaae178b4abdcce732566eed539e0af86672820f13"
+    },
+    {
+      "name": "github-dark.pack",
+      "size": 379234,
+      "sha256": "20a5dedfd4b3860d46b04eda3ba2ba11217f70c088fd443fcec88085336cae48"
+    },
+    {
+      "name": "github-light.pack",
+      "size": 385238,
+      "sha256": "f41e745f6220fcac8794644328dfed0a6bf182992665e3ee5870b0a25cd8670b"
+    },
+    {
+      "name": "insights-dark.pack",
+      "size": 386749,
+      "sha256": "5ac224a2119c78b83670c70ecfcff9d05ae75aaf006bce30e721931e9cfc9779"
+    },
+    {
+      "name": "insights-light.pack",
+      "size": 402164,
+      "sha256": "2599dcdadf2fbc66856e2485d7828ceaf44a5720d1c755e07e8a86842f36152e"
+    },
+    {
+      "name": "kept-and-sent-dark.pack",
+      "size": 399572,
+      "sha256": "038967200b8e48547d2fab027500a53af046c6cf191efa26908b68c18135f2b1"
+    },
+    {
+      "name": "kept-and-sent-light.pack",
+      "size": 464381,
+      "sha256": "eb07e9a40b749cba4c322ff3667fb10fd2257c26660dd72e7bbf6c7ace7e1c43"
+    },
+    {
+      "name": "machines-dark.pack",
+      "size": 360263,
+      "sha256": "52d51d1abc7a0b3187bf000f68376da8d375772023fcb60641e46e8578d965a4"
+    },
+    {
+      "name": "machines-light.pack",
+      "size": 415730,
+      "sha256": "b1ed34966b2ad2654eacdf379d8f36ecd9a3d70018545e63fd9c03d5d65425a2"
+    },
+    {
+      "name": "memory-dark.pack",
+      "size": 175601,
+      "sha256": "616ca8255826db8bb932d977c5a97be538b58e80c4fc2eedf7b7877027e28f93"
+    },
+    {
+      "name": "memory-light.pack",
+      "size": 178038,
+      "sha256": "382305bd9b5829c9fa6d4245bda7a6cbdbb022af5843de2e9c1701d3a3ca6be2"
+    },
+    {
+      "name": "orchestration-dark.pack",
+      "size": 638858,
+      "sha256": "59b65316205a3c9e526fadf25cbcbebd68198619115ecd0cf388aba70e98d95d"
+    },
+    {
+      "name": "orchestration-light.pack",
+      "size": 534548,
+      "sha256": "5ba5a874e0a2eff9adcb6100befb50616c21b75b448324f788484a5235b52ad5"
+    },
+    {
+      "name": "remote-sessions-dark.pack",
+      "size": 369719,
+      "sha256": "933ec9702c53d5c4c60fa7b1405a4810504151dd4fdee1fda930a43509fe7b50"
+    },
+    {
+      "name": "remote-sessions-light.pack",
+      "size": 418881,
+      "sha256": "0a8142b5331bca1db858de115dbbd5adb7776874068d30d503ce07f83b2eb049"
+    },
+    {
+      "name": "restart-dark.pack",
+      "size": 524059,
+      "sha256": "9e76c86b3e3df9a6a678c31a1101d9162c55c3e9af6a9842e02e928c7045d2d1"
+    },
+    {
+      "name": "restart-light.pack",
+      "size": 547868,
+      "sha256": "2edf28b5b3e8a0a0d91e05c2de4b6e5171a2ec3b7df6388d8b515bbef070e4cc"
+    },
+    {
+      "name": "saved-configs-dark.pack",
+      "size": 449058,
+      "sha256": "22c14b5b69e150369e8fe734d639ca8bf390f92a12df2b14dd9fb90db41bc5a8"
+    },
+    {
+      "name": "saved-configs-light.pack",
+      "size": 475810,
+      "sha256": "a59ab06f597671a4e7120588efa027f7f5dbeb8a2ac2d0fb5b6145ee6e78c591"
+    },
+    {
+      "name": "sentinel-dark.pack",
+      "size": 197700,
+      "sha256": "81703adccf36eb744873095c22690dedf5fa3df3795b369ffa4a79de71baaaa4"
+    },
+    {
+      "name": "sentinel-light.pack",
+      "size": 314206,
+      "sha256": "2223581f6e529c29e14e9298b9c755dd405f2c758d605d92262907f195cf0f4d"
+    },
+    {
+      "name": "services-dark.pack",
+      "size": 202274,
+      "sha256": "e55975646ea669bc738c9c455142ed8d1da0e114a0a2115bd6d689235570aae6"
+    },
+    {
+      "name": "services-light.pack",
+      "size": 247490,
+      "sha256": "76eb72c18bf501ddc16a021a0c9eee6fd0c1e9bb9e4c8e857172afba0e4cc002"
+    },
+    {
+      "name": "session-marks-dark.pack",
+      "size": 486207,
+      "sha256": "4519eb27729e409690cb89b61d2a519367253452b09a9280998181759adbfd98"
+    },
+    {
+      "name": "session-marks-light.pack",
+      "size": 568309,
+      "sha256": "a04ca6cd48d1830f9b15caa7dac51af40a1815277369bcac1241c44fca1cf731"
+    },
+    {
+      "name": "settings-dark.pack",
+      "size": 251779,
+      "sha256": "76c76510793875606a808b4853c5710043ec66645b61cc7474b84ccaf790b7ef"
+    },
+    {
+      "name": "settings-light.pack",
+      "size": 268623,
+      "sha256": "c0b5168dd73da7cab3f45959f57181fb57655773e97e8f29c4540326be0d5802"
+    },
+    {
+      "name": "snap-dark.pack",
+      "size": 354450,
+      "sha256": "5eb9b320e624cbd42380bdf11568365bceec6e4d7a8d102fa4c72c6581fb18b8"
+    },
+    {
+      "name": "snap-light.pack",
+      "size": 378244,
+      "sha256": "49b383ed397f76551f9dd94ee6502331bbb97255ba8ff56b13030dec28b2d0d3"
+    },
+    {
+      "name": "status-line-dark.pack",
+      "size": 396474,
+      "sha256": "57b94ba8cbe0808cbd188c693fdbe17ff2c42e1852f630ab6a4e443f06a39e57"
+    },
+    {
+      "name": "status-line-light.pack",
+      "size": 425587,
+      "sha256": "660ed79cb5cdddc834636e631598e22592fa29b4a926d6b4ffbce36ac8eec6c8"
+    },
+    {
+      "name": "switch-account-dark.pack",
+      "size": 260486,
+      "sha256": "39085239d4119a7ffcfd9030703e148ff71757748129b934297c69f2017c8c25"
+    },
+    {
+      "name": "switch-account-light.pack",
+      "size": 386672,
+      "sha256": "24b554f4c2a8ab447d34368c8b468c3814009a727ca15474abbd5b3fa8a1c207"
+    },
+    {
+      "name": "tips-dark.pack",
+      "size": 327443,
+      "sha256": "47983760eda14a3a4ba4ae548a004ec2e19ce5566d924893bdf595be66513b7a"
+    },
+    {
+      "name": "tips-light.pack",
+      "size": 403564,
+      "sha256": "3a468062ad1ddb1247a470a949d3e586e1cca53739ddf0d886da3237c5a0ac97"
+    },
+    {
+      "name": "tokenomics-dark.pack",
+      "size": 276382,
+      "sha256": "dc10e9bee92a887266144ad679eb3622d88df0e8c1a2ecaa9f6b7dc8cecfe91e"
+    },
+    {
+      "name": "tokenomics-light.pack",
+      "size": 312614,
+      "sha256": "a487338c0ff126107190332b04996c6ee86c5dfd22c7eca32694cac6f55c9d62"
+    },
+    {
+      "name": "transcripts-dark.pack",
+      "size": 433918,
+      "sha256": "54a584550b118ef9322d36b71ab5678ab10c4f7f6996ee355279914a2f00f611"
+    },
+    {
+      "name": "transcripts-light.pack",
+      "size": 428482,
+      "sha256": "7bb0cf119610436290f124caf6c49e77bd1b181ffe5c1eb3e456629536b3c74b"
+    },
+    {
+      "name": "web-page-dark.pack",
+      "size": 286204,
+      "sha256": "ea5e88c8a47e31a8ba7cfd76553fb9d4f77cd896d38dfbc4389ae2f07844acba"
+    },
+    {
+      "name": "web-page-light.pack",
+      "size": 297715,
+      "sha256": "2d1f3c8850cad3f31945aeab70a5827bd0145054eb306925b22938ca45a1592e"
+    }
+  ],
+  "readme": [
+    {
+      "name": "guide-window.png",
+      "size": 1015551,
+      "sha256": "8ff3d91ad5794ce36ee47ef01a9f4fa15bfbdae48860e6f6b64b21bfdf76beb4"
+    },
+    {
+      "name": "guide-session-cards.png",
+      "size": 87135,
+      "sha256": "3a520055a61d88e3964e9df9f7c59b1d995e4b1460687fd11f916fe42fa0f50b"
+    },
+    {
+      "name": "guide-accounts.png",
+      "size": 213316,
+      "sha256": "1c0c7095cddf7aec1c4ba326812726478ce12050e01316b9b7fd40ad4396e226"
+    },
+    {
+      "name": "guide-tokenomics.png",
+      "size": 300806,
+      "sha256": "62ed79656368f8bc4f9376ba729d1c7a7cb0e81af4fcd5a6f7331ff54aec570e"
+    },
+    {
+      "name": "guide-canvas.png",
+      "size": 670279,
+      "sha256": "83c97a90c1f0270da60094f479f3580abc2c78a58d0850dffc9af091dfde625b"
+    },
+    {
+      "name": "guide-kept-running.png",
+      "size": 114762,
+      "sha256": "0516d72d1fd508024d7ad96ba2b1885f77b790da90471f3dfc36fdbb3c11d19c"
+    },
+    {
+      "name": "guide-session-cards-all.png",
+      "size": 140844,
+      "sha256": "ec52f2adbe19ba07668ec681efecdaf0e4e5c66e855cbfa7bc27acc6a5db2688"
+    },
+    {
+      "name": "guide-status-line.png",
+      "size": 68274,
+      "sha256": "1e5720205c7c81b78727520bc98c95c4d9c13d98e150e46dedde4ee482ccbe10"
+    },
+    {
+      "name": "guide-command-button.png",
+      "size": 71845,
+      "sha256": "eefab78524fe19cbc5f7f61a19aba734a561d03e62cee4e722e6765de9e21639"
+    },
+    {
+      "name": "guide-machines.png",
+      "size": 242920,
+      "sha256": "8abd39d1141ccd067d316731f13dcfb861fa366d936dde354938897079a6d0ce"
+    },
+    {
+      "name": "guide-canvas-pane.png",
+      "size": 761495,
+      "sha256": "178ecb00561b0ebd39b7758b4d7dab3970255aedaceba18c74d1253e3d49bac4"
+    },
+    {
+      "name": "guide-transcripts.png",
+      "size": 721697,
+      "sha256": "ea9c0ccff04d4ce9ee9ff071c28c0878dd76bd752afba59e19247e896a8eba6d"
+    }
+  ]
+}

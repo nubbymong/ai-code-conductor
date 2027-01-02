@@ -81,9 +81,10 @@ vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({
 }))
 
 const mockRestart = vi.fn()
-const mockRecover = vi.fn()
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
-  useRestartSession: () => ({ restart: mockRestart, recover: mockRecover }),
+  useRestartSession: () => ({ restart: mockRestart }),
+  // 2.1.3-beta.34 (Restart session v2): the warning's Restart restarts the tab.
+  restartSessionNow: (...a: unknown[]) => { mockRestart(...a); return true },
 }))
 
 const ptyWrite = vi.fn()
@@ -92,6 +93,7 @@ const ptyWrite = vi.fn()
 }
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { useSettingsStore: mockedSettings } = await import('../../../src/renderer/stores/settingsStore')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { READY: CLAUDE_READY } = await import('../shared/claude-screens')
@@ -106,6 +108,7 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  composeRendererProviders()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -144,8 +147,8 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
 describe('SessionStatusStrip -- telemetry', () => {
   it('renders the model (on the Model pill) and context %, deduped from telemetry', async () => {
     await render(claudeSession.id)
-    // Bug 6: for Claude the model lives ONCE on the interactive Model pill, not
-    // also as read-only telemetry. shortModelName('sonnet') -> 'Sonnet'.
+    // Bug 6: for Claude the model lives ONCE on the Model control (2.1.3-beta.38),
+    // not also as read-only telemetry. shortModelName('sonnet') -> 'Sonnet'.
     expect(buttonByTitle('Model')!.textContent).toContain('Sonnet')
     // And it is NOT duplicated in the telemetry zone (no second 'Sonnet'/'sonnet').
     expect((container.textContent ?? '').match(/sonnet/gi)?.length ?? 0).toBe(1)
@@ -212,10 +215,11 @@ describe('SessionStatusStrip -- telemetry', () => {
 })
 
 describe('SessionStatusStrip -- controls (Claude)', () => {
-  it('renders Model / Compact / Restart controls (Mode button removed)', async () => {
+  it('renders Model / Effort / Compact / Restart controls (Mode button removed)', async () => {
     await render(claudeSession.id)
     expect(buttonByTitle('Permission mode')).toBeFalsy()
     expect(buttonByTitle('Model')).toBeTruthy()
+    expect(buttonByTitle('Effort')).toBeTruthy()
     expect(buttonByTitle('Compact the conversation')).toBeTruthy()
     expect(buttonByTitle('Restart session')).toBeTruthy()
   })
@@ -240,27 +244,34 @@ describe('SessionStatusStrip -- controls (Claude)', () => {
   it('Compact writes /compact to THIS session pty', () => atReadyPrompt(async () => {
     await render(claudeSession.id)
     act(() => { buttonByTitle('Compact the conversation')!.click() })
-    expect(ptyWrite).toHaveBeenCalledWith(claudeSession.id, '/compact\n')
+    expect(ptyWrite).toHaveBeenCalledWith(claudeSession.id, '/compact\r')
   }))
 
   it('selecting a model writes /model <value> to THIS session pty', () => atReadyPrompt(async () => {
     await render(claudeSession.id)
     act(() => { buttonByTitle('Model')!.click() })
-    const opt = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+    // The Model menu is the one menu part (2.1.3-beta.38), drawn on the page itself.
+    const opt = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="model-menu"] button')).find(
       (b) => (b.textContent ?? '').includes('Opus') && !(b.textContent ?? '').includes('1M'),
     )
     expect(opt).toBeTruthy()
     act(() => { opt!.click() })
-    expect(ptyWrite).toHaveBeenCalledWith(claudeSession.id, '/model opus\n')
+    expect(ptyWrite).toHaveBeenCalledWith(claudeSession.id, '/model opus\r')
   }))
 
-  it('Restart invokes the restart hook', async () => {
+  // 2.1.3-beta.34 (Restart session v2, D3): a press opens the warning; its
+  // Restart restarts the tab. Nothing restarts on the press itself.
+  it('Restart opens the warning, and its Restart restarts the tab', async () => {
     await render(claudeSession.id)
     act(() => { buttonByTitle('Restart session')!.click() })
+    expect(mockRestart).not.toHaveBeenCalled()
+    const go = document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement
+    expect(go).toBeTruthy()
+    await act(async () => { go.click(); await Promise.resolve() })
     expect(mockRestart).toHaveBeenCalledTimes(1)
   })
 
-  it('Model pill shows a muted "model" placeholder, never a bare "default"', async () => {
+  it('the Model control says Model while no model is read, never a bare "default"', async () => {
     sessionState = {
       activeSessionId: claudeSession.id,
       sessions: [{ ...claudeSession, modelName: undefined, model: '' }],
@@ -268,7 +279,7 @@ describe('SessionStatusStrip -- controls (Claude)', () => {
     await render(claudeSession.id)
     const modelBtn = buttonByTitle('Model')
     expect(modelBtn).toBeTruthy()
-    expect(modelBtn!.textContent).toBe('model')
+    expect(modelBtn!.textContent).toBe('Model')
     expect(modelBtn!.textContent).not.toContain('default')
   })
 })
@@ -277,15 +288,15 @@ describe('SessionStatusStrip -- account chip', () => {
   it('renders the account name + dot when accountEmail is set', async () => {
     sessionState = {
       activeSessionId: claudeSession.id,
-      sessions: [{ ...claudeSession, accountEmail: 'nicholas@example.com', accountColour: 'mauve' }],
+      sessions: [{ ...claudeSession, accountEmail: 'developer@example.com', accountColour: 'mauve' }],
     }
     await render(claudeSession.id)
     const chip = container.querySelector('[data-testid="account-chip"]') as HTMLElement | null
     expect(chip).toBeTruthy()
     // No profile/alias resolved in this test, so the visible name is the email,
     // and the full email lives in the title tooltip.
-    expect(chip!.textContent).toContain('nicholas@example.com')
-    expect(chip!.getAttribute('title')).toBe('nicholas@example.com')
+    expect(chip!.textContent).toContain('developer@example.com')
+    expect(chip!.getAttribute('title')).toBe('developer@example.com')
   })
 
   it('renders no account chip when accountEmail is absent', async () => {
@@ -296,16 +307,18 @@ describe('SessionStatusStrip -- account chip', () => {
 
 describe('SessionStatusStrip -- provider gating', () => {
   // P3.8 (row 61): a Codex session has Compact (Codex's own /compact) and
-  // Restart, as Claude's does; its Model pill is not built yet (row 41).
-  it("gives a codex session Compact and Restart, no Model pill, and keeps telemetry", async () => {
+  // Restart, as Claude's does, and from 2.1.3-beta.38 Model and Effort.
+  it("gives a codex session Compact, Restart, Model and Effort, and keeps telemetry", async () => {
     sessionState = { activeSessionId: codexSession.id, sessions: [codexSession] }
     await render(codexSession.id)
     expect(buttonByTitle('Permission mode')).toBeUndefined()
-    expect(buttonByTitle('Model')).toBeUndefined()
+    expect(buttonByTitle('Model')).toBeDefined()
+    expect(buttonByTitle('Effort')).toBeDefined()
     expect(buttonByTitle('Compact the conversation')).toBeDefined()
     expect(buttonByTitle('Restart session')).toBeDefined()
-    // Telemetry still renders
-    expect(container.textContent).toContain('gpt-5.5')
+    // Telemetry still renders; the model once, in the Model control, by its registry name.
+    expect(buttonByTitle('Model')!.textContent).toBe('GPT-5.5')
+    expect((container.textContent ?? '').match(/gpt-5\.5/gi)).toHaveLength(1)
     expect(container.textContent).toContain('12%')
   })
 
@@ -316,11 +329,11 @@ describe('SessionStatusStrip -- provider gating', () => {
   it('a Codex session shows 5h, Weekly and a per-limit meter from its buckets, never 7d', async () => {
     const reading = {
       limits: [
-        { limitId: 'codex', limitName: null, readingAt: 1, primary: { windowMinutes: 300, usedPercent: 20, resetsAt: null }, secondary: { windowMinutes: 10080, usedPercent: 40, resetsAt: null } },
-        { limitId: 'codex_spark', limitName: 'Spark', readingAt: 1, primary: { windowMinutes: 300, usedPercent: 3, resetsAt: null }, secondary: null },
+        { limitId: 'codex', limitName: null, readingAt: Date.now(), primary: { windowMinutes: 300, usedPercent: 20, resetsAt: null }, secondary: { windowMinutes: 10080, usedPercent: 40, resetsAt: null } },
+        { limitId: 'codex_spark', limitName: 'Spark', readingAt: Date.now(), primary: { windowMinutes: 300, usedPercent: 3, resetsAt: null }, secondary: null },
       ],
       planType: 'plus',
-      readingAt: 1,
+      readingAt: Date.now(),
     }
     const usageBuckets = readingToBuckets(reading)
     sessionState = { activeSessionId: codexSession.id, sessions: [{ ...codexSession, usageBuckets, rateLimitWeekly: 40 }] }

@@ -9,6 +9,7 @@
 // otherwise null, one warning, Codex starts directly), and the deploy makes
 // it one before it writes the lib, removing a link there as a link, never
 // what it names; a launch after that deploy takes the picker again.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import nodeFs from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -63,6 +64,13 @@ function linkFolderByVolume(target: string, at: string): void {
     env: { ...process.env, CCC_VOLUME_TARGET: volume + target.slice(3) },
     stdio: 'ignore',
   })
+}
+
+/** The next start: its check passes the folder the deploy made, and its deploy writes the helper into it. */
+async function nextStart(): Promise<void> {
+  __markScriptFoldersCheckedForTests(resDir)
+  await deployCodexResumePickerScript(resDir, srcRoot)
+  warned.length = 0
 }
 
 const isRealFolder = (p: string): boolean => {
@@ -123,18 +131,18 @@ describe('a real link at the Codex picker\'s helper lib folder', () => {
     expect(warned[0]).not.toContain(base)
   })
 
-  it('the deploy removes the link as a link, makes a real folder with the shipped lib, and leaves the folder it named as it was', async () => {
+  it('the deploy removes the link as a link and makes a real folder, the next start writes the shipped lib into it, and the folder it named is as it was', async () => {
     linkFolder(elsewhere, libDir())
     await deployCodexResumePickerScript(resDir, srcRoot)
     expect(isRealFolder(libDir())).toBe(true)
+    expect(nodeFs.readdirSync(libDir())).toEqual([])
+    await nextStart()
     expect(nodeFs.readdirSync(libDir())).toEqual([LIB])
     expect(nodeFs.readFileSync(join(libDir(), LIB), 'utf8')).toBe('// shipped lib')
     expect(nodeFs.readFileSync(join(elsewhere, LIB), 'utf8')).toBe('// not the app\'s lib')
     expect(nodeFs.readFileSync(join(elsewhere, 'theirs.txt'), 'utf8')).toBe('kept')
     expect(nodeFs.readdirSync(elsewhere).sort()).toEqual([LIB, 'theirs.txt'].sort())
-    // A launch after the next start's check (the lib folder the deploy made,
-    // made the user's alone) takes the picker again.
-    __markScriptFoldersCheckedForTests(resDir)
+    // A launch after that start's check takes the picker again.
     expect(getCodexResumePickerPath()).toBe(picker())
     expect(warned).toEqual([])
   })
@@ -144,9 +152,9 @@ describe('a real link at the Codex picker\'s helper lib folder', () => {
     if (elsewhere.startsWith(PREFIX)) nodeFs.rmSync(elsewhere, { recursive: true, force: true })
     await deployCodexResumePickerScript(resDir, srcRoot)
     expect(isRealFolder(libDir())).toBe(true)
+    await nextStart()
     expect(nodeFs.readFileSync(join(libDir(), LIB), 'utf8')).toBe('// shipped lib')
     expect(nodeFs.existsSync(elsewhere)).toBe(false)
-    __markScriptFoldersCheckedForTests(resDir)
     expect(getCodexResumePickerPath()).toBe(picker())
   })
 })
@@ -168,16 +176,16 @@ describe.runIf(process.platform === 'win32')('a junction at the helper lib folde
     expect(warned[0]).not.toContain(base)
   })
 
-  it('the deploy removes it without recursion, makes a real folder with the shipped lib, and leaves the folder it named as it was', async () => {
+  it('the deploy removes it without recursion and makes a real folder, the next start writes the shipped lib into it, and the folder it named is as it was', async () => {
     linkFolderByVolume(elsewhere, libDir())
     await deployCodexResumePickerScript(resDir, srcRoot)
     expect(isRealFolder(libDir())).toBe(true)
     expect(resolvesToItself(libDir())).toBe(true)
+    await nextStart()
     expect(nodeFs.readdirSync(libDir())).toEqual([LIB])
     expect(nodeFs.readFileSync(join(libDir(), LIB), 'utf8')).toBe('// shipped lib')
     expect(nodeFs.readFileSync(join(elsewhere, LIB), 'utf8')).toBe('// not the app\'s lib')
     expect(nodeFs.readdirSync(elsewhere).sort()).toEqual([LIB, 'theirs.txt'].sort())
-    __markScriptFoldersCheckedForTests(resDir)
     expect(getCodexResumePickerPath()).toBe(picker())
     expect(warned).toEqual([])
   })

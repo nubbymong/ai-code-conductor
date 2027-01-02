@@ -24,6 +24,7 @@ import { homedir } from 'os'
 import { HooksGateway, sanitiseTranscriptPath, tokensMatch } from '../../../src/main/hooks/hooks-gateway'
 import { logWarn } from '../../../src/main/debug-logger'
 import { canonicalizeTranscriptPath } from '../../../src/main/logging/transcript-discovery'
+import type { HookEvent } from '../../../src/shared/hook-types'
 
 let gw: HooksGateway | null = null
 afterEach(async () => {
@@ -31,14 +32,17 @@ afterEach(async () => {
   gw = null
 })
 
-/** A started gateway plus the sink the binder would be behind. */
-async function gateway(): Promise<{ sink: ReturnType<typeof vi.fn>; secret: string; sid: string }> {
+/** A started gateway plus the sink the binder would be behind, and the entries
+ *  its subscribers were handed (the gateway keeps none). */
+async function gateway(): Promise<{ sink: ReturnType<typeof vi.fn>; secret: string; sid: string; entries: HookEvent[] }> {
   const sink = vi.fn()
   gw = new HooksGateway({ emit: vi.fn(), defaultPort: 0, onTranscriptPath: sink })
+  const entries: HookEvent[] = []
+  gw.subscribe((e) => entries.push(e))
   await gw.start()
   const sid = 'sid-a'
   const secret = gw.registerSession(sid)
-  return { sink, secret, sid }
+  return { sink, secret, sid, entries }
 }
 
 /** POST a hook body the way Claude Code does. */
@@ -285,12 +289,11 @@ describe('the hook token comparison', () => {
 
 describe('what else arrives unvalidated on this route (#180)', () => {
   it('bounds event, toolName and the derived summary', async () => {
-    // hooks-types.ts documents a hard per-session ceiling: RING_BUFFER_CAP
-    // entries times a ~8 KiB bounded payload. That was only true of `payload` --
+    // An entry's payload is bounded to ~8 KiB. That was only true of `payload` --
     // these three sat OUTSIDE boundPayloadForFeed, and `summary` is built from
-    // the UNbounded payload, so a 1 MiB body produced a ~2 MB ring entry and the
-    // documented ceiling was off by three orders of magnitude.
-    const { secret, sid } = await gateway()
+    // the UNbounded payload, so a 1 MiB body produced a ~2 MB entry, cloned
+    // across the transport, off the bound by three orders of magnitude.
+    const { secret, sid, entries } = await gateway()
     const huge = 'A'.repeat(500_000)
     expect(await post(secret, sid, {
       hook_event_name: huge,
@@ -298,20 +301,20 @@ describe('what else arrives unvalidated on this route (#180)', () => {
       file_path: huge,
     })).toBe(200)
 
-    const entry = gw!.getBuffer(sid)[0]
+    const entry = entries[0]
     expect(entry).toBeDefined()
     expect(entry.event.length).toBeLessThanOrEqual(128)
     expect(entry.toolName!.length).toBeLessThanOrEqual(128)
-    expect(entry.summary.length).toBeLessThanOrEqual(256)
+    expect(entry.summary!.length).toBeLessThanOrEqual(256)
     // The whole entry, serialised — this is what crosses the utilityProcess
     // transport once per event.
     expect(JSON.stringify(entry).length).toBeLessThan(32_000)
   })
 
   it('leaves a normal event, tool name and summary untouched', async () => {
-    const { secret, sid } = await gateway()
+    const { secret, sid, entries } = await gateway()
     expect(await post(secret, sid, { hook_event_name: 'PreToolUse', tool_name: 'Bash' })).toBe(200)
-    const entry = gw!.getBuffer(sid)[0]
+    const entry = entries[0]
     expect(entry.event).toBe('PreToolUse')
     expect(entry.toolName).toBe('Bash')
   })

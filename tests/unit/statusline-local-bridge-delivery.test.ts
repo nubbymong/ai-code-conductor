@@ -7,8 +7,9 @@
 // land (refused port) or no URL was baked. String assertions live in
 // statusline-account-cache.test.ts; this file proves the script actually
 // behaves, not merely contains the right substrings.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync } from 'fs'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { spawn } from 'child_process'
@@ -16,6 +17,7 @@ import * as http from 'http'
 import { AddressInfo } from 'net'
 
 import { deployClaudeStatuslineScript } from '../../src/main/providers/claude/statusline'
+import { __markScriptFoldersCheckedForTests } from '../../src/main/script-folders'
 
 const STDIN_PAYLOAD = JSON.stringify({
   session_id: 'claude-own-uuid',
@@ -51,6 +53,9 @@ describe('local statusline bridge: real delivery ladder', () => {
   beforeAll(async () => {
     resDir = mkdtempSync(join(tmpdir(), 'ccc-bridge-run-'))
     sandboxHome = mkdtempSync(join(tmpdir(), 'ccc-bridge-home-'))
+    // As the start does before the deploys: the scripts folder there, and passed by the check.
+    mkdirSync(join(resDir, 'scripts'), { recursive: true, mode: 0o700 })
+    __markScriptFoldersCheckedForTests(resDir)
     await deployClaudeStatuslineScript(resDir)
     scriptPath = join(resDir, 'scripts', 'claude-multi-statusline.js')
     statusDir = join(resDir, 'status')

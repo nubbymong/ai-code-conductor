@@ -6,6 +6,7 @@
 // through the resume picker. The resume picker's launch gets a place to record
 // the conversation it opens and the app's config folder (its names). Real
 // files in temp folders; the CLI lookups mocked, nothing is started.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, linkSync, rmSync, rmdirSync, unlinkSync, existsSync, readdirSync, statSync } from 'fs'
 import { join, isAbsolute, dirname, basename } from 'path'
@@ -17,7 +18,7 @@ vi.mock('os', async (importOriginal) => {
 })
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
-  return { ...actual, execSync: vi.fn(() => '/usr/local/bin/node\n') }
+  return { ...actual, execFile: vi.fn((_f: unknown, a: string[], _o: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => { cb(null, String(a[2]).startsWith('which ') ? '/usr/local/bin/node\n' : '__CCC_LOGIN_PATH_BEGIN__/usr/local/bin/node__CCC_LOGIN_PATH_NEXT__/usr/local/bin__CCC_LOGIN_PATH_END__', ''); return { stdin: { end: () => {} } } }), spawn: vi.fn(() => { throw new Error('no real process in this test') }) }
 })
 // The disk, for the picker's node lookup on a Windows runner (it follows
 // process.platform): one fixed node.exe, named in the launches' PATH below,
@@ -63,14 +64,15 @@ vi.mock('../../../../src/main/providers/codex/telemetry', async (importOriginal)
 })
 
 import { CodexProvider } from '../../../../src/main/providers/codex'
-import { __resetNodeExeCache } from '../../../../src/main/providers/codex/spawn'
+import { __resetNodeExeCache, warmNodeExeOnPosix } from '../../../../src/main/providers/codex/spawn'
 import { __markScriptFoldersCheckedForTests } from '../../../../src/main/script-folders'
 import { watchAndClaimRollout } from '../../../../src/main/providers/codex/telemetry'
 import { codexFolderIdentity } from '../../../../src/main/providers/codex/rollout-lookup'
+import { flatBuild } from '../../../helpers/flat-launch'
 
 const ID = '019dd000-0001-7000-8000-0000000000c1'
 const codexOptions = { model: 'gpt-5.5', permissionsPreset: 'standard' as const }
-const FLAGS = ['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request']
+const FLAGS = ['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user', '-c', 'features.daemon_auto_start=false']
 const temps: string[] = []
 const temp = (tag: string) => { const d = mkdtempSync(join(tmpdir(), `ccc-p35-${tag}-`)); temps.push(d); return d }
 /** Removes, recursively, only a folder this file made: its own prefix, directly in the temp folder. */
@@ -100,8 +102,10 @@ function deployPicker(): string {
   return res
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   __resetNodeExeCache()
+  // 2.1.3-beta.5: the one login-shell question, asked off the main thread before a launch.
+  await warmNodeExeOnPosix({ platform: 'linux' })
 })
 afterEach(() => {
   delete (globalThis as any).__p35ResourcesDir
@@ -120,7 +124,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     deployPicker()
     const project = temp('project')
     const { sessionsDir, file } = realmWith(ID, project)
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('configured'), useResumePicker: true,
       resume: { uuid: ID, cwd: project }, codexOptions,
     })
@@ -136,7 +140,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     const project = temp('project')
     realmWith(ID, project)
     const other = realmWith('019dd000-0001-7000-8000-0000000000ff', project)
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(other.sessionsDir), cwd: project, resume: { uuid: ID, cwd: project }, codexOptions,
     })
     expect(out.args).toEqual(FLAGS)
@@ -153,7 +157,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     mkdirSync(dirname(join(fresh, 'sessions', rel)), { recursive: true })
     linkSync(old.file, join(fresh, 'sessions', rel))
     removeOwn(dirname(old.sessionsDir))
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(join(fresh, 'sessions')), cwd: project, resume: { uuid: ID, cwd: project }, codexOptions,
     })
     expect(out.args.slice(0, 2)).toEqual(['resume', ID])
@@ -163,13 +167,13 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     const project = temp('project')
     const configured = temp('configured')
     const { sessionsDir } = realmWith(ID, project)
-    const elsewhere = new CodexProvider().buildSpawnCommand({
+    const elsewhere = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: configured, resume: { uuid: ID, cwd: temp('other') }, codexOptions,
     })
     expect(elsewhere.args.slice(0, 2)).toEqual(['resume', ID])
     expect(elsewhere.cwd).toBe(configured)
     removeOwn(project)
-    const gone = new CodexProvider().buildSpawnCommand({
+    const gone = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: configured, resume: { uuid: ID, cwd: project }, codexOptions,
     })
     expect(gone.args.slice(0, 2)).toEqual(['resume', ID])
@@ -179,11 +183,11 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
   it('says when no rollout of the conversation records the directory the session kept (thesis 6)', () => {
     const project = temp('project')
     const { sessionsDir } = realmWith(ID, project)
-    const kept = new CodexProvider().buildSpawnCommand({
+    const kept = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('configured'), resume: { uuid: ID, cwd: project }, codexOptions,
     })
     expect(kept.resumeCwdMismatch).toBe(false)
-    const other = new CodexProvider().buildSpawnCommand({
+    const other = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('configured'), resume: { uuid: ID, cwd: temp('elsewhere') }, codexOptions,
     })
     expect(other.resumeCwdMismatch).toBe(true)
@@ -193,7 +197,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     const project = temp('project')
     const { sessionsDir } = realmWith(ID, project)
     for (const uuid of ['-c=model_provider=x', `${ID} --dangerously-bypass-approvals-and-sandbox`, `${ID}\n`, '']) {
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: project, resume: { uuid, cwd: project }, codexOptions,
       })
       expect(out.args).toEqual(FLAGS)
@@ -204,7 +208,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     const project = temp('project')
     const { sessionsDir } = realmWith(ID, project)
     ;(globalThis as any).__p35ForcedResume = { resumeId: '--dangerously-bypass-approvals-and-sandbox', cwd: project }
-    expect(() => new CodexProvider().buildSpawnCommand({
+    expect(() => flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: project, resume: { uuid: ID, cwd: project }, codexOptions,
     })).toThrow(/conversation id/)
   })
@@ -215,7 +219,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     const orig = Object.getOwnPropertyDescriptor(process, 'platform')!
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
     try {
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid', realmLaunch: { executable: 'C:\\npm\\codex.cmd', env: { SystemRoot: 'C:\\Windows' }, sessionsDir },
         cwd: project, resume: { uuid: ID, cwd: project }, codexOptions,
       })
@@ -231,7 +235,7 @@ describe('the resume picker\'s launch (rows 32, 38)', () => {
     deployPicker()
     ;(globalThis as any).__p35ConfigDir = join(tmpdir(), 'ccc-p35-config')
     const { sessionsDir } = realmWith(ID, temp('project'))
-    const build = () => new CodexProvider().buildSpawnCommand({
+    const build = () => flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('configured'), useResumePicker: true, codexOptions,
     })
     const a = build()
@@ -261,7 +265,7 @@ describe('the resume picker\'s launch (rows 32, 38)', () => {
 
   it('a direct launch gets neither', () => {
     const { sessionsDir } = realmWith(ID, temp('project'))
-    const out = new CodexProvider().buildSpawnCommand({ sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('c'), codexOptions })
+    const out = flatBuild(new CodexProvider(), { sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('c'), codexOptions })
     expect(out.pickFile).toBeUndefined()
     expect(out.env.CCC_CODEX_PICK_FILE).toBeUndefined()
     expect(out.pickFolder).toBeUndefined()

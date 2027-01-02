@@ -12,9 +12,11 @@
 import type { ProviderId } from '../../../shared/providers'
 import type {
   ProviderCapabilities, CapabilityPlatform, RealmEnvPatch, AuthMethod, KnownAuthState, DiscoveryState, Compatibility,
-  SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm,
+  ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
 } from '../../../shared/providers'
-import type { AllowanceCredits, UsageBucket } from '../../../shared/usage-types'
+import type { AllowanceCredits, AllowanceReading, UsageBucket } from '../../../shared/usage-types'
+import type { SentinelFinding } from '../../../shared/sentinel-types'
+import type { HarnessClaim, HarnessPriceBasis } from '../../../shared/providers/harness'
 import type { SessionProvider } from '../types'
 import type { LegacyAccountsPort } from './account-registry-store'
 import type { LaunchLeaseKind } from './consumer-leases'
@@ -62,8 +64,23 @@ export interface InstallRecipe {
    *  address and no other (recipeRunLine), and the confirmation names its
    *  host. Absent on every other recipe. */
   scriptUrl?: string
+  /** Its installer does not put the program's folder on PATH: after the run the app adds that folder to the person's
+   *  PATH (install-folder-path.ts), and the setup says so before the line is run. */
+  addsFolderToPath?: true
   /** Non-secret caveat shown beside the command. */
   note?: string
+  /** Questions its installer asks in its terminal, and what the app answers when it runs the recipe itself
+   *  (assistant-run.ts), each once: constants of the package. Never handed to the window. */
+  answers?: readonly { readonly when: string; readonly send: string }[]
+}
+
+/** The folder below the user's home where the assistant's own installer puts its program, on each system it has
+ *  one, as path segments. The lookups for the program ask it after the user's login shell, never before it
+ *  (assistant-install-folder.ts). */
+export interface ProviderInstallFolder {
+  /** The program's plain file name. */
+  readonly program: string
+  readonly folders: Readonly<Partial<Record<'win32' | 'darwin' | 'linux', readonly string[]>>>
 }
 
 /** An opaque realm reference resolved inside the main process. */
@@ -113,8 +130,11 @@ export interface AuthOperationResult {
   providerAuthorityId?: string
   providerLabel?: string
   planLabel?: string
-  /** A sign-out: its CLI ran (whatever followed), so the realm may have
-   *  changed even when the result says why it could not be read back. */
+  /** A sign-out or a sign-in that did not succeed: its CLI ran (whatever
+   *  followed). For a sign-out the realm may then have changed even when the
+   *  result says why it could not be read back; for a sign-in it tells a
+   *  failed run from a try refused before the CLI started. A cancelled sign-in
+   *  does not say it ran, also when its CLI had started. */
   ran?: boolean
 }
 
@@ -126,10 +146,13 @@ export interface InstalledCli {
   executable?: string
 }
 
-/** One model the installed CLI offers in its own model picker (P3.9, row 39). */
+/** One model the installed CLI offers in its own model picker (P3.9, row 39),
+ *  with the reasoning levels the CLI lists for it (the
+ *  Codex picker's effort list). `efforts` is absent when the CLI gives none. */
 export interface ModelCatalogueEntry {
   id: string
   label: string
+  efforts?: string[]
 }
 
 /** Why a model catalogue read gave no list (P3.9). */
@@ -147,18 +170,94 @@ export type ModelCatalogueResult =
   | { ok: true; version: string; models: ModelCatalogueEntry[] }
   | { ok: false; code: ModelCatalogueFailureCode; detail: string }
 
+/** The folders the assistant's own program makes in an account home for one run and throws away, links among them.
+ *  The move of the first run's folder neither copies them nor stops on what is in them (first-run-folder.ts). */
+export interface ProviderHomeThrowaway {
+  /** The folder of the resources folder that holds this assistant's account homes, one folder each. */
+  readonly homesDir: string
+  /** Each throwaway folder by its exact place below one account home, as path segments. */
+  readonly folders: readonly (readonly string[])[]
+}
+
+/** A program of a package's, ready for a terminal the app owns. `args` as one string is a whole command line, for
+ *  Windows' cmd.exe. */
+export interface FirstSignInCommand {
+  readonly file: string
+  readonly args: readonly string[] | string
+  readonly env: Readonly<Record<string, string>>
+}
+/** What the app hands a package for its first sign-in on this computer. */
+export interface FirstSignInRun {
+  /** Runs the program in a terminal of the app's own until it ends, or until the person gives up ('stopped'). */
+  terminal(command: FirstSignInCommand): Promise<'ended' | 'stopped' | 'not-started'>
+}
+/** How a package's first sign-in ended. `account`: who the program says is signed in, read after the sign-in, or
+ *  absent where it names no one. */
+export type FirstSignInResult = { outcome: 'signed-in'; account?: string } | { outcome: 'given-up' } | { outcome: 'failed' }
+
 export interface ProviderSetupOperations {
   discover(): Promise<DiscoveryResult>
+  /** The checks of the program (`discover`, whoever asked): how many have begun, and, while one runs, what settles
+   *  when the newest has ended. A launch asked for meanwhile finds nothing proven: the accounts service waits for
+   *  this and asks again. Absent: a launch of this package proves the program again itself, so a
+   *  running check never gets it refused. */
+  checks?(): { begun: number; over: Promise<void> | null }
+  /** 2.1.3-beta.45: the package's own way of signing in on this computer while the app holds no account of this
+   *  assistant. Absent: the app makes an account of its own and signs it in as Settings does. */
+  firstSignIn?(run: FirstSignInRun): Promise<FirstSignInResult>
   /** `installed`: what discovery last resolved, so an update command updates
    *  that same install (the one sessions run). */
   installRecipes(platform: CapabilityPlatform, installed?: InstalledCli): readonly InstallRecipe[]
   /** The versions the app's managed flows support (P3.9: Sentinel names the
-   *  range in a version finding). Absent: the package states no range. */
-  readonly supportedVersions?: { minimum: string; maximumTested: string }
+   *  range in a version finding). Absent: the package states no range.
+   *  `maximumTested` absent: the package states no newest tested version, and
+   *  Sentinel's Version check goes by the highest version it has checked. */
+  readonly supportedVersions?: { minimum: string; maximumTested?: string }
+  /** Sentinel's deterministic backstop for the installed version (the sentinel
+   *  item of the harness checklist; HDEF39 PR 2): what the version alone says,
+   *  with no AI. Sentinel asks the registry for it and calls no function of its
+   *  own. Absent: the package states no floor of its own, and nothing is raised
+   *  from the version alone. */
+  readonly versionCheck?: ProviderVersionCheck
   /** Present when the CLI can list the models its own picker offers without
-   *  a sign-in or the network (P3.9: Sentinel's live model check). It runs
-   *  only the executable discovery last proved, in no account's folder. */
+   *  a sign-in or the network (P3.9; the Codex model
+   *  picker's list, and Sentinel's). It runs only the executable discovery
+   *  last proved, in no account's folder. */
   modelCatalogue?(opts?: { signal?: AbortSignal }): Promise<ModelCatalogueResult>
+  /** 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4): the
+   *  install step a restart runs on this computer while an update is
+   *  waiting. Absent: the CLI installs its own update, and a restart applies
+   *  it with no install step (Claude Code). */
+  readonly update?: ProviderLocalUpdate
+}
+
+/** What a package's backstop says of an installed version. Pure: it reads
+ *  nothing and sends nothing. */
+export interface ProviderVersionCheck {
+  /** The findings `installed` raises. `onMachine`: the version is another
+   *  machine's (its last Check), so words about this computer are left out. */
+  raised(installed: string, where?: { onMachine?: boolean }): SentinelFinding[]
+  /** The ids among `stored` (findings it raised before) whose cause `installed`
+   *  has put right: the caller closes the open ones. */
+  retired(stored: readonly SentinelFinding[], installed: string): string[]
+}
+
+/** 2.1.3-beta.34 (Restart session v2, D4 and D7): a CLI's update on this
+ *  computer. Nothing here runs a shell: the argv is run as it is. */
+export interface ProviderLocalUpdate {
+  /** The newest stable release its publisher has out, read from the
+   *  network; null when it did not read. */
+  latestRelease?(): Promise<string | null>
+  /** The updater's argv for the install discovery resolved, to `version`
+   *  (a plain release number, shared/program-update.ts safeUpdateVersion);
+   *  refused, with its state, for an install it has no updater for, or a
+   *  version that is not a release. argv[0] is a program name or an
+   *  absolute path. */
+  argv(platform: CapabilityPlatform, installed: InstalledCli, version: string): readonly string[] | { refused: string }
+  /** True where the running program's file is locked while it runs, so its
+   *  session ends before the step (and a failed step starts it again on the
+   *  version that is there). */
+  endsFirst(platform: CapabilityPlatform): boolean
 }
 
 export interface AuthLoginInput {
@@ -213,6 +312,7 @@ export type RealmFolderFailureCode =
   | 'overlaps-external'      // the external home overlaps (or cannot be shown not to overlap) the managed folders
   | 'unsafe-path'            // a link, junction or reparse point, or not where the app put it
   | 'permissions'            // it could not be made owner-only
+  | 'timed-out'              // the check that makes it owner-only ran past its time limit twice: nothing read, not a refusal (beta.35)
   | 'busy'                   // a sign-in or sign-out holds the realm
   | 'credentials-present'    // a removal found a stored sign-in: sign out through the provider first
   | 'not-empty'              // an empty-only removal found something inside
@@ -309,6 +409,9 @@ export interface LaunchPreparation {
   realmEnv: RealmEnvPatch
   /** Where the provider writes this realm's session transcripts. */
   sessionsDir: string
+  /** The user's own home of the program, as this preparation found it: an account the app added takes the user's
+   *  settings from it (ADR-068). Null where there is none, or where the launch's settings are not taken from it. */
+  userHome: string | null
 }
 
 /** Launching sessions and reviewer invocations in a bound realm. The account
@@ -352,7 +455,7 @@ export interface ProviderLaunchOperations {
   warmFirstStart?(executable: string): Promise<unknown>
 }
 
-/** A realm's folders the Memory page and Settings, Debug Logging show (P4.4):
+/** A realm's folders the Memory page and Settings, App log show (P4.4):
  *  main only, never sent to a renderer. What is read inside them is checked
  *  by the reader itself (no link, no `.git`, a local folder). */
 export interface ProviderAccountFolders {
@@ -388,6 +491,18 @@ export interface ReviewRunInput {
    *  project or user instructions, nothing the working folder holds. A
    *  package that cannot run one that way refuses it. Absent: a review. */
   purpose?: 'review' | 'analysis'
+  /** The model the review runs on, one main
+   *  took from its allow-list for the reviewing provider when the review was
+   *  asked for (codex-review-mcp-tool.ts). The package checks it again before
+   *  it is one argv element (Codex `-m <id>`, Claude Code `--model <id>`).
+   *  Absent: the CLI's own default. A review on the session's machine
+   *  carries it to the helper unchanged. */
+  model?: string
+  /** The reasoning effort, from main's
+   *  allow-list as `model` is (Codex `-c model_reasoning_effort=<level>`,
+   *  Claude Code `--effort <level>`). Absent: Codex's medium, Claude Code's
+   *  own default. */
+  effort?: string
 }
 
 export interface ReviewUsage {
@@ -400,13 +515,70 @@ export interface ReviewUsage {
  *  settled (a stop whose kill was still under way, or a run that had exited
  *  while what it left was still being ended) says when that has finished,
  *  whatever its outcome; it never rejects. The caller holding the account's
- *  lease lets go only then. */
+ *  lease lets go only then. `reportedModels`:
+ *  the models the CLI's own result names as having answered (Claude Code:
+ *  its result's model usage), each a plain model name; absent when it names
+ *  none, and then the review's footer says the model is not confirmed. */
 export type ReviewRunResult =
-  | { ok: true; text: string; usage?: ReviewUsage; killSettled?: Promise<void> }
-  | { ok: false; code: 'timed-out' | 'cancelled' | 'failed' | 'no-output' | 'not-started'; message: string; usage?: ReviewUsage; killSettled?: Promise<void> }
+  | { ok: true; text: string; usage?: ReviewUsage; killSettled?: Promise<void>; reportedModels?: readonly string[] }
+  | { ok: false; code: 'timed-out' | 'cancelled' | 'failed' | 'no-output' | 'not-started'; message: string; usage?: ReviewUsage; killSettled?: Promise<void>; reportedModels?: readonly string[] }
 
 export interface ProviderReviewOperations {
   run(input: ReviewRunInput): Promise<ReviewRunResult>
+  /** 2.1.3-beta.21: a review on another machine, the one
+   *  a remote session runs on. Absent: this provider's CLI does not review
+   *  on another machine. */
+  remote?: ProviderRemoteReview
+}
+
+/**
+ * 2.1.3-beta.21: what a review on another machine takes
+ * from the reviewing provider's package. Pure: nothing here starts a process
+ * or reads a file. Core runs the CLI on the machine through the session
+ * helper's one-shot run mode (src/main/remote-helper/review.ts), with the
+ * machine's own sign-in, and names no flag or word of it; the package says
+ * what its argv is and how its output and version read.
+ */
+export interface ProviderRemoteReview {
+  /** The CLI's program word, as the machine's login shell finds it on PATH. */
+  readonly program: string
+  /** The oldest CLI version the app runs. */
+  readonly minVersion: string
+  /** The version a `<program> --version` line names, or null. */
+  parseVersion(line: string): string | null
+  /** 2.1.3-beta.30 (lane L8 part 1's fix round): the words after the program
+   *  that print that line, for a machine whose probe reads no version (a
+   *  Windows machine: its Check asks the CLI itself, through the session
+   *  helper's run mode, in the model list read's fresh config folder).
+   *  Absent: the version is not read there, and a review there is refused
+   *  until a Check reads it. */
+  readonly versionWords?: readonly string[]
+  /** 2.1.3-beta.30 (lane L8 part 2, part 1's open point 4): the variable
+   *  that names the fresh config folder that version read runs in, for a CLI
+   *  with no model list read (whose own variable it uses otherwise): Claude
+   *  Code's. Absent with no model list read: the version is not read there. */
+  readonly versionConfigVariable?: string
+  /** True for a version older than `minVersion`. */
+  tooOld(version: string): boolean
+  /** The review's argv after the program, for the model and effort main
+   *  took from its allow-lists (ADR-031): the review constant and those two
+   *  values, each one whole element, in the words the CLI of the machine's
+   *  `version` takes, and what the machine's flavour adds (`machine`: a
+   *  Windows machine, 2.1.3-beta.35). Refused for a value the package would
+   *  not pass to its CLI. */
+  args(choice: { model?: string; effort?: string }, machine?: { flavour?: 'posix' | 'windows'; version?: string | null }): readonly string[] | { refused: string }
+  /** What the CLI printed on its standard output, read to the review; with
+   *  `models`, the models its output names as having answered (2.1.3-beta.25
+   *  plan phase 4: Claude Code's result does). */
+  readOutput(stdout: string): { text: string | null; usage?: ReviewUsage; error?: string; dropped?: boolean; models?: readonly string[] }
+  /** The read of the models the CLI's own picker lists, run on the machine
+   *  in a fresh, empty config folder (the remote helper's `cliread` script):
+   *  its words, and the variable that names its config folder. 2.1.3-beta.25
+   *  plan phase 4: absent for a CLI with no such list (Claude Code), whose
+   *  review on a machine takes this app's own model list. */
+  readonly modelListRead?: { readonly words: readonly string[]; readonly configVariable: string }
+  /** That read's output to its model list, or null when it is not one. */
+  parseModelList?(stdout: string): ReadonlyArray<{ id: string; label: string; efforts?: readonly string[] }> | null
 }
 
 /** WP2 PR 4, P4.5 (row 57): one headless background run (a Cloud Agent): a
@@ -473,20 +645,30 @@ export type InsightsRunResult =
 /** The package's report run, under its own deadline. Never rejects. */
 export interface ProviderInsightsOperations {
   run(input: InsightsRunInput): Promise<InsightsRunResult>
+  /** The sandbox one turn of the harness's own session record ran in, from
+   *  that turn's settings; 'read-only' for one that could change nothing;
+   *  null where the record does not say. */
+  turnSandbox(turnContext: Record<string, unknown>): string | null
 }
 
 /** An account's allowance as a package reports it: provider-neutral buckets
  *  (the package keys and labels them), when they were reported, the plan's
  *  display name, and, when the provider reports them, the account's credits
- *  (a count, not money; ADR-023). No path or file name. */
-export interface UsageReading {
+ *  (a count, not money; ADR-023). No path or file name. A reading is windows
+ *  (no kind: every reading today) or, for a harness whose allowance is a money
+ *  budget or a monthly allowance, a budget with its `budget` (the weeklyUsage
+ *  item of the harness checklist; ProviderUsageAllowance). A harness with no
+ *  allowance gives a reading with no window, and a key paid per use is the
+ *  accounts view's per-token status, not a reading. The accounts service
+ *  carries the kind to the view; a view draws only the kinds it knows. */
+export type UsageReading = {
   buckets: UsageBucket[]
   /** Epoch ms of the report; null when unknown. */
   readingAt: number | null
   planLabel: string | null
   /** Omitted (no key) when the reading carries none. */
   credits?: AllowanceCredits
-}
+} & ProviderUsageAllowance
 
 /** A usage port's answer: `ok: false` when the realm is refused before
  *  anything is read (it cannot be located, or it fails the launch's own
@@ -496,11 +678,12 @@ export type UsageLookup = { ok: true; reading: UsageReading | null } | { ok: fal
 /** A fresh read's answer (usage track MP8; ADR-022). `unsupported`: the
  *  provider's tool cannot answer it (kept until that tool changes);
  *  `transient`: it could not answer now (offline, a sign-in or backend
- *  error, a timeout, a cancel); `refused`: nothing was started (a rule
+ *  error, a timeout, a cancel; `rateLimited` where the service said it is
+ *  asked too often); `refused`: nothing was started (a rule
  *  said no). Every failure means: show the last-seen reading. */
 export type UsageReadOutcome =
   | { ok: true; reading: UsageReading | null }
-  | { ok: false; failure: 'unsupported' | 'transient' | 'refused' }
+  | { ok: false; failure: 'unsupported' | 'transient' | 'refused'; rateLimited?: true }
 
 /** A fresh read and the end of what it started: `ended` settles once every
  *  process the read started has ended and its hold on the realm is let go
@@ -531,11 +714,42 @@ export interface ProviderUsageOperations {
   /** The last allowance in the realm's own session history: a bounded read of
    *  its transcripts only, nothing else in the realm. */
   lastSeen(realm: RealmRef): Promise<UsageLookup>
+  /** `lastSeen` answers from memory the app holds: no file is read and no
+   *  process started, so a caller that may read nothing can ask it too. */
+  lastSeenHeld?: true
   /** A fresh reading of a closed account (usage track MP8; ADR-022): it
    *  starts the provider's own tool in the realm, so the accounts service
    *  asks for it only for an enabled, signed-in, managed account nothing
    *  uses, under an operation lease on it. Absent: the provider has none. */
   read?(realm: RealmRef, opts?: UsageReadOptions): Promise<UsageReadResult>
+  /** CXF38 (2.1.3-beta.38, ADR-052): the models the ACCOUNT's own list
+   *  offers, read by the provider's own tool in the realm of a closed
+   *  account. It starts a process in the realm as `read` does, so the
+   *  accounts service asks for it only under the same rule, lease, turn and
+   *  last word (`mayStart`), after a usage read of that account. Absent: the
+   *  provider has none. Never rejects. */
+  readModels?(realm: RealmRef, opts?: UsageReadOptions): Promise<ModelListReadResult>
+  /** 2.1.3-beta.42 (PARI42 PR 5, D36): a session that runs on this account somewhere else (a tab on a machine, in the account's own
+   *  folder there) reports its allowance into the same in-memory figure an open session here does, so the account in use reads it
+   *  back through `live`. `record` merges the report into the figure held (a limit by model another session reported stays) and
+   *  `close` lets the session go (once), the figure with it when it was the last. Memory only: no file, no process. Null when the
+   *  realm is refused by the same check `live` makes. Never rejects. Absent: the provider keeps no such figure. */
+  tabSession?(realm: RealmRef): Promise<TabUsageSession | null>
+}
+
+/** One session's report of an account's allowance, from elsewhere (ProviderUsageOperations.tabSession). */
+export interface TabUsageSession {
+  record(reading: AllowanceReading): void
+  close(): void
+}
+
+/** A fresh model list read and the end of what it started (CXF38): `ended`
+ *  settles once every process it started has ended and its hold on the realm
+ *  is let go (at once when none started). A refusal before any start is
+ *  `not-started`. Never rejects. */
+export interface ModelListReadResult {
+  outcome: ModelCatalogueResult
+  ended: Promise<void>
 }
 
 export interface ProviderRealmOperations {
@@ -550,6 +764,9 @@ export interface ModelPrice {
   inputPer1M: number
   cachedInputPer1M: number | null
   outputPer1M: number
+  /** What a cache write costs, when the harness bills one (Claude Code's);
+   *  absent: none, and Tokenomics counts none. */
+  cacheWritePer1M?: number
 }
 
 /** A package's model prices, for Tokenomics (WP2 PR 4: reached through the
@@ -557,6 +774,9 @@ export interface ModelPrice {
  *  LiteLLM price list the package prices, held by the package; the static
  *  table ships with it. Pure apart from `setLive`. */
 export interface ProviderPricingOperations {
+  /** The file the package's live prices are saved in, in the app's config
+   *  folder (a plain name): where Tokenomics keeps the day's copy. */
+  savedAs: string
   /** Every priced model once: the live list's and the table's. */
   keys(): string[]
   /** A model's price: the live list's, else the table's, else null. */
@@ -571,6 +791,78 @@ export interface ProviderPricingOperations {
   serialize(map: ReadonlyMap<string, ModelPrice>): unknown
   /** Replace the live list (null clears it). */
   setLive(map: ReadonlyMap<string, ModelPrice> | null): void
+  /** A fetched list that holds none of the package's models is still taken
+   *  and saved, so the day's window holds and the list is not fetched again
+   *  on every call. Absent: such a list changes nothing (the live prices and
+   *  the saved copy stay as they were). */
+  takesEmptyList?: boolean
+  /** What a model's price is, when it is not per token: a plan's allowance, or
+   *  none at all (a local model), which are declared, so Tokenomics shows the
+   *  token counts with no price and never a price of zero (the tokenomics item
+   *  of the harness checklist; HarnessPriceBasis). Absent, or `perToken`: a
+   *  price per million tokens, and a model with none known is unknown. The app
+   *  does not read it yet: both shipped harnesses price every model per token. */
+  basis?(model: string): HarnessPriceBasis
+}
+
+/** What one composition of the user's own settings gives (ADR-068). A log line may name the keys, never a value. */
+export interface ComposedSettings {
+  /** What the account's file shall hold; null: no file. */
+  readonly text: string | null
+  /** The keys left out, by name only. */
+  readonly leftOut: readonly string[]
+  /** The keys the account sets itself, by name only. */
+  readonly own: readonly string[]
+  /** Why nothing was taken: one sentence, with the line number where there is one; no path, no content. */
+  readonly refused?: string
+  /** With `refused`: which file it was about, and the line where there is one. `result`: both files read, and what
+   *  the composition made of them did not, so nothing in either is the user's to mend. */
+  readonly refusedAt?: { readonly file: 'user' | 'account' | 'result'; readonly line?: number }
+  /** The keys this composition put in the account's file or changed there, by name only. */
+  readonly brought?: readonly string[]
+  /** Entries of the user's file that the program can not load a file with, by name only: left out, and the user is told. */
+  readonly unloadable?: readonly string[]
+  /** Entries taken out of the account's file together with settings the account had made on them, by name only. */
+  readonly tookOwn?: readonly string[]
+}
+
+/** A group of the user's settings that the user may leave out of one account: the id the app keeps, and the words. */
+export interface SettingsChoice {
+  readonly id: string
+  readonly label: string
+  readonly help: string
+}
+
+/** The user's own instructions file of the program, as an account the app added on this computer holds it (#866). The
+ *  account's copy is `file`; `readFirst` are the names of the user's own folder the program reads in its place, in that
+ *  order, the first that is a file with text. */
+export interface ProviderInstructionsFile {
+  readonly file: string
+  readonly readFirst?: readonly string[]
+}
+
+/** The user's own settings of the program, as an account the app added takes them (ADR-068). One object is the
+ *  package's `settings` and its remote launch's accounts' `settings`, so what an account takes is one rule, here and
+ *  on another machine. Nothing in it reads a disk, knows a machine or names an assistant: each package says the
+ *  six members of its own program. */
+export interface ProviderSettingsPart {
+  /** The file's name, in the user's own folder of the program and in the account's. */
+  readonly file: string
+  /** The folder of the account's home on this computer that holds the account's file; '' for the home itself. Not
+   *  used on another machine, where the account's folder is the home. */
+  readonly accountFolder: string
+  /** True: the account's file is the app's copy, written whole from the user's file. False: it is the program's own
+   *  file, and the app keeps in it only the keys it brought. */
+  readonly whole: boolean
+  /** The user's instructions file of the program, which an added account takes on this computer (account-settings.ts);
+   *  null: the program has none, or the app brings it another way. Every package answers. */
+  readonly instructions: ProviderInstructionsFile | null
+  /** The groups the user may leave out of one account; none: the account shows no switch. */
+  readonly choices: readonly SettingsChoice[]
+  /** What the account's file shall hold, given the user's file and what the account's file holds (null: none).
+   *  Pure. The account's text is not used when `whole`. `leftOut`: the ids of the choices the user turned off for
+   *  this account. */
+  compose(user: string | null, account: string | null, leftOut?: readonly string[]): ComposedSettings
 }
 
 /** Managed-launch hardening a provider supplies for launches the APP owns.
@@ -582,14 +874,10 @@ export interface ProviderManagedLaunchOperations {
   /** The oldest CLI version on which this provider's host controls have been
    *  PROVEN. Not a guess at the oldest that might work: a floor of evidence. */
   readonly minimumCliVersion: string
-  /** Sanitise a settings file the APP ITSELF writes into a managed realm.
-   *  Pure: takes text, returns text. It never sees, and therefore can never
-   *  modify, the user's own settings or any repository-owned file. */
-  sanitizeManagedSettings(raw: string): SanitizedManagedSettings
   /** The authority-bearing keys a settings payload CONTAINS, canonically named
    *  and with no copy produced. For a file the app does NOT own -- a project's
    *  or a repository's -- where the only question is what the host control is
-   *  suppressing. Separate from `sanitizeManagedSettings` because producing the
+   *  suppressing. Separate from the settings part's compose because producing the
    *  sanitised TEXT is the expensive half and this caller discards it. */
   authoritySettingsKeys(raw: string): readonly string[]
   /** Report on one composed launch. A diagnostic, never the boundary. */
@@ -608,6 +896,12 @@ export interface ProviderPackage {
   /** The existing runtime surface (spawn, telemetry, resume). Unchanged in WP1. */
   readonly session: SessionProvider
   readonly capabilities: ProviderCapabilities
+  /** S2.7.3, the harness contract: the level this harness claims against the
+   *  one checklist (src/shared/providers/harness.ts) and, for every item at or
+   *  below it, how it is done (its own members, a built-in row, or a known gap
+   *  by name). Judged by core/harness.ts harnessProblems; the conformance test
+   *  holds every registered package to it. Not read at registration. */
+  readonly harness: HarnessClaim
   /** Ambient authentication variables that could override the bound realm
    *  (D3). Removed from every managed launch before the realm patch is applied. */
   readonly ambientAuthVariables: readonly string[]
@@ -619,6 +913,18 @@ export interface ProviderPackage {
    *  and enforces no CLI floor for it -- which is only honest while that
    *  provider has no app-owned settings file. */
   readonly managedLaunch?: ProviderManagedLaunchOperations
+  /** Present when the user's own settings of the program reach an account the app added. The harness claim says so
+   *  at each place (the checklist's settings item), or names the gap. */
+  readonly settings?: ProviderSettingsPart
+  /** The names of the files its program leaves at the top of a home folder it ran in when a write of its own did not
+   *  finish or failed: normally a part-written file, but a program can keep the new content there after a failed write.
+   *  Each the whole name, anchored, with no flags. The app does not bring one into an account home, and removes one there
+   *  once it is thirty days old (leftover-sweep.ts). */
+  readonly homeLeftovers?: readonly RegExp[]
+  /** Where its own installer puts its program, when that folder is not always on the PATH a login shell builds. */
+  readonly installFolder?: ProviderInstallFolder
+  /** What its program makes in an account home for one run and throws away. */
+  readonly homeThrowaway?: ProviderHomeThrowaway
   readonly setup?: ProviderSetupOperations
   readonly auth?: ProviderAuthOperations
   /** Present when the provider's accounts launch through the accounts
@@ -641,11 +947,14 @@ export interface ProviderPackage {
   readonly realms?: ProviderRealmOperations
   /** Present when the package reports its accounts' allowances (the
    *  `account.usage` capability's backing): Codex, once the registry's realms
-   *  are wired. Absent for a provider whose usage lives elsewhere (Claude). */
+   *  are wired, and Claude Code, once the composition root hands it the
+   *  usage figures (HDEF39 PR 2: `live` and `lastSeen` only, no fresh read of
+   *  its own). Absent where the ports are not handed over. */
   readonly usage?: ProviderUsageOperations
-  /** Present when the package prices its models for Tokenomics (Codex: the
-   *  OpenAI part of the shared price list and its static table). Absent for
-   *  a provider whose prices live elsewhere (Claude's, in tk-pricing). */
+  /** Present when the package prices its models for Tokenomics: its part of
+   *  the shared price list and its table (Claude Code's registry table, the
+   *  second harness's static one). Tokenomics reads every package's prices
+   *  through it and holds none. */
   readonly pricing?: ProviderPricingOperations
   /** Present when the provider's managed accounts each get an app-managed
    *  folder (Codex); absent for providers that keep their own (Claude). */

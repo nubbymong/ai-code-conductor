@@ -19,7 +19,12 @@ import { logError, logInfo } from '../debug-logger'
 import { webPartitionForProfile } from '../../shared/account-web-session'
 import { safeExternalHttpsHref } from '../../shared/safe-url'
 import { blockPartitionDownloads, diagHost } from './in-app-sign-in'
+import { allowPartitionPermissions, claudeAiPageMayUse, denyPartitionPermissions } from './partition-permissions'
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
+import { keptPartition, keyDoorOpen } from '../browser-store/door'
+import { keepInPlace, keepPopupsInPlace, overTheApp } from './window-place'
+import { refreshClaudeWebExpiry } from './web-session-expiry'
+import { KEY_STORE_CLOSED } from '../../shared/browser-store'
 
 /** An Electron load error's code (`ERR_ABORTED -3`), never its message. */
 function loadErrorCode(err: unknown): string {
@@ -82,6 +87,7 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
   // Not while the account's web session is being cleared, until that clear
   // has itself ended, so nothing on the partition writes to it mid-clear.
   if (isClaudeWebClearing(profileId)) return { ok: false, error: WEB_SESSION_CLEARING_REASON }
+  if (!keyDoorOpen(partition)) return { ok: false, error: KEY_STORE_CLOSED }
 
   const existing = windows.get(profileId)
   if (existing && !existing.isDestroyed()) {
@@ -89,14 +95,14 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
     return { ok: true }
   }
 
+  const at = overTheApp(1200, 860)
   const win = new BrowserWindow({
-    width: 1200,
-    height: 860,
+    ...at,
     parent,
     title: 'Artifacts — claude.ai',
     autoHideMenuBar: true,
     webPreferences: {
-      partition,
+      ...keptPartition(partition),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -120,22 +126,37 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
   // will-redirect too: a 302 off claude.ai would otherwise carry the
   // session-bearing window off the allowlist without a will-navigate event.
   win.webContents.on('will-redirect', leaveForBrowser)
+  keepInPlace(win, at)
+  keepPopupsInPlace(win, at)
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowed(url)) return { action: 'allow' }
+    // Where this window opened, whatever size the page's own features name.
+    if (isAllowed(url)) return { action: 'allow', overrideBrowserWindowOptions: at }
     openExternalSafely(url)
     return { action: 'deny' }
   })
 
-  // Deny every permission request. Electron grants by default, and a window
-  // holding a live claude.ai session has no business reaching a camera, a
-  // microphone, or the clipboard on a page's say-so.
-  win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+  // Deny every permission request but one. Electron grants by default, and a
+  // window holding a live claude.ai session has no business reaching a
+  // camera, a microphone, or the clipboard on a page's say-so. The one: a
+  // clipboard WRITE asked by a frame on exactly https://claude.ai
+  // (claudeAiPageMayUse), so claude.ai's own Copy buttons work here
+  // (navigator.clipboard.writeText asks the request handler for it). Granted
+  // to this window's webContents only, by its id, through the partition's one
+  // handler (partition-permissions.ts), which keeps the sign-in link window's
+  // own grant; gone with the window ('closed' below).
+  const wcId = (win.webContents as { id?: unknown }).id
+  const forgetGrant = typeof wcId === 'number' ? allowPartitionPermissions(wcId, claudeAiPageMayUse) : () => {}
+  denyPartitionPermissions(win.webContents.session)
   // And no download: every window on an account's partition blocks them, so a
   // page here never hands the OS an unmediated Save-As. Installed by this
   // window itself, whichever surface opened the partition first; the log
   // names the host only.
   blockPartitionDownloads(win.webContents.session, 'artifacts')
-  win.on('closed', () => windows.delete(profileId))
+  win.on('closed', () => {
+    forgetGrant()
+    windows.delete(profileId)
+    void refreshClaudeWebExpiry(profileId)
+  })
 
   windows.set(profileId, win)
   // A failure is logged by host and error code, never the message: it carries

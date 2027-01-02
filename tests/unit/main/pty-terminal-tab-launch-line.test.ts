@@ -56,7 +56,7 @@ beforeEach(() => {
     buildSpawnCommand: () => ({ cmd: h.shell, args: ['-l'], env: {} }), detectUiRunning: () => false,
     ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
     resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
-    getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '' } as never)
+} as never)
 })
 afterEach(() => {
   try { killPty(SID) } catch { /* not started */ }

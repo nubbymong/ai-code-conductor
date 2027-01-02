@@ -14,12 +14,21 @@
  * tests/unit/renderer/multi-spawn-codex.test.tsx.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
+// The Ask Conductor mod's look-ahead and folder build write under the resources
+// folder. This file's folder is a temp folder, and no case here reaches the mod
+// today; answered at once all the same, so a Claude Code Ask launch added later
+// writes nothing and waits on no real version read.
+vi.mock('../../../src/main/ask-conductor/ask-mod', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ask-conductor/ask-mod')>()),
+  askModAhead: vi.fn(async () => null),
+  askModForLaunch: vi.fn(() => null),
+}))
 import * as os from 'os'
 import * as path from 'path'
 import * as fs from 'fs'
 import { ConsumerLeaseRegistry } from '../../../src/main/providers/core/consumer-leases'
 
-interface FakePty { cmd: string; env: Record<string, string>; exit: Array<(e: { exitCode: number }) => void>; kill: ReturnType<typeof vi.fn> }
+interface FakePty { cmd: string; cwd?: string; env: Record<string, string>; exit: Array<(e: { exitCode: number }) => void>; kill: ReturnType<typeof vi.fn> }
 interface Deferred<T> { promise: Promise<T>; resolve: (v: T) => void }
 const deferred = <T>(): Deferred<T> => { let resolve!: (v: T) => void; const promise = new Promise<T>((r) => { resolve = r }); return { promise, resolve } }
 const h = vi.hoisted(() => ({
@@ -29,13 +38,19 @@ const h = vi.hoisted(() => ({
   configs: [] as unknown[],
   prepared: [] as Array<{ ownerId: string; sessionId: string; providerAccountId?: string }>,
   prepareGate: null as null | Promise<void>,
+  /** The preparation says it waits for its check of the CLI. */
+  sayWaiting: false,
+  /** What main sent the window. */
+  sent: [] as unknown[][],
+  /** Added to the account's launch environment for one case. */
+  launchEnv: {} as Record<string, string>,
   /** The resources folder the setup-handlers mock made (this file's own mkdtemp). */
   resDir: '',
 }))
 
 vi.mock('node-pty', () => ({
-  spawn: (cmd: string, _args: string[] | string, opts: { env?: Record<string, string> }) => {
-    const p: FakePty = { cmd, env: opts?.env ?? {}, exit: [], kill: vi.fn() }
+  spawn: (cmd: string, _args: string[] | string, opts: { cwd?: string; env?: Record<string, string> }) => {
+    const p: FakePty = { cmd, cwd: opts?.cwd, env: opts?.env ?? {}, exit: [], kill: vi.fn() }
     h.ptys.push(p)
     return {
       pid: 4000 + h.ptys.length,
@@ -57,7 +72,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
   const nodePath = require('node:path') as typeof import('node:path')
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'ccc-multi-spawn-res-'))
   h.resDir = dir
-  return { getResourcesDirectory: () => dir, getDataDirectory: () => dir, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }
+  return { getResourcesDirectory: () => dir, getDataDirectory: () => dir, registerSetupHandlers: () => {} }
 })
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), on: () => {}, quit: () => {} },
@@ -76,7 +91,8 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
   releaseMcpSessionProvider: () => {},
   disposeCodexReviewUsage: () => {},
 }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({
     buildSpawnCommand: (opts: Record<string, unknown>) => {
       if (opts.provider !== 'codex') return { cmd: 'pwsh', args: [], env: {} }
@@ -87,7 +103,8 @@ vi.mock('../../../src/main/providers', () => ({
     prepareSessionHooks: () => null,
     ingestSessionTelemetry: () => ({ stop: () => {} }),
   }),
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({
   resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }),
   resolveHostColorScheme: () => 'dark',
@@ -145,12 +162,15 @@ vi.mock('../../../src/main/provider-accounts', () => ({
   getAccountsService: () => ({
     launchRefusal: () => null,
     remoteLaunchRefusal: () => ({ ok: false, code: 'unsupported', message: 'Codex runs on this computer only in this release; it is not available in SSH sessions.' }),
-    prepareLaunch: async (input: { ownerId: string; sessionId: string; providerAccountId?: string }) => {
+    // Each provider's sessions start on this computer (the PTY manager asks).
+    localLaunchRefusal: () => null,
+    prepareLaunch: async (input: { ownerId: string; sessionId: string; providerAccountId?: string; onWaiting?: () => void }) => {
       h.prepared.push({ ownerId: input.ownerId, sessionId: input.sessionId, providerAccountId: input.providerAccountId })
+      if (h.sayWaiting) input.onWaiting?.()
       if (h.prepareGate) await h.prepareGate
       const added = registry.add(input.providerAccountId ?? ACCOUNT, 'codex', { kind: 'session', ownerId: input.ownerId, sessionId: input.sessionId })
       if (!added.ok) return { ok: false, code: added.code, message: 'held' }
-      return { ok: true, lease: added.lease, binding: {}, realmOnly: false, home: 'h', executable: '/proven/codex', env: { PATH: '/usr/bin', CODEX_HOME: '/res/realm' }, sessionsDir: '/res/realm/sessions' }
+      return { ok: true, lease: added.lease, binding: {}, realmOnly: false, home: 'h', executable: '/proven/codex', env: { PATH: '/usr/bin', CODEX_HOME: '/res/realm', ...h.launchEnv }, sessionsDir: '/res/realm/sessions' }
     },
     carryConversation: async () => ({ ok: true, carried: 'none' }),
   }),
@@ -160,7 +180,7 @@ const { killPty, killAllPty, holdsCodexLaunchLease, isSessionLiveOrStarting } = 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { _resetConfigLaunchClaimsForTest, seedRestoredSessions } = await import('../../../src/main/launch-one-at-a-time')
 
-const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } }
+const fakeWin = { isDestroyed: () => false, webContents: { send: (...args: unknown[]) => { h.sent.push(args) } } }
 registerPtyHandlers(() => fakeWin as never)
 const spawnAs = (id: string, over: Record<string, unknown> = {}) =>
   h.handlers.get('pty:spawn')!({}, id, { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' }, configId: 'cfgcodex', ...over })
@@ -192,12 +212,65 @@ beforeEach(() => {
   h.ptys = []
   h.prepared = []
   h.prepareGate = null
+  h.launchEnv = {}
+  h.sayWaiting = false
+  h.sent = []
   h.configs = [savedConfig()]
   _resetConfigLaunchClaimsForTest()
 })
 
 describe('N copies of a Multi Spawn Codex config, one lease each', () => {
   beforeEach(() => { h.configs = [savedConfig({ allowMultiSpawn: true })] })
+
+  // #847: the start's answer says the version of the CLI the launch read, and
+  // leaves the member out where it read none (an older app sends none either).
+  it('says the version the launch read, and leaves the member out where it read none', async () => {
+    const { noteCodexProven } = await import('../../../src/main/providers/codex/discovery')
+    type Found = Parameters<typeof noteCodexProven>[0]
+    const unread = await spawnAs(S1)
+    expect(unread.launched).toEqual({ codexPreset: 'read-only' })
+    expect(unread.launched).not.toHaveProperty('cliVersion')
+    noteCodexProven({ state: 'found', executable: '/proven/codex', version: '0.179.0' } as Found)
+    try {
+      expect(await spawnAs(S2)).toEqual({ started: true, launched: { codexPreset: 'read-only', cliVersion: '0.179.0' } })
+    } finally { noteCodexProven({ state: 'not-found' } as Found) }
+  })
+
+  // #867: real folder, real spelling: only Windows takes a folder by another letter case.
+  it.runIf(process.platform === 'win32')('starts Codex in the real spelling of a folder given in another letter case', async () => {
+    const folder = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-Start-Case-')))
+    try {
+      expect(await spawnAs(S1, { cwd: folder.toUpperCase() })).toEqual(STARTED)
+      expect(h.ptys.at(-1)!.cwd).toBe(folder)
+    } finally {
+      killPty(S1)
+      for (const p of h.ptys) exitPty(p, 0)
+      fs.rmdirSync(folder)
+    }
+  })
+
+  // #867: Codex's Windows sandbox reads TMPDIR as it reads the folder.
+  it.runIf(process.platform === 'win32')('gives Codex a TMPDIR written in another letter case in its real spelling, and adds none', async () => {
+    const folder = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-Start-Tmp-')))
+    const gone = path.join(folder, 'Not-There')
+    const given = async (over: Record<string, string>) => {
+      h.launchEnv = over
+      expect(await spawnAs(S1)).toEqual(STARTED)
+      const env = h.ptys.at(-1)!.env
+      return Object.fromEntries(Object.entries(env).filter(([k]) => k.toUpperCase() === 'TMPDIR'))
+    }
+    try {
+      expect(await given({ TMPDIR: folder.toUpperCase() })).toEqual({ TMPDIR: folder })
+      // The variable keeps its name: only the folder's spelling changes.
+      expect(await given({ TmpDir: folder.toLowerCase() })).toEqual({ TmpDir: folder })
+      expect(await given({ TMPDIR: gone })).toEqual({ TMPDIR: gone })
+      expect(await given({})).toEqual({})
+    } finally {
+      killPty(S1)
+      for (const p of h.ptys) exitPty(p, 0)
+      fs.rmdirSync(folder)
+    }
+  })
 
   it('three copies are three processes, each on its own lease of the account', async () => {
     for (const id of ALL) expect(await spawnAs(id)).toEqual(STARTED)
@@ -393,5 +466,15 @@ describe('isSessionLiveOrStarting', () => {
     expect(isSessionLiveOrStarting(S1)).toBe(true) // running
     closeTab(S1)
     expect(isSessionLiveOrStarting(S1)).toBe(false)
+  })
+})
+
+// 2.1.3-beta.45: a launch held by a slow check of the program says so on the tab's own start-note channel.
+describe('a launch that waits for its check', () => {
+  it('tells its tab, with one word', async () => {
+    const { ptyUsualPathNoteChannel } = await import('../../../src/shared/ipc-channels')
+    h.sayWaiting = true
+    expect(await spawnAs(S1)).toMatchObject({ started: true })
+    expect(h.sent.filter(([channel]) => channel === ptyUsualPathNoteChannel(S1))).toEqual([[ptyUsualPathNoteChannel(S1), 'cli-check-waiting']])
   })
 })

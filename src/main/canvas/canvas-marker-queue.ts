@@ -22,14 +22,33 @@
 // `PostToolUse` / `Stop` events per session, so the turn is observed, not
 // inferred.
 //
+// WHOSE TURN. The session's subagents and workflow agents
+// send their hook events to the same session, and they can keep calling tools
+// after the main agent's turn has ended (a background agent, a Workflow's
+// agents). Read as turn activity, each of their tool calls opened the turn
+// again after the main agent's Stop, so a decision filed then was held until
+// they went quiet for the whole fallback bound or the user prompted the agent
+// (#409's log: two decisions held that way). Claude Code puts `agent_id` on
+// every event one of its agents fires (its tool calls, SubagentStart,
+// SubagentStop) and never on the main agent's (read on Claude Code 2.1.330
+// for a subagent, a background subagent and a Workflow agent). So an event
+// with an agent id is the main turn's only while the main agent waits on an
+// agent it started: its own Agent, Task, Workflow or Skill call is open (its
+// PreToolUse seen, its PostToolUse not yet). Then the agent's tool calls keep
+// the main turn alive, as before. Otherwise such an event neither opens the
+// turn nor restarts the fallback (noteHookEvent).
+//
 // FAIL-OPEN BY CONSTRUCTION. The queue only ever engages on POSITIVE evidence
 // that a turn is open. With hooks disabled (or a gateway that never binds) no
 // turn-opening event arrives, `turnOpen` is false, and every marker is handed
-// on immediately. What it is handed to (pty-manager's writeCanvasMarkerLine)
+// on immediately. What it is handed to (session-input's submitMarker)
 // still types it only at the agent's ready prompt: for Claude Code, held
-// until then for at most CLAUDE_MARKER_HOLD_MS (claude-marker-typing.ts,
-// which names the one exception: a type request that went unanswered), after
-// which it is dropped and told to its canvas as not sent. A Claude Code
+// until then however long that takes (claude-marker-typing.ts). Past
+// CLAUDE_MARKER_HOLD_MS it is not dropped: only the app's decision record is
+// told it still waits, so its notices say it waits (2.1.3-beta.37). Only a
+// marker that ends untyped (its run ended, or it was refused) is told to its
+// canvas as not sent (claude-marker-typing.ts names the one exception: a type
+// request already sent when its session's markers are cleared). A Claude Code
 // marker handed on comes back here (holdAgain) when, since it was handed on,
 // a marker ahead of it was typed or came back, or a turn began
 // (claude-marker-typing.ts), and a turn reads open; it then waits for that
@@ -40,28 +59,41 @@
 // is never held here for good.
 
 import { logInfo, logWarn } from '../debug-logger'
+import { markerRefOf } from '../../shared/canvas-marker-line'
 
 /** How long the hook stream may stay silent while a marker is held, before it
  *  is flushed without a `Stop` (one that may never come). Counted from the
- *  later of the first held marker and the last turn-opening hook since then
- *  (aicc_planning#81).
+ *  later of the first held marker and the last turn-opening hook since then.
  *
  *  Silence is all it can see. Only a turn-opening hook re-arms it (a prompt
- *  sent, a tool starting or finishing, a subagent starting), and no hook
+ *  sent, a tool starting or finishing, a subagent starting), of the main
+ *  agent or of an agent the main agent waits on (noteHookEvent), and no hook
  *  fires while a tool runs or while the agent thinks or writes. So two
  *  minutes with no tool starting or finishing (a long build or test run, or
  *  the agent thinking or writing at length) count as silence, and the held
  *  marker is handed on while the turn may still be running. What it is
- *  handed to still types it only at the agent's ready prompt (pty-manager's
- *  writeCanvasMarkerLine), waiting for it within this same bound for every
- *  assistant (for Claude Code, CLAUDE_MARKER_HOLD_MS in
- *  claude-marker-typing.ts), after which the canvas is told the marker was
- *  not sent. The known-issues entry for canvas verdicts describes both;
- *  change them together. */
+ *  handed to still types it only at the agent's ready prompt (session-input's
+ *  submitMarker), with this same bound for every assistant (for Claude Code,
+ *  CLAUDE_MARKER_HOLD_MS in claude-marker-typing.ts). A marker still held at
+ *  that bound is not dropped, and is told only to the app's decision record,
+ *  so its notices say it waits (2.1.3-beta.37): a Claude Code marker stays
+ *  held and is typed when the prompt reads ready; the other assistant's,
+ *  answered busy or a question on screen, is written again at the session's
+ *  next Stop (canvas-marker-delivery.ts). Only one that ends untyped (its run
+ *  ended, it was refused, or its session sends no turn events, so no Stop
+ *  comes to write it again) is told to its canvas as not sent. The
+ *  known-issues entry for canvas verdicts describes both; change them
+ *  together. */
 export const MARKER_FALLBACK_FLUSH_MS = 120_000
 
 /** Nothing sane queues this many; the cap stops a stuck session growing. */
 export const MARKER_QUEUE_MAX = 32
+
+/** A dropped marker as the log names it: its kind and length, never its words. */
+function droppedMarker(dropped: { line: string }): string {
+  const ref = markerRefOf(dropped.line)
+  return `${ref?.reviewId ? 'a review' : ref?.verdict ? 'an approval' : 'another'} marker of ${dropped.line.length} characters`
+}
 
 export interface MarkerQueueDeps {
   /** Deliver one line to the session's agent, with the canvas it was filed on
@@ -74,6 +106,11 @@ export interface MarkerQueueDeps {
    *  was filed on when the caller named one. Never told for a marker
    *  written. */
   forgotten?: (sessionId: string, line: string, canvasId?: string) => void
+  /** 2.1.3-beta.31 fix round 1: told once for
+   *  each marker the MARKER_QUEUE_MAX cap drops, the oldest first, with the
+   *  canvas it was filed on, so its decision is kept and goes again later
+   *  (canvas-marker-delivery.ts). */
+  overflowed?: (sessionId: string, line: string, canvasId?: string) => void
 }
 
 /** One held marker: its line and the canvas it was filed on, and whether it
@@ -88,7 +125,35 @@ interface SessionState {
   turnOpen: boolean
   pending: PendingMarker[]
   cancelFallback: (() => void) | null
+  /** How many of the main agent's Agent, Task, Workflow or Skill calls are
+   *  open (a PreToolUse seen, its PostToolUse not yet). Back to 0 at Stop and
+   *  at SessionStart. */
+  agentCallsOpen: number
+  /** The turn last read closed by a Stop: what opens it next is remembered. */
+  closedByStop: boolean
+  /** What opened the turn again after that Stop, until a decision waits for
+   *  the turn (the app.log then says it, once) or the turn closes. */
+  reopenedBy: { event: string; withAgentId: boolean } | null
 }
+
+/** What the queue reads of a hook event besides its name. Both are lifted
+ *  from the payload by the hooks gateway's feedEntryOf, for both transports. */
+export interface HookEventFrom {
+  /** Claude Code's `agent_id`: set on every event a subagent or a workflow
+   *  agent fires, never on the main agent's. */
+  agentId?: string
+  /** The tool a PreToolUse or PostToolUse is about. */
+  toolName?: string
+}
+
+/** The tools whose call can run another agent. The main agent waits on its
+ *  call until that call's PostToolUse; a call that starts its agent in the
+ *  background (a Workflow call, or an Agent call with run_in_background, as
+ *  read on Claude Code 2.1.330) returns at once. The effort tracker's spawn
+ *  bracket names (effort-tracker.ts), and Skill: a skill that runs in a
+ *  subagent holds the main agent in its Skill call the same way, and one
+ *  loaded inline returns at once. */
+const AGENT_TOOLS: ReadonlySet<string> = new Set(['Task', 'Agent', 'Workflow', 'Skill'])
 
 /**
  * Which hook events say a turn is OPEN.
@@ -111,10 +176,12 @@ export class CanvasMarkerQueue {
   private readonly write: (sessionId: string, line: string, canvasId?: string) => void
   private readonly setTimer: (fn: () => void, ms: number) => () => void
   private readonly forgotten: ((sessionId: string, line: string, canvasId?: string) => void) | null
+  private readonly overflowed: ((sessionId: string, line: string, canvasId?: string) => void) | null
 
   constructor(deps: MarkerQueueDeps) {
     this.write = deps.write
     this.forgotten = deps.forgotten ?? null
+    this.overflowed = deps.overflowed ?? null
     this.setTimer = deps.setTimer ?? ((fn, ms) => {
       const t = setTimeout(fn, ms)
       // Never hold the process open for a marker.
@@ -128,7 +195,7 @@ export class CanvasMarkerQueue {
   private state(sessionId: string): SessionState {
     let s = this.sessions.get(sessionId)
     if (!s) {
-      s = { turnOpen: false, pending: [], cancelFallback: null }
+      s = { turnOpen: false, pending: [], cancelFallback: null, agentCallsOpen: 0, closedByStop: false, reopenedBy: null }
       this.sessions.set(sessionId, s)
     }
     return s
@@ -148,6 +215,7 @@ export class CanvasMarkerQueue {
       this.write(sessionId, line, canvasId)
       return 'sent'
     }
+    this.sayReopened(sessionId, s)
     // COLLAPSE an identical pending line (adversarial review, 2026-09-01).
     //
     // The cap below drops the OLDEST, which is the right call for a queue of
@@ -174,12 +242,28 @@ export class CanvasMarkerQueue {
       // the canvas, and an unbounded queue on a wedged session is worse than a
       // dropped stale line. Loud, because it should never happen.
       const dropped = s.pending.shift()
-      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest marker: ${dropped?.line}`)
+      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest: ${dropped ? droppedMarker(dropped) : 'none'}`)
+      if (dropped) this.tellOverflowed(sessionId, dropped)
     }
     s.pending.push({ line, ...(canvasId !== undefined ? { canvasId } : {}) })
     logInfo(`[canvas-marker] agent turn is open for ${sessionId} — queued marker (${s.pending.length} pending)`)
     this.armFallback(sessionId, s)
     return 'queued'
+  }
+
+  /** A decision now waits for a turn that opened again after a Stop: the
+   *  app.log shows what opened it, the event's name and whether it carried an
+   *  agent id, nothing of its payload. */
+  private sayReopened(sessionId: string, s: SessionState): void {
+    const by = s.reopenedBy
+    if (!by) return
+    s.reopenedBy = null
+    logInfo(`[canvas-marker] the agent turn for ${sessionId} reads open again after a Stop, on ${by.event} (${by.withAgentId ? 'with' : 'no'} agent id)`)
+  }
+
+  /** One marker the cap dropped, told to `overflowed` (never throws). */
+  private tellOverflowed(sessionId: string, dropped: PendingMarker): void {
+    try { this.overflowed?.(sessionId, dropped.line, dropped.canvasId) } catch { /* a report never breaks the queue */ }
   }
 
   /**
@@ -212,23 +296,39 @@ export class CanvasMarkerQueue {
   holdAgain(sessionId: string, line: string, canvasId?: string): boolean {
     const s = this.sessions.get(sessionId)
     if (!s || !s.turnOpen) return false
+    this.sayReopened(sessionId, s)
     const at = s.pending.findIndex((p) => !p.heldAgain)
     s.pending.splice(at === -1 ? s.pending.length : at, 0, { line, ...(canvasId !== undefined ? { canvasId } : {}), heldAgain: true })
     if (s.pending.length > MARKER_QUEUE_MAX) {
       const dropped = s.pending.shift()
-      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest marker: ${dropped?.line}`)
+      logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest: ${dropped ? droppedMarker(dropped) : 'none'}`)
+      if (dropped) this.tellOverflowed(sessionId, dropped)
     }
     logInfo(`[canvas-marker] agent turn is open for ${sessionId}, so a marker handed on is held again (${s.pending.length} pending)`)
     this.armFallback(sessionId, s)
     return true
   }
 
-  /** A hook event arrived for this session. */
-  noteHookEvent(sessionId: string, event: string): void {
+  /**
+   * A hook event arrived for this session. `from` is who fired it and the
+   * tool it is about (feedEntryOf lifts both from the payload).
+   *
+   * An event with an agent id (a subagent's or a workflow agent's) counts as
+   * the main turn's only while one of the main agent's own Agent, Task,
+   * Workflow or Skill calls is open: the main agent is waiting on that call,
+   * so its agent's tool calls show the main turn alive. Otherwise it neither
+   * opens the turn nor restarts the fallback: after the
+   * main agent's Stop, a background agent's or a Workflow agent's tool calls
+   * do not hold a decision until the user prompts the agent.
+   */
+  noteHookEvent(sessionId: string, event: string, from: HookEventFrom = {}): void {
     if (event === 'Stop') {
       const s = this.sessions.get(sessionId)
       if (!s) return
       s.turnOpen = false
+      s.agentCallsOpen = 0
+      s.closedByStop = true
+      s.reopenedBy = null
       this.flush(sessionId)
       return
     }
@@ -239,23 +339,39 @@ export class CanvasMarkerQueue {
       const s = this.sessions.get(sessionId)
       if (!s) return
       s.turnOpen = false
+      s.agentCallsOpen = 0
+      s.closedByStop = false
+      s.reopenedBy = null
       this.flush(sessionId)
       return
     }
     if (!TURN_OPENING_EVENTS.has(event)) return
+    const fromAgent = typeof from.agentId === 'string' && from.agentId !== ''
+    if (fromAgent) {
+      // Not the main agent's event, and the main agent waits on no agent: it
+      // says nothing about the main turn.
+      const waiting = this.sessions.get(sessionId)
+      if (!waiting || waiting.agentCallsOpen === 0) return
+    }
     const s = this.state(sessionId)
-    if (!s.turnOpen) s.turnOpen = true
-    // The turn just showed it is alive, so the fallback starts again from now
-    // (aicc_planning#81). It is there for a turn whose hook stream has gone
+    if (!fromAgent && from.toolName !== undefined && AGENT_TOOLS.has(from.toolName)) {
+      if (event === 'PreToolUse') s.agentCallsOpen++
+      else if (event === 'PostToolUse' && s.agentCallsOpen > 0) s.agentCallsOpen--
+    }
+    if (!s.turnOpen) {
+      s.turnOpen = true
+      if (s.closedByStop) {
+        s.closedByStop = false
+        // Said only if a decision comes to wait for this turn (sayReopened).
+        s.reopenedBy = { event, withAgentId: fromAgent }
+      }
+    }
+    // The turn just showed it is alive, so the fallback starts again from now.
+    // It is there for a turn whose hook stream has gone
     // SILENT, and armed once at queue time it measured the marker's age
     // instead: a long turn still firing tool hooks had its marker typed into
     // it after 120 s, where the TUI swallowed it. Only while something is
     // held; an idle session's hooks arm nothing.
-    //
-    // Known tradeoff: the event name does not say which agent fired it, so a
-    // background subagent's tool hooks after the main turn's Stop reopen the
-    // turn (as before) and now also keep a marker held until they go quiet or
-    // the main agent's next Stop. A delay, never a loss.
     if (s.pending.length > 0) this.rearmFallback(sessionId, s)
   }
 
@@ -306,6 +422,12 @@ export class CanvasMarkerQueue {
     return this.sessions.get(sessionId)?.turnOpen ?? false
   }
 
+  /** beta.34 S2.1.2: whether the queue keeps a record
+   *  of `sessionId` at all, for the teardown ledger only. Reads; never writes. */
+  holdsForTest(sessionId: string): boolean {
+    return this.sessions.has(sessionId)
+  }
+
   /**
    * Restart the fallback from now. armFallback returns early while a timer
    * exists (so a burst of markers arms one, not one each), so this cancels the
@@ -322,7 +444,7 @@ export class CanvasMarkerQueue {
     const cancel = this.setTimer(() => {
       const live = this.sessions.get(sessionId)
       // Only the timer that is still the session's own may flush. A superseded
-      // one (re-armed by a later hook, aicc_planning#81) or one from a forgotten
+      // one (re-armed by a later hook) or one from a forgotten
       // session is stale even if the runtime fires it anyway, and must not
       // clear the canceller of the timer that replaced it.
       if (!live || live.cancelFallback !== cancel) return
@@ -336,6 +458,11 @@ export class CanvasMarkerQueue {
       // a crashed/killed turn, and holding for a boundary that will never
       // arrive is the loss this whole module exists to prevent.
       live.turnOpen = false
+      // 2.1.3-beta.31 (plan section 3.4, RC5): the open
+      // agent calls go with it. A lost PostToolUse would otherwise keep a
+      // later agent's events counting as the main turn's with no end.
+      live.agentCallsOpen = 0
+      live.reopenedBy = null
       this.flush(sessionId)
     }, MARKER_FALLBACK_FLUSH_MS)
     s.cancelFallback = cancel

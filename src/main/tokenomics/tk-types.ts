@@ -21,8 +21,52 @@ export function tkAccountKey(provider: TkProvider, accountId: string | null | un
   const key = [provider, accountId ?? ''].join(':')
   return tkAccountKeyOk(key) ? key : TK_ACCOUNT_NOT_RECORDED
 }
+// 2.1.3-beta.44: a session of another machine is stored under its own id and the machine's (the store's key is the session id
+// alone, and an older build opens the same file), so no turn of a machine can join, or take the account of, a session of this
+// computer or of another machine. These two are the only places that know the shape.
+export function tkStoredSessionId(sessionId: string, machine: string): string {
+  return machine ? `${sessionId}\u001f${machine}` : sessionId
+}
+/** A stored id as it is shown: the session's own, and the stored one beside it where the two differ (to ask for it again). */
+export function tkShownSession(stored: string): { sessionId: string; key?: string } {
+  const at = stored.lastIndexOf('\u001f')
+  return at < 0 ? { sessionId: stored } : { sessionId: stored.slice(0, at), key: stored }
+}
+
 /** A transcript folder and whose sessions it holds. */
 export interface TkSessionsRoot { dir: string; accountKey: TkAccountKey }
+
+/** Most accounts the figures can leave out (Settings, Tokenomics). */
+export const TK_EXCLUDED_ACCOUNTS_MAX = 64
+/** The accounts a list names to leave out of the figures: the well-formed
+ *  keys of an account (never "not recorded"), each once, within the bound.
+ *  Anything else in the list, and a value that is not a list, is dropped. */
+export function tkExcludedAccounts(list: unknown): TkAccountKey[] {
+  if (!Array.isArray(list)) return []
+  const out: TkAccountKey[] = []
+  for (const key of list) {
+    if (key === TK_ACCOUNT_NOT_RECORDED || !tkAccountKeyOk(key) || out.includes(key)) continue
+    out.push(key)
+    if (out.length >= TK_EXCLUDED_ACCOUNTS_MAX) break
+  }
+  return out
+}
+
+/** What one walk of a transcript root touched: the folders it listed, the
+ *  names those listings returned (files, folders and links alike), and the
+ *  transcripts it found among them. */
+export interface TkWalkCount { dirs: number; entries: number; files: number }
+/** The last full pass over the transcript roots (2.1.3-beta.4): when it
+ *  finished, how long it took, what each of the two walks touched (the
+ *  projects folder's transcripts, and the sessions folders' rollouts), and
+ *  how many of the files it found were opened to be read. A pass that reads
+ *  only the transcripts the watcher reported walks nothing and is not one. */
+export interface TkWalkStats { at: number; ms: number; transcripts: TkWalkCount; rollouts: TkWalkCount; filesRead: number }
+
+/** Session attributions kept for a worker that is not listening, or for a
+ *  supervisor that is not running (MP10): the latest per session, the oldest
+ *  dropped past this many. */
+export const TK_SESSION_ACCOUNTS_KEPT = 4096
 
 /** A Claude session id as its transcript file names it, exactly: a lower-case
  *  UUID (usage track MP10). */
@@ -52,6 +96,8 @@ export interface TkEvent {
   /** Whose usage (MP9); absent = not recorded. Stamped at ingest from the
    *  folder the transcript came from. */
   accountKey?: TkAccountKey
+  /** 2.1.3-beta.44: the machine whose copy the line was in; absent = this computer. */
+  machine?: string
 }
 
 /** Per-1M-token USD pricing (cacheWrite is 0 for codex). */
@@ -59,22 +105,42 @@ export interface TkPricing { input: number; output: number; cacheRead: number; c
 
 export interface TkConfigDim { configId: string; label: string; workingDirectory: string }
 
+/** Tokens by kind, and their sum (2.1.3-beta.4). Every model is counted,
+ *  priced or not: a token count needs no price. */
+export interface TkTokenTotals { input: number; output: number; cacheRead: number; cacheWrite: number; total: number }
+
 /** Summary payload — constant size regardless of corpus. */
-/** The headline figures; costs cover models with a price only (MP11). */
+/** The headline figures; costs cover models with a price only (MP11).
+ *  The token figures (2.1.3-beta.4) cover the same windows and filters as
+ *  the costs beside them, and every model. */
 export interface TkKpis {
   lifeToDateCostUsd: number
   last7dCostUsd: number
   prev7dCostUsd: number
   cacheEfficiencyPct: number
   cacheSavingsUsd: number
+  lifeToDateTokens: TkTokenTotals
+  last7dTokens: TkTokenTotals
+}
+
+/** One day of the daily series. The costs are of priced models only, and
+ *  `byProvider` splits them (MP11); the tokens are of every model, and
+ *  `tokensByProvider` splits their total the same way (2.1.3-beta.4). */
+export interface TkDailyPoint {
+  day: string
+  costUsd: number
+  byProvider: Record<TkProvider, number>
+  tokens: TkTokenTotals
+  tokensByProvider: Record<TkProvider, number>
 }
 
 export interface TkSummary {
+  /** 2.1.3-beta.44: the figures hold usage of another machine. */
+  machines?: boolean
   kpis: TkKpis
   /** Usage track MP11: the same figures for each provider. */
   kpisByProvider: Record<TkProvider, TkKpis>
-  /** Priced models only; `byProvider` splits each day (MP11). */
-  dailySeries: Array<{ day: string; costUsd: number; byProvider: Record<TkProvider, number> }>
+  dailySeries: TkDailyPoint[]
   /** `costUsd` is null for a model with no price (MP11), never 0. */
   modelSplit: Array<{ model: string; costUsd: number | null; tokens: number }>
   /** MP11: the models in these figures that have no price, with their
@@ -88,6 +154,8 @@ export interface TkSummary {
 
 export interface TkSessionRow {
   sessionId: string
+  /** 2.1.3-beta.44: what the session is asked for by, where that is not its id (one of another machine). */
+  key?: string
   provider: TkProvider
   configId: string | null
   configLabel: string
@@ -136,6 +204,9 @@ export interface TkIndexStatus {
    *  rebuilding the daily and hourly rollups (rows done of total). Totals are
    *  whole throughout; only the split by provider and account is incomplete. */
   accountReread?: TkAccountReread | null
+  /** True when Tokenomics is switched off in Settings (2.1.3-beta.4): no
+   *  worker runs, nothing is read, and what was recorded before is kept. */
+  off?: boolean
 }
 
 export interface TkAccountReread {
@@ -151,6 +222,8 @@ export interface TkAccountReread {
 export interface TkAccountPresent { provider: TkProvider; accountKey: TkAccountKey }
 
 /** `provider` and `accountKey` (MP9): only that provider's, or that account's,
- *  usage; `accountKey: ''` is the usage not recorded to any account. */
-export interface TkSummaryFilter { configId?: string | null; from?: number; to?: number; model?: string; provider?: TkProvider; accountKey?: TkAccountKey }
+ *  usage; `accountKey: ''` is the usage not recorded to any account.
+ *  `excludeAccountKeys` (2.1.3-beta.4): the accounts Settings leaves out of
+ *  every figure. Main adds it to a query; the page never sends it. */
+export interface TkSummaryFilter { configId?: string | null; from?: number; to?: number; model?: string; provider?: TkProvider; accountKey?: TkAccountKey; excludeAccountKeys?: TkAccountKey[] }
 export interface TkSessionsQuery extends TkSummaryFilter { search?: string; cursor?: { lastTs: number; sessionId: string } | null; limit?: number }

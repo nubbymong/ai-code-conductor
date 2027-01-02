@@ -1,4 +1,5 @@
 // HOST QUARANTINE: plants directory junctions and symbolic links. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * ADR-009 round 1 (PR 4, finding L2-2): staging the canvas skills into a
  * managed Codex realm (src/main/canvas/codex-realm-skills.ts) writes nothing

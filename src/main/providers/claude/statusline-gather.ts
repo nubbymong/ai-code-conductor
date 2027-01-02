@@ -1,15 +1,24 @@
+import { REQUEST_NAME } from '../../../shared/app-name'
+
 /**
  * Shared statusline data-gathering (harmonise-remote slice: local unification).
  *
- * ONE source embedded by all three statusline bridges — the POSIX remote shim,
- * the Windows remote shim (both in ssh-shim.ts) and the LOCAL bridge script
- * (statusline.ts) — so the account/usage logic cannot drift between them:
+ * ONE source embedded by the statusline bridges (the LOCAL bridge script,
+ * statusline.ts, and the helper tab's status line command), so the account/usage
+ * logic cannot drift between them:
  * read the signed-in account from ~/.claude.json (5 MB cap), then fetch the
  * account's usage from the Anthropic OAuth usage endpoint with the machine's
- * own token (60 s on-disk cache per account, 5 s timeout, fail-to-null — the
- * statusline must never block claude).
+ * own token (5 minute on-disk cache per account, 5 s timeout, fail-to-null —
+ * the statusline must never block claude). The
+ * read is made at most once per 5 minutes per account (it was once a
+ * minute), and none at all while the app's rate limit pause holds: main
+ * writes the pause's end, and nothing else, to `ccc-usage-pause.json` beside
+ * the cache files (account-usage.ts writeUsagePauseFiles), read here with the
+ * same custody as the cache. While it holds, a cache older than 5 minutes is
+ * not used either: the script reports no usage of its own, and Claude Code's
+ * own 5-hour and weekly figures from stdin still flow.
  *
- * The 60 s cache lives in `~/.claude/` (owner-only), NOT `os.tmpdir()`
+ * The cache lives in `~/.claude/` (owner-only), NOT `os.tmpdir()`
  * (ADR-009 hardening). On a POSIX remote `os.tmpdir()` is `/tmp` — mode 1777,
  * shared with every other account on the box and with every co-tenant process in
  * the same container — and the filename was predictable from the account email,
@@ -18,8 +27,8 @@
  * already re-asserts to 0700 on every connect; the file itself is written 0600
  * with an exclusive create (unlink-then-`wx`, the same custody the token
  * sidecars use), and the read refuses anything that is not a regular file owned
- * by this uid. Cache semantics are unchanged: same key, same 60 s window, same
- * silent fall-through to a live fetch on any miss. applyUsage fills what claude's stdin
+ * by this uid. Same key, and the same silent fall-through to a live fetch on
+ * any miss outside a pause. applyUsage fills what claude's stdin
  * JSON does not carry: the per-model weekly buckets (Fable), extra_usage, and
  * 5h/weekly when stdin lacked them (stdin wins where both exist). Bucket
  * labelling mirrors src/main/usage/usage-buckets.ts (kept in sync by hand;
@@ -55,7 +64,7 @@
  * watched status file locally) exactly as a torn tunnel already does.
  *
  * The charset guard is the SAME one statusPostUrl asserts before writing the
- * file (ssh-shim.ts), re-applied at the read: the file is 0600 in a 0700 dir, so
+ * file (statusline.ts), re-applied at the read: the file is 0600 in a 0700 dir, so
  * this is defence in depth, not the primary control.
  *
  * Contract with the embedding script: expects `fs` in the prologue; declares
@@ -80,8 +89,11 @@ var cacheKey=String(s.accountEmail||'default').toLowerCase().replace(/[^a-z0-9]/
 var cacheDir=path.join(os.homedir(),'.claude');
 try{fs.mkdirSync(cacheDir,{recursive:true,mode:0o700})}catch(eC0){}
 var cacheFile=path.join(cacheDir,'ccc-usage-cache-'+cacheKey+'.json');
-try{var cst=fs.lstatSync(cacheFile);var mineU=typeof process.getuid!=='function'||cst.uid===process.getuid();if(cst.isFile()&&mineU&&(Date.now()-cst.mtimeMs)/1000<60)return finU(JSON.parse(fs.readFileSync(cacheFile,'utf-8')));}catch(eC){}
-var rqU=require('https').request({hostname:'api.anthropic.com',path:'/api/oauth/usage',method:'GET',headers:{Accept:'application/json',Authorization:'Bearer '+tokenU,'anthropic-beta':'oauth-2025-04-20','User-Agent':'claude-code/2.1.34'},timeout:5000},function(resU){var bU='';resU.on('data',function(cU){bU+=cU;});resU.on('end',function(){try{var jU=JSON.parse(bU);try{fs.rmSync(cacheFile,{force:true});fs.writeFileSync(cacheFile,bU,{mode:0o600,flag:'wx'})}catch(eD){}finU(jU);}catch(eE){finU(null);}});});
+var pauseFile=path.join(cacheDir,'ccc-usage-pause.json');var pausedU=false;
+try{var pst=fs.lstatSync(pauseFile);var mineP=typeof process.getuid!=='function'||pst.uid===process.getuid();if(pst.isFile()&&mineP&&pst.size<4096){var pj=JSON.parse(fs.readFileSync(pauseFile,'utf-8'));pausedU=!!pj&&typeof pj.pausedUntil==='number'&&pj.pausedUntil>Date.now();}}catch(eP){}
+try{var cst=fs.lstatSync(cacheFile);var mineU=typeof process.getuid!=='function'||cst.uid===process.getuid();if(cst.isFile()&&mineU&&(Date.now()-cst.mtimeMs)/1000<300)return finU(JSON.parse(fs.readFileSync(cacheFile,'utf-8')));}catch(eC){}
+if(pausedU)return finU(null);
+var rqU=require('https').request({hostname:'api.anthropic.com',path:'/api/oauth/usage',method:'GET',headers:{Accept:'application/json',Authorization:'Bearer '+tokenU,'anthropic-beta':'oauth-2025-04-20','User-Agent':'${REQUEST_NAME}'},timeout:5000},function(resU){var bU='';resU.on('data',function(cU){bU+=cU;});resU.on('end',function(){try{var jU=JSON.parse(bU);try{fs.rmSync(cacheFile,{force:true});fs.writeFileSync(cacheFile,bU,{mode:0o600,flag:'wx'})}catch(eD){}finU(jU);}catch(eE){finU(null);}});});
 rqU.on('timeout',function(){try{rqU.destroy()}catch(eF){}finU(null);});
 rqU.on('error',function(){finU(null);});
 rqU.end();

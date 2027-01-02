@@ -44,9 +44,13 @@
 //     RUNNER_TEMP a caller sets in it is checked like TEMP;
 //   - worker_threads Workers: one whose script is in this project's node_modules (a
 //     toolchain worker such as esbuild's) starts guarded, without preloads in its
-//     execArgv (one the caller names is refused), every other one is refused;
-//     process.execve and process.binding('fs' | 'fs_dir' | 'spawn_sync' |
-//     'process_wrap') are refused.
+//     execArgv (one the caller names is refused); so does eval code that is exactly
+//     the text of one of the app's own worker files named here (APP_EVAL_WORKERS),
+//     which the app starts that way; every other one is refused;
+//   - process.execve: refused in a vitest worker; in a probe or node child it is
+//     checked as a spawn of that program (working folder, arguments, environment,
+//     the preload and marker added) and refused while a refusal is unreported;
+//     process.binding('fs' | 'fs_dir' | 'spawn_sync' | 'process_wrap') is refused.
 // Paths are compared after resolving `..` (on POSIX also physically, from a link's
 // target, as the kernel reads it; both readings are checked), separators, case
 // (win32, darwin), trailing dots and spaces, stream suffixes, `\\?\` `\\.\` `\??\` prefixes, file:
@@ -60,8 +64,9 @@
 // removes, moves or touches the link, never what it points at. Any other entry is
 // checked by its real path as well.
 //
-// NOT covered: native addons (better-sqlite3 and node-pty write natively); a child
-// that is not node beyond its environment, working folder and arguments (a native
+// NOT covered: native addons (better-sqlite3 and node-pty write natively); a child,
+// or a program a probe replaces itself with, that is not node beyond its
+// environment, working folder and arguments (a native
 // tool that finds the profile through the OS rather than the environment, e.g. to
 // expand `~`, reaches the real one); a process started without going through these
 // entry points; shell re-assembly of an argument: quotes or carets inside a word,
@@ -77,6 +82,7 @@ import childProcess from 'node:child_process'
 import workerThreads from 'node:worker_threads'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { runTempPrefix } from './vitest-run-tag.mjs'
 
 export const VIOLATION_CODE = 'TEST_ISOLATION_VIOLATION'
 export const MARKER_ENV = 'CCC_HOME_GUARD'
@@ -898,7 +904,9 @@ export function createHomeChecker(opts) {
   const cdHit = (line, base) => {
     const words = shellWords(line)
     for (let i = 0; i < words.length; i++) {
-      const m = /^(cd|chdir|pushd|set-location|sl|push-location)([\\/.].*)?$/i.exec(words[i])
+      // Set-Location and Push-Location also named with their module, as the
+      // app's own Windows launch line names Set-Location (PS_SET_LOCATION).
+      const m = /^(cd|chdir|pushd|(?:microsoft\.powershell\.management\\)?(?:set-location|push-location)|sl)([\\/.].*)?$/i.exec(words[i])
       if (!m) continue
       /** @type {string[]} */ const rest = m[2] ? [m[2], ...words.slice(i + 1)] : words.slice(i + 1)
       let j = 0
@@ -1771,12 +1779,29 @@ function patchChildProcess(state) {
   }
 }
 
-/** process.execve replaces this process with one the guard never sees: refuse it. @param {GuardState} state */
+/**
+ * process.execve replaces this process with another program. In a vitest worker it is
+ * refused: the worker would be replaced. In a probe or a node child (entry 'probe') it
+ * is checked as a spawn of the same program is (this process's working folder, the
+ * arguments and the environment, which gets the preload and the marker as a spawned
+ * child's does) and handed to Node: a launcher that replaces itself with its program,
+ * as the Codex CLI's npm launcher (bin/codex.js, 0.170.0) does on a Node that offers
+ * process.execve, runs in a probe as it runs for a user. It is
+ * refused there too while a refusal is unreported, because the replaced process could
+ * not exit non-zero for it.
+ * @param {GuardState} state
+ */
 function patchExecve(state) {
   const p = /** @type {any} */ (process)
   if (typeof p.execve !== 'function') return
-  p.execve = function execve(/** @type {unknown} */ file) {
-    throw violation(state, 'process.execve', String(file), { root: '(process image)', form: String(file), reason: 'would replace this process with an unguarded one' })
+  const orig = p.execve
+  p.execve = function execve(/** @type {unknown} */ file, /** @type {unknown} */ args, /** @type {unknown} */ env) {
+    const hit = (/** @type {string} */ reason) => ({ root: '(process image)', form: String(file), reason })
+    if (state.entry !== 'probe') throw violation(state, 'process.execve', String(file), hit('would replace this test worker'))
+    if (state.violations.length > 0) throw violation(state, 'process.execve', String(file), hit('would replace this probe before its refused operations are reported'))
+    const argv = Array.isArray(args) ? args.slice(1) : []
+    const next = checkSpawn(state, 'process.execve', { exe: file, args: argv, options: { env: isOptionsObject(env) ? env : process.env } })
+    return orig.call(this, file, args, next.env)
   }
 }
 
@@ -1819,7 +1844,19 @@ function withoutPreloads(args) {
   return out
 }
 
-/** Workers get fresh, unpatched builtins: start a toolchain worker guarded, refuse the rest. @param {GuardState} state */
+/** The app's own eval workers a unit test may start as the app does: each is the
+ *  text of one committed file, byte for byte, and it starts guarded. */
+const APP_EVAL_WORKERS = ['src/main/first-start-worker.cjs']
+
+/** Whether `code` is exactly the text of one of them. @param {unknown} code */
+function isAppEvalWorker(code) {
+  if (typeof code !== 'string') return false
+  return APP_EVAL_WORKERS.some((rel) => {
+    try { return fs.readFileSync(path.join(PROJECT_ROOT, rel), 'utf8') === code } catch { return false }
+  })
+}
+
+/** Workers get fresh, unpatched builtins: start a toolchain worker or one of the app's own guarded, refuse the rest. @param {GuardState} state */
 function patchWorkers(state) {
   const wt = /** @type {any} */ (workerThreads)
   const Orig = wt.Worker
@@ -1841,7 +1878,8 @@ function patchWorkers(state) {
         file = undefined
       }
     }
-    if (file !== undefined && toolchain.isProtected(file)) {
+    const own = o.eval === true && isAppEvalWorker(filename)
+    if (own || (file !== undefined && toolchain.isProtected(file))) {
       // A preload in the worker's execArgv would run before the guard preamble: refuse one
       // the caller names, and drop the ones a worker would inherit from this thread.
       /** @type {unknown[] | undefined} */ const given = Array.isArray(o.execArgv) ? o.execArgv : undefined
@@ -1854,10 +1892,15 @@ function patchWorkers(state) {
       }
       const execArgv = given ?? withoutPreloads(process.execArgv)
       const src = o.env === undefined || o.env === wt.SHARE_ENV ? process.env : o.env
-      const env = { ...src, [MARKER_ENV]: markerValue(state, state.isolated) }
-      // The guard first, then the script (import() loads CommonJS and ES modules alike).
-      // A failure is an unhandled rejection, which ends the worker with an error.
-      const code = `import(${JSON.stringify(PROBE_GUARD_URL)}).then(() => import(${JSON.stringify(pathToFileURL(file).href)}))`
+      // The app hands its own worker an empty environment: the guard in it still
+      // needs this thread's temp and home folders, as a child is given them.
+      const held = own ? Object.fromEntries([...TEMP_VARS, ...FILL_VARS].flatMap((n) => (process.env[n] === undefined ? [] : [[n, process.env[n]]]))) : {}
+      const env = { ...held, ...src, [MARKER_ENV]: markerValue(state, state.isolated) }
+      // The guard first, then the script (import() loads CommonJS and ES modules alike;
+      // the app's own text runs where `require` is, as it does in the app). A failure
+      // is an unhandled rejection, which ends the worker with an error.
+      const load = own ? `{\n${String(filename)}\n}` : `import(${JSON.stringify(pathToFileURL(/** @type {string} */ (file)).href)})`
+      const code = `import(${JSON.stringify(PROBE_GUARD_URL)}).then(() => ${load})`
       return new Orig(code, { ...o, eval: true, env, execArgv })
     }
     throw violation(state, 'worker_threads.Worker', String(filename).slice(0, 120), {
@@ -1903,8 +1946,9 @@ function hideGuardEnv() {
 function makeIsolated(state, /** @type {string[] | undefined} */ extraTmpRoots) {
   const origTmp = (extraTmpRoots ?? []).find(nonEmpty) ?? os.tmpdir()
   // A sibling of the per-worker temp root, never inside it: some code treats a home
-  // below os.tmpdir() differently. The `ccc-vitest-` prefix lets global-setup sweep it.
-  let root = fs.mkdtempSync(path.join(origTmp, 'ccc-vitest-home-'))
+  // below os.tmpdir() differently. The `ccc-vitest-<run tag>-` prefix lets global-setup
+  // remove it when this run ends, and only this run's.
+  let root = fs.mkdtempSync(path.join(origTmp, runTempPrefix('home-')))
   // On Windows, the long form: a runner's TEMP carries 8.3 short names (RUNNER~1), which
   // a real profile path never has, and code that wants a plain path would read the
   // isolated home differently from a real one.
@@ -1923,7 +1967,7 @@ function makeIsolated(state, /** @type {string[] | undefined} */ extraTmpRoots) 
     try {
       fs.rmSync(root, { recursive: true, force: true })
     } catch {
-      /* best effort; global-setup sweeps ccc-vitest-* */
+      /* best effort; global-setup removes this run's ccc-vitest-<tag>-* */
     }
   })
 }

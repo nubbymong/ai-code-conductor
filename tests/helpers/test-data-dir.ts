@@ -5,7 +5,7 @@
 // wherever the app is installed that folder is inside the real LOCALAPPDATA, where the
 // home guard (tests/helpers/home-isolation.ts) refuses the write. This pins the folder
 // to a fresh one under the test's temp root through CCC_E2E_DATA_DIR, the override
-// data-paths checks before the registry (tests/unit/main/live-harness-data-dir.test.ts
+// data-paths checks before the registry (tests/unit/main/e2e-data-dir-isolation.test.ts
 // pins that mechanism), so the logger keeps its log inside the test's own folder.
 //
 // Call it at the top of the test file, through vi.hoisted, so the variable is set

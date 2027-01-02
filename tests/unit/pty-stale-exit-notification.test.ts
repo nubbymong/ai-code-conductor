@@ -1,5 +1,5 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
-// rc.14 review F8 (aicc_planning): a stale exit from a REPLACED PTY must not
+// rc.14 review F8: a stale exit from a REPLACED PTY must not
 // reach the renderer.
 //
 // Restart (and Ask Conductor's respawn) spawn a new PTY under the same session
@@ -9,6 +9,7 @@
 // TerminalView marked the healthy replacement as exited (ptyExited + spawn
 // tracker cleared), Ask Conductor treated it as dead and respawned again, and a
 // remount spawned yet again. The event now goes only for the current process.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { putFakeClaudeOnPath } from '../helpers/fake-claude-on-path'
 
@@ -43,9 +44,12 @@ vi.mock('electron', () => ({
 }))
 
 const { spawnPty, killPty } = await import('../../src/main/pty-manager')
-const { registerProvider } = await import('../../src/main/providers')
-const { ClaudeProvider } = await import('../../src/main/providers/claude')
-registerProvider(new ClaudeProvider())
+// The Claude Code package as the app registers it (the same session provider,
+// with what the package declares): a local launch asks the registry whether
+// its provider starts sessions before it starts one.
+const { registerProviderPackage } = await import('../../src/main/providers/core')
+const { createClaudePackage } = await import('../../src/main/providers/claude')
+registerProviderPackage(createClaudePackage())
 // On Windows the launch names Claude Code by the full path its PATH walk finds,
 // and starts nothing without one: a stand-in it finds (tests/helpers).
 const fakeClaude = putFakeClaudeOnPath()

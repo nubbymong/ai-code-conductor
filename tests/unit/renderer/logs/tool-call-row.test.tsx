@@ -43,6 +43,20 @@ describe('ToolCallRow', () => {
     expect(container.querySelector('[data-tool-detail]')).toBeNull()
   })
 
+  it('collapsed: the line is the one Plain draws for the same call (its command or its file), not the first line of the stored JSON', () => {
+    const meta = JSON.stringify({ file_path: '/work/alpha/src/a.ts', old_string: 'x', new_string: 'y' })
+    act(() => root.render(React.createElement(ToolCallRow, { toolName: 'Edit', toolMeta: meta })))
+    const button = container.querySelector('button') as HTMLElement
+    expect(button.textContent).toContain('/work/alpha/src/a.ts')
+    expect(button.textContent).not.toContain('{"file_path"')
+    act(() => root.render(React.createElement(ToolCallRow, { toolName: 'Bash', toolMeta: JSON.stringify({ command: 'npm test', cwd: '/repo' }) })))
+    expect((container.querySelector('button') as HTMLElement).textContent).toContain('npm test')
+    expect((container.querySelector('button') as HTMLElement).textContent).not.toContain('"command"')
+    // a call with nothing to say has no line, and still opens to what it kept
+    act(() => root.render(React.createElement(ToolCallRow, { toolName: 'Task', toolMeta: '{"unknown":1}' })))
+    expect((container.querySelector('button') as HTMLElement).textContent).not.toContain('unknown')
+  })
+
   it('expands on click to reveal the toolMeta args preview', () => {
     const meta = '{"command":"npm test","cwd":"/repo"}'
     act(() => root.render(React.createElement(ToolCallRow, { toolName: 'Bash', toolMeta: meta })))

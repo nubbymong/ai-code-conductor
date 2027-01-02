@@ -16,6 +16,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => 'C:\\Tools\\claude.exe',
+  // Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
 }))
 // On Windows, programs are found in PATH's folders (windows-programs.ts); stubbed here,
 // so no real PATH is read: the first name asked for, in one fully qualified folder
@@ -34,6 +36,7 @@ import * as os from 'node:os'
 import { join } from 'node:path'
 import { composeProviders } from '../../src/main/providers/compose'
 import type { ClaudeCliAuthRun, ClaudeCliAuthRunner } from '../../src/main/account-web/claude-cli-auth'
+import { withKeptFolders } from '../helpers/kept-login-path'
 
 type ExecCb = (err: Error | null, res?: { stdout: string; stderr: string }) => void
 const execCalls: string[][] = []
@@ -42,7 +45,7 @@ vi.mock('node:child_process', () => ({
   execFile: (cmd: string, args: string[], opts: unknown, cb: ExecCb) => { execCalls.push([cmd, ...args]); return execFileImpl(cmd, args, opts, cb) },
 }))
 const logs = vi.hoisted(() => ({ info: [] as string[] }))
-vi.mock('../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logs.info.push(m) }, logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logs.info.push(m) }, logWarn: vi.fn(), logError: vi.fn() }))
 const gateSeam = vi.hoisted(() => ({ refuse: false }))
 vi.mock('../../src/main/managed-launch-diagnostics', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/managed-launch-diagnostics')>()
@@ -59,6 +62,11 @@ const { logoutClaudeCli, readClaudeCliAuth } = await import('../../src/main/acco
 const profiles = await import('../../src/main/account-profiles')
 const consumers = await import('../../src/main/profile-consumers')
 const identity = await import('../../src/main/claude-account-identity')
+// S2.7.4: a launch's capture writes the tab's account on the record of an open tab, which every launch's spawn opens
+// before its bind.
+const directory = await import('../../src/main/sessions/session-directory')
+const openTab = (id: string): void => directory.openSession(id)
+const closeTab = (id: string): void => { directory.closeSessionKeys(id); directory.markTabClosed(id) }
 const { gateManagedLaunch, _resetProjectScanStateForTest } = await import('../../src/main/managed-launch-diagnostics')
 const { _resetProviderRegistryForTest } = await import('../../src/main/providers/core')
 
@@ -182,6 +190,13 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
     expect(authShellRuns()).toEqual([])
   })
 
+  it('off Windows the sign-out and its status read get the folders the login shell gave, behind their own', async () => {
+    const runner = fakeRunner()
+    await withKeptFolders(() => logoutClaudeCli(ID, { runner }))
+    expect(runner.calls).toHaveLength(2)
+    for (const c of runner.calls) expect(c.env.PATH).toContain(':/opt/ccc-nodes/bin')
+  })
+
   it('without an executable discovery proved, or with one the runner cannot start, nothing runs (cli-unavailable)', async () => {
     expect(await logoutClaudeCli(ID)).toEqual({ ran: false, after: null, refused: 'cli-unavailable' })
     expect(await logoutClaudeCli(ID, { runner: null })).toEqual({ ran: false, after: null, refused: 'cli-unavailable' })
@@ -202,12 +217,14 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
     } finally {
       release()
     }
+    openTab('sid-live-1')
     identity.captureClaudeAccount('sid-live-1', ID)
     try {
       expect(await logoutClaudeCli(ID, { runner })).toEqual({ ran: false, after: null, refused: 'in-use' })
       expect(runner.calls).toEqual([])
     } finally {
       identity.clearClaudeAccount('sid-live-1')
+      closeTab('sid-live-1')
     }
     // Another profile in use does not stop this one.
     const other = consumers.acquireProfileConsumer(OTHER)
@@ -255,20 +272,34 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
     }
   })
 
-  it('macOS: every profile runs on the Mac\'s one sign-in, so every sign-out needs the acknowledgement, and HOME stays the real home', async () => {
-    // Any profile, the primary or not, and whatever the profile list says.
+  it('macOS: only the primary account runs the CLI, so its sign-out needs the acknowledgement and HOME stays the real home', async () => {
     const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
     Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
     const runner = fakeRunner()
     try {
-      expect(await logoutClaudeCli(ID, { runner })).toEqual({ ran: false, after: null, refused: 'computer-sign-in' })
+      expect(await logoutClaudeCli(PRIMARY, { runner })).toEqual({ ran: false, after: null, refused: 'computer-sign-in' })
       expect(runner.calls).toEqual([])
-      expect(await logoutClaudeCli(ID, { runner, acknowledgeComputerSignIn: true })).toMatchObject({ ran: true })
+      expect(await logoutClaudeCli(PRIMARY, { runner, acknowledgeComputerSignIn: true })).toMatchObject({ ran: true })
     } finally {
       Object.defineProperty(process, 'platform', realPlatform)
     }
     expect(runner.calls).toHaveLength(2)
-    for (const c of runner.calls) expect(c.env.HOME).not.toBe(home(ID))
+    for (const c of runner.calls) expect(c.env.HOME).not.toBe(home(PRIMARY))
+  })
+
+  it('macOS: another account is refused up front, before the acknowledgement is asked for and with nothing run', async () => {
+    // The CLI there runs as the Mac's own sign-in whatever the account, so
+    // signing the other account out would sign that one out.
+    const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+    const runner = fakeRunner()
+    try {
+      expect(await logoutClaudeCli(ID, { runner })).toEqual({ ran: false, after: null, refused: 'mac-not-primary' })
+      expect(await logoutClaudeCli(ID, { runner, acknowledgeComputerSignIn: true })).toEqual({ ran: false, after: null, refused: 'mac-not-primary' })
+    } finally {
+      Object.defineProperty(process, 'platform', realPlatform)
+    }
+    expect(runner.calls).toEqual([])
   })
 
   it('holds the profile for the whole run (past the 30 s default bound), waits for a token rotation in flight, and lets go after', async () => {
@@ -296,6 +327,7 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
     const runner = fakeRunner()
     const run = logoutClaudeCli(ID, { runner })
     await settle()
+    openTab('sid-late-1')
     identity.captureClaudeAccount('sid-late-1', ID)
     try {
       resolveRotation()
@@ -303,6 +335,7 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
       expect(runner.calls).toEqual([])
     } finally {
       identity.clearClaudeAccount('sid-late-1')
+      closeTab('sid-late-1')
     }
   })
 
@@ -320,7 +353,7 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
     await run
     await probe
     // Windows: Claude Code by its full path from PATH's folders (stubbed above), no shell.
-    expect(authShellRuns()).toEqual([[process.platform === 'win32' ? 'C:\\Tools\\claude.exe' : 'claude', 'auth', 'status']])
+    expect(authShellRuns()).toEqual([[process.platform === 'win32' ? 'C:\\Tools\\claude.exe' : '/opt/test/bin/claude', 'auth', 'status']])
   })
 
   it('a sign-out stopped at its time limit: no status read, its process tree ended before it answers, unconfirmed in the log, the identity copy kept', async () => {

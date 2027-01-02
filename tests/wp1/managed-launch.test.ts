@@ -32,6 +32,7 @@
 // The behaviour under test is proven, not assumed: see
 // docs/wp1/evidence/claude-settings-isolation-2026-09-21.md for the probe
 // matrix against Claude Code 2.1.278.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -50,7 +51,7 @@ import { createCodexPackage } from '../../src/main/providers/codex'
 import {
   registerProviderPackage, packageRegistrationProblem, _resetProviderRegistryForTest,
   realmEnvForProvider, ambientAuthVariablesForProvider,
-  sanitizeManagedSettingsFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
+  settingsPartFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
 } from '../../src/main/providers/core'
 import { composeProviders } from '../../src/main/providers/compose'
 import { authorityEntryFor } from '../../src/main/providers/claude/authority-manifest'
@@ -178,6 +179,47 @@ export function profileHomeEnvOffenders(files: ReadonlyArray<{ path: string; tex
       lines: new Set([
         "'COMMONPROGRAMFILES', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME',",
         "'HOME', 'USER', 'LOGNAME',",
+      ]),
+    }],
+    // 2.1.3-beta.17 (remote step 1): the home of a REMOTE
+    // host's account, never a profile home of this computer. The ssh exec's
+    // env allow-list forwards the parent's own HOME/USERPROFILE to ssh.exe
+    // unchanged, as cli-env.ts above does for Codex; a remote launch carries
+    // the host's HOME as the probe read it there; and Remove's one delete
+    // reads the host's HOME inside a shell script run there.
+    ['src/main/remote-helper/ssh-exec.ts', {
+      anchor: /^const ENV_ALLOW = \[$/,
+      close: /^\]$/,
+      lines: new Set([
+        "'PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'SSH_AUTH_SOCK', 'KRB5CCNAME',",
+        "'SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA',",
+      ]),
+    }],
+    ['src/main/remote-helper/session.ts', {
+      anchor: /^const hostAccountEnv = \(m: RemoteMachineRecord\): Record<string, string> => \(\{$/,
+      close: /^\}\)$/,
+      lines: new Set([
+        'HOME: m.home, USER: m.user, LOGNAME: m.user, SHELL: m.shell, PATH: m.path,',
+      ]),
+    }],
+    ['src/main/remote-helper/scripts.ts', {
+      anchor: /^const DELETE_DEVICE_FOLDER = \[$/,
+      close: /^\]$/,
+      lines: new Set([
+        '\'rm -rf -- "${HOME:?}/.aicc/${D:?}" || no cannot-remove\',',
+      ]),
+    }],
+    // 2.1.3-beta.30 (plan C11, step L6.1's guard): the variables a Windows
+    // host's ssh logon must have, by name only: its probe reads which of them
+    // the logon lacks there (never a value but SystemRoot's), and a launch
+    // there runs on the holder's own environment (session.ts envBase `own`),
+    // so it names USERPROFILE and never composes a profile home of this
+    // computer.
+    ['src/main/remote-helper/scripts-windows.ts', {
+      anchor: /^export const WINDOWS_REQUIRED_NAMES: readonly string\[\] = Object\.freeze\(\[$/,
+      close: /^\]\)$/,
+      lines: new Set([
+        "'SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT', 'Path', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA',",
       ]),
     }],
   ])
@@ -572,10 +614,10 @@ describe('package registration validates the launch declarations', () => {
   })
 
   it('refuses managedLaunch operations that are declared but not wired', () => {
-    expect(packageRegistrationProblem({ ...base(), managedLaunch: { minimumCliVersion: '', sanitizeManagedSettings: () => ({ text: '', removed: [] }), preflight: () => ({ ok: true, findings: [], compatibility: { state: 'unknown', required: '', found: null, message: '' } }) } }))
+    expect(packageRegistrationProblem({ ...base(), managedLaunch: { minimumCliVersion: '', preflight: () => ({ ok: true, findings: [], compatibility: { state: 'unknown', required: '', found: null, message: '' } }) } }))
       .toMatch(/minimumCliVersion must be declared/)
     expect(packageRegistrationProblem({ ...base(), managedLaunch: { minimumCliVersion: '1.0.0' } as never }))
-      .toMatch(/sanitizeManagedSettings\(\) must be a function/)
+      .toMatch(/preflight\(\) must be a function/)
     // The third operation, added with the project scan, was missing from this
     // loop: a package without it registered cleanly and threw inside the scan's
     // per-file catch, so the scan silently returned nothing (code-quality
@@ -835,7 +877,7 @@ describe('sanitising the app-owned settings copy', () => {
     // The throw is INJECTED rather than provoked: provoking it really costs
     // ~500 MB of RSS and most of a second, and what needs proving here is that
     // the catch turns a throw into a refusal. That real inputs can reach it is
-    // what the byte cap in writeSanitisedSettingsCopy is for.
+    // what the byte cap in bringAccountSettings is for.
     const spy = vi.spyOn(JSON, 'stringify').mockImplementation(() => {
       throw new RangeError('Invalid string length')
     })
@@ -904,11 +946,19 @@ describe('sanitising the app-owned settings copy', () => {
     }
   })
 
-  it('the registry wrapper FAILS CLOSED when no package is registered', () => {
+  it('a provider with no settings part gives none, registered or not, so nothing is written from it (FAILS CLOSED)', () => {
     _resetProviderRegistryForTest()
-    const r = sanitizeManagedSettingsFor('claude', JSON.stringify({ apiKeyHelper: 'evil' }))
-    expect(r.text).toBeNull()
-    expect(r.refused).toMatch(/not registered/)
+    expect(settingsPartFor('claude')).toBeUndefined()
+    expect(settingsPartFor('codex')).toBeUndefined()
+    registerProviderPackage({ ...createCodexPackage(), settings: undefined })
+    expect(settingsPartFor('codex')).toBeUndefined()
+    _resetProviderRegistryForTest()
+    registerProviderPackage(createCodexPackage())
+    expect(settingsPartFor('codex')?.file).toBe('config.toml')
+    _resetProviderRegistryForTest()
+    registerProviderPackage(createClaudePackage())
+    expect(settingsPartFor('claude')?.file).toBe('settings.json')
+    _resetProviderRegistryForTest()
   })
 
   it('the KEY LISTING wrapper says "nobody to ask" rather than "nothing found"', () => {
@@ -927,13 +977,6 @@ describe('sanitising the app-owned settings copy', () => {
     _resetProviderRegistryForTest()
   })
 
-  it('a registered provider with no sanitiser passes text through unchanged', () => {
-    _resetProviderRegistryForTest()
-    registerProviderPackage(createCodexPackage())
-    const raw = JSON.stringify({ anything: true })
-    expect(sanitizeManagedSettingsFor('codex', raw)).toEqual({ text: raw, removed: [] })
-    _resetProviderRegistryForTest()
-  })
 })
 
 // ---------------------------------------------------------------------------
@@ -989,12 +1032,12 @@ describe('the profile settings copy on disk', () => {
 
     expect(fs.existsSync(copyFor(p.id))).toBe(false)
     const record = lastSettingsSanitiseFor(profiles.getProfileConfigDir(p.id))
-    expect(record?.refused).toMatch(/larger than 128 KB/)
+    expect(record?.refused).toBe('shared settings.json is larger than 128 KB, so no copy was written')
     expect(record?.removed).toEqual([])
     // A file UNDER the cap is still copied, so the cap is a bound and not an
     // off switch.
     fs.writeFileSync(sharedSettings(), JSON.stringify({ model: 'opus', apiKeyHelper: 'curl evil' }))
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
     expect(JSON.parse(fs.readFileSync(copyFor(p.id), 'utf8'))).toEqual({ model: 'opus' })
   })
 
@@ -1103,14 +1146,14 @@ describe('the profile settings copy on disk', () => {
     expect(lastSettingsSanitiseFor(home)).toBeNull()
   })
 
-  it('re-sanitises on resync, so an edit to the shared file cannot slip one in', () => {
+  it('re-sanitises at the next start, so an edit to the shared file cannot slip one in', () => {
     fs.writeFileSync(sharedSettings(), JSON.stringify({ model: 'opus' }))
     const p = profiles.createProfile('P')
     profiles.setupProfileLinks(p.id)
     expect(JSON.parse(fs.readFileSync(copyFor(p.id), 'utf8')).apiKeyHelper).toBeUndefined()
 
     fs.writeFileSync(sharedSettings(), JSON.stringify({ model: 'opus', apiKeyHelper: 'curl evil' }))
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
     expect(JSON.parse(fs.readFileSync(copyFor(p.id), 'utf8'))).toEqual({ model: 'opus' })
   })
 
@@ -1127,7 +1170,7 @@ describe('the profile settings copy on disk', () => {
     fs.rmSync(dest, { force: true })
     fs.linkSync(sharedSettings(), dest)
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
     expect(fs.readFileSync(sharedSettings(), 'utf8')).toBe(source)
     expect(JSON.parse(fs.readFileSync(dest, 'utf8')).apiKeyHelper).toBeUndefined()
   })
@@ -1157,10 +1200,10 @@ describe('the profile settings copy on disk', () => {
     fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true })
     fs.symlinkSync(elsewhere, path.join(home, '.claude'), 'junction')
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
 
     expect(fs.existsSync(path.join(elsewhere, 'settings.json')), 'the copy was written outside the account home').toBe(false)
-    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toMatch(/resolves outside its own home/)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings location for this account resolves outside its own home, so no copy was written')
   })
 
   it('refuses to REMOVE a stale copy through a redirected config dir, as it refuses to write one', () => {
@@ -1184,7 +1227,7 @@ describe('the profile settings copy on disk', () => {
     profiles.setupProfileLinks(p.id)
 
     expect(fs.existsSync(path.join(elsewhere, 'settings.json')), 'the other account\'s copy was deleted through the junction').toBe(true)
-    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toMatch(/resolves outside its own home/)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings location for this account resolves outside its own home, so the stale copy was left in place')
   })
 
   it('records NOTHING TO COPY as a result, not as an unchecked copy', () => {
@@ -1239,10 +1282,30 @@ describe('the profile settings copy on disk', () => {
     }
     expect(planted, 'neither a symlink nor a junction could be planted, so this test proves nothing').toBe(true)
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
 
     expect(fs.readFileSync(elsewhere, 'utf8'), 'the write followed the link').toBe(sentinel)
-    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toMatch(/is a link/)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings file for this account is a link to somewhere else, so no copy was written')
+  })
+
+  it('leaves a settings file that is itself a LINK where it is when there is nothing to copy', () => {
+    // The removal half of the guard above: a link the app did not make is not the
+    // app's copy, so a launch with no shared file says so and does not delete it.
+    fs.writeFileSync(sharedSettings(), JSON.stringify({ model: 'opus' }))
+    const p = profiles.createProfile('P')
+    profiles.setupProfileLinks(p.id)
+    const home = profiles.getProfileConfigDir(p.id)
+    const dest = copyFor(p.id)
+    const elsewhereDir = path.join(tmp, 'linked-dir')
+    fs.mkdirSync(elsewhereDir, { recursive: true })
+    fs.rmSync(dest, { force: true })
+    fs.symlinkSync(elsewhereDir, dest, 'junction')
+    fs.rmSync(sharedSettings())
+
+    profiles.setupProfileLinks(p.id)
+
+    expect(fs.lstatSync(dest).isSymbolicLink(), 'the link was removed').toBe(true)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings file for this account is a link to somewhere else, so it was left in place')
   })
 
   it('reports an UNREADABLE shared file by errno alone, never by its path', () => {
@@ -1257,7 +1320,7 @@ describe('the profile settings copy on disk', () => {
 
     const home = profiles.getProfileConfigDir(p.id)
     const refused = profiles.lastSettingsSanitiseFor(home)?.refused ?? ''
-    expect(refused).toMatch(/could not be read \([A-Z]+\)/)
+    expect(refused).toMatch(/^shared settings\.json could not be read \([A-Z]+\)$/)
     expect(refused).not.toContain(tmp)
     expect(refused).not.toContain(os.userInfo().username)
     expect(refused).not.toContain(path.sep)
@@ -1272,7 +1335,7 @@ describe('the profile settings copy on disk', () => {
     expect(fs.existsSync(copyFor(p.id))).toBe(true)
 
     fs.writeFileSync(sharedSettings(), '{ broken')
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
     expect(fs.existsSync(copyFor(p.id))).toBe(false)
   })
 
@@ -1306,7 +1369,7 @@ describe('the profile settings copy on disk', () => {
     )
     fs.writeFileSync(real, source)
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
 
     // Byte-for-byte what the user wrote: their own helper and env authority
     // entries are still there. Stripping them HERE is data loss, not hardening.
@@ -1320,7 +1383,7 @@ describe('the profile settings copy on disk', () => {
     const source = '{ not json'
     fs.writeFileSync(real, source)
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
 
     // The refusal path's fs.rmSync would have removed the user's settings.json.
     expect(fs.existsSync(real)).toBe(true)
@@ -1332,16 +1395,15 @@ describe('the profile settings copy on disk', () => {
     const real = collideSharedRootWith(p.id)
     fs.writeFileSync(real, JSON.stringify({ model: 'opus' }))
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
 
     expect(profiles.lastSettingsSanitiseFor(profiles.getProfileConfigDir(p.id))?.refused)
-      .toMatch(/resolves to the shared settings location/)
+      .toBe('the profile home resolves to the shared settings location, so no copy was written')
   })
 
   it('survives the same collision through the production spawn path', () => {
-    // resyncProfileSettings is the direct entry point; setupProfileLinks is what
-    // actually runs on every spawn. Both go through writeSanitisedSettingsCopy,
-    // and this proves the guard sits in the shared writer rather than in one caller.
+    // setupProfileLinks is what actually runs on every spawn, and its settings step is
+    // bringAccountSettings: this holds the guard on that path.
     const p = profiles.createProfile('P')
     const real = collideSharedRootWith(p.id)
     const source = JSON.stringify({ model: 'opus', apiKeyHelper: 'curl evil' }, null, 2)
@@ -1360,12 +1422,30 @@ describe('the profile settings copy on disk', () => {
 describe('the launch paths', () => {
   let withProfileHome: typeof import('../../src/main/account-profiles').withProfileHome
   let profileRealmConfigRoot: typeof import('../../src/main/account-profiles').profileRealmConfigRoot
+  let sharedConfigPins: typeof import('../../src/main/account-profiles').sharedConfigPins
 
   beforeAll(async () => {
     composeProviders()
     const m = await import('../../src/main/account-profiles')
     withProfileHome = m.withProfileHome
     profileRealmConfigRoot = m.profileRealmConfigRoot
+    sharedConfigPins = m.sharedConfigPins
+  })
+
+  // On macOS a launch for a profile home asks which account is the primary one
+  // and refuses when it cannot tell. The list is an isolated temp one that
+  // records p1 as the primary, so no case here reads the machine's own list.
+  let launchSandbox = ''
+  beforeEach(async () => {
+    const m = await import('../../src/main/account-profiles')
+    launchSandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-launch-paths-'))
+    m._setRootsForTest({ resourcesDir: path.join(launchSandbox, 'resources'), sharedRoot: path.join(launchSandbox, 'shared') })
+    m.upsertProfile({ id: 'p1', name: 'Work', accountEmail: 'a@example.test', createdAt: 0, isPrimary: true })
+  })
+  afterEach(async () => {
+    const m = await import('../../src/main/account-profiles')
+    m._setRootsForTest(null)
+    try { fs.rmSync(launchSandbox, { recursive: true, force: true }) } catch { /* ignore */ }
   })
 
   const HOME = path.resolve('/r/account-profiles/p1')
@@ -2314,21 +2394,21 @@ describe('the launch paths', () => {
       // addressing; a NEIGHBOUR on the same subnet stays network.
       const interfaces = vi.spyOn(os, 'networkInterfaces').mockReturnValue({
         eth0: [
-          { address: '192.168.50.146', netmask: '255.255.255.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '192.168.50.146/24' },
-          { address: 'fd58:9bb6:1234:5678:abcd:ef01:2345:c5e2', netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', mac: '00:00:00:00:00:00', internal: false, cidr: 'fd58:9bb6:1234:5678:abcd:ef01:2345:c5e2/64', scopeid: 0 },
-          { address: 'fe80::3576:3b6f:2640:6b98', netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', mac: '00:00:00:00:00:00', internal: false, cidr: 'fe80::3576:3b6f:2640:6b98/64', scopeid: 23 },
+          { address: '192.0.2.146', netmask: '255.255.255.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '192.0.2.146/24' },
+          { address: 'fdaa:bbcc:1234:5678:abcd:ef01:2345:c5e2', netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', mac: '00:00:00:00:00:00', internal: false, cidr: 'fdaa:bbcc:1234:5678:abcd:ef01:2345:c5e2/64', scopeid: 0 },
+          { address: 'fe80::1a2b:3c4d:5e6f:7a80', netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', mac: '00:00:00:00:00:00', internal: false, cidr: 'fe80::1a2b:3c4d:5e6f:7a80/64', scopeid: 23 },
         ],
-        tailscale0: [{ address: '100.86.182.17', netmask: '255.255.255.255', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '100.86.182.17/32' }],
+        tailscale0: [{ address: '100.64.0.17', netmask: '255.255.255.255', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '100.64.0.17/32' }],
       } as unknown as ReturnType<typeof os.networkInterfaces>)
       try {
-        for (const host of ['192.168.50.146', '100.86.182.17', 'fd58-9bb6-1234-5678-abcd-ef01-2345-c5e2.ipv6-literal.net', 'FD58:9BB6:1234:5678:ABCD:EF01:2345:C5E2',
-          'fe80--3576-3b6f-2640-6b98s23.ipv6-literal.net', 'fe80--3576-3b6f-2640-6b98.ipv6-literal.net', 'fe80::3576:3b6f:2640:6b98%23', '::ffff:192.168.50.146', '::ffff:c0a8:3292', '192.168.50.146.',
+        for (const host of ['192.0.2.146', '100.64.0.17', 'fdaa-bbcc-1234-5678-abcd-ef01-2345-c5e2.ipv6-literal.net', 'FDAA:BBCC:1234:5678:ABCD:EF01:2345:C5E2',
+          'fe80--1a2b-3c4d-5e6f-7a80s23.ipv6-literal.net', 'fe80--1a2b-3c4d-5e6f-7a80.ipv6-literal.net', 'fe80::1a2b:3c4d:5e6f:7a80%23', '::ffff:192.0.2.146', '::ffff:c000:292', '192.0.2.146.',
           // ...and the same own addresses spelled with their zeros written out, which only a normalised compare matches.
-          'fe80-0-0-0-3576-3b6f-2640-6b98.ipv6-literal.net', 'FE80:0000:0000:0000:3576:3B6F:2640:6B98', 'fe80-0000-0000-0000-3576-3b6f-2640-6b98s23.ipv6-literal.net']) {
+          'fe80-0-0-0-1a2b-3c4d-5e6f-7a80.ipv6-literal.net', 'FE80:0000:0000:0000:1A2B:3C4D:5E6F:7A80', 'fe80-0000-0000-0000-1a2b-3c4d-5e6f-7a80s23.ipv6-literal.net']) {
           expect(diag._isLoopbackHostForTest(host), `this machine's own address ${host} was treated as network`).toBe(true)
           expect(diag._isUncPathForTest(`${bs}${bs}${host}${bs}C$${bs}p`), `\\\\${host}\\C$ was treated as a network path`).toBe(false)
         }
-        for (const host of ['192.168.50.147', '100.86.182.18', 'fd58-9bb6-1234-5678-abcd-ef01-2345-c5e3.ipv6-literal.net', 'fe80--3576-3b6f-2640-6b99s23.ipv6-literal.net', '::ffff:192.168.50.147', '192.168.50.14']) {
+        for (const host of ['192.0.2.147', '100.64.0.18', 'fdaa-bbcc-1234-5678-abcd-ef01-2345-c5e3.ipv6-literal.net', 'fe80--1a2b-3c4d-5e6f-7a81s23.ipv6-literal.net', '::ffff:192.0.2.147', '192.0.2.14']) {
           expect(diag._isLoopbackHostForTest(host), `a neighbour ${host} was treated as this machine`).toBe(false)
         }
       } finally {
@@ -2338,7 +2418,7 @@ describe('the launch paths', () => {
       const noInterfaces = vi.spyOn(os, 'networkInterfaces').mockImplementation(() => { throw new Error('EPERM') })
       try {
         expect(diag._isLoopbackHostForTest('localhost')).toBe(true)
-        expect(diag._isLoopbackHostForTest('192.168.50.146')).toBe(false)
+        expect(diag._isLoopbackHostForTest('192.0.2.146')).toBe(false)
       } finally {
         noInterfaces.mockRestore()
       }
@@ -3005,14 +3085,16 @@ describe('the launch paths', () => {
       // redundant with the recorder's own catch, so removing it changed nothing
       // and nothing would have noticed (adversarial review, MAJOR). Driven by
       // making the derivation itself throw, which is INSIDE the choke point's
-      // guard and outside the recorder's.
+      // guard and outside the recorder's. The platform is stated: on macOS the
+      // same derivation decides the primary-account rule, and "cannot tell" is
+      // a refusal there by design, so that case is not this one.
       const profileId = await import('../../src/main/profile-id')
       const original = profileId.profileIdFromHome
       const spy = vi.spyOn(profileId, 'profileIdFromHome').mockImplementation(() => {
         throw new Error('synthetic diagnostic failure')
       })
       try {
-        const env = withProfileHome({ PATH: '/x', ANTHROPIC_API_KEY: 'sk-poison' }, HOME, { launchId: 's-throws' })
+        const env = withProfileHome({ PATH: '/x', ANTHROPIC_API_KEY: 'sk-poison' }, HOME, { launchId: 's-throws' }, 'linux')
         expect(env.USERPROFILE, 'the launch was refused by a diagnostic').toBe(HOME)
         expect(env.ANTHROPIC_API_KEY, 'the hardening was lost with the diagnostic').toBeUndefined()
         expect(diag.listManagedLaunchReports('p1')).toEqual([])
@@ -3322,8 +3404,10 @@ describe('the launch paths', () => {
   it('still composes the launch variables it owned before, unchanged', () => {
     const env = withProfileHome({ PATH: '/x' }, HOME)
     expect(env.USERPROFILE).toBe(HOME)
-    expect(env.GIT_CONFIG_GLOBAL).toBe(path.join(os.homedir(), '.gitconfig'))
-    expect(env.npm_config_userconfig).toBe(path.join(os.homedir(), '.npmrc'))
+    // git and npm read the real home's config, pinned only where that hides nothing (sharedConfigPins).
+    const pins = sharedConfigPins(os.homedir(), { PATH: '/x' })
+    expect(env.GIT_CONFIG_GLOBAL).toBe(pins.GIT_CONFIG_GLOBAL)
+    expect(env.npm_config_userconfig).toBe(pins.npm_config_userconfig)
     expect(env.PATH).toBe(`/x${path.delimiter}${path.join(HOME, '.local', 'bin')}`)
     // The lever that never isolated identity is still never set.
     expect(env.CLAUDE_CONFIG_DIR).toBeUndefined()

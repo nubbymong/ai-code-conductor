@@ -31,23 +31,27 @@
 import {
   beginAccountSetup, abandonAccountSetup, commitAccountSetup, markSetupCredentialsWritten, markSetupDiscarding, createIdentity, updateIdentity,
   createGroup, renameGroup, deleteGroup, linkAccountIdentity, unlinkAccountIdentity, setAccountLifecycle, restoreArchivedAccount, setProviderDefault,
-  recordAuthCheck, recordAccountPlan, reconcileAccountSignIn, resolveIdentityConflict, setReviewerDefault, chooseReviewerAccount, chooseSessionAccount,
+  recordAuthCheck, readingHeldByAnotherAccount, recordAccountPlan, reconcileAccountSignIn, resolveIdentityConflict, setReviewerDefault, setAccountSettingsChoice, chooseReviewerAccount, chooseSessionAccount,
   recordProviderMigration, resolveLaunchBinding, findAccount, findRealm, findIdentity, isLegacyLinked,
   beginAccountReauth, rebindAccountRealm, releaseReauthAsSetup, settleSupersededRealm, decideReauth, unsettledSupersededRealms, reauthJournalOf,
   earlierManagedRealms,
-  resolveCapability, makeOpaqueId, providerRealmKind, isIdentityColourKey,
+  resolveCapability, makeOpaqueId, providerRealmKind, isIdentityColourKey, asideAccountsOf,
   MANAGED_PATH_REF_PREFIX, CLAUDE_PROFILE_PATH_REF_PREFIX, EXTERNAL_DEFAULT_PATH_REF, SIGN_IN_METHODS, SIGN_IN_CAPABILITY, providerOffMessage, providerStateUnknownMessage,
-  providerNotSetUpMessage,
+  providerNotSetUpMessage, unknownUsageKind,
 } from '../../../shared/providers'
+import { IDENTITY_COLOR_KEYS } from '../../../shared/identity-colors'
+import { stripSpoofableText } from '../../../shared/safe-text'
+import type { FirstSignInAnswer, SignedInAs } from '../../../shared/first-setup'
+import type { ServedModels } from '../../../shared/model-registry'
 import type {
   ProviderId, ProviderRegistryDoc, RegistryResult, AuthMethod, KnownAuthState, AccountLifecycle, SessionBinding,
   CapabilityKey, CapabilityPlatform, ScopedCapabilityKey, ProviderPreference, SignInMethod, AccountsSnapshot, AccountsFailure,
   AccountsFailureCode, AccountsResult, AccountView, ProviderInstallationView, CapabilityView, PendingSetupView, ExternalDefaultView,
   SetupIdentityChoice, IdentityPatch, RegistryModeView, InstallRecipeView, CredentialClass, PathHintView,
-  ResolveConflictRequest, SetReviewerDefaultRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
-  ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount,
+  ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
+  ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount, ProviderUsageAllowance,
 } from '../../../shared/providers'
-import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, ExternalDefaultRealmSpec, RealmRef, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders } from './package'
+import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, TabUsageSession, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders, ProviderSettingsPart, SettingsChoice, FirstSignInCommand, FirstSignInResult, FirstSignInRun } from './package'
 import type { AccountRegistryStore, StoreResult } from './account-registry-store'
 import type { ConsumerLeaseRegistry, AccountLease, LaunchLeaseKind } from './consumer-leases'
 import { LAUNCH_LEASE_KINDS } from './consumer-leases'
@@ -80,6 +84,10 @@ export interface AccountsServiceDeps {
   /** Push an identity edit to the legacy store that mirrors it (Claude's
    *  profiles.json) now, rather than at the next start. */
   reconcileLegacy?: (providerId: ProviderId) => Promise<void>
+  /** 2.1.3-beta.45: runs an assistant's own sign-in program in a terminal main owns, for its first sign-in on this
+   *  computer (ProviderSetupOperations.firstSignIn), until it ends or `signal` aborts ('stopped'). Its lines go to
+   *  `onLine` alone. Absent: the package is told its program did not start. */
+  signInTerminal?: (providerId: ProviderId, command: FirstSignInCommand, opts: { signal: AbortSignal; onLine: (line: string) => void }) => Promise<'ended' | 'stopped' | 'not-started'>
   /** How much of a provider runs holding no account lease -- Claude's
    *  sessions, until its launch path takes one, and whatever else runs its
    *  CLI without one (the composition root decides what counts): a
@@ -92,7 +100,17 @@ export interface AccountsServiceDeps {
    *  as the provider's own surface refuses it (design 5.3, WP1.16). A
    *  throw counts as in use (fail closed). */
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
+  /** A review or background run on an account ended, however it ended: it
+   *  used the account's allowance with no session open (#904). The program's
+   *  own id goes with it for an account its own list mirrors. */
+  runEnded?: (account: { accountId: string; profileId?: string }) => void
   log?: (message: string) => void
+  /** Brings the user's own settings of the program into an account before a program starts in it here (ADR-068):
+   *  main's one reader and writer of that file. `leftOut`: the choices the user turned off for the account. Absent:
+   *  nothing is brought. */
+  bringSettings?(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[]
+    /** Whether the settings file goes too; the instructions file always does. */
+    settings: boolean }): void
   /** Usage track MP8: the fresh reads' clock and pacing. Absent: the
    *  shipped values (tests shorten them). */
   usageReads?: { now?: () => number; gapMs?: number; reuseMs?: number; retryFloorMs?: number; settleMaxMs?: number; accountFolderRetryMs?: readonly number[] }
@@ -111,6 +129,9 @@ export interface AccountsServiceDeps {
    *  installed since the app started is found without a restart. A throw is
    *  ignored. Absent: nothing to bring up to date. */
   refreshPath?: () => Promise<unknown>
+  /** Whether this computer is still in its first setup, whose page of assistants asks about every one of them: only
+   *  then may a look (discover's version check, nothing else) run for one not answered for yet. Absent: never. */
+  firstSetupAsks?: () => boolean
   /** What a check the user asked for adds when it did not find the CLI: the
    *  publisher's own install folder holds it but PATH does not name it, or a
    *  restart would help (main's install-folder-path.ts). Display text only.
@@ -119,7 +140,7 @@ export interface AccountsServiceDeps {
   /** "Add it to PATH for me": appends the publisher's install folder for the
    *  provider, which main computes itself, to the user PATH and to this
    *  process's PATH (Windows). Absent: the provider offers no such change. */
-  addToPath?: (providerId: ProviderId) => Promise<{ outcome: 'added' | 'already' } | { outcome: 'refused' | 'failed'; message: string }>
+  addToPath?: (providerId: ProviderId) => Promise<{ outcome: 'added' | 'already'; unannounced?: true } | { outcome: 'refused' | 'failed'; message: string }>
   /** TEST SEAM ONLY. Since 2.1.1-beta.3 (owner decision 2026-10-11) the app
    *  never takes in a provider's own default sign-in (Codex's own folder):
    *  adoptExternalDefault and probeExternalDefault refuse ('unsupported')
@@ -149,6 +170,13 @@ export const USAGE_READ_TRANSIENT_LIMIT = 3
  *  The package bounds it itself (the Codex runner: CODEX_KILL_WORST_MS);
  *  past this, a package that never says goes on without it. */
 export const USAGE_READ_SETTLE_MAX_MS = 60_000
+/** CXF38 (2.1.3-beta.38, ADR-052): the least time between two reads of one
+ *  account's own model list, which ride its usage reads. */
+export const ACCOUNT_MODEL_LIST_SPACING_MS = 6 * 60 * 60_000
+/** The longest Sentinel's Re-run waits for an account's model list read it
+ *  asked for (its turn, the gap, the read itself); past it the check goes on
+ *  with what is kept, and the read ends on its own. */
+export const ACCOUNT_MODEL_LIST_WAIT_MS = 45_000
 
 /** The usage index's list of account folders (sessionsRoots): a live
  *  realm whose folder cannot be found at that moment (its lookup throws or
@@ -156,6 +184,10 @@ export const USAGE_READ_SETTLE_MAX_MS = 60_000
  *  pauses; after the last, the list goes without it and says so once. Never
  *  longer: the index must not wait for ever. */
 export const ACCOUNT_FOLDER_RETRY_MS: readonly number[] = [250, 750, 2_000]
+/** How long a launch waits for the check of its CLI before its caller is told it waits (a busy computer). */
+export const LAUNCH_CHECK_SAID_AFTER_MS = 3_000
+/** How often a launch asks again after a check of the CLI that was in its way (afterChecks). */
+export const LAUNCH_CHECK_WAITS_MAX = 3
 
 /** One fresh read of one account (MP8): joined by a second asker, stopped
  *  by a launch, sign-in, sign-out, archive or inactivate on it. `done`
@@ -244,11 +276,15 @@ function observedCredential(credential: AuthCredentialKind | undefined): Credent
 
 /** The subject and authority a provider's status reported, as given: the
  *  registry judges whether they are reliable (design 5.3). Neither when it
- *  reported none, which is every provider today. */
-function subjectOf(r: AuthOperationResult): { providerSubject?: string; providerAuthorityId?: string } {
+ *  reported none (Claude's today; Codex's for an API key sign-in, or one whose
+ *  ID token did not read). CODEXID (2.1.3-beta.37): and the label it
+ *  reported with them (Codex: the sign-in's email), which the registry
+ *  records only where it blocks nothing. */
+function subjectOf(r: AuthOperationResult): { providerSubject?: string; providerAuthorityId?: string; providerLabel?: string } {
   return {
     ...(typeof r.providerSubject === 'string' ? { providerSubject: r.providerSubject } : {}),
     ...(typeof r.providerAuthorityId === 'string' ? { providerAuthorityId: r.providerAuthorityId } : {}),
+    ...(typeof r.providerLabel === 'string' ? { providerLabel: r.providerLabel } : {}),
   }
 }
 
@@ -275,6 +311,21 @@ const FAIL_MESSAGES: Partial<Record<AccountsFailureCode, string>> = {
 
 /** A package's platform review rule for one realm (see reviewRefusalOf). */
 type PlatformReviewRule = { kind: 'allowed' } | { kind: 'refused'; message: string } | { kind: 'unknown' }
+
+/** A first sign-in under way: `own` when the package signs in its own way, `accountId` for the account the app made
+ *  for one without. */
+interface FirstSignInRunning {
+  controller: AbortController
+  senderId: number
+  own: boolean
+  accountId?: string
+}
+
+/** The account a first sign-in names, or that none was read. */
+function signedInAs(name: string | undefined): SignedInAs {
+  const clean = typeof name === 'string' ? stripSpoofableText(name, 200).trim() : ''
+  return clean ? { checked: true, name: clean } : { checked: false }
+}
 
 function failure(code: AccountsFailureCode, message?: string, extra: { consumers?: number; sessions?: string[]; unnamed?: number; state?: KnownAuthState } = {}): AccountsFailure {
   return { ok: false, code, message: message ?? FAIL_MESSAGES[code] ?? 'That did not work.', ...extra }
@@ -375,6 +426,32 @@ interface EnabledOverride {
  *  to switch the provider off, until nothing holds it (watchInUse). */
 export const IN_USE_WATCH_MS = 1000
 
+/** What a reading says of the kind of allowance it is, as an account's usage
+ *  view carries it (HDEF39 PR 2: the weeklyUsage item). No kind: none (every
+ *  reading today). `windows`: kept, with no budget. `budget`: with its budget
+ *  copied whole, when it is a plain used-of-allowed (a currency word and
+ *  finite amounts), else neither (a malformed budget is no budget, and no
+ *  kind that needs one). A kind a later build adds is carried by its name
+ *  alone, so the window that does not know it draws nothing for it; never
+ *  read as windows, and never as zero (ADR-042). */
+function allowanceOfReading(r: UsageReading): ProviderUsageAllowance {
+  const kind: unknown = r.kind
+  if (kind === undefined) return {}
+  if (kind === 'windows') return { kind: 'windows' }
+  if (kind === 'budget') {
+    const b: unknown = r.budget
+    if (typeof b !== 'object' || b === null) return {}
+    const { currency, used, limit, resetsAt } = b as Record<string, unknown>
+    if (typeof currency !== 'string' || currency.length === 0 || currency.length > 32) return {}
+    if (typeof used !== 'number' || !Number.isFinite(used)) return {}
+    if (limit !== null && (typeof limit !== 'number' || !Number.isFinite(limit))) return {}
+    if (resetsAt !== undefined && (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt))) return {}
+    return { kind: 'budget', budget: { currency, used, limit, ...(resetsAt !== undefined ? { resetsAt } : {}) } }
+  }
+  const unknown = unknownUsageKind(kind)
+  return unknown ? { kind: unknown } : {}
+}
+
 export class AccountsService {
   private revision = 0
   private readonly listeners = new Set<() => void>()
@@ -391,6 +468,10 @@ export class AccountsService {
   private readonly lastSaved = new Map<ProviderId, ProviderPreference>()
   private readonly installations = new Map<ProviderId, DiscoveryResult>()
   private readonly signIns = new Map<string, SignInRun>()
+  private readonly firstSignIns = new Map<ProviderId, FirstSignInRunning>()
+  /** Accounts whose latest sign in again ran and did not sign them in
+   *  (AccountView.signInFailed). In memory only. */
+  private readonly failedSignIns = new Set<string>()
   /** Setups whose Discard is running now: listed as running, never offered
    *  Discard again meanwhile (VM round, V1). */
   private readonly discardsRunning = new Set<string>()
@@ -433,8 +514,17 @@ export class AccountsService {
   /** Accounts a sign-out, archive or inactivate is settling: no fresh read
    *  starts on them (counted: two may overlap). */
   private readonly usageBarred = new Map<string, number>()
-  /** The last fresh reading of each account. */
+  /** The last fresh reading of each account. Shown by the page, whatever its
+   *  age, until a newer one (the background
+   *  check makes them, hours apart). */
   private readonly usageFresh = new Map<string, { at: number; reading: UsageReading }>()
+  /** #509: the time of the newest reading of each account the page was
+   *  shown from its sessions (live or last seen), or the background check
+   *  found in its session history: an account read that recently is not
+   *  read again. */
+  private readonly usageSeenAt = new Map<string, number>()
+  /** That reading itself (heldUsage). */
+  private readonly usageSeen = new Map<string, UsageReading>()
   /** How often each account has been settled: a reading from a read that
    *  began before the last settle is never kept. */
   private readonly usageEpoch = new Map<string, number>()
@@ -447,6 +537,19 @@ export class AccountsService {
    *  lease does not make its account "in use" to the next ask, which queues
    *  behind it instead (MP8 round 2, Q1). */
   private readonly usageReadLeases = new Map<string, number>()
+  /** 2.1.3-beta.42 (PARI42 PR 5, D36): the sessions on another machine that run on each account (openTabUsage), in memory. They hold
+   *  no lease (nothing here is running in the account's folder, so a sign-out or an archive here is not stopped by them), but they
+   *  make the account "in use" for its figure: what they reported is read back through the provider's `live`. */
+  private readonly tabUsage = new Map<string, number>()
+  /** CXF38 (ADR-052): when each account's own model list was last asked for,
+   *  in memory only (nothing about an account is kept with a list). */
+  private readonly modelListAskedAt = new Map<string, number>()
+  /** 2.1.3-beta.44: what each account is served, as far as the app knows (registryForAccount). Memory only: an
+   *  account's own list is read again, and a sign-in, a sign-out or a lifecycle change drops what was held. */
+  private readonly served = new Map<string, ServedModels>()
+  /** Who keeps each provider's account model lists (onAccountModelList). A
+   *  provider with none has no list read at all. */
+  private readonly modelListSinks = new Map<ProviderId, (list: ModelCatalogueResult & { ok: true }) => void>()
   /** The app is quitting: no fresh read starts again (stopUsageReads). */
   private usageStopped = false
   /** Per provider, the live realms a list of its account folders already
@@ -459,7 +562,16 @@ export class AccountsService {
 
   constructor(private readonly deps: AccountsServiceDeps) {
     this.currentStore()
-    deps.leases.subscribe(() => this.changed())
+    deps.leases.subscribe((_id, released) => {
+      this.changed()
+      if (released?.kind === 'review' || released?.kind === 'background') this.tellRunEnded(released.accountId)
+    })
+  }
+
+  /** A review or background run ended: its account's usage is due for a read (#904). */
+  private tellRunEnded(accountId: string): void {
+    const profileId = this.currentStore()?.current()?.legacyLinks.find((l) => l.accountId === accountId)?.legacyId
+    this.deps.runEnded?.({ accountId, ...(profileId !== undefined ? { profileId } : {}) })
   }
 
   /** The registry for the current resources directory, subscribed once per
@@ -555,10 +667,10 @@ export class AccountsService {
    *  (owner decision 2026-09-26: nothing of it starts), which only a package
    *  whose absent value is "not answered yet" can be on a fresh read. The
    *  add-account dialog records the yes before it begins a setup, runs a
-   *  sign-in (a resumed setup's too) or finishes one, and the Set up Codex
-   *  page follows a yes; anything else (an account row's Check sign-in, Sign
-   *  out, Sign in again or Discard) is refused until the user answers, as
-   *  off refuses it. */
+   *  sign-in (a resumed setup's too) or finishes one, and so does an
+   *  assistant's row in setup and in the pages after an update; anything else
+   *  (an account row's Check sign-in, Sign out, Sign in again or Discard) is
+   *  refused until the user answers, as off refuses it. */
   private cliRefusal(providerId: ProviderId): AccountsFailure | null {
     const refused = this.launchRefusal(providerId)
     if (!refused) return null
@@ -619,6 +731,7 @@ export class AccountsService {
         runningReviews: this.deps.leases.countKind(a.id, 'review'),
         consumers: this.deps.leases.count(a.id),
       }
+      if (a.providerSubject !== undefined && a.providerAuthorityId !== undefined) view.personOnRecord = true
       if (a.providerLabel !== undefined) view.providerLabel = a.providerLabel
       if (a.planLabel !== undefined) view.planLabel = a.planLabel
       if (a.lastAuthenticatedAt !== undefined) view.lastAuthenticatedAt = a.lastAuthenticatedAt
@@ -628,10 +741,15 @@ export class AccountsService {
       const old = doc ? unsettledSupersededRealms(doc, a.id) : []
       if (old.length > 0) view.oldSignInLeft = this.oldSignInView(this.pkg(a.providerId), old)
       if (this.signIns.has(a.id)) view.signingIn = true
+      if (this.failedSignIns.has(a.id)) view.signInFailed = true
       const legacyId = doc?.legacyLinks.find((l) => l.accountId === a.id)?.legacyId
       if (legacyId !== undefined) view.legacyId = legacyId
       const refusal = doc ? this.reviewRefusalOf(doc, a, memo) : undefined
       if (refusal) view.reviewRefusal = refusal
+      const served = this.served.get(a.id)
+      if (served) view.servedModels = served
+      const offered = this.settingsChoicesOf(a, external)
+      if (offered.length > 0) view.settingsChoices = offered.map((c) => ({ id: c.id, label: c.label, help: c.help, on: !(a.settingsLeftOut ?? []).includes(c.id) }))
       return view
     })
     const pendingSetups: PendingSetupView[] = (doc?.journals ?? []).map((j) => ({
@@ -668,7 +786,9 @@ export class AccountsService {
     for (const p of providers) {
       if (p.inUse > 0 && this.inUseEnding.has(p.providerId)) this.watchInUse(p.providerId, p.inUse)
     }
+    const unavailable = doc ? asideAccountsOf(doc) : []
     return {
+      ...(unavailable.length > 0 ? { unavailable } : {}),
       revision: this.revision,
       registry,
       providers,
@@ -814,6 +934,23 @@ export class AccountsService {
     await this.discoverOnce(p)
   }
 
+  /** A launch's step that needs the proven CLI. While a check of the CLI runs
+   *  the package holds no proof, so the step is refused as `cli-unavailable`:
+   *  where a check was under way at any moment of the step, that is no answer
+   *  yet. The newest check is waited for, with nothing of the package's held
+   *  (a launch that has its account keeps it), and the step is asked again. A
+   *  refusal with no check beside it stands. */
+  private async afterChecks<T extends { ok?: boolean; code?: string } | null>(p: ProviderPackage, step: () => Promise<T>): Promise<T> {
+    for (let waits = 0; ; waits++) {
+      const before = p.setup?.checks?.()
+      const answer = await step()
+      const now = p.setup?.checks?.()
+      if (!answer || answer.ok === true || answer.code !== 'cli-unavailable' || waits >= LAUNCH_CHECK_WAITS_MAX) return answer
+      if (!before || !now || (!before.over && now.begun === before.begun)) return answer
+      if (now.over) await now.over
+    }
+  }
+
   /** One discovery per provider at a time: a caller while one runs joins it,
    *  so what this service records (`installations`) and what the package
    *  proved come from the same run, whoever asked (Check again, the start-up
@@ -852,8 +989,12 @@ export class AccountsService {
     // every process a provider starts: off refuses, and so does a saved on/off
     // that cannot be read now (no answer is never a yes).
     const refused = this.launchRefusal(p.id)
+    // The one exception: the first setup's page shows each assistant as not installed or with its version before
+    // anything is pressed, whatever was chosen before (one switched off too). A setting that cannot be read is
+    // refused there as well.
+    const setupLooks = (refused?.code === 'provider-not-set-up' || (refused?.code === 'provider-off' && this.savedPreference(p.id).fresh)) && this.deps.firstSetupAsks?.() === true
     // Check again is on Settings, Accounts itself: say what happened, not where to look.
-    if (refused) {
+    if (refused && !setupLooks) {
       if (refused.code === 'provider-off') return failure('provider-disabled')
       if (refused.code === 'provider-not-set-up') return failure('provider-not-set-up', `${p.displayName} is not set up yet, so it was not checked. Turn it on first.`)
       return failure('provider-state-unknown', `This app could not read its settings file, so it did not check ${p.displayName}. Try again, or restart the app.`)
@@ -872,6 +1013,11 @@ export class AccountsService {
       try { await this.deps.refreshPath() } catch { /* the check runs on the PATH there is */ }
     }
     const r = await this.discover(providerId)
+    // CXF38 (ADR-052): every check that finds the CLI, whoever asked for it
+    // (Check again, a setup page, an install or update's end, the app's own
+    // update), reads an idle account's own model list too, in the background
+    // (nothing waits for it). PRIVACY.md names each such check.
+    if (r.ok && r.installation.discoveryState === 'found') void this.readAccountModelList(providerId)
     if (!r.ok || r.installation.discoveryState !== 'missing' || !this.deps.pathHint) return r
     let pathHint: PathHintView | undefined
     try { pathHint = await this.deps.pathHint(providerId) } catch { pathHint = undefined }
@@ -889,13 +1035,17 @@ export class AccountsService {
     const done = await this.deps.addToPath(p.id)
     if (done.outcome === 'refused') return failure('unsupported', done.message)
     if (done.outcome === 'failed') return failure('internal', done.message)
+    // Windows did not announce the change: the surface says to open the app
+    // again, and no check takes that sentence's place.
+    if ('unannounced' in done) return { ok: true, added: done.outcome, installation: this.installationView(p), pathHint: { kind: 'restart' } }
     const checked = await this.checkAgain(p.id)
     if (!checked.ok) return checked
     return { ...checked, added: done.outcome }
   }
 
   /** The models the provider's installed CLI offers in its own picker, read
-   *  from the CLI (P3.9, row 39: Sentinel's live model check). Like every
+   *  from the CLI (P3.9, row 39; the Codex model picker's
+   *  list, installed-codex-models.ts, and Sentinel's live check). Like every
    *  CLI a provider runs, the launch rule decides first, and again after the
    *  wait for its proof (a discovery in flight is joined); the package runs
    *  only the executable discovery proved, in no account's folder. A package
@@ -986,7 +1136,10 @@ export class AccountsService {
   private providerInUse(providerId: ProviderId): number {
     let unleased = 0
     try { unleased = this.deps.unleasedSessions?.(providerId) ?? 0 } catch { unleased = 1 }
-    return this.deps.leases.countForProvider(providerId) + (Number.isSafeInteger(unleased) && unleased > 0 ? unleased : 0)
+    // A first sign-in holds no lease while it runs the package's own way, or between the steps of the app's.
+    const first = this.firstSignIns.get(providerId)
+    const signingIn = first && !(first.accountId !== undefined && this.signIns.has(first.accountId)) ? 1 : 0
+    return this.deps.leases.countForProvider(providerId) + (Number.isSafeInteger(unleased) && unleased > 0 ? unleased : 0) + signingIn
   }
 
   /** After a switch-off refused because the provider is in use: what runs
@@ -1033,6 +1186,14 @@ export class AccountsService {
       this.inUseTimer = null
     }
     if (moved) this.changed()
+  }
+
+  /** 2.1.3-beta.34 (Restart session v2, D4): the install discovery last
+   *  resolved (the one sessions run), for a restart's install step on this
+   *  computer. Main only: its path is never sent to the renderer. */
+  installedCli(providerId: ProviderId): InstalledCli {
+    const executable = this.installations.get(providerId)?.executable
+    return executable ? { executable } : {}
   }
 
   /** The provider's recipes for this platform, for the install discovery
@@ -1330,6 +1491,7 @@ export class AccountsService {
     }
     const run: SignInRun = { controller: new AbortController(), senderId, ...(handle !== undefined ? { handle } : {}) }
     this.signIns.set(a.id, run)
+    this.dropServed(a.id)
     this.changed()
     let lease: AccountLease | null = null
     let refusal: AccountsFailure | null = null
@@ -1363,7 +1525,11 @@ export class AccountsService {
       else if (!leased.added.ok || leased.added.existing) refusal = failure('busy')
       else {
         lease = leased.added.lease
+        // Who the account is, read first when nothing says so yet (CODEXID
+        // review round, F1): a reading that holds it refuses here.
+        const held = run.controller.signal.aborted ? null : await this.recordFirstSignInReading(ctx.store, p, a.id)
         if (run.controller.signal.aborted) result = { ok: false, code: 'cancelled' }
+        else if (held) refusal = held
         else if (findAccount(ctx.store.current() ?? ctx.doc, a.id)?.lastKnownAuthState === 'signed-in') {
           // Signed in now: staged, so a sign-in that fails or is someone
           // else never costs the account the one it has.
@@ -1375,7 +1541,13 @@ export class AccountsService {
             signal: run.controller.signal,
           })
           if ('refused' in ran) refusal = ran.refused
-          else result = ran.result
+          else {
+            result = ran.result
+            // Marked only when the sign-in ran and did not sign the account
+            // in: not after a refusal given before it started, nor a cancel.
+            if (result.state === 'signed-in') this.failedSignIns.delete(a.id)
+            else if (result.ran === true && !run.controller.signal.aborted) this.failedSignIns.add(a.id)
+          }
           // Signed in, also after a "failure" (a cancelled login may have
           // finished anyway): recorded from what the login itself observed,
           // while this lease still holds the account, so nothing launches on
@@ -1405,6 +1577,8 @@ export class AccountsService {
     } finally {
       burn()
       if (this.signIns.get(a.id) === run) this.signIns.delete(a.id)
+      // A reading the page noted while this ran is of the sign-in it replaces.
+      this.dropUsageReadings(a.id)
       lease?.release()
       this.changed()
     }
@@ -1426,6 +1600,44 @@ export class AccountsService {
       return { ok: true, state: 'signed-in' }
     }
     return this.fromAuth(result)
+  }
+
+  /** CODEXID review round, F1: an account signed in with no subject on
+   *  record (one an earlier build set up and nothing has checked since) has
+   *  its own sign-in read before a sign in again decides anything, and that
+   *  reading recorded exactly as a status check records it (recordAuthCheck:
+   *  a first reliable reading is adopted, never a mismatch). The decision
+   *  (decideReauth) then compares the new sign-in with who the account is,
+   *  not only with the user's answer. Only a reading that names someone is
+   *  recorded here: one that cannot run, or that names nobody (an API key, a
+   *  sign-in this app cannot read), changes nothing and the user's answer
+   *  decides, as before. A reading that is already another live account's
+   *  records nothing (round 3): it says only that this account's old sign-in
+   *  is a duplicate, and the sign-in the user is about to run decides: as the
+   *  right ChatGPT account it moves the account there, as the taken one it
+   *  is refused at the decision. A reading of another kind than the record's
+   *  holds the account and refuses the sign in again before any sign-in
+   *  runs: it reads Needs attention, exactly as after Check sign-in. The
+   *  account's realm is only checked. Run under the caller's sign-in lease. */
+  private async recordFirstSignInReading(store: AccountRegistryStore, p: ProviderPackage, accountId: string): Promise<AccountsFailure | null> {
+    const doc = store.current()
+    const a = doc ? findAccount(doc, accountId) : undefined
+    if (!a || !p.auth || a.lastKnownAuthState !== 'signed-in') return null
+    if (a.providerSubject !== undefined && a.providerAuthorityId !== undefined) return null
+    if (this.cliRefusal(p.id)) return null
+    await this.ensureDiscovered(p)
+    if (this.cliRefusal(p.id)) return null
+    const status = await p.auth.status({ authRealmId: a.authRealmId }).catch(() => null)
+    if (!status?.ok || status.state !== 'signed-in' || status.providerSubject === undefined || status.providerAuthorityId === undefined) return null
+    // Decided inside the one transition that would record it, so another
+    // account taking the reading meanwhile cannot slip between the two.
+    const recorded = await store.mutate((d, t) => (readingHeldByAnotherAccount(d, accountId, status)
+      ? { ok: true as const, doc: d }
+      : recordAuthCheck(d, accountId, this.checkInput(status), t)))
+    // Not saved: nothing is decided on a reading the record does not hold.
+    const bad = this.fromStore(recorded)
+    if (bad) return bad
+    return recorded.ok && findAccount(recorded.doc, accountId)?.operationalState === 'blocked' ? failure('sign-in-changed', undefined, { state: 'signed-in' }) : null
   }
 
   /** The staged half of signInAgain (design 9.2), run while the caller holds
@@ -1450,6 +1662,7 @@ export class AccountsService {
     // The run holds the replacement too: a Discard of it, or its
     // completion as a setup, waits for this run to end.
     this.signIns.set(stagedId, run)
+    this.dropServed(accountId)
     let keep = false
     // Only a folder this run made is signed out and removed; one it found
     // there is never touched (only the reservation goes).
@@ -1523,11 +1736,20 @@ export class AccountsService {
         await drop()
         return failure('subject-conflict', 'That sign-in is already another account here. Nothing was changed.')
       }
+      // Cancelled: nothing moves (final review round, F1). Asked again after
+      // the copy and inside the switch's lock.
+      const cancelled = (): AccountsFailure | null => (run.controller.signal.aborted ? failure('cancelled', REAUTH_CANCELLED) : null)
       if (decided.decision === 'separate') {
+        const stop = cancelled()
+        if (stop) { await drop(); return stop }
         // Someone else: never this account. The sign-in stays as a new
         // account's, for the user to name; this account keeps its own.
-        const released = await store.mutate((d, t) => releaseReauthAsSetup(d, stagedId, t))
-        const bad = this.fromStore(released)
+        let late: AccountsFailure | null = null
+        const released = await store.mutate((d, t) => {
+          late = cancelled()
+          return late ? { ok: false, code: 'lifecycle', message: late.message } : releaseReauthAsSetup(d, stagedId, t)
+        })
+        const bad = late ?? this.fromStore(released)
         if (bad) { await drop(); return bad }
         keep = true
         this.signedInWith.set(stagedId, method)
@@ -1542,9 +1764,6 @@ export class AccountsService {
       // left behind (logged), never carried over.
       const account = store.current() ? findAccount(store.current()!, accountId) : undefined
       if (!account) { await drop(); return failure('not-found') }
-      // Cancelled: nothing moves (final review round, F1). Asked again after
-      // the copy and inside the switch's lock.
-      const cancelled = (): AccountsFailure | null => (run.controller.signal.aborted ? failure('cancelled', REAUTH_CANCELLED) : null)
       let notCarriedOver = 0
       if (p.realmFolders.copyHistory) {
         // The dialog says what the run is doing now: a long history takes a while.
@@ -1842,6 +2061,109 @@ export class AccountsService {
   }
 
   // -------------------------------------------------------------------------
+  // The first sign-in on this computer (2.1.3-beta.45, the one short setup)
+  // -------------------------------------------------------------------------
+
+  /** The one door an assistant is signed in by while the app holds no account of it: a package with a way of its own
+   *  signs in on this computer, in a terminal the app owns (deps.signInTerminal); for one without, the app makes an
+   *  account of its own and signs it in as Settings does. The answer names the account that signed in, read after the
+   *  sign-in. One at a time for each assistant. */
+  async firstSignIn(input: { providerId: ProviderId }, senderId: number, onOutput?: (text: string) => void): Promise<AccountsResult<{ signIn: FirstSignInAnswer }>> {
+    const p = this.pkg(input.providerId)
+    const own = !!p?.setup?.firstSignIn
+    if (!p || (!own && !this.managesAccounts(p))) return failure('unsupported')
+    const notNow = this.cliRefusal(p.id)
+    if (notNow) return notNow
+    if (!own) {
+      const refused = this.methodAllowed(p, 'browser')
+      if (refused) return refused
+    }
+    if (this.firstSignIns.has(p.id)) return failure('busy')
+    // Claimed before any await: a second call is busy, and a window that goes away gives this one up.
+    const run: FirstSignInRunning = { controller: new AbortController(), senderId, own }
+    this.firstSignIns.set(p.id, run)
+    this.changed()
+    const say = (text: string): void => { try { onOutput?.(text) } catch { /* display only */ } }
+    try {
+      return own ? await this.signInItsOwnWay(p, run, say) : await this.signInAnAccount(p, run, say)
+    } finally {
+      this.firstSignIns.delete(p.id)
+      this.changed()
+    }
+  }
+
+  /** The window that asked gives its first sign-in up. */
+  cancelFirstSignIn(input: { providerId: ProviderId }, senderId: number): AccountsResult {
+    const run = this.firstSignIns.get(input.providerId)
+    if (!run || run.senderId !== senderId) return failure('not-found')
+    this.giveUp(run)
+    return { ok: true }
+  }
+
+  /** Every sign-in under way is given up (a first one, a new account's, a sign
+   *  in again): the app is quitting or an update is being installed. */
+  stopSignIns(): void {
+    for (const run of this.firstSignIns.values()) this.giveUp(run)
+    for (const run of this.signIns.values()) run.controller.abort()
+  }
+
+  private giveUp(run: FirstSignInRunning): void {
+    run.controller.abort()
+    if (run.accountId !== undefined) this.signIns.get(run.accountId)?.controller.abort()
+  }
+
+  private async signInItsOwnWay(p: ProviderPackage, run: FirstSignInRunning, say: (text: string) => void): Promise<AccountsResult<{ signIn: FirstSignInAnswer }>> {
+    const door: FirstSignInRun = {
+      terminal: async (command) => this.deps.signInTerminal
+        ? this.deps.signInTerminal(p.id, command, { signal: run.controller.signal, onLine: say })
+        : 'not-started',
+    }
+    let result: FirstSignInResult
+    try {
+      result = await p.setup!.firstSignIn!(door)
+    } catch (e) {
+      this.log(`the first sign-in of ${p.id} failed (${e instanceof Error ? e.message : String(e)})`)
+      result = { outcome: 'failed' }
+    }
+    if (result.outcome !== 'signed-in') return { ok: true, signIn: { outcome: result.outcome } }
+    // The account the package's way left on the app's own list is taken into the registry before the answer.
+    await this.writeThroughProviders([p.id])
+    return { ok: true, signIn: { outcome: 'signed-in', who: signedInAs(result.account) } }
+  }
+
+  private async signInAnAccount(p: ProviderPackage, run: FirstSignInRunning, say: (text: string) => void): Promise<AccountsResult<{ signIn: FirstSignInAnswer }>> {
+    const ready = this.ready()
+    if ('ok' in ready) return ready
+    if (ready.doc.accounts.some((a) => a.providerId === p.id && a.lifecycle !== 'archived')) {
+      return failure('already-signed-in', 'This app already has an account of this assistant. Sign in to it in Settings, Accounts.')
+    }
+    const begun = await this.beginSetup({ providerId: p.id, method: 'browser' })
+    if (!begun.ok) return begun
+    const accountId = begun.accountId
+    run.accountId = accountId
+    /** Nothing was signed in: the setup goes, and Settings shows it if it could not. */
+    const dropped = async (outcome: 'given-up' | 'failed'): Promise<AccountsResult<{ signIn: FirstSignInAnswer }>> => {
+      const gone = await this.abandonSetup({ accountId })
+      if (!gone.ok) this.log(`a first sign-in's setup of ${p.id} was kept (${gone.code})`)
+      return { ok: true, signIn: { outcome } }
+    }
+    if (run.controller.signal.aborted) return dropped('given-up')
+    const signed = await this.signIn({ accountId, method: 'browser' }, run.senderId, say)
+    if (!signed.ok) return dropped(run.controller.signal.aborted ? 'given-up' : 'failed')
+    const taken = new Set((this.currentStore()?.current()?.identities ?? []).map((i) => i.colourKey))
+    const free = IDENTITY_COLOR_KEYS.find((k) => !taken.has(k)) ?? IDENTITY_COLOR_KEYS[0]
+    const done = await this.completeSetup({ accountId, identity: { mode: 'new', colourKey: free } })
+    if (!done.ok) {
+      if (done.code === 'not-signed-in') return dropped(run.controller.signal.aborted ? 'given-up' : 'failed')
+      // Signed in, and not recorded: the setup is kept, and Settings can finish it.
+      this.log(`a first sign-in of ${p.id} was not completed (${done.code})`)
+      return { ok: true, signIn: { outcome: 'failed' } }
+    }
+    const account = this.currentStore()?.current()?.accounts.find((a) => a.id === accountId)
+    return { ok: true, signIn: { outcome: 'signed-in', who: signedInAs(account?.providerLabel) } }
+  }
+
+  // -------------------------------------------------------------------------
   // Accounts (5.3, 11)
   // -------------------------------------------------------------------------
 
@@ -1972,15 +2294,17 @@ export class AccountsService {
     const r = await ctx.store.mutate((d, t) => reconcileAccountSignIn(d, a.id, this.checkInput(status), t))
     const bad = this.fromStore(r)
     if (bad) return bad
+    // The record now says what the realm holds, which may be another sign-in.
+    this.dropUsageReadings(a.id)
     if (this.unrecordedSignIns.delete(a.id)) this.changed()
     return { ok: true, state: status.state }
   }
 
   /** What a status reported, as the registry records and compares it: the
-  *  state, the kind of credential, and any subject and authority the
-  *  provider reported (the registry judges whether they are reliable; no
-  *  provider reports one today). */
-  private checkInput(status: AuthOperationResult & { state: KnownAuthState }): { state: KnownAuthState; observedCredential?: CredentialClass; providerSubject?: string; providerAuthorityId?: string } {
+  *  state, the kind of credential, and any subject, authority and label the
+  *  provider reported (the registry judges whether they are reliable; Codex
+  *  reports them for a ChatGPT sign-in, CODEXID). */
+  private checkInput(status: AuthOperationResult & { state: KnownAuthState }): { state: KnownAuthState; observedCredential?: CredentialClass; providerSubject?: string; providerAuthorityId?: string; providerLabel?: string } {
     const c = status.state === 'signed-in' ? observedCredential(status.credential) : undefined
     return { state: status.state, ...(c ? { observedCredential: c } : {}), ...subjectOf(status) }
   }
@@ -1992,7 +2316,7 @@ export class AccountsService {
    *  either way and is reported as such. Runs under the caller's hold. */
   private async externalStillMatches(
     store: AccountRegistryStore, p: ProviderPackage, accountId: string, realmId: string,
-    opts: { unansweredBlocks: boolean },
+    opts: { unansweredBlocks: boolean; launch?: boolean },
   ): Promise<AccountsFailure | null> {
     // Blocked is sticky: an account already blocked stays refused, answer or not.
     const blocked = () => (store.current() && findAccount(store.current()!, accountId)?.operationalState === 'blocked' ? failure('sign-in-changed') : null)
@@ -2000,7 +2324,16 @@ export class AccountsService {
     if (notNow) return opts.unansweredBlocks ? notNow : blocked()
     if (!this.capability(p, 'auth.status').enabled) return opts.unansweredBlocks ? failure('capability-disabled') : blocked()
     await this.ensureDiscovered(p)
-    const status = await p.auth!.status({ authRealmId: realmId }).catch((): AuthOperationResult & { state: KnownAuthState } => ({ ok: false, code: 'not-started', state: 'error' }))
+    // A check of the CLI can be a long wait: the rule is asked again right
+    // before the CLI is.
+    const off: { now: AccountsFailure | null } = { now: null }
+    const ask = async (): Promise<AuthOperationResult & { state: KnownAuthState }> => {
+      off.now = this.cliRefusal(p.id)
+      if (off.now) return { ok: false, code: 'not-started', state: 'error' }
+      return p.auth!.status({ authRealmId: realmId }).catch((): AuthOperationResult & { state: KnownAuthState } => ({ ok: false, code: 'not-started', state: 'error' }))
+    }
+    const status = opts.launch === true ? await this.afterChecks(p, ask) : await ask()
+    if (off.now) return opts.unansweredBlocks ? off.now : blocked()
     if (!status.ok) return opts.unansweredBlocks ? this.fromAuth(status) : blocked()
     const recorded = await store.mutate((d, t) => recordAuthCheck(d, accountId, this.checkInput(status), t))
     if (!recorded.ok) return this.fromStore(recorded)
@@ -2025,6 +2358,7 @@ export class AccountsService {
     let release: (() => void) | AccountsFailure
     try { release = await this.exclusiveHold(ctx.store, a.id, a.providerId) } finally { unbar() }
     if (typeof release !== 'function') return release
+    this.dropServed(a.id)
     try {
       if (ctx.external) {
         // The sign-out itself needs the CLI, so a check that cannot run blocks it.
@@ -2052,6 +2386,7 @@ export class AccountsService {
         if (!recorded.ok) this.log(`a sign-out result was not saved (${recorded.code})`)
       }
       if (!out.ok) return this.fromAuth(out)
+      this.failedSignIns.delete(a.id)
       // Signed out: an old sign-in a sign in again left goes too (as at
       // archive: nothing of the account stays signed in; review round 2, L1-2).
       await this.settleOldSignIns(ctx.store, p, a.id, { revalidate: false, archiving: true })
@@ -2071,6 +2406,7 @@ export class AccountsService {
     const known = this.accountContext(input?.accountId)
     if ('ok' in known) return known
     const unbar = await this.settleUsageRead(input.accountId)
+    this.dropServed(input.accountId)
     try {
       return await this.changeLifecycle(input)
     } finally {
@@ -2323,6 +2659,26 @@ export class AccountsService {
     if (bad) return bad
     if (this.reviewerNotices.delete(input.providerId)) this.changed()
     return { ok: true }
+  }
+
+  /** The groups of the user's own settings an account may leave out, as its program's settings part offers them
+   *  (ADR-068). None for the user's own sign-in (its settings are the user's own) or a closed account. */
+  private settingsChoicesOf(a: ProviderAccount, external: boolean): readonly SettingsChoice[] {
+    if (external || a.lifecycle === 'archived') return []
+    return this.pkg(a.providerId)?.settings?.choices ?? []
+  }
+
+  /** The user's answer for one group of their own settings in one account. It takes effect at the account's next
+   *  start, wherever that is. */
+  async setSettingsChoice(input: SetSettingsChoiceRequest): Promise<AccountsResult> {
+    const ready = this.ready()
+    if ('ok' in ready) return ready
+    const a = findAccount(ready.doc, input.accountId)
+    if (!a) return failure('not-found')
+    const external = findRealm(ready.doc, a.authRealmId)?.ownership === 'external-default'
+    if (!this.settingsChoicesOf(a, external).some((c) => c.id === input.choice)) return failure('unsupported', 'This account has no such setting.')
+    const r = await ready.store.mutate((d, t) => setAccountSettingsChoice(d, input.accountId, input.choice, input.on, t))
+    return this.fromStore(r) ?? { ok: true }
   }
 
   /** Why this account cannot host its provider's reviewer invocations here
@@ -2612,11 +2968,11 @@ export class AccountsService {
     const why = what === 'restore' ? ', so this account cannot be restored'
       : what === 'sign-in-again' ? ', so it is not signed in again here'
         : ''
-    return failure('unsupported', `This app no longer uses the ${name} sign-in already on this computer${why}. Add a ${name} account in Settings, Accounts instead.`)
+    return failure('unsupported', `This app no longer uses the ${name} sign-in already on this computer${why}. Add a ${name} account on the Accounts page instead.`)
   }
 
   /** Whether the provider's own default home is signed in, asked without
-   *  taking it in. 2.1.1-beta.2's Set up Codex page asked it before it
+   *  taking it in. 2.1.1-beta.2's setup of an assistant asked it before it
    *  offered "Use this sign-in". Retired: always refused now
    *  (externalAdoptionRetired). The same status run as the adoption below,
    *  and nothing is kept: the reservation is always dropped, and no account,
@@ -2748,8 +3104,9 @@ export class AccountsService {
     })
     // Usage track MP8 (#49): held now, so no fresh read starts on the
     // account; one under way is stopped and its process chain has ended
-    // before the launch goes on.
-    if (leased.ok) (await this.settleUsageRead(leased.lease.accountId))()
+    // before the launch goes on. What is held of its allowance stays: a
+    // launch does not change whose account it is.
+    if (leased.ok) (await this.settleUsageRead(leased.lease.accountId, { keepReadings: true }))()
     return leased
   }
 
@@ -2761,6 +3118,19 @@ export class AccountsService {
     if (!p) return failure('unsupported')
     if (this.capability(p, 'session.ssh').enabled) return null
     return failure('unsupported', `${p.displayName} runs on this computer only in this release; it is not available in SSH sessions.`)
+  }
+
+  /** Why a session of this provider cannot start on this computer, or null
+   *  when it can: its `session.launch` capability, never its name, resolved
+   *  as every other capability is here (this platform, and the experimental
+   *  declarations the owner enabled for this provider). The same answer
+   *  prepareLaunch and reviewReady act on, so the PTY manager, which asks
+   *  before it starts a local session, cannot decide differently. */
+  localLaunchRefusal(providerId: ProviderId): AccountsFailure | null {
+    const p = this.pkg(providerId)
+    if (!p) return failure('unsupported')
+    if (this.capability(p, 'session.launch').enabled) return null
+    return failure('capability-disabled')
   }
 
   /** Whether a reviewer invocation of this provider can be prepared now: a
@@ -2806,11 +3176,15 @@ export class AccountsService {
     return p as ProviderPackage & { usage: NonNullable<ProviderPackage['usage']> }
   }
 
-  /** One account's allowance view (plan section 3): a card's Retry, or an
-   *  account the page saw change. A closed account may be read afresh
-   *  (usage track MP8), never from a kept reading. A provider that is off,
-   *  not set up, or whose setting cannot be read reads nothing at all (D5).
-   *  An archived account is not served. */
+  /** One account's allowance view (plan section 3): an account the page saw
+   *  change. With `read` a closed account is read afresh (usage track MP8),
+   *  never from a kept reading; `read` is in-process only: the IPC carries no
+   *  such key, and main's own read of an idle account is
+   *  backgroundUsageRead (the background check's, and a Refresh's, which the
+   *  renderer asks for on one account whose reading is old or says No reading
+   *  since reset, and main decides on: account-usage.ts readUsageOnAsk). A provider that is off, not set
+   *  up, or whose setting cannot be read reads nothing at all (D5). An
+   *  archived account is not served. */
   async readAccountUsage(input: { accountId: string }, opts: { read?: boolean; signal?: AbortSignal } = {}): Promise<AccountsResult<{ usage: ProviderAccountUsageView }>> {
     const id = input && typeof input === 'object' ? (input as { accountId?: unknown }).accountId : undefined
     if (typeof id !== 'string' || !id) return failure('not-found')
@@ -2822,6 +3196,44 @@ export class AccountsService {
     if (!p) return failure('unsupported')
     if (this.launchRefusal(p.id)) return { ok: true, usage: { accountId: a.id, providerId: a.providerId, status: 'off', buckets: [] } }
     return { ok: true, usage: await this.usageView(p, ready.doc, a, { reuse: false, read: opts?.read === true, ...(opts?.signal ? { signal: opts.signal } : {}) }) }
+  }
+
+  /**
+   * 2.1.3-beta.42 (PARI42 PR 5, D36): a session on another machine (a tab through the session helper, in the account's own folder
+   * there) runs on this account. Its reports go into the account's live figure (the provider's `tabSession`), and the account is in
+   * use for its views until `close` is called (once; it also lets the figure go when it was the last source). Holds no lease and
+   * starts nothing. Refused for an account that is not here, archived, or of a provider with no such figure or that is off.
+   */
+  async openTabUsage(input: { accountId: string }): Promise<AccountsResult<{ tab: TabUsageSession }>> {
+    const id = input && typeof input === 'object' ? (input as { accountId?: unknown }).accountId : undefined
+    if (typeof id !== 'string' || !id) return failure('not-found')
+    const ready = this.ready()
+    if ('ok' in ready) return ready
+    const a = findAccount(ready.doc, id)
+    if (!a || a.lifecycle === 'archived') return failure('not-found')
+    const p = this.usagePackage(a.providerId)
+    if (!p || !p.usage.tabSession) return failure('unsupported')
+    if (this.launchRefusal(p.id)) return failure('provider-disabled')
+    const realm = findRealm(ready.doc, a.authRealmId)
+    if (!realm || realm.lifecycle !== 'active') return failure('realm-unavailable')
+    const session = await p.usage.tabSession({ authRealmId: realm.id })
+    if (!session) return failure('realm-unavailable')
+    this.tabUsage.set(a.id, (this.tabUsage.get(a.id) ?? 0) + 1)
+    let open = true
+    return {
+      ok: true,
+      tab: {
+        record: (reading) => { if (open) session.record(reading) },
+        close: () => {
+          if (!open) return
+          open = false
+          const left = (this.tabUsage.get(a.id) ?? 1) - 1
+          if (left > 0) this.tabUsage.set(a.id, left)
+          else this.tabUsage.delete(a.id)
+          session.close()
+        },
+      },
+    }
   }
 
   /** Every listed account of a provider, one view each, sent as it is ready.
@@ -2885,9 +3297,9 @@ export class AccountsService {
     const ref: RealmRef = { authRealmId: realm.id }
     // In use: a session, review, sign-in or other operation; a fresh read's
     // own lease aside (the next ask queues behind it).
-    const inUse = this.signIns.has(a.id) || this.deps.leases.count(a.id) - (this.usageReadLeases.get(a.id) ?? 0) > 0
+    const inUse = this.signIns.has(a.id) || this.deps.leases.count(a.id) - (this.usageReadLeases.get(a.id) ?? 0) > 0 || (this.tabUsage.get(a.id) ?? 0) > 0
     const shown = (r: UsageReading | null, source: ProviderAccountUsageView['source'] | undefined, status: ProviderAccountUsageView['status'] = 'ok'): ProviderAccountUsageView => {
-      const view: ProviderAccountUsageView = { ...base, status }
+      const view: ProviderAccountUsageView = { ...base, status, ...(r ? allowanceOfReading(r) : {}) }
       if (r) {
         view.source = source
         view.buckets = r.buckets
@@ -2898,6 +3310,7 @@ export class AccountsService {
         if (r.credits) view.credits = r.credits
       }
       if (!view.planLabel && a.planLabel) view.planLabel = a.planLabel
+      if (!inUse && !this.usageReadable(p, a, realm)) view.readable = false
       return view
     }
     try {
@@ -2908,21 +3321,34 @@ export class AccountsService {
         const live = await p.usage.live(ref)
         if (!live || live.ok !== true) return base
         if (live.reading) {
+          this.noteUsageSeen(a.id, live.reading)
           await this.keepPlan(a, live.reading)
           return shown(live.reading, 'live')
         }
       }
       // Closed (MP8): a fresh reading where the rule allows one; any
-      // failure shows the last-seen reading below.
+      // failure shows the last-seen reading below. #509: the page asks for
+      // none; it shows the background check's last reading, unless the
+      // account's session history holds a newer one.
+      let seen: Awaited<ReturnType<typeof p.usage.lastSeen>> | undefined
       if (!inUse && this.usageReadable(p, a, realm)) {
         const fresh = await this.freshUsage(p, a, realm.id, mode)
         if (fresh) {
+          if (!mode.read) {
+            seen = await p.usage.lastSeen(ref)
+            const newer = seen && seen.ok === true ? seen.reading : null
+            if (newer && (newer.readingAt ?? Number.NEGATIVE_INFINITY) > (fresh.readingAt ?? Number.NEGATIVE_INFINITY)) {
+              this.noteUsageSeen(a.id, newer)
+              return shown(newer, 'last-seen')
+            }
+          }
           await this.keepPlan(a, fresh)
           return shown(fresh, 'read')
         }
       }
-      const seen = await p.usage.lastSeen(ref)
+      if (seen === undefined) seen = await p.usage.lastSeen(ref)
       if (!seen || seen.ok !== true) return base
+      if (seen.reading) this.noteUsageSeen(a.id, seen.reading)
       if (!inUse && (a.lastKnownAuthState === 'signed-out' || a.lastKnownAuthState === 'expired')) return shown(seen.reading, 'last-seen', 'not-signed-in')
       return seen.reading ? shown(seen.reading, 'last-seen') : shown(null, undefined, 'no-session-yet')
     } catch {
@@ -2946,15 +3372,140 @@ export class AccountsService {
   // before the spawn, after every wait (usageMayStart).
   // -------------------------------------------------------------------------
 
+  // -------------------------------------------------------------------------
+  // the background check (account-usage.ts,
+  // usage-checker.ts) reads idle accounts; the page starts one only through
+  // Refresh (account-usage.ts readUsageOnAsk), the same read of one account
+  // whose reading is more than 6 hours old or says No reading since reset,
+  // outside the check's spacing, at most once a minute, never while a rate
+  // limit pauses its host.
+  // Its read is the MP8 read above, unchanged: a usage read only, one at a
+  // time app-wide, under the account's own lease and its realm, the helper's
+  // end waited for, every rule asked again right before the process starts.
+  // -------------------------------------------------------------------------
+
+  /** Keep the time of a session reading the page was shown, for the check. */
+  private noteUsageSeen(accountId: string, r: UsageReading): void {
+    const at = r.readingAt
+    if (typeof at !== 'number' || !Number.isFinite(at)) return
+    const held = this.usageSeenAt.get(accountId)
+    if (held === undefined || at > held) { this.usageSeenAt.set(accountId, at); this.usageSeen.set(accountId, r) }
+  }
+
+  /** The readings of an account's allowance held in memory now: the last one
+   *  read, the newest one shown from its sessions, what its open sessions
+   *  report and, where the package holds it in memory, its last-seen one
+   *  (Ask Conductor's "limit reached"). Nothing is read or started. */
+  async heldUsage(accountId: string): Promise<UsageReading[]> {
+    const ready = this.ready()
+    const a = 'ok' in ready ? undefined : findAccount(ready.doc, accountId)
+    const p = a ? this.usagePackage(a.providerId) : null
+    if (!a || !p) return []
+    const ref = { authRealmId: a.authRealmId }
+    const live = await p.usage.live(ref).catch(() => null)
+    const kept = p.usage.lastSeenHeld ? await p.usage.lastSeen(ref).catch(() => null) : null
+    return [this.usageFresh.get(a.id)?.reading, this.usageSeen.get(a.id), live?.ok ? live.reading : null, kept?.ok ? kept.reading : null].filter((r): r is UsageReading => !!r)
+  }
+
+  /** The accounts the background check may read now: of a provider that is
+   *  on and has a fresh read, listed and active, readable by the MP8 rule
+   *  (usageReadable: signed in with the provider's own sign-in, in a realm
+   *  this app manages, not blocked), and idle: no session, review, sign-in
+   *  or other operation on it. An account in use is never listed. Nothing
+   *  after the app began to quit. */
+  backgroundUsageCandidates(): string[] {
+    if (this.usageStopped) return []
+    const ready = this.ready()
+    if ('ok' in ready) return []
+    const out: string[] = []
+    for (const a of ready.doc.accounts) {
+      if (a.lifecycle !== 'active') continue
+      const p = this.usagePackage(a.providerId)
+      if (!p || typeof p.usage.read !== 'function' || this.launchRefusal(p.id)) continue
+      const realm = findRealm(ready.doc, a.authRealmId)
+      if (!realm || realm.lifecycle !== 'active' || !this.usageReadable(p, a, realm)) continue
+      if (this.signIns.has(a.id) || this.deps.leases.count(a.id) > 0) continue
+      out.push(a.id)
+    }
+    return out
+  }
+
+  /** When the newest reading of the account the service holds is from
+   *  (epoch ms): its last background read, or the newest session reading
+   *  seen; null for none. */
+  backgroundUsageLastAt(accountId: string): number | null {
+    const kept = this.usageFresh.get(accountId)
+    const keptAt = kept ? (typeof kept.reading.readingAt === 'number' ? kept.reading.readingAt : kept.at) : null
+    const seen = this.usageSeenAt.get(accountId) ?? null
+    if (keptAt === null) return seen
+    if (seen === null) return keptAt
+    return Math.max(keptAt, seen)
+  }
+
+  /**
+   * One background read of one idle account (#509). `skipped`: nothing was
+   * read (it is no longer one to read, or its latest session's reading is
+   * younger than `freshMs`); `ok`: a reading, kept and shown by the page
+   * from then on until a newer one; `transient`: a read that failed in a
+   * way that may pass (offline, a refusal of the moment); `rate-limited`:
+   * the service said it is asked too often; `failed`: any other failure. A failure shows the last-seen reading with its time, as
+   * before. Never rejects.
+   */
+  async backgroundUsageRead(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'rate-limited' | 'failed'> {
+    try {
+      if (!this.backgroundUsageCandidates().includes(accountId)) return 'skipped'
+      const ready = this.ready()
+      if ('ok' in ready) return 'skipped'
+      const a = findAccount(ready.doc, accountId)
+      const realm = a ? findRealm(ready.doc, a.authRealmId) : undefined
+      const p = a ? this.usagePackage(a.providerId) : null
+      if (!a || !realm || !p) return 'skipped'
+      // A reading in its latest session young enough: nothing is read.
+      const seen = await p.usage.lastSeen({ authRealmId: realm.id })
+      if (seen && seen.ok === true && seen.reading) {
+        this.noteUsageSeen(a.id, seen.reading)
+        const at = seen.reading.readingAt
+        if (typeof at === 'number' && this.usageNow() - at < freshMs) return 'skipped'
+      }
+      if (this.usageStopped) return 'skipped'
+      const running = this.usageReads.get(a.id)
+      const run = running && !running.stop.signal.aborted ? running : this.startUsageRead(p, a.id, a.providerId, realm.id, undefined)
+      let outcome: UsageReadOutcome
+      try { outcome = await run.outcome } catch { outcome = { ok: false, failure: 'refused' } }
+      if (outcome.ok === true) {
+        if (!outcome.reading) return 'failed'
+        // Kept only when nothing settled the account since the read began.
+        if ((this.usageEpoch.get(a.id) ?? 0) === run.epoch) this.usageFresh.set(a.id, { at: this.usageNow(), reading: outcome.reading })
+        this.usageFailedAt.delete(a.id)
+        await this.keepPlan(a, outcome.reading)
+        return 'ok'
+      }
+      if (outcome.failure === 'transient') return outcome.rateLimited ? 'rate-limited' : 'transient'
+      // Refused because it stopped being one to read meanwhile (a session
+      // opened on it, a settle stopped the read): nothing was read.
+      if (outcome.failure === 'refused' && !this.backgroundUsageCandidates().includes(a.id)) return 'skipped'
+      return 'failed'
+    } catch {
+      return 'failed'
+    }
+  }
+
   /** At app quit: every fresh read under way is stopped now, so the
    *  runner's pending-kill flush that follows kills what they started, and
    *  none starts again. */
   stopUsageReads(): void {
     this.usageStopped = true
     // A run is replaced only once it was stopped, so the current runs are
-    // every live run not already stopped.
+    // every live run not already stopped. CXF38: a model list read alone
+    // (Sentinel's) is in no account's current run, so every live run is
+    // stopped too.
     for (const run of this.usageReads.values()) {
       try { run.stop.abort() } catch { /* best effort at quit */ }
+    }
+    for (const runs of this.usageRunsLive.values()) {
+      for (const run of runs) {
+        try { run.stop.abort() } catch { /* best effort at quit */ }
+      }
     }
   }
 
@@ -2986,6 +3537,16 @@ export class AccountsService {
     a: ProviderRegistryDoc['accounts'][number],
     realm: ProviderRegistryDoc['realms'][number],
   ): boolean {
+    return this.usageSignInGood(p, a, realm) && !this.usageBarred.has(a.id)
+  }
+
+  /** The part of that rule the record alone answers, whatever uses the
+   *  account now. */
+  private usageSignInGood(
+    p: ProviderPackage & { usage: NonNullable<ProviderPackage['usage']> },
+    a: ProviderRegistryDoc['accounts'][number],
+    realm: ProviderRegistryDoc['realms'][number],
+  ): boolean {
     return typeof p.usage.read === 'function'
       && a.lifecycle === 'active'
       && realm.lifecycle === 'active'
@@ -2994,7 +3555,17 @@ export class AccountsService {
       && a.lastKnownAuthState === 'signed-in'
       && realm.ownership === 'conductor-managed'
       && !this.unrecordedSignIns.has(a.id)
-      && !this.usageBarred.has(a.id)
+  }
+
+  /** Does the record hold a sign-in the background check could read, once
+   *  nothing uses the account? */
+  protected signInReadable(accountId: string): boolean {
+    const ready = this.ready()
+    if ('ok' in ready) return false
+    const a = ready.doc.accounts.find((x) => x.id === accountId)
+    const p = a ? this.usagePackage(a.providerId) : null
+    const realm = a ? findRealm(ready.doc, a.authRealmId) : undefined
+    return !!a && !!p && !!realm && this.usageSignInGood(p, a, realm)
   }
 
   /** A fresh reading of a closed account, or null (show the last-seen one).
@@ -3012,8 +3583,10 @@ export class AccountsService {
     // A clock that went back reads as old.
     const within = (ms: number): boolean => !!kept && age >= 0 && age < ms
     const reuseMs = this.usageSetting('reuseMs', USAGE_READ_REUSE_MS)
-    // Not one of the page's own asks: a kept reading, else none (S1).
-    if (!mode.read) return kept && within(reuseMs) ? kept.reading : null
+    // Not one of the page's own asks: the kept reading, whatever its age,
+    // else none (S1; #509: the background check keeps one hours apart, and
+    // the caller shows a newer session reading instead when there is one).
+    if (!mode.read) return kept ? kept.reading : null
     // A stream reuses a reading under a minute old; a Retry one under the
     // floor (C-M1), and a Retry under the floor after a failed read reads
     // nothing new (MP8 round 3).
@@ -3055,13 +3628,20 @@ export class AccountsService {
    *  is not yet (only now, after the rule passed), and asks the rule once
    *  more right before the process would start (`mayStart`). Its lease and
    *  its turn are let go only once the package says its process chain has
-   *  ended. `signal` stops it (so does settleUsageRead). */
+   *  ended. `signal` stops it (so does settleUsageRead).
+   *
+   *  CXF38 (ADR-052): once the usage read's chain has ended, still under its
+   *  lease and in its turn, the account's own model list is read when it is
+   *  due (accountModelListStep). `list.only` (Sentinel's Re-run, a check
+   *  that finds the CLI) reads the list alone, whatever its spacing; such a
+   *  run is never the one a usage ask joins. */
   private startUsageRead(
     p: ProviderPackage & { usage: NonNullable<ProviderPackage['usage']> },
     accountId: string,
     providerId: ProviderId,
     realmId: string,
     signal: AbortSignal | undefined,
+    list: { only?: boolean } = {},
   ): UsageReadRun {
     const stop = new AbortController()
     const onAbort = () => stop.abort()
@@ -3077,7 +3657,7 @@ export class AccountsService {
     const mine = new Promise<void>((resolve) => { free = resolve })
     this.usageReadQueue = prev.then(() => mine)
     const run: UsageReadRun = { stop, outcome: Promise.resolve(refused), done, epoch: this.usageEpoch.get(accountId) ?? 0 }
-    this.usageReads.set(accountId, run)
+    if (!list.only) this.usageReads.set(accountId, run)
     const live = this.usageRunsLive.get(accountId) ?? new Set<UsageReadRun>()
     live.add(run)
     this.usageRunsLive.set(accountId, live)
@@ -3096,6 +3676,7 @@ export class AccountsService {
         if (!lease) return refused
         this.usageReadLeases.set(accountId, (this.usageReadLeases.get(accountId) ?? 0) + 1)
         await this.ensureDiscovered(p)
+        if (list.only) return refused
         const r = await p.usage.read!({ authRealmId: realmId }, { signal: stop.signal, mayStart: () => this.usageMayStart(accountId, providerId) })
         if (r && r.ended instanceof Promise) ended = r.ended
         const o = r?.outcome
@@ -3103,12 +3684,15 @@ export class AccountsService {
         // it never counts toward a stream's cutoff (Q1). A reading that
         // arrived before the stop is still a reading.
         if (!o || (stop.signal.aborted && o.ok !== true)) return refused
-        return o.ok === true ? { ok: true, reading: o.reading ?? null } : { ok: false, failure: o.failure }
+        return o.ok === true ? { ok: true, reading: o.reading ?? null } : { ok: false, failure: o.failure, ...(o.rateLimited ? { rateLimited: true as const } : {}) }
       } catch {
         return refused
       } finally {
         const leased = lease
-        void boundedWait(ended, this.usageSetting('settleMaxMs', USAGE_READ_SETTLE_MAX_MS)).then(() => {
+        void boundedWait(ended, this.usageSetting('settleMaxMs', USAGE_READ_SETTLE_MAX_MS)).then(
+          // CXF38: the list read, still under this lease and in this turn.
+          () => (leased ? this.accountModelListStep(p, accountId, providerId, realmId, stop.signal, run.epoch, list.only === true) : undefined),
+        ).catch(() => undefined).then(() => {
           try { leased?.release() } catch { /* a release never breaks the read */ }
           if (leased) {
             const n = (this.usageReadLeases.get(accountId) ?? 1) - 1
@@ -3179,16 +3763,168 @@ export class AccountsService {
     }
   }
 
+  /** CXF38 (2.1.3-beta.38, ADR-052): the account's own model list, read
+   *  after its usage read (or alone, `forced`: Sentinel's Re-run and a check
+   *  that finds the CLI), under that read's lease and in its turn, by the
+   *  same rule asked once more right before the process starts
+   *  (usageMayStart: the provider
+   *  on, nothing but the read's own lease on the account, its record still
+   *  allowing a read). Only for a provider whose package reads one and whose
+   *  lists someone keeps (onAccountModelList); at most once per
+   *  ACCOUNT_MODEL_LIST_SPACING_MS per account unless forced, and a read
+   *  refused before any start spends none of it. The list is handed on only
+   *  when the read was not stopped and nothing settled the account since the
+   *  run began; nothing about the account goes with it. Resolves once the
+   *  read's process chain has ended (bounded, as a usage read's). Never
+   *  rejects. */
+  private async accountModelListStep(
+    p: ProviderPackage & { usage: NonNullable<ProviderPackage['usage']> },
+    accountId: string,
+    providerId: ProviderId,
+    realmId: string,
+    signal: AbortSignal,
+    epoch: number,
+    forced: boolean,
+  ): Promise<void> {
+    try {
+      const keep = this.modelListSinks.get(providerId)
+      const read = p.usage.readModels
+      if (!keep || typeof read !== 'function' || signal.aborted || this.usageStopped) return
+      const now = this.usageNow()
+      const last = this.modelListAskedAt.get(accountId)
+      // A clock that went back makes it due, never later.
+      if (!forced && last !== undefined && now >= last && now - last < ACCOUNT_MODEL_LIST_SPACING_MS) return
+      this.modelListAskedAt.set(accountId, now)
+      let ended: Promise<void> = Promise.resolve()
+      try {
+        const r = await read.call(p.usage, { authRealmId: realmId }, { signal, mayStart: () => this.usageMayStart(accountId, providerId) })
+        if (r && r.ended instanceof Promise) ended = r.ended
+        const o = r?.outcome
+        if (o && o.ok === true) {
+          if (!signal.aborted && (this.usageEpoch.get(accountId) ?? 0) === epoch) {
+            try { keep(o) } catch { /* a keeper's failure never fails the read */ }
+            this.keepServed(accountId, { provider: providerId, ids: o.models.map((m) => m.id), whole: true })
+          }
+        } else if (o && o.code === 'not-started') {
+          // Nothing ran: the spacing is not spent.
+          if (last === undefined) this.modelListAskedAt.delete(accountId)
+          else this.modelListAskedAt.set(accountId, last)
+        } else if (o) {
+          this.log(`an account's model list was not read (${o.code})`)
+        }
+      } finally {
+        await boundedWait(ended, this.usageSetting('settleMaxMs', USAGE_READ_SETTLE_MAX_MS))
+      }
+    } catch {
+      /* never fails the read it rides */
+    }
+  }
+
+  /** An account's served models, kept, and said to the window when they changed. */
+  private keepServed(accountId: string, next: ServedModels): void {
+    if (next.ids.length === 0 || JSON.stringify(this.served.get(accountId)) === JSON.stringify(next)) return
+    this.served.set(accountId, next)
+    this.changed()
+  }
+
+  private dropServed(accountId: string): void {
+    if (this.served.delete(accountId)) this.changed()
+  }
+
+  /** A session on the account of the program's own profile `legacyId` runs `modelId`, a model marked "only where
+   *  served": so that account is served it. */
+  noteModelRan(legacyId: string, modelId: string): void {
+    const doc = this.currentStore()?.current()
+    const accountId = doc?.legacyLinks.find((l) => l.legacyId === legacyId)?.accountId
+    const account = doc?.accounts.find((a) => a.id === accountId)
+    if (!account || !modelId) return
+    const held = this.served.get(account.id)
+    if (held?.ids.includes(modelId)) return
+    this.keepServed(account.id, { provider: account.providerId, ids: [...(held?.ids ?? []), modelId], whole: held?.whole ?? false })
+  }
+
+  /** What the app knows `accountId` is served; null: nothing. */
+  servedModelsOf(accountId: string): ServedModels | null { return this.served.get(accountId) ?? null }
+
+  /** What any account of `providerId` that can run is served: for a choice made before the account is known. A whole
+   *  list only when every such account has its own. */
+  servedModelsOfAny(providerId: ProviderId): ServedModels {
+    const accounts = (this.currentStore()?.current()?.accounts ?? []).filter((a) => a.providerId === providerId && a.lifecycle === 'active')
+    const lists = accounts.map((a) => this.served.get(a.id))
+    return { provider: providerId, ids: [...new Set(lists.flatMap((l) => l?.ids ?? []))], whole: lists.every((l) => l?.whole === true) }
+  }
+
+  /** CXF38 (ADR-052): `keep` takes each model list a closed account of
+   *  `providerId` gives (the registry's keeper, installed-codex-models.ts).
+   *  One keeper per provider; the returned function removes it. With none,
+   *  no account's list is read. */
+  onAccountModelList(providerId: ProviderId, keep: (list: ModelCatalogueResult & { ok: true }) => void): () => void {
+    this.modelListSinks.set(providerId, keep)
+    return () => { if (this.modelListSinks.get(providerId) === keep) this.modelListSinks.delete(providerId) }
+  }
+
+  /** CXF38 (ADR-052): Sentinel's Re-run and every check that finds the CLI
+   *  (checkAgain): one read of a provider's account model list now, whatever
+   *  its spacing, in one account the background check may read
+   *  (backgroundUsageCandidates: idle, signed in with the provider's own
+   *  sign-in, managed, not blocked; never one in use), by the usage read's
+   *  rule, lease and turn. The account whose list was never asked for goes
+   *  first, then the one asked longest ago (modelListAskedAt), the registry's
+   *  order between equals: so an account just closed, whose list an open
+   *  session kept from being read, is the one read. Waits for it at most
+   *  `waitMs` (ACCOUNT_MODEL_LIST_WAIT_MS); past that the read ends on its
+   *  own. True when a read was asked of an account (it may still have been
+   *  refused at its last word, or by the busy helper slot); false when none
+   *  was (none idle, no keeper, no reader). Never rejects. */
+  async readAccountModelList(providerId: ProviderId, opts: { waitMs?: number } = {}): Promise<boolean> {
+    try {
+      if (this.usageStopped || !this.modelListSinks.has(providerId)) return false
+      const ready = this.ready()
+      if ('ok' in ready) return false
+      const askedAt = (id: string): number => this.modelListAskedAt.get(id) ?? Number.NEGATIVE_INFINITY
+      // Array sort is stable: equals keep the registry's order.
+      const candidates = this.backgroundUsageCandidates().sort((x, y) => {
+        const ax = askedAt(x)
+        const ay = askedAt(y)
+        return ax === ay ? 0 : ax < ay ? -1 : 1
+      })
+      for (const id of candidates) {
+        const a = findAccount(ready.doc, id)
+        if (!a || a.providerId !== providerId) continue
+        const realm = findRealm(ready.doc, a.authRealmId)
+        const p = this.usagePackage(a.providerId)
+        if (!realm || !p || typeof p.usage.readModels !== 'function') continue
+        const run = this.startUsageRead(p, a.id, a.providerId, realm.id, undefined, { only: true })
+        const ms = typeof opts.waitMs === 'number' && Number.isFinite(opts.waitMs) && opts.waitMs >= 0 ? opts.waitMs : ACCOUNT_MODEL_LIST_WAIT_MS
+        await boundedWait(run.done, ms)
+        return true
+      }
+      return false
+    } catch {
+      return false
+    }
+  }
+
+  /** The readings held of an account's allowance are forgotten: whose
+   *  account it is may have changed. */
+  private dropUsageReadings(accountId: string): void {
+    this.usageFresh.delete(accountId)
+    this.usageSeenAt.delete(accountId)
+    this.usageSeen.delete(accountId)
+  }
+
   /** Stop a fresh read of this account and wait until its process chain has
    *  ended (#49: the read may refresh the realm's sign-in, so a launch,
    *  sign-in, sign-out, archive or inactivate never runs beside it and never
    *  refuses because of it). Until the returned release is called, no new
-   *  read starts on the account. Its kept reading is dropped: whose account
-   *  the realm holds may be about to change. Never rejects. */
-  private async settleUsageRead(accountId: string): Promise<() => void> {
+   *  read starts on the account. Its readings are dropped, as whose account
+   *  the realm holds may be about to change, unless `keepReadings` (a
+   *  launch, which does not change it): then they stay, each with its own
+   *  time. A read under way is never kept either way. Never rejects. */
+  private async settleUsageRead(accountId: string, opts: { keepReadings?: boolean } = {}): Promise<() => void> {
     this.usageBarred.set(accountId, (this.usageBarred.get(accountId) ?? 0) + 1)
     this.usageEpoch.set(accountId, (this.usageEpoch.get(accountId) ?? 0) + 1)
-    this.usageFresh.delete(accountId)
+    if (!opts.keepReadings) this.dropUsageReadings(accountId)
     this.usageFailedAt.delete(accountId)
     let open = true
     const unbar = () => {
@@ -3380,6 +4116,9 @@ export class AccountsService {
     acknowledgeRealmOnly?: boolean
     /** The launch would run on another machine (an SSH session). */
     remote?: boolean
+    /** Told, once, where a check of the CLI runs: looked at every LAUNCH_CHECK_SAID_AFTER_MS, counted from the
+     *  launch's start until it has its account, and anew while it is prepared. */
+    onWaiting?: () => void
   }): Promise<PreparedLaunchResult> {
     if (!LAUNCH_LEASE_KINDS.includes(input.kind)) return failure('invalid-request')
     const p = this.pkg(input.providerId)
@@ -3397,6 +4136,11 @@ export class AccountsService {
     if (input.remote === true) {
       const remote = this.remoteLaunchRefusal(p.id)
       if (remote) return remote
+      // 2.1.3-beta.25 plan phase 2: a provider whose
+      // sessions on another machine run through the session helper only
+      // (Codex) runs them on that machine's own sign-in (its accounts there
+      // are plan phase 4): nothing of them is prepared, leased or run here.
+      if (p.session.remoteLaunch?.helperOnly === true) return failure('unsupported', `A ${p.displayName} session on another machine runs on that machine's own sign-in; nothing is prepared for it on this computer.`)
     }
     if (!this.capability(p, 'session.launch').enabled) return failure('capability-disabled')
     // The launch rule (launchRefusal), behind the gate every entry point asks
@@ -3418,16 +4162,31 @@ export class AccountsService {
     if (a && (a.identityAssurance === 'realm-only' || external) && !acknowledged) {
       return failure('acknowledgement-required', 'This sign-in is unverified: confirm that this launch may use it.')
     }
-    // Design 5.5: before every launch on an external home, check it still
-    // holds the sign-in on record. (A blocked or inactive account is refused
-    // by the binding below without running anything.)
-    if (a && external && a.lifecycle === 'active' && a.operationalState !== 'blocked' && a.providerId === p.id) {
-      const changed = await this.externalStillMatches(ready.store, p, a.id, a.authRealmId, { unansweredBlocks: true })
-      if (changed) return changed
+    // A check of the CLI can be slow on a busy computer (its version read is
+    // given longer where nothing is known of the program yet): the caller is
+    // told, once, that the launch waits, while a check is still running: here,
+    // or beside the preparation below, where one can begin at any moment.
+    let told = typeof input.onWaiting !== 'function'
+    const sayIfSlow = () => setInterval(() => {
+      if (told || !(this.discoveries.has(p.id) || p.setup?.checks?.().over)) return
+      told = true
+      try { input.onWaiting!() } catch { /* the caller's own */ }
+    }, LAUNCH_CHECK_SAID_AFTER_MS)
+    let said = sayIfSlow()
+    try {
+      // Design 5.5: before every launch on an external home, check it still
+      // holds the sign-in on record. (An account that is blocked or inactive
+      // now is refused by the binding below without running anything.)
+      if (a && external && a.lifecycle === 'active' && a.operationalState !== 'blocked' && a.providerId === p.id) {
+        const changed = await this.externalStillMatches(ready.store, p, a.id, a.authRealmId, { unansweredBlocks: true, launch: true })
+        if (changed) return changed
+      }
+      // The executable the launch runs is the one discovery proved: the first
+      // launch after a start proves it here rather than refusing.
+      await this.ensureDiscovered(p)
+    } finally {
+      clearInterval(said)
     }
-    // The executable the launch runs is the one discovery proved: the first
-    // launch after a start proves it here rather than refusing.
-    await this.ensureDiscovered(p)
     const leased = await this.acquireLaunchLease({
       kind: input.kind, providerId: p.id, providerAccountId: chosen.accountId, ownerId: input.ownerId,
       ...(typeof input.sessionId === 'string' ? { sessionId: input.sessionId } : {}),
@@ -3436,8 +4195,13 @@ export class AccountsService {
     if (!leased.ok) return leased
     const release = (r: AccountsFailure): AccountsFailure => { leased.lease.release(); return r }
     let prep: Awaited<ReturnType<NonNullable<ProviderPackage['launch']>['prepare']>>
-    try { prep = await p.launch.prepare({ authRealmId: leased.binding.authRealmId }) } catch { prep = { ok: false, code: 'not-started' } }
+    const { launch } = p
+    said = sayIfSlow()
+    try { prep = await this.afterChecks(p, () => launch.prepare({ authRealmId: leased.binding.authRealmId })) } catch { prep = { ok: false, code: 'not-started' } } finally { clearInterval(said) }
     if (!prep || prep.ok !== true) return release(this.fromAuth(prep && prep.ok === false ? prep : { ok: false, code: 'not-started' }))
+    // The preparation may have waited: the launch rule is asked once more.
+    const notAfterAll = this.cliRefusal(p.id)
+    if (notAfterAll) return release(notAfterAll)
     const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0
     if (!text(prep.home) || !text(prep.executable) || !text(prep.sessionsDir) || !prep.baseEnv || typeof prep.baseEnv !== 'object' || !prep.realmEnv || typeof prep.realmEnv !== 'object') {
       return release(failure('internal', 'The launch could not be prepared.'))
@@ -3449,6 +4213,19 @@ export class AccountsService {
       env = realmEnvForProvider(p.id, prep.baseEnv, prep.realmEnv)
     } catch {
       return release(failure('internal', 'The launch environment could not be prepared.'))
+    }
+    // ADR-068: the user's own settings and instructions reach an account the app
+    // added before a program starts in it here. The instructions go before every
+    // run, a review and an analysis too, as each reads the user's own folder on
+    // the user's own sign-in. The settings go before a session or a background
+    // run; a review ignores that file and brings none. The user's own home is
+    // never written, and a failure never stops a launch.
+    if (p.settings && this.deps.bringSettings && prep.userHome && !external && input.remote !== true) {
+      try {
+        this.deps.bringSettings({ part: p.settings, userHome: prep.userHome, home: prep.home, providerAccountId: chosen.accountId, displayName: p.displayName, leftOut: a?.settingsLeftOut ?? [], settings: input.kind !== 'review' })
+      } catch {
+        this.deps.log?.('[accounts] the user\'s own settings could not be brought into the account; the launch goes on')
+      }
     }
     // ADR-025: a launch on this computer starts the executable on the main
     // thread, which on Windows holds for seconds at a new program's first
@@ -3549,6 +4326,7 @@ export class AccountsService {
 
   /** A renderer went away: stop what it started, release what it held. */
   releaseRenderer(senderId: number): void {
+    for (const run of this.firstSignIns.values()) if (run.senderId === senderId) this.giveUp(run)
     for (const run of this.signIns.values()) if (run.senderId === senderId) run.controller.abort()
     // A run that is still stopping holds its account until its process has
     // actually ended: its own finally releases that lease.

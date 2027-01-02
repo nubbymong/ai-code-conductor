@@ -2,6 +2,8 @@
 // store, and the pure navigation policy that keeps a session-bearing view
 // from roaming.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 /** In-memory stand-in for the JSON file (same harness as the auth-browser tests). */
 const fake = { disk: null as unknown }
@@ -9,7 +11,7 @@ const fake = { disk: null as unknown }
 vi.mock('../../src/main/channel-storage', () => ({
   readJsonFile: (_n: string, seed: () => unknown) => (fake.disk ?? seed()),
   writeJsonFile: (_n: string, v: unknown) => { fake.disk = JSON.parse(JSON.stringify(v)); return true },
-  peekJsonFile: () => (fake.disk == null ? { kind: 'absent' } : { kind: 'ok', value: fake.disk }),
+  peekJsonFile: () => (fake.disk == null ? { kind: 'absent' } : fake.disk === 'broken' ? { kind: 'malformed' } : { kind: 'ok', value: fake.disk }),
   quarantinedCopyOf: () => null,
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
@@ -30,7 +32,7 @@ const {
   getAuthMethod,
 } = await import('../../src/main/account-web/session-store')
 
-const { accountPaneNavDecision, isClaudePaneUrl, ACCOUNT_PANE_START_URL } = await import('../../src/main/account-web/account-pane')
+const { accountPaneNavDecision, isClaudePaneUrl, ACCOUNT_PANE_START_URL, webSignInOnRecord } = await import('../../src/main/account-web/account-pane')
 
 const A = 'profile-aaa111'
 
@@ -147,5 +149,38 @@ describe('accountPaneNavDecision — the session-bearing view does not roam', ()
     expect(isClaudePaneUrl('https://claude.ai./artifacts')).toBe(true)
     expect(accountPaneNavDecision('https://claude.ai./artifacts', true)).toBe('allow')
     expect(accountPaneNavDecision('https://www.claude.ai./login', null)).toBe('allow')
+  })
+})
+
+describe('the note on the sign-in page', () => {
+  it('names a function this file has as the one that ends its grace', () => {
+    const src = readFileSync(resolve(__dirname, '../../src/main/account-web/account-pane.ts'), 'utf8')
+    const named = /and a little after: (\w+)\)/.exec(src)?.[1]
+    expect(src).toContain(`function ${named}(`)
+  })
+})
+
+// 2.1.3-beta.44: what a closed account page asks before it offers Start again (ipc/webview-handlers).
+describe('whether a web sign-in is on record for an account', () => {
+  const C = `acct-${'a'.repeat(32)}`
+
+  it('a claude.ai account: its profile in the record, or not', () => {
+    expect(webSignInOnRecord({ profileId: A })).toBe(false)
+    fake.disk = { schemaVersion: 4, sessions: [{ profileId: A, accountEmail: 'a@x.y', acquiredAt: 1, expiresAt: null, origin: 'in-app' }], authMethods: {}, authBrowsers: {}, webSignInModes: {} }
+    expect(webSignInOnRecord({ profileId: A })).toBe(true)
+    expect(webSignInOnRecord({ profileId: 'profile-bbb222' })).toBe(false)
+  })
+
+  it('a chatgpt.com account: its id in the record, or not', () => {
+    expect(webSignInOnRecord({ accountId: C })).toBe(false)
+    fake.disk = { schemaVersion: 1, sessions: [{ accountId: C, accountEmail: 'a@x.y', acquiredAt: 1, expiresAt: null, origin: 'in-pane' }] }
+    expect(webSignInOnRecord({ accountId: C })).toBe(true)
+    expect(webSignInOnRecord({ accountId: `acct-${'b'.repeat(32)}` })).toBe(false)
+  })
+
+  it('a record that does not read through counts as a sign-in on record', () => {
+    fake.disk = 'broken'
+    expect(webSignInOnRecord({ profileId: A })).toBe(true)
+    expect(webSignInOnRecord({ accountId: C })).toBe(true)
   })
 })

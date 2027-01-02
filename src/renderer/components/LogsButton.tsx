@@ -2,7 +2,7 @@ import React from 'react'
 import { useLogsStore } from '../stores/useLogsStore'
 import { toggleAltPane } from '../stores/altPane'
 import { useSettingsStore } from '../stores/settingsStore'
-import type { LogsEmptyReason } from '../lib/session-capabilities'
+import { transcriptsNotRead, type LogsEmptyReason } from '../lib/session-capabilities'
 
 interface Props {
   sessionId: string
@@ -14,14 +14,17 @@ interface Props {
    * explanation (ADR-018 D3). Absent = live.
    */
   structuralReason?: LogsEmptyReason | null
-  /** The SSH host, so the reason names the machine (ADR-018 D3: "lives on <host>"). */
+  /** The SSH host: what a remote session's tooltip names when its machine has no name of its own. */
   remoteHost?: string
+  /** The machine's short name (as its card and the session header say it). */
+  machineName?: string
 }
 
-const reasonCopy = (reason: LogsEmptyReason, remoteHost?: string): string => {
+/** What a dimmed button's tooltip says: a shell's reason; a remote session's machine, not read. */
+const dimTitle = (reason: LogsEmptyReason, machineName?: string, remoteHost?: string): string => {
   switch (reason) {
-    case 'shell-only': return 'a shell has no transcript'
-    case 'ssh': return `the transcript lives on ${remoteHost || 'the remote host'}`
+    case 'shell-only': return 'Transcripts — nothing to show here: a shell has no transcript'
+    case 'ssh': return transcriptsNotRead(machineName, remoteHost)
   }
 }
 
@@ -31,7 +34,7 @@ const reasonCopy = (reason: LogsEmptyReason, remoteHost?: string): string => {
  * hidden, only the global nav entry stays greyed-but-visible) -- the privacy
  * setting wins over any hide/dim state.
  */
-export default function LogsButton({ sessionId, structuralReason = null, remoteHost }: Props) {
+export default function LogsButton({ sessionId, structuralReason = null, remoteHost, machineName }: Props) {
   const loggingEnabled = useSettingsStore((s) => s.settings.loggingEnabled)
   const isOpen = useLogsStore((s) => !!s.bySessionId[sessionId]?.isOpen)
 
@@ -47,7 +50,7 @@ export default function LogsButton({ sessionId, structuralReason = null, remoteH
           : 'bg-surface0/60 border-surface1/80 hover:bg-surface1 text-overlay1 hover:text-text'
       }`}
       style={dim ? { opacity: 0.5 } : undefined}
-      title={isOpen ? 'Hide session logs' : dim ? `Logs — nothing to show here: ${reasonCopy(structuralReason!, remoteHost)}` : 'Open session logs'}
+      title={isOpen ? 'Hide transcripts' : dim ? dimTitle(structuralReason!, machineName, remoteHost) : 'Open transcripts'}
       data-testid="logs-toggle"
       data-dimmed={dim ? 'true' : undefined}
     >
@@ -57,7 +60,7 @@ export default function LogsButton({ sessionId, structuralReason = null, remoteH
         <line x1="8" y1="13" x2="16" y2="13" />
         <line x1="8" y1="17" x2="16" y2="17" />
       </svg>
-      Logs
+      Transcripts
     </button>
   )
 }

@@ -4,7 +4,7 @@
 // read their labels, groups, notices and tooltips from here.
 import type { AccountsSnapshot, AccountView } from '../../../shared/providers'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
-import type { TkAccountPresent, TkAccountReread, TkProvider, TkSummary } from '../../../shared/types'
+import type { TkAccountPresent, TkAccountReread, TkProvider, TkSummary, TkTokenTotals } from '../../../shared/types'
 import { accountDisplayName } from '../../stores/providerAccountsStore'
 
 export const TK_PROVIDERS: readonly TkProvider[] = ['claude', 'codex']
@@ -16,12 +16,40 @@ export const TK_PROVIDER_COLOR: Record<TkProvider, string> = { claude: 'var(--co
 export const TK_NOT_RECORDED = 'Not recorded'
 /** This computer's own Codex home (U3): its history, never its sign-in. */
 export const TK_THIS_COMPUTER = "This computer's sign-in"
+/** 2.1.3-beta.34 (TK3): what the page counts, as a state in its header: the
+ *  usage on this computer. The Insights page reads this computer only. */
+export const TK_SCOPE = 'This computer'
+/** 2.1.3-beta.44: Tokenomics also counts the tabs on the machines the user added. */
+export const TK_SCOPE_MACHINES = 'This computer and machines'
+/** The header's context: the scope, then the life-to-date cost once the
+ *  figures are in. */
+export function tkHeaderContext(lifeToDateCostUsd: number | null | undefined, machines = false): string {
+  const scope = machines ? TK_SCOPE_MACHINES : TK_SCOPE
+  return typeof lifeToDateCostUsd === 'number' && Number.isFinite(lifeToDateCostUsd)
+    ? `${scope} ${String.fromCharCode(0xb7)} $${lifeToDateCostUsd.toFixed(2)} life-to-date`
+    : scope
+}
 /** An account no longer in the registry. */
 export const TK_REMOVED_ACCOUNT = 'Removed account'
 /** The Codex KPI legend's tooltip (Q1.5, as the approved canvas words it). */
 export const TK_CODEX_COST_NOTE = 'ChatGPT sign-in: API-equivalent estimate. API key: Estimate at API list prices.'
 /** A cost with no price, said as briefly as the page's notice says it. */
 export const TK_NO_PRICE_NOTE = 'No price yet, so not in the totals.'
+/** What the page says while a Rescan runs (2.1.3-beta.4): a state
+ *  (2.1.3-beta.34, TK9; the Feature Guide says the figures stay up). */
+export const TK_RESCAN_NOTICE = 'Reading every transcript again'
+/** 2.1.3-beta.34 (TK9): what Rescan asks before it starts, the question
+ *  alone, and what its button's tooltip says: a state. How long it takes and
+ *  that nothing is removed are in the Feature Guide. */
+export const TK_RESCAN_CONFIRM = 'Read every transcript again?'
+export const TK_RESCAN_TIP = 'Read every transcript again'
+
+/** 2.1.3-beta.34 (TK9): the transcripts the index could not read, as a
+ *  state (their usage is missing from the figures; the Feature Guide says so). */
+export function tkFilesFailedNotice(filesFailed: number): string | null {
+  if (!(filesFailed > 0)) return null
+  return filesFailed === 1 ? '1 transcript not read' : `${filesFailed} transcripts not read`
+}
 
 /** The registry account an account key names, if the snapshot has it. */
 export function tkAccountView(snapshot: AccountsSnapshot | null, accountKey: string): AccountView | undefined {
@@ -64,11 +92,17 @@ export function tkKpiSplit(summary: TkSummary, present: readonly TkAccountPresen
   return { byProvider: summary.kpisByProvider, providers, noPrice }
 }
 
-/** The cost chart's series (MP12 round 1): of the split's providers, those
- *  with cost in the range shown (the chart plots cost), or none when fewer
- *  than two are left. */
-export function tkSeriesInRange(providers: readonly TkProvider[] | undefined, daily: TkSummary['dailySeries']): TkProvider[] | undefined {
-  const shown = (providers ?? []).filter((p) => daily.some((d) => (d.byProvider?.[p] ?? 0) > 0))
+/** What the chart over time plots (2.1.3-beta.4): cost, or tokens. */
+export type TkChartMetric = 'cost' | 'tokens'
+
+/** The chart's series (MP12 round 1): of the split's providers, those with
+ *  some of what the chart plots in the range shown (cost, or with `tokens`
+ *  their tokens: a provider whose usage has no price has tokens and no
+ *  cost), or none when fewer than two are left. */
+export function tkSeriesInRange(providers: readonly TkProvider[] | undefined, daily: TkSummary['dailySeries'], metric: TkChartMetric = 'cost'): TkProvider[] | undefined {
+  const part = (d: TkSummary['dailySeries'][number], p: TkProvider): number =>
+    (metric === 'tokens' ? d.tokensByProvider?.[p] : d.byProvider?.[p]) ?? 0
+  const shown = (providers ?? []).filter((p) => daily.some((d) => part(d, p) > 0))
   return shown.length > 1 ? shown : undefined
 }
 
@@ -133,6 +167,11 @@ export function tkTokens(n: number): string {
   return String(n)
 }
 
+/** A token figure's parts, for its tooltip (2.1.3-beta.4). */
+export function tkTokenBreakdown(t: TkTokenTotals): string {
+  return `Input ${tkTokens(t.input)}, output ${tkTokens(t.output)}, cache read ${tkTokens(t.cacheRead)}, cache write ${tkTokens(t.cacheWrite)}`
+}
+
 /** "a", "a and b", "a, b and c". */
 function joined(items: string[]): string {
   if (items.length <= 1) return items.join('')
@@ -140,12 +179,17 @@ function joined(items: string[]): string {
 }
 
 /** The unpriced notice (Q1.4), or null: the models in these figures with no
- *  price and their tokens. */
+ *  price and their tokens. A model with no tokens in these figures is not
+ *  named: there is nothing for its missing price to leave out (this is how the
+ *  transcript's own "<synthetic>" entries, which carry no usage, used to show
+ *  up as "has no price yet (0 tokens)"). */
 export function tkUnpricedNotice(unpriced: TkSummary['unpriced'] | undefined): string | null {
-  if (!unpriced || unpriced.length === 0) return null
-  const models = [...new Set(unpriced.map((u) => u.model))]
-  const tokens = unpriced.reduce((s, u) => s + (u.tokens || 0), 0)
-  return `${joined(models)} ${models.length === 1 ? 'has' : 'have'} no price yet (${tkTokens(tokens)} tokens), so ${models.length === 1 ? 'its' : 'their'} cost is not in these figures.`
+  const used = (unpriced ?? []).filter((u) => u.tokens > 0)
+  if (used.length === 0) return null
+  const models = [...new Set(used.map((u) => u.model))]
+  const tokens = used.reduce((s, u) => s + u.tokens, 0)
+  // 2.1.3-beta.34 (TK9): a state; the Feature Guide says what it leaves out.
+  return `No price yet: ${joined(models)} (${tkTokens(tokens)} tokens)`
 }
 
 /** The one-off attribution notice (MP9 round 1, the decided wording), or
@@ -154,8 +198,10 @@ export function tkUnpricedNotice(unpriced: TkSummary['unpriced'] | undefined): s
 export function tkRereadNotice(r: TkAccountReread | null | undefined): string | null {
   if (!r) return null
   const count = (unit: string) => (r.total > 0 ? `: ${r.done} of ${r.total} ${unit}` : '')
-  // While stage 1 is still counting its files, it says so.
+  // While stage 1 is still counting its files, it says so. 2.1.3-beta.34
+  // (TK9): the state alone; the Feature Guide says the totals are complete
+  // throughout.
   return r.stage === 'reread'
-    ? `Sorting Codex history by account${r.counting === true ? ': counting files' : count('files')}. Totals are complete; the split by account fills in.`
-    : `Sorting usage by account and provider${count('entries')}. Totals are complete; the split fills in.`
+    ? `Sorting Codex history by account${r.counting === true ? ': counting files' : count('files')}`
+    : `Sorting usage by account and provider${count('entries')}`
 }

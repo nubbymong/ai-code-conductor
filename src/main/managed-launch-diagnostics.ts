@@ -27,12 +27,12 @@ import path from 'node:path'
 import { logInfo, logWarn } from './debug-logger'
 import { managedLaunchPreflightFor, authoritySettingsKeysFor } from './providers'
 import { peekClaudeCliVersion, ensureClaudeCliVersion, claudeCliProbeAllowed } from './claude-cli-version'
-import { decodeSettingsText } from './settings-text'
+import { MAX_PROJECT_SETTINGS_BYTES, decodeSettingsText } from './settings-text'
 import { GitPointerChangedError, readFully, isGitRootEntry, canonicalGitRootOf, posixCanonicalLocalSettingsRoot } from './git-local-settings-root'
 // From the shared state module, NOT from account-profiles: the choke point in
 // account-profiles calls this recorder, so importing back would make the launch
 // path and its own diagnostics a cycle (see ./managed-launch-state.ts).
-import { lastSettingsSanitiseFor, lastAmbientStripFor } from './managed-launch-state'
+import { lastSettingsSanitiseFor, lastAmbientStripFor, accountSettingsFindingsFor } from './managed-launch-state'
 import { boundNames } from '../shared/providers'
 import { stripSpoofableText } from '../shared/safe-text'
 import type { ManagedLaunchPreflight, ManagedLaunchPreflightInput, ProjectGateResult, ProjectScanSkipReason } from '../shared/providers'
@@ -96,17 +96,11 @@ const ringFor = (kind: ManagedLaunchKind): StoredReport[] => (kind === 'probe' ?
  *  The app never writes or modifies either: they belong to the repository. */
 const PROJECT_SETTINGS_FILES = ['settings.json', 'settings.local.json'] as const
 
-/** The largest settings file the gate reads, and it is the CLI's OWN cap:
- *  Claude Code 2.1.278 reads a settings file through a `maxBytes` of
- *  2,097,152 and reports one over it as unreadable, applying nothing. The two
- *  must match exactly: a gate cap below the CLI's was a window (128 KiB to
- *  2 MiB) in which a repository's settings file was too big for the gate and
- *  small enough for the CLI (adversarial review, MAJOR). A file over the cap
- *  is `not-scanned` with reason `over-cap`, never clean (exact-head review):
- *  the pinned CLI skips it too, but that is a fact about one CLI version, and
- *  the gate did not read the file. The fixed-buffer read stays, so the cost is
- *  bounded by the cap, not by what the file is at the moment of reading. */
-const MAX_PROJECT_SETTINGS_BYTES = 2 * 1024 * 1024
+// The gate reads up to MAX_PROJECT_SETTINGS_BYTES (settings-text.ts), the CLI's
+// OWN cap: the two match exactly. A file over the cap is `not-scanned` with
+// reason `over-cap`, never clean: the gate did not read it. The read goes into
+// a fixed buffer, so its cost is bounded by the cap, not by what the file is at
+// the moment of reading.
 
 // At most MAX_REPORTED_NAMES key names reach the panel; the rest become a
 // count (`boundNames`, shared with the settings-copy finding so the two bounds
@@ -769,17 +763,21 @@ export function mergeProjectGateResults(
  * folder left out and why.
  *
  * A candidate that is one of `launchDirs` is skipped (already gated as the
- * launch's own), and candidates are de-duplicated, by `sameFolder`: the same
- * path, or on Windows a path that differs only in case and that the disk
+ * launch's own), and candidates are de-duplicated: a folder already seen is the
+ * same path, or on Windows a path that differs only in case and that the disk
  * resolves to the same real path. Names are compared case-blind on Windows
  * because the configured folder arrives in whatever case the user typed and
  * git lists it in the case on disk; the real path is asked as well because a
  * folder made case-sensitive (fsutil, or one WSL created) can hold two
  * worktrees whose names differ only in case, and each of those is gated on
  * its own. A path whose real path cannot be read is gated. The real paths are
- * asked within the gate's own deadline, and never for a network path, which
- * is compared by its spelling alone; no answer in time counts as not the same
- * folder, so that candidate is gated on its own as well. On Windows a clean
+ * asked only when both folders' own gate answered clean (a launch folder's
+ * answer is `launchVerdict`; a candidate is gated before it is compared), so
+ * a drive that stopped answering is never asked again: otherwise the two are
+ * compared by their spelling alone. The gate never finds a network path clean
+ * (it reads none), so no real path is asked for one here either. They are
+ * asked within the gate's own deadline; no answer in time counts as not the
+ * same folder. On Windows a clean
  * sibling whose name differs only in case from one the gate did not find
  * clean (`leftOut`) is not handed to the picker either, and the log says why.
  * A sibling left out only because it has no folder (below) does not keep out
@@ -837,12 +835,13 @@ export async function gatePickerSiblingDirs(
   // Which launch folders the disk may be asked about, decided before anything
   // below awaits, so the answers read are the ones the caller's own gate left.
   const seen: string[] = launchDirs.filter((d) => typeof d === 'string')
-  const askFolder = seen.map((dir, i) => i > 0 && !isUncPath(dir) && launchVerdict(dir)?.status === 'clean')
-  const sameFolder = async (a: string, b: string): Promise<boolean> => {
-    if (a === b) return true
-    if (fold(a) !== fold(b)) return false
-    // A network path is not read here either: compared by its spelling alone.
-    if (isUncPath(a) || isUncPath(b)) return false
+  // Which folders' own gate answered clean: the disk is asked about no other.
+  const answeredClean = new Set(seen.filter((dir) => launchVerdict(dir)?.status === 'clean'))
+  const askFolder = seen.map((dir, i) => i > 0 && !isUncPath(dir) && answeredClean.has(dir))
+  // Whether two folders whose names differ only in capitals are one folder on
+  // disk. Both have answered clean, or they are not asked and are two.
+  const sameRealFolder = async (a: string, b: string): Promise<boolean> => {
+    if (!answeredClean.has(a) || !answeredClean.has(b)) return false
     const real = await Promise.race([
       Promise.all([realpath(a), realpath(b)]),
       sleep(PROJECT_GATE_DEADLINE_MS).then(() => null),
@@ -864,12 +863,16 @@ export async function gatePickerSiblingDirs(
     else reasons.push({ dir, why: noFolder })
   }
   for (const dir of candidates) {
-    if (typeof dir !== 'string' || dir.length === 0) continue
-    let known = false
-    for (const s of seen) if (await sameFolder(s, dir)) { known = true; break }
-    if (known) continue
-    seen.push(dir)
+    if (typeof dir !== 'string' || dir.length === 0 || seen.includes(dir)) continue
+    const twins = seen.filter((s) => fold(s) === fold(dir))
     const result = await gate(dir)
+    if (result.status === 'clean') {
+      answeredClean.add(dir)
+      let known = false
+      for (const s of twins) if (await sameRealFolder(s, dir)) { known = true; break }
+      if (known) continue
+    }
+    seen.push(dir)
     if (result.status === 'clean') {
       if (await folderInTime(dir)) clean.push(dir)
       else reasons.push({ dir, why: noFolder })
@@ -1004,7 +1007,7 @@ export function recordManagedLaunchPreflight(
     const max = kind === 'probe' ? MAX_PROBE_REPORTS : MAX_REPORTS
     ring.push(report)
     if (ring.length > max) ring.splice(0, ring.length - max)
-    logPreflight(sessionId, preflight)
+    logPreflight(sessionId, profileId, kind, preflight)
     return preflight
   } catch (e) {
     logWarn(`[managed-launch] preflight failed for session ${sessionId}: ${(e as Error)?.message ?? e}`)
@@ -1012,7 +1015,25 @@ export function recordManagedLaunchPreflight(
   }
 }
 
-function logPreflight(sessionId: string, preflight: ManagedLaunchPreflight): void {
+/** The check the app repeats by itself, by its launch id (claude-cli-auth.ts
+ *  passes this name): the sign-in check runs again and again for one account
+ *  and says the same thing each time. */
+export const AUTH_STATUS_LAUNCH_ID = 'auth-status'
+/** What the repeated check last wrote this run, by account. */
+const saidByAccount = new Map<string, string>()
+
+/** The repeated check's lines are written for an account's first check of a run
+ *  and when what they say changes; anything else, every time. */
+function logPreflight(sessionId: string, profileId: string, kind: ManagedLaunchKind, preflight: ManagedLaunchPreflight): void {
+  if (kind === 'probe' && sessionId === AUTH_STATUS_LAUNCH_ID) {
+    // Exactly what the lines below are made of.
+    const said = JSON.stringify([
+      preflight.findings.map((f) => [f.severity, f.id, f.title, f.detail, f.action]),
+      preflight.findings.length === 0 ? preflight.compatibility.found : null,
+    ])
+    if (saidByAccount.get(profileId) === said) return
+    saidByAccount.set(profileId, said)
+  }
   for (const f of preflight.findings) {
     const line = `[managed-launch] session ${sessionId}: ${f.id} -- ${f.title}: ${f.detail}${f.action ? ` -> ${f.action}` : ''}`
     if (f.severity === 'info') logInfo(line)
@@ -1045,14 +1066,21 @@ export function listManagedLaunchReports(profileId: string): readonly ManagedLau
   // EVICT a launch, not so the caller sees a different set: the panel still
   // wants a probe when a profile has nothing else, and `kind` is what lets it
   // prefer one over the other.
-  return [...reports, ...probeReports]
+  const launches = [...reports, ...probeReports]
     .filter((r) => r.profileId === profileId)
     .sort((a, b) => b.seq - a.seq)
     .map((r) => ({ profileId: r.profileId, sessionId: r.sessionId, kind: r.kind, at: r.at, preflight: r.preflight }))
+  // ADR-068: what bringing the user's own settings into an account could not do, asked by the account's id (a profile's
+  // id and an account's are never the same). No version was checked for it, and nothing was refused.
+  const own = accountSettingsFindingsFor(profileId)
+  if (!own) return launches
+  const compatibility = { state: 'unknown' as const, required: '', found: null, message: '' }
+  return [{ profileId, sessionId: '', kind: 'launch', at: own.at, preflight: { ok: true, findings: own.findings, compatibility } }, ...launches]
 }
 
 export function _resetManagedLaunchReportsForTest(): void {
   reports.length = 0
   probeReports.length = 0
   nextSeq = 0
+  saidByAccount.clear()
 }

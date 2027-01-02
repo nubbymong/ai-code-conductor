@@ -64,6 +64,15 @@ export const CLI_AUTH_METHOD_LABELS: Record<CliAuthMethod, string> = {
   console: 'Anthropic Console (API billing)',
 }
 
+/** The same choices as an account's line on the Accounts page names them:
+ *  short enough for one line. The picker's
+ *  options keep the full labels above. */
+export const CLI_AUTH_METHOD_SHORT_LABELS: Record<CliAuthMethod, string> = {
+  claudeai: 'Claude subscription',
+  sso: 'Single sign-on (SSO)',
+  console: 'Anthropic Console',
+}
+
 /** True when the value is one of the CLI's actual choices. */
 export function isCliAuthMethod(v: unknown): v is CliAuthMethod {
   return typeof v === 'string' && (CLI_AUTH_METHODS as readonly string[]).includes(v)
@@ -140,7 +149,7 @@ export const DEFAULT_WEB_SIGN_IN_MODE: WebSignInMode = 'auto'
 /** Human labels for the picker. */
 export const WEB_SIGN_IN_MODE_LABELS: Record<WebSignInMode, string> = {
   auto: 'Sign-in window (default)',
-  'internal-pane': 'Internal browser pane',
+  'internal-pane': 'In-app browser pane',
 }
 
 /** True when the value is a known sign-in mode. */
@@ -161,6 +170,19 @@ export interface AccountWebSession {
    *  (main/account-web/web-session-expiry.ts). */
   expiresAt: number | null
   origin: WebSessionOrigin
+}
+
+/** How a stored session looks to the UI once expiry is taken into account. */
+export type WebSessionStatus = 'none' | 'active' | 'expired'
+
+/** How a Claude account's claude.ai web session looks to the UI. An account
+ *  with no record is a view too: only `status` says whether there is a
+ *  session. */
+export interface WebSessionView extends Partial<AccountWebSession> {
+  profileId: string
+  status: WebSessionStatus
+  /** Why the record cannot be shown (the store was written by a newer build). */
+  unavailable?: string
 }
 
 /** The partition prefix of the `profile` id class: a Claude account's claude.ai web session. */
@@ -470,13 +492,21 @@ export interface CodexWebSignInState {
  * What main pushes for the browser pane's account strip (account-pane.ts): a
  * Claude profile's claude.ai surface, or a Codex account's chatgpt.com one.
  * `authed` is null while the first cookie read is in flight; `email` is the
- * recorded account email, when one is known.
+ * recorded account email, when one is known. `signInDone` is there once a
+ * sign-in was made in this view and its record is written (#910), and never for
+ * a sign-in as somebody else. A sign-in made in the view is one that follows a
+ * signed-out reading or the service's sign-in page; a view found signed in with
+ * no record of the session counts too. A claude.ai view opened for a sign-in
+ * counts a session it already holds when its email is the account's own; a view
+ * the user opened does not. A chatgpt.com view has no sign-in page of its own to
+ * read, so it knows no sign-in over an older session.
  */
-export type AccountPaneStateView =
+export type AccountPaneStateView = { signInDone?: true } & (
   | { sessionId: string; service?: undefined; profileId: string; accountId?: undefined; authed: boolean | null; email: string | null }
   // `profileId` is declared absent, so a Claude consumer comparing it to a
   // profile id reads a Codex push as "not this profile".
   | { sessionId: string; service: 'codex'; accountId: string; profileId?: undefined; authed: boolean | null; email: string | null }
+)
 
 /** Hosts whose cookies are harvested. Nothing else is ever copied out of the browser. */
 export const CLAUDE_COOKIE_HOSTS = ['claude.ai', '.claude.ai'] as const

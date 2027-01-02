@@ -93,9 +93,11 @@ owner decision and a new ADR.
 
 5. **Supported versions only, proven by probe.** The owner said "Test the
    supported versions": a read is tried only when discovery proved the CLI and
-   its version classifies as `supported` (`classifyCodexVersion`, today
-   0.153.4 to 0.156.1, `cli-contract.ts`). A `too-new` CLI (0.157.1
-   included), a `too-old` one or an `unknown` version is never read; it shows
+   its version classifies as `supported` (`classifyCodexVersion`, 0.153.4
+   to 0.156.1 when this was decided, 0.153.4 to 0.171.0 from 2.1.3-beta.11,
+   0.153.4 to 0.172.0 from 2.1.3-beta.19,
+   `cli-contract.ts`). A `too-new` CLI, a `too-old` one or an `unknown`
+   version is never read; it shows
    the last-seen reading. The executable discovery proved is captured when
    the read begins, and the helper starts only if discovery still names that
    same executable (path, size, times, file id) at the same version, still
@@ -137,10 +139,44 @@ owner decision and a new ADR.
    reads `auth.json`. (ADR-023, 2026-10-01, adds the credits count to what is
    kept; nothing else in this bound changes.)
 
+## Amendment, 26 December 2026 (2.2.0-beta.1, #904): the read runs on a newer Codex
+
+**Decision.** Bounds 5 and 6 change in one point. The read is tried when
+discovery proved the CLI and the app may use its version
+(`codexCompatibilityAllowsUse`: `supported` or `too-new`), the rule the
+model list read has had since ADR-052. A `too-old` or `unknown` version is
+still never read. A read refused for the version is said once per start of the
+app in the app log, with no account and no figure.
+
+**Why.** Codex releases often, and an install ahead of the tested range is the
+normal case. Refusing it left an account with no session open on the figure it
+last had, for days.
+
+**What still guards it.** Everything else in bounds 1 to 4 and 8: a managed
+realm only, the realm held with its sign-in lock, the executable captured once
+and started only while discovery still names it at the same version, the
+version the helper reports itself, the caller's last word, one helper at a
+time, the deadlines, the constant argv, the three messages, and the strict
+reading of the answer. An answer of another shape marks that executable
+unsupported; an unknown method does the same; neither gives a figure.
+
+**Strict figures (bound 8).** A figure needs the share used and the window's
+length. A window of the account's own limit with no length the reader knows
+(absent, null, not a whole number of minutes above 0, or past its bound) makes
+the whole answer no reading: the account keeps the last one it had, with its
+age. It is never drawn under a guessed name. In a further limit that window
+alone is left out. A spend limit (`individualLimit`) is no figure of its own.
+
+**Tested range.** The newest tested Codex is now 0.180.0 (evidence:
+`docs/wp1/evidence/codex-tested-range-2026-11-19.md`). The messages the read
+sends and the parts it reads are the same on 0.177.1 and 0.180.0 (CI run
+51933306634 generated both schemas); the 0.180.0 excerpt is
+`tests/fixtures/codex/app-server/0.180.0/usage-schema.json`.
+
 ## Evidence
 
 The three messages were compared offline on 0.153.4 (the minimum), 0.155.1
-(the pinned reference) and 0.157.1 (newer than tested) with
+(the pinned reference) and 0.157.1 (newer than tested then) with
 `codex app-server generate-json-schema`, an empty `CODEX_HOME` and every proxy
 pointed at a closed port; the app-server was never started and nothing signed
 in. The excerpts, each message with the closure of the definitions it
@@ -150,7 +186,10 @@ optional fields only (0.155.1: optional `account/rateLimits/read` parameters,
 `ordinaryUsageAllowed` in the answer, `normalModelSlug` in each snapshot;
 0.157.1: the `explicitGatewayOauth` initialize capability). The validator must
 therefore accept unknown extra fields and must not require the new ones.
-0.157.1 was checked for drift only: it is `too-new` and is not read (bound 5).
+0.157.1 was checked for drift only when this was decided; it joined the tested range in 2.1.3-beta.11 (CI run 44530382595) and is read from then on (bound 5).
+0.170.0 joined the tested range in the same beta (CI run 44547276658) and is read from then on. It was not run with `generate-json-schema` (no Codex is installed outside CI and the VM); instead the schema bundle Codex commits at each release tag (`codex-rs/app-server-protocol/schema/json/codex_app_server_protocol.schemas.json`) was compared between rust-v0.157.1 and rust-v0.170.0 for every definition the five messages use: identical, except an optional `requiredHumanApproval` initialize capability (it needs `experimentalApi`, which the read does not ask for) and three more `PlanType` values (`promax`, `sci`, `sci_plus`), which the same beta names (`src/shared/usage-types.ts`). A plan the app does not know is kept as no plan, with the limits still read (`rate-limits.ts`).
+0.171.0 joined it in the same beta too (CI run 44688602365, every conformance leg green on all three systems on the code that made 0.170.0 tested) and is read from then on. Its schema was neither generated nor compared with 0.170.0's; the owner's test of the release checks the reading itself.
+0.172.0 joined it in 2.1.3-beta.19 (CI run 45756034358, every conformance leg green on all three systems on the two-row footer head cefc6d15) and is read from then on. Its schema was neither generated nor compared with 0.171.0's; the owner's test of the release checks the reading itself.
 
 A real read on 0.153.4 and 0.155.1 with a signed-in account was made on the
 test VM (MP8, 2026-09-27, at 81ed64a8 and again at fa2907e7; the VM journal

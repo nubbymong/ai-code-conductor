@@ -2,7 +2,6 @@ import React, { useCallback, useState } from 'react'
 import { useCanvasStore } from '../stores/canvasStore'
 import { openAltPane } from '../stores/altPane'
 import { useSessionStore } from '../stores/sessionStore'
-import { isContextMenuGesture } from '../lib/pointer'
 import {
   dismissCanvas,
   dismissConfirmAriaLabel,
@@ -15,6 +14,10 @@ import {
 } from '../lib/canvasQueue'
 import { useCanvasTotalsStore, type CanvasQueueRow } from '../stores/canvasTotalsStore'
 import { useArmedConfirm } from '../hooks/useArmedConfirm'
+import { ItemMenu, menuBlock, menuLabel, type MenuEntry } from './ui/ItemMenu'
+import { MENU_WHY, MENU_WORDS } from './ui/menuWords'
+import { useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
+import { readResumeWarning } from '../lib/resumeWarning'
 import type { ResumableRow } from '../../shared/canvas'
 
 /**
@@ -39,10 +42,12 @@ import type { ResumableRow } from '../../shared/canvas'
 
 interface Props {
   sessionId: string
+  /** What it opens from: the Canvas button's count (the one menu part). */
+  at: HTMLElement
   onClose: () => void
 }
 
-export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
+export default function CanvasQueuePopover({ sessionId, at, onClose }: Props) {
   const rows = useCanvasQueueRows(sessionId)
   const resumables = useCanvasResumableRows(sessionId)
   const unknown = useCanvasTotalsStore((s) => s.bySessionId[sessionId]?.unknown ?? 0)
@@ -55,6 +60,14 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
   // #456: the confirm swaps into the Dismiss button's footprint, so a
   // double-click would otherwise arm and fire in one gesture.
   const dismissConfirm = useArmedConfirm(confirmingDismiss)
+  // 2.1.3-beta.31: Resume
+  // warns here as it does on the canvas front page, while this tab has a
+  // canvas in flight or a decision that has not reached its agent: the
+  // conversation running here has not seen the picked canvas. Resume anyway
+  // (behind the same double-click guard) or Cancel.
+  const decisionNotices = useCanvasDecisionNotices(sessionId)
+  const [resumeWarn, setResumeWarn] = useState<{ canvasId: string; text: string } | null>(null)
+  const resumeConfirm = useArmedConfirm(resumeWarn?.canvasId ?? null)
 
   // Re-read the tiles at CLICK time, not at list time: main applies the same
   // liveness rule on both calls and the truth may have changed in between.
@@ -65,6 +78,7 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
 
   const onResume = useCallback(
     async (row: ResumableRow) => {
+      setResumeWarn(null)
       setBusy(row.canvasId)
       setError(null)
       const res = await resumeCanvas(sessionId, row, openTiles())
@@ -84,6 +98,21 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
       setBusy(null)
     },
     [sessionId, openTiles, refreshTotals, onClose],
+  )
+
+  /** Resume asked: the warning first when anything is in flight here. */
+  const askResume = useCallback(
+    async (row: ResumableRow) => {
+      setError(null)
+      const text = await readResumeWarning(sessionId, row.title, decisionNotices.length)
+      if (text) {
+        setConfirmingDismiss(null)
+        setResumeWarn({ canvasId: row.canvasId, text })
+        return
+      }
+      await onResume(row)
+    },
+    [sessionId, decisionNotices.length, onResume],
   )
 
   const onDismiss = useCallback(
@@ -139,96 +168,9 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
     [sessionId, activeCanvasId, openSessionIds, onClose],
   )
 
-  return (
-    <>
-      {/* Mousedown, not click, and a right-click dismisses inertly — the
-          command bar's popover rule (#386). */}
-      <div
-        className="fixed inset-0 z-40"
-        onMouseDown={(e) => { if (!isContextMenuGesture(e)) onClose() }}
-        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }}
-        data-testid="canvas-queue-backdrop"
-      />
-      <div
-        role="menu"
-        aria-label="Canvas review queue"
-        className="absolute right-0 top-full mt-1 z-[41] w-[320px] rounded-lg overflow-hidden"
-        style={{
-          background: 'var(--surface-raised)',
-          border: '1px solid var(--border-subtle)',
-          boxShadow: '0 16px 40px rgba(0,0,0,0.55)',
-        }}
-        data-testid="canvas-queue-popover"
-      >
-        <div
-          className="px-3 py-1.5 text-[9.5px] font-semibold uppercase tracking-[0.09em]"
-          style={{ color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)' }}
-        >
-          Waiting on you
-        </div>
-        {error && <div className="px-3 py-1.5 text-[11px]" style={{ color: 'var(--status-danger)' }}>{error}</div>}
-        {rows.length === 0 && (
-          <div className="px-3 py-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            Nothing is waiting on you.
-          </div>
-        )}
-        <div className="max-h-[280px] overflow-y-auto">
-          {rows.map((row) => (
-            <button
-              key={`${row.canvasId}:${row.kind}`}
-              type="button"
-              role="menuitem"
-              onClick={() => void openRow(row)}
-              disabled={busy !== null}
-              data-testid="canvas-queue-row"
-              data-kind={row.kind}
-              className="w-full flex items-center gap-2 px-3 py-2 text-left transition-colors focus-ring hover:bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] disabled:opacity-60"
-              style={{ borderBottom: '1px solid color-mix(in srgb, var(--border-subtle) 55%, transparent)' }}
-            >
-              {/* C1 left `review` as the only queue kind, so the second arm of
-                  this badge ("Verdict") had become unreachable — a colour and a
-                  word the code claimed to support and could never draw. */}
-              <span
-                className="shrink-0 text-[9px] font-bold uppercase tracking-[0.05em] rounded px-1.5 py-0.5"
-                style={{
-                  color: 'var(--status-warning)',
-                  background: 'color-mix(in srgb, var(--status-warning) 14%, transparent)',
-                }}
-              >
-                Review
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[11.5px] truncate" style={{ color: 'var(--text-primary)' }}>
-                  {row.title || 'Untitled canvas'}
-                </span>
-                <span className="block text-[9.5px] truncate" style={{ color: 'var(--text-muted)' }}>
-                  {`ready for review${row.onActive ? ' · this canvas' : ''}`}
-                </span>
-              </span>
-              <span className="shrink-0 text-[9.5px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                {queueAge(row.at)}
-              </span>
-            </button>
-          ))}
-        </div>
-        {resumables.length > 0 && (
-          <div data-testid="canvas-queue-resume-section">
-            <div
-              className="px-3 py-1.5 text-[9.5px] font-semibold uppercase tracking-[0.09em]"
-              style={{
-                color: 'var(--text-muted)',
-                borderTop: '1px solid var(--border-subtle)',
-                borderBottom: '1px solid var(--border-subtle)',
-              }}
-            >
-              Can be resumed
-            </div>
-            <div className="max-h-[220px] overflow-y-auto">
-              {resumables.map((row) => (
+  const resumeRow = (row: ResumableRow) => (
                 <div
-                  key={row.canvasId}
-                  className="px-3 py-2"
-                  style={{ borderBottom: '1px solid color-mix(in srgb, var(--border-subtle) 55%, transparent)' }}
+                  className="w-[296px] px-[9px] py-1.5"
                   data-testid="canvas-queue-resume-row"
                 >
                   <div className="flex items-center gap-2 min-w-0">
@@ -246,16 +188,41 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
                     {row.configName ? ` · ${row.configName}` : ''}
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void onResume(row)}
-                      disabled={busy !== null}
-                      data-testid="canvas-queue-resume-action"
-                      className="cqp-resume-btn rounded px-2 py-1 text-[11px] font-semibold focus-ring disabled:opacity-50"
-                      title="Take this canvas over in this session, with its versions and notes"
-                    >
-                      {busy === row.canvasId && confirmingDismiss !== row.canvasId ? 'Resuming…' : 'Resume'}
-                    </button>
+                    {resumeWarn?.canvasId === row.canvasId ? (
+                      <>
+                        <button
+                          type="button"
+                          ref={resumeConfirm.confirmRef}
+                          onClick={resumeConfirm.guarded(() => void onResume(row))}
+                          disabled={busy !== null}
+                          data-testid="canvas-queue-resume-anyway"
+                          className="cqp-resume-btn rounded px-2 py-1 text-[11px] font-semibold focus-ring disabled:opacity-50"
+                          title="Take this canvas over in this session all the same"
+                        >
+                          {busy === row.canvasId ? 'Resuming…' : 'Resume anyway'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setResumeWarn(null)}
+                          disabled={busy !== null}
+                          data-testid="canvas-queue-resume-cancel"
+                          className="cqp-dismiss-btn rounded px-2 py-1 text-[11px] focus-ring disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void askResume(row)}
+                        disabled={busy !== null}
+                        data-testid="canvas-queue-resume-action"
+                        className="cqp-resume-btn rounded px-2 py-1 text-[11px] font-semibold focus-ring disabled:opacity-50"
+                        title="Take this canvas over in this session, with its versions and notes"
+                      >
+                        {busy === row.canvasId && confirmingDismiss !== row.canvasId ? 'Resuming…' : 'Resume'}
+                      </button>
+                    )}
                     {confirmingDismiss === row.canvasId ? (
                       <button
                         type="button"
@@ -271,33 +238,73 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => { setConfirmingDismiss(row.canvasId); setError(null) }}
+                        onClick={() => { setConfirmingDismiss(row.canvasId); setResumeWarn(null); setError(null) }}
                         disabled={busy !== null}
                         data-testid="canvas-queue-dismiss"
                         className="cqp-dismiss-btn rounded px-2 py-1 text-[11px] focus-ring disabled:opacity-50"
                         title="Discard this canvas — its versions, notes and evidence go with it"
                       >
-                        Dismiss
+                        {MENU_WORDS.dismiss}
                       </button>
                     )}
                   </div>
+                  {resumeWarn?.canvasId === row.canvasId && (
+                    <p className="m-0 mt-1.5 text-[10.5px]" style={{ color: 'var(--text-secondary)' }} role="alert" data-testid="canvas-queue-resume-warning">
+                      {resumeWarn.text}
+                    </p>
+                  )}
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-        {/* "Could not tell" is never presented as "nothing owed" — the rule the
-            whole totals sweep follows. */}
-        {unknown > 0 && (
-          <div
-            className="px-3 py-1.5 text-[9.5px]"
-            style={{ color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)' }}
-            data-testid="canvas-queue-unknown"
-          >
-            {unknown} canvas{unknown === 1 ? '' : 'es'} could not be read — verdict rounds there are not counted.
-          </div>
-        )}
-      </div>
-    </>
   )
+
+  // The menu (38): what is waiting on you, a row per review (refused while
+  // one is being opened), Nothing waiting when there is none; then the
+  // canvases this session may take over, each a row with its own buttons; a
+  // line for an error, and one for the canvases that could not be read.
+  const items: MenuEntry[] = [
+    menuLabel('waiting', 'Waiting on you'),
+    // "Could not tell" is never presented as "nothing owed": the error stays.
+    ...(error ? [menuBlock('error', () => <div className="w-[296px] px-[9px] py-1 text-[11px]" style={{ color: 'var(--status-danger)' }} data-testid="canvas-queue-error">{error}</div>)] : []),
+    ...(rows.length === 0 ? [menuLabel('nothing', 'Nothing waiting')] : rows.map((row) => ({
+      id: `${row.canvasId}:${row.kind}`,
+      label: row.title || 'Untitled canvas',
+      // A row opens its canvas and closes the list itself, or stays with its error.
+      run: () => void openRow(row),
+      keepOpen: true,
+      ...(busy !== null ? { why: MENU_WHY.busy } : {}),
+      testId: 'canvas-queue-row',
+      attrs: { kind: row.kind },
+      content: (
+        <span className="flex items-center gap-2 w-[278px] min-w-0">
+          {/* C1 left `review` as the only queue kind, so the second arm of
+              this badge ("Verdict") had become unreachable. */}
+          <span
+            className="shrink-0 text-[9px] font-bold uppercase tracking-[0.05em] rounded px-1.5 py-0.5"
+            style={{ color: 'var(--status-warning)', background: 'color-mix(in srgb, var(--status-warning) 14%, transparent)' }}
+          >
+            Review
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="svc-mi-l block text-[11.5px] truncate">{row.title || 'Untitled canvas'}</span>
+            <span className="block text-[9.5px] font-normal truncate" style={{ color: 'var(--text-muted)' }}>
+              {`ready for review${row.onActive ? ' · this canvas' : ''}`}
+            </span>
+          </span>
+          <span className="shrink-0 text-[9.5px] font-normal tabular-nums" style={{ color: 'var(--text-muted)' }}>
+            {queueAge(row.at)}
+          </span>
+        </span>
+      ),
+    }))),
+    ...(resumables.length > 0 ? [
+      menuLabel('resume', 'Can be resumed', undefined, 'canvas-queue-resume-section'),
+      ...resumables.map((row) => menuBlock(`resume-${row.canvasId}`, () => resumeRow(row))),
+    ] : []),
+    ...(unknown > 0 ? [menuBlock('unknown', () => (
+      <div className="w-[296px] px-[9px] py-1 text-[9.5px]" style={{ color: 'var(--text-muted)' }} data-testid="canvas-queue-unknown">
+        {unknown} canvas{unknown === 1 ? '' : 'es'} could not be read — verdict rounds there are not counted.
+      </div>
+    ))] : []),
+  ]
+
+  return <ItemMenu label="Canvas review queue" items={items} at={at} onClose={onClose} testId="canvas-queue-popover" />
 }

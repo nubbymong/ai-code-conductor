@@ -17,11 +17,12 @@ describe('AccountLaunchGate is suppressed by the boot-gate chain', () => {
 
   it('App passes the live boot gate to the account picker', () => {
     // Without this the per-session account pickers of a restore paint on top of
-    // the Multi Spawn startup page, which by design comes AFTER resume. P3.5 VM
-    // finding V1: not held back by the resume offer itself, so a launch made
-    // while it is up shows its dialog (launchDialogsSuppressed).
-    expect(APP).toContain('<AccountLaunchGate suppressed={launchDialogsSuppressed(bootGate)} />')
-    expect(APP).toContain('<LaunchAckConfirm suppressed={launchDialogsSuppressed(bootGate)} />')
+    // a page that by design comes AFTER resume. Held by
+    // the Resume sessions window too, which covers the app (launchDialogsSuppressed).
+    expect(APP).toContain('<AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />')
+    expect(APP).toContain('<LaunchAckConfirm suppressed={launchDialogsHeld(turnGate, splashUp)} />')
+    // 2.1.3-beta.20 section 5: the not-signed-in notice of a helper tab, beside it.
+    expect(APP).toContain('<HostSignInNotice suppressed={launchDialogsHeld(turnGate, splashUp)} />')
     expect(APP).not.toContain('suppressed={bootGate !== null}')
   })
 
@@ -29,12 +30,18 @@ describe('AccountLaunchGate is suppressed by the boot-gate chain', () => {
     const uses = APP.match(/<AccountLaunchGate\b/g) ?? []
     expect(uses.length, 'exactly one render site').toBe(1)
     expect((APP.match(/<LaunchAckConfirm\b/g) ?? []).length, 'exactly one confirm render site').toBe(1)
+    expect((APP.match(/<HostSignInNotice\b/g) ?? []).length, 'exactly one notice render site').toBe(1)
   })
 
-  it('SentinelPanel keeps its own suppression', () => {
-    // The sibling overlay this fix was modelled on -- if it regresses, the
-    // reasoning behind the account-gate fix has gone with it.
-    expect(APP).toContain('{bootGate === null && <SentinelPanel />}')
+  it('Sentinel is no overlay of App any more: it opens from the title bar, on a press', () => {
+    // The sibling overlay this fix was modelled on was suppressed while a
+    // gate was up, because it opened itself. 2.1.3-beta.36 (lane SVS): it
+    // never opens itself and lives beside Services in the title bar, so no
+    // gate can be painted over by it.
+    expect(APP).not.toMatch(/<SentinelPanel\b/)
+    expect(APP).not.toContain("from './components/sentinel/SentinelPanel'")
+    const BAR = readSrc('src/renderer/components/TitleBar.tsx')
+    expect((BAR.match(/<SentinelPanel\b/g) ?? []).length, 'exactly one render site').toBe(1)
   })
 })
 
@@ -42,26 +49,22 @@ describe('every gate renders on its own name alone (#609)', () => {
   const APP = readSrc('src/renderer/App.tsx')
 
   it('the resume prompt no longer second-guesses the chain', () => {
-    // It kept !tourActive from the days it rendered outside the chain, which
-    // with GuidedTour's bootGate === null meant a boot with saved sessions AND
-    // a chained tour painted neither and stranded pendingRestore.
-    expect(APP).toContain("{bootGate === 'resume' && pendingRestore && (")
-    expect(APP).not.toMatch(/bootGate === 'resume'[^\n]*!tourActive/)
+    // It kept a condition of its own from the days it rendered outside the
+    // chain, which with another overlay's own condition meant a boot with saved
+    // sessions painted neither and stranded pendingRestore.
+    // 2.1.3-beta.42 (WAIT42 PR 6): the restore with nothing asked keeps the turn that stands (turnGate), the prompt is drawn on the turn that is drawn (bootGate).
+    expect(APP).toContain("{turnGate === 'resume' && pendingRestore && (")
+    expect(APP).not.toMatch(/bootGate === 'resume'[^\n]*!showGuidedConfig/)
   })
 
-  it('the tour and the first-config dialog render on their own gates', () => {
-    expect(APP).toContain("{bootGate === 'guidedTour' && (")
+  it('the first-config dialog renders on its own gate', () => {
     expect(APP).toContain("{bootGate === 'guidedConfig' && (")
-    expect(APP, 'the tour must not wait for an empty chain any more')
-      .not.toContain('{tourActive && bootGate === null && (')
   })
 
   it('no render site negates another gate\'s trigger', () => {
     // That split decision IS the bug: the chain picks one surface, the render
     // site vetoes it, and nothing paints.
-    for (const trigger of ['!tourActive', '!showGuidedConfig']) {
-      expect(APP, `${trigger} must not gate a render site`).not.toContain(trigger)
-    }
+    expect(APP, '!showGuidedConfig must not gate a render site').not.toContain('!showGuidedConfig')
   })
 
   it('the new-account prompt is suppressed by ANY gate, not just onboarding', () => {
@@ -72,43 +75,47 @@ describe('every gate renders on its own name alone (#609)', () => {
 })
 
 describe('SessionContextMenu is placed inside the viewport', () => {
+  // 2.1.3-beta.38 lane MENU38: the session menu is the one menu part's
+  // (ui/ItemMenu.tsx), which places every menu and its layer to the side; the
+  // part's own tests hold the behaviour (item-menu.test.tsx,
+  // menu-placement.test.ts). These hold the source: the menu draws no layer
+  // of its own, and the part keeps the four fixes the old menu had.
   const MENU = readSrc('src/renderer/components/sidebar/SessionContextMenu.tsx')
+  const PART = readSrc('src/renderer/components/ui/ItemMenu.tsx')
 
-  it('uses the shared placement helper rather than the raw pointer coordinates', () => {
-    expect(MENU).toContain("import { placeMenu, type MenuPlacement } from '../../utils/menuPlacement'")
-    expect(MENU).toContain('placeMenu({')
+  it('the session menu mounts the part and places nothing itself', () => {
+    expect(MENU).toContain("import { ItemMenu, menuLabel, menuRule, type MenuEntry } from '../ui/ItemMenu'")
+    expect(MENU).toContain('<ItemMenu')
+    expect(MENU).not.toMatch(/placeMenu|ResizeObserver|position: 'fixed'/)
+  })
+
+  it('uses the shared placement helper rather than the raw pointer coordinates, for the menu and its layer', () => {
+    expect(PART).toContain("import { placeMenu, placeMenuSide, placeMenuUnder, type MenuPlacement } from '../../utils/menuPlacement'")
+    expect(PART).toContain('placeMenuSide({')
   })
 
   it('measures the FULL content height, not the capped box', () => {
     // Measuring offsetHeight once a maxHeight is applied shrinks the menu a
     // little more on every pass.
-    expect(MENU).toContain('height: el.scrollHeight')
+    expect(PART.match(/height: el\.scrollHeight/g)).toHaveLength(2)
   })
 
-  it('re-measures when the account list expands', () => {
-    // Switch Account adds one row per account; without this dep the menu keeps
-    // the placement it had while collapsed and the new rows fall off-screen --
-    // the reported bug.
-    expect(MENU).toMatch(/\}, \[x, y, accountOpen\]\)/)
+  it('re-measures on ANY size change, and tolerates an environment without ResizeObserver', () => {
+    // watchdogChecks arrives as a prop, pushed asynchronously from main, so a
+    // menu measured before the watcher reports then grows a label and three
+    // switches; with a stale placement those rows would fall off-screen.
+    expect(PART).toContain("if (!el || typeof ResizeObserver === 'undefined') return")
+    // MENU38 review round 1: the menu and its layer, placed again together.
+    expect(PART).toContain('new ResizeObserver(() => placeAll())')
+    expect(PART).toContain('const placeAll = useCallback(() => { place(); placeSub() }, [place, placeSub])')
   })
 
-  it('re-measures on ANY size change, not just the one dep', () => {
-    // ADR-009 on this delta: accountOpen is the only LOCAL state that changes
-    // the height. watchdogChecks arrives as a prop, pushed asynchronously from
-    // main, so a menu measured before the watcher reports then grows a header,
-    // three toggles and a hint -- and with a stale placement those rows fall
-    // off-screen along with the scrollbar that would have reached them.
-    expect(MENU).toContain('new ResizeObserver(measure)')
-    expect(MENU).toContain('ro.observe(menuRef.current)')
-    expect(MENU, 'the observer must be torn down with the menu').toContain('ro?.disconnect()')
+  it('places its layer again when it opens, and when the menu moves or changes', () => {
+    expect(PART).toContain('useLayoutEffect(() => { if (subOf) placeSub(); else setSubPos(null) }, [subOf, pos, items, placeSub])')
   })
 
-  it('tolerates an environment without ResizeObserver', () => {
-    expect(MENU).toContain("typeof ResizeObserver !== 'undefined'")
-  })
-
-  it('applies the cap and lets a capped menu scroll', () => {
-    expect(MENU).toContain('maxHeight: placement?.maxHeight')
-    expect(MENU).toContain("overflowY: 'auto'")
+  it('applies the cap to the menu and its layer', () => {
+    expect(PART).toContain('maxHeight: pos?.maxHeight')
+    expect(PART).toContain('maxHeight: subPos?.maxHeight')
   })
 })

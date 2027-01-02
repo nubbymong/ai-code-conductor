@@ -5,6 +5,7 @@
 // only, the copy lands at the same place in the destination, whole or not at
 // all, never over anything, never through a link, bounded, and the carried
 // copy resumes by id there (P3.5's resolveCodexResume).
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, readdirSync, existsSync, statSync, lstatSync, linkSync, renameSync, unlinkSync, utimesSync, appendFileSync, rmdirSync, realpathSync, promises as fsp, type BigIntStats } from 'fs'
 import { join, dirname, basename, resolve } from 'path'

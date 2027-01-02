@@ -4,7 +4,8 @@
 // exposed method: it forwards ONLY the payload (never the IpcRendererEvent),
 // and the disposer removes exactly the listener it added, nothing else.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { IPC, ptyDataChannel, ptyExitChannel } from '../../src/shared/ipc-channels'
+import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../src/shared/ipc-channels'
+import { REMOTE_ROUTE_NOTE_MAX } from '../../src/shared/remote-machines'
 
 const el = vi.hoisted(() => {
   const exposed: Record<string, any> = {}
@@ -30,8 +31,11 @@ const api = el.exposed.electronAPI as {
   window: { onMaximizedChanged: (cb: (maximized: boolean) => void) => () => void }
   pty: {
     onData: (sessionId: string, cb: (data: string) => void) => () => void
-    onExit: (sessionId: string, cb: (exitCode: number) => void) => () => void
+    onExit: (sessionId: string, cb: (exitCode: number, startMark?: string) => void) => () => void
     kill: (sessionId: string, reason?: 'restart') => void
+    onHeldTerminalLost: (cb: (sessionId: string) => void) => () => void
+    onPlanModeNote: (sessionId: string, cb: (why: string) => void) => () => void
+    onUsualPathNote: (sessionId: string, cb: (note: string) => void) => () => void
   }
 }
 const CH = IPC.WINDOW_MAXIMIZED_CHANGED
@@ -60,6 +64,22 @@ describe('preload onChannel (pinned through window.onMaximizedChanged)', () => {
     const obj = { marker: 1 }
     deliver(CH, obj)
     expect(cb.mock.calls[1][0]).toBe(obj)
+  })
+
+  // pty:exit carries two values, the code and the name of the start it ends (public issue 908): the helper hands on
+  // what main sends, all of it, and never the event.
+  it('hands on every value main sends, as pty.onExit needs for the code and the start\'s name', () => {
+    const cb = vi.fn()
+    api.window.onMaximizedChanged(cb)
+    for (const fn of el.listeners.get(CH) ?? []) fn({ sender: 'main' }, 3, 'w.2')
+    expect(cb.mock.calls).toEqual([[3, 'w.2']])
+    const exit = vi.fn()
+    const off = api.pty.onExit('sess-9', exit)
+    for (const fn of el.listeners.get(ptyExitChannel('sess-9')) ?? []) fn({ sender: 'main' }, 3, 'w.2')
+    for (const fn of el.listeners.get(ptyExitChannel('sess-9')) ?? []) fn({ sender: 'main' }, 0)
+    expect(exit.mock.calls).toEqual([[3, 'w.2'], [0]])
+    off()
+    expect(el.listeners.get(ptyExitChannel('sess-9'))).toEqual([])
   })
 
   it('the disposer removes exactly the listener it added, and a later delivery reaches nothing', () => {
@@ -148,5 +168,102 @@ describe('preload bridge -- dynamic channels and the exposed surface', () => {
       [IPC.PTY_KILL, 'sess-2'],
       [IPC.PTY_KILL, 'sess-3'],
     ])
+  })
+})
+
+// 2.1.3-beta.24 (this check had no test):
+// main says on one channel which held terminal was lost, by its id, and the
+// tab starts it again. Only an id of text, 1 to 200 characters (the most
+// pty-handlers' sessionIdSchema takes), reaches the renderer's callback.
+describe('pty.onHeldTerminalLost -- only a terminal id reaches the callback', () => {
+  it('a non-string, an empty string and a 201-character id do not; a 200-character id does, as the payload only; the disposer removes exactly its own listener', () => {
+    const ch = IPC.PTY_HELD_TERMINAL_LOST
+    const cb = vi.fn()
+    const other = vi.fn()
+    const off = api.pty.onHeldTerminalLost(cb)
+    api.pty.onHeldTerminalLost(other)
+    expect(el.ipcRenderer.on).toHaveBeenCalledTimes(2)
+    expect(el.ipcRenderer.on).toHaveBeenCalledWith(ch, expect.any(Function))
+    for (const bad of [undefined, null, 42, true, { id: 'tab-a' }, ['tab-a'], '', 'a'.repeat(201)]) deliver(ch, bad)
+    expect(cb).not.toHaveBeenCalled()
+    expect(other).not.toHaveBeenCalled()
+    const longest = 'a'.repeat(200)
+    deliver(ch, longest)
+    // One argument: the id, never the IpcRendererEvent.
+    expect(cb.mock.calls).toEqual([[longest]])
+    const [, registered] = el.ipcRenderer.on.mock.calls[0]
+    off()
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledTimes(1)
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledWith(ch, registered)
+    expect(el.listeners.get(ch)).toHaveLength(1)
+    deliver(ch, 'tab-a')
+    expect(cb).toHaveBeenCalledTimes(1)
+    expect(other.mock.calls).toEqual([[longest], ['tab-a']])
+  })
+})
+
+// 2.1.3-beta.25 plan phase 3, fix round 1: main says on
+// the tab's own channel why a remote Plan mode launch's /plan was not sent, and
+// the note above its terminal says so. Only one of the four reasons reaches the
+// renderer's callback, and only on that session's channel.
+describe("pty.onPlanModeNote -- only a Plan mode reason reaches the tab's callback", () => {
+  it('a reason that is not one of the four does not; each of the four does, as the payload only, on its own session only; the disposer removes exactly its own listener', () => {
+    const ch = ptyPlanModeNoteChannel('sess-1')
+    const cb = vi.fn()
+    const other = vi.fn()
+    const off = api.pty.onPlanModeNote('sess-1', cb)
+    api.pty.onPlanModeNote('sess-2', other)
+    expect(el.ipcRenderer.on).toHaveBeenCalledTimes(2)
+    expect(el.ipcRenderer.on).toHaveBeenCalledWith(ch, expect.any(Function))
+    expect(el.ipcRenderer.on).toHaveBeenCalledWith(ptyPlanModeNoteChannel('sess-2'), expect.any(Function))
+    for (const bad of [undefined, null, 42, true, { why: 'timeout' }, ['timeout'], '', 'TIMEOUT', 'session-gone', 'busy-timeout', 'timeout ']) deliver(ch, bad)
+    expect(cb).not.toHaveBeenCalled()
+    for (const why of ['timeout', 'interrupted', 'blocked', 'not-sent']) deliver(ch, why)
+    // One argument each: the reason, never the IpcRendererEvent.
+    expect(cb.mock.calls).toEqual([['timeout'], ['interrupted'], ['blocked'], ['not-sent']])
+    expect(other).not.toHaveBeenCalled()
+    const [, registered] = el.ipcRenderer.on.mock.calls[0]
+    off()
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledTimes(1)
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledWith(ch, registered)
+    deliver(ch, 'timeout')
+    expect(cb).toHaveBeenCalledTimes(4)
+    deliver(ptyPlanModeNoteChannel('sess-2'), 'blocked')
+    expect(other.mock.calls).toEqual([['blocked']])
+  })
+})
+
+// 2.1.3-beta.30: main says on the tab's own channel why its
+// start took the usual SSH path while the session helper switch is on, and
+// the note above its terminal says so. Only a line of text of 1 to
+// REMOTE_ROUTE_NOTE_MAX characters reaches the callback, and only on
+// that session's channel.
+describe("pty.onUsualPathNote -- only a bounded line of text reaches the tab's callback", () => {
+  it('a non-string, an empty string and one over the bound do not; a line within it does, as the payload only, on its own session only; the disposer removes exactly its own listener', () => {
+    const ch = ptyUsualPathNoteChannel('sess-1')
+    const cb = vi.fn()
+    const other = vi.fn()
+    const off = api.pty.onUsualPathNote('sess-1', cb)
+    api.pty.onUsualPathNote('sess-2', other)
+    expect(el.ipcRenderer.on).toHaveBeenCalledTimes(2)
+    expect(el.ipcRenderer.on).toHaveBeenCalledWith(ch, expect.any(Function))
+    expect(el.ipcRenderer.on).toHaveBeenCalledWith(ptyUsualPathNoteChannel('sess-2'), expect.any(Function))
+    for (const bad of [undefined, null, 42, true, { note: 'x' }, ['x'], '', 'x'.repeat(REMOTE_ROUTE_NOTE_MAX + 1)]) deliver(ch, bad)
+    expect(cb).not.toHaveBeenCalled()
+    const line = 'This tab took the usual SSH path, not the session helper, because its machine is not added on the Machines page.'
+    const longest = 'x'.repeat(REMOTE_ROUTE_NOTE_MAX)
+    deliver(ch, line)
+    deliver(ch, longest)
+    // One argument each: the line, never the IpcRendererEvent.
+    expect(cb.mock.calls).toEqual([[line], [longest]])
+    expect(other).not.toHaveBeenCalled()
+    const [, registered] = el.ipcRenderer.on.mock.calls[0]
+    off()
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledTimes(1)
+    expect(el.ipcRenderer.removeListener).toHaveBeenCalledWith(ch, registered)
+    deliver(ch, line)
+    expect(cb).toHaveBeenCalledTimes(2)
+    deliver(ptyUsualPathNoteChannel('sess-2'), line)
+    expect(other.mock.calls).toEqual([[line]])
   })
 })

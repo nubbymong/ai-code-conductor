@@ -64,6 +64,14 @@
 //   another copy holds one, and the file work is the carry port's
 //   (conversation-carry.ts).
 // - Nothing throws; every odd port answer fails closed with a code.
+// - One read of a sign-in (CODEXID, 2.1.3-beta.37): who a home's ChatGPT
+//   sign-in names, for the auth adapter's status and sign-in results
+//   (readCodexSignInIdentity). The CLI's auth.json there is read only when
+//   it is a plain file within a small bound, opened without following a
+//   link and only as the file the check saw (readCheckedFile), and its text
+//   goes straight to the pure parser, which gives back the person, the
+//   ChatGPT account and an email, never a token. Nothing is logged and
+//   nothing is kept. Every other use of the file is the absence probe.
 import path from 'node:path'
 import type { AuthRealm, RealmLifecycle } from '../../../shared/providers'
 import type { ProviderRealmFolderOperations, RealmFolderResult, RealmFolderFailureCode, RealmRef } from '../core'
@@ -72,6 +80,10 @@ import type { CodexRealmRoots } from './realm-paths'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import type { CodexConversationCarry } from './conversation-carry'
 import type { CodexCarryMarks } from './usage'
+import { parseCodexSignInIdentity, CODEX_SIGN_IN_FILE_MAX } from './cli-contract'
+import type { CodexSignInIdentity } from './cli-contract'
+import { readCheckedFile, realAccountFileFs } from '../../account-folders'
+import type { AccountFileFs } from '../../account-folders'
 
 /** One directory entry as lstat sees it: the entry itself, never a link's target. */
 export interface CodexFsEntry {
@@ -357,8 +369,10 @@ export interface CodexRealmFolderDeps {
   /** Windows: the app's owner-only folder rule (owner-only-folders.ts):
    *  the folders, in order, made this user's and owner-only and read back,
    *  one answer per folder. Absent on Windows: no home is prepared
-   *  (permissions). Not used on POSIX, where the folders are made 0700. */
-  secureFolders?: (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string }>>
+   *  (permissions). Not used on POSIX, where the folders are made 0700.
+   *  `timedOut` (beta.35): the call was ended by its time limit, so it read
+   *  nothing (prepare asks once more, secureOnWindows). */
+  secureFolders?: (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string; timedOut?: boolean }>>
   /** Windows: whether folders are owner-only as they stand, read only
    *  (owner-only-folders.ts readOwnerOnlyFoldersWindows: nothing written), one
    *  answer per folder. A sign in again links its history files in only from
@@ -406,7 +420,11 @@ const MSG: Readonly<Record<RealmFolderFailureCode, string>> = {
   // advised only for one without file permissions (2.1.1-beta.3, O6: beta.2
   // advised it for every refusal). No surface shows this text today: the
   // add-account and sign-in-again callers give their own general words.
-  'permissions': "The Codex account folder could not be made private to you, so the app did not use it. Check that your user account owns AI Code Conductor's resources folder (the folder chosen for its data when it was set up) and may change its permissions, then try again. If that folder is on a disk without file permissions, move it to one that has them.",
+  'permissions': "The Codex account folder could not be made private to you, so the app did not use it. Check that your user account owns the app's resources folder (the folder chosen for its data when it was set up) and may change its permissions, then try again. If that folder is on a disk without file permissions, move it to one that has them.",
+  // beta.35 (CXSB round 4): the check that makes the folders private ran past
+  // its time limit twice (secureOnWindows), so nothing was read: not a
+  // refusal, and no advice about who owns the folder.
+  'timed-out': 'The Codex account folder could not be made private to you in time, so the app did not use it. Try again.',
   'busy': 'A sign-in or sign-out is running for this Codex account.',
   'credentials-present': 'The Codex account folder still holds a sign-in. Sign out of it first.',
   'not-empty': 'The Codex account folder is not empty, so it was kept.',
@@ -442,11 +460,50 @@ function refusalWords(detail: unknown): string {
   return 'the rights could not be written or read back'
 }
 const isFailure = (x: unknown): x is Failure => !!x && typeof x === 'object' && (x as { ok?: unknown }).ok === false
+/** beta.35 (CXSB round 4): whether the owner-only rule's answer `out` for
+ *  `dirs` is a call ended by its time limit: one answer per folder, each
+ *  for its own folder in its place, none a pass, every one `timedOut`. */
+function timedOutCall(out: unknown, dirs: readonly string[]): boolean {
+  return Array.isArray(out) && dirs.length > 0 && out.length === dirs.length && out.every((r, i) => {
+    const a = r as { dir?: unknown; ok?: unknown; timedOut?: unknown } | null
+    return !!a && typeof a === 'object' && a.dir === dirs[i] && a.ok !== true && a.timedOut === true
+  })
+}
 const devKnown = (e: CodexFsEntry) => typeof e.dev === 'string' && e.dev !== ''
 /** Two entries the file system places on different volumes. */
 const otherVolume = (a: CodexFsEntry, b: CodexFsEntry) => devKnown(a) && devKnown(b) && a.dev !== b.dev
 /** The file the CLI keeps a file-stored sign-in in (design 5.5). */
 const CODEX_AUTH_FILE = 'auth.json'
+
+/** One file read as the identity read needs it: its text, or null when it is
+ *  not a plain file within `max` bytes (a link, a folder, a larger file, one
+ *  not there), or the file opened is not the one the check saw. Never throws. */
+export type CodexSignInFileRead = (file: string, max: number) => Promise<string | null>
+
+/** The real CodexSignInFileRead: lstat (a plain file, not a link, within the
+ *  bound), then that same file read whole (readCheckedFile: no link
+ *  followed, the device and file id the check saw, refused over the bound). */
+export async function readCodexSignInFile(file: string, max: number, files: AccountFileFs = realAccountFileFs): Promise<string | null> {
+  try {
+    const st = await files.lstat(file, { bigint: true })
+    if (!st.isFile() || st.isSymbolicLink() || st.size > BigInt(max)) return null
+    return await readCheckedFile(file, max, files, { expect: { dev: st.dev, ino: st.ino }, whole: true })
+  } catch {
+    return null
+  }
+}
+
+/** Who the ChatGPT sign-in in `home` names (CodexSignInIdentity), or null:
+ *  its auth.json read through `readSignInFile` (bounded) and handed straight
+ *  to the pure parser. Never throws, never keeps or logs the text. */
+export async function readCodexSignInIdentity(home: string, platform: NodeJS.Platform, readSignInFile: CodexSignInFileRead): Promise<CodexSignInIdentity | null> {
+  try {
+    const pathApi = pathApiFor(platform)
+    return parseCodexSignInIdentity(await readSignInFile(pathApi.join(home, CODEX_AUTH_FILE), CODEX_SIGN_IN_FILE_MAX))
+  } catch {
+    return null
+  }
+}
 
 /** A limit a caller supplied, when it is a sane one. */
 const limitOr = (v: unknown, dflt: number) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : dflt)
@@ -548,7 +605,16 @@ export function createCodexRealmFolders(deps: CodexRealmFolderDeps): ProviderRea
    *  ok, under its own name, in its place; anything else -- no rule, a
    *  throw, a missing or extra answer -- is permissions, and is said in the
    *  log (O6) in fixed words: which folder (`names`, in the same order) and
-   *  why (refusalWords). POSIX: nothing (makePrivate's 0700). */
+   *  why (refusalWords). POSIX: nothing (makePrivate's 0700).
+   *
+   *  beta.35 (CXSB round 4): a call the rule ended at its time limit read
+   *  nothing (a slow start of Windows PowerShell: CI run 48822382732 waited
+   *  its 30 s on windows-2025, and this said permissions, telling the user
+   *  to check who owns the resources folder). Only an answer that says so
+   *  for every folder, each in its place, is such a call: it is asked once
+   *  more (the next start is no cold one, and the rule writes the same
+   *  rights again), and a second such answer is `timed-out`, never
+   *  permissions. Each is said in the log. */
   async function secureOnWindows(dirs: readonly string[], names: readonly string[]): Promise<Failure | null> {
     if (isPosix(platform)) return null
     const refused = (why: string): Failure => {
@@ -559,6 +625,14 @@ export function createCodexRealmFolders(deps: CodexRealmFolderDeps): ProviderRea
     if (typeof rule !== 'function') return refused('no owner-only folder rule')
     let out: unknown
     try { out = await rule(dirs) } catch { return refused('the owner-only folder rule failed') }
+    if (timedOutCall(out, dirs)) {
+      try { deps.log?.('[codex] account folders: the owner-only check ran past its time limit, so it was asked once more') } catch { /* a log line never changes the answer */ }
+      try { out = await rule(dirs) } catch { return refused('the owner-only folder rule failed') }
+      if (timedOutCall(out, dirs)) {
+        try { deps.log?.('[codex] account folders: not made private to this user, so not used (the owner-only check ran past its time limit twice)') } catch { /* a log line never changes the answer */ }
+        return fail('timed-out')
+      }
+    }
     if (!Array.isArray(out) || out.length !== dirs.length) return refused('the owner-only folder rule did not answer for each folder')
     const why: string[] = []
     for (let i = 0; i < dirs.length; i++) {

@@ -1,4 +1,4 @@
-## 2026-10-11 -- onboarding pages get the window controls and a drag bar (aicc_planning #211, 2.1.1-beta.3)
+## 2026-10-11 -- onboarding pages get the window controls and a drag bar (2.1.1-beta.3)
 
 - **Problem:** the pages drawn in the onboarding shell (the onboarding pages
   after the first setup screens, the release notes, and the one-time pages

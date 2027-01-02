@@ -4,12 +4,11 @@
 // /hooks view. Nothing the app types (Plan mode's /plan, Compact, the model
 // pill, the Watchdog's retry) may land in either, so both read as 'blocked'.
 // The rows are the real screens of the P3.10 VM probe (0.155.1 and 0.153.4),
-// with the paths anonymised. The reading is the one module both the renderer
-// and main use (src/shared/codex-screen.ts).
+// with the paths anonymised. The reading is src/shared/codex-screen.ts, which
+// main's typing reads by.
 import { describe, it, expect } from 'vitest'
-import { readCodexScreen, codexComposerState } from '../../../src/renderer/lib/codexComposer'
-import { readCodexScreen as sharedRead } from '../../../src/shared/codex-screen'
-import type { ScreenLine } from '../../../src/shared/codex-screen'
+import { codexComposerState } from './codex-screen-readings'
+import { readCodexScreen, type ScreenLine } from '../../../src/shared/codex-screen'
 
 const P = '\u203a'
 const plain = (text: string): ScreenLine => ({ text, typed: text })
@@ -51,7 +50,6 @@ describe('Codex\'s hook review screens are blocking (P3.10)', () => {
   it('the start-up review, the /hooks view and one hook\'s review read as blocked; nothing is typed into them', () => {
     for (const [name, lines] of [['review', REVIEW], ['view', HOOKS_VIEW], ['one hook', ONE_HOOK]] as const) {
       expect(readCodexScreen(lines).screen, name).toBe('blocked')
-      expect(sharedRead(lines).screen, name).toBe('blocked')
       expect(codexComposerState(lines), name).toBe('not-ready')
     }
   })

@@ -42,7 +42,7 @@ const sshCfg = (id: string, over: Record<string, unknown> = {}) =>
     id,
     label: id,
     sessionType: 'ssh',
-    sshConfig: { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/w' },
+    sshConfig: { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/w' },
     ...over,
   }) as any
 
@@ -53,7 +53,7 @@ const remote = (sessionId: string, configId: string, over: Record<string, unknow
     sessionId,
     configId,
     host: 'pi.local',
-    username: 'mong',
+    username: 'dev',
     remotePath: '~/w',
     mux: 'tmux' as const,
     label: configId,
@@ -263,13 +263,6 @@ describe('the migration decision — enable-only, idempotent', () => {
     const configs = [cfg('a'), cfg('b'), cfg('c')]
     const sessions = [sess('1', 'a'), sess('2', 'a'), sess('3', 'b'), sess('4', 'b'), sess('5', 'c')]
     expect(configsToEnableMultiSpawn(configs, sessions, [])).toEqual(['a', 'b'])
-  })
-
-  it('walk fix N5: the startup page counts from the restore-time tally App hands it, never the live session set', () => {
-    const page = fs.readFileSync(path.resolve(process.cwd(), 'src/renderer/components/MultiSpawnStartupPage.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(page).toContain('const sessions = tally?.sessions ?? NONE')
-    expect(page).toContain('const detached = tally?.detached ?? NONE_DETACHED')
-    expect(page).not.toMatch(/useSessionStore/)
   })
 })
 

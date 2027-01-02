@@ -1,6 +1,10 @@
 import Database from 'better-sqlite3'
-import type { TkEvent, TkPricing, TkProvider, TkSummary, TkKpis, TkSummaryFilter, TkSessionsQuery, TkSessionsPage, TkSessionDetail, TkAccountPresent } from './tk-types'
-import { tkAccountKeyOk, tkClaudeAccountKeyOk, TK_ACCOUNT_NOT_RECORDED } from './tk-types'
+import { sep } from 'path'
+import type { TkEvent, TkPricing, TkProvider, TkSummary, TkSummaryFilter, TkSessionsQuery, TkSessionsPage, TkSessionDetail, TkAccountPresent } from './tk-types'
+import { tkAccountKeyOk, tkClaudeAccountKeyOk, tkExcludedAccounts, tkShownSession, tkStoredSessionId, TK_ACCOUNT_NOT_RECORDED } from './tk-types'
+import { tkDailySeriesOf, tkKpisOf, tkTokenSumsSql } from './tk-summary'
+import { TK_COMPACT_PAGE, tkAddMachine, tkCompactor, tkCompactTurnWriter, tkIsCompact, tkRegisterTurnKey, tkTextTurnWriter, type TkCompactStep } from './tk-compact'
+import type { TkDailyRow, TkLifeRow, TkPrevWeekRow, TkWeekRow } from './tk-summary'
 
 function dayOf(ts: number): string {
   const d = new Date(ts)
@@ -75,10 +79,11 @@ const heatmapUpsert = (name: string) => `INSERT INTO ${name}(bucket,model,priceM
 const DAILY = 'tk_daily2'
 const HEAT = 'tk_heatmap2'
 /** The rollups of schema v1, exactly as a build from before MP9 creates and
- *  writes them, and still written beside the v2 ones: such a build opening
- *  this database after a downgrade prepares its own statements against its
- *  own tables and keeps working, with totals that include what this build
- *  stored. */
+ *  writes them, and written beside the v2 ones while the turns are in the old
+ *  shape: such a build opening this database after a downgrade prepares its own
+ *  statements against its own tables and keeps working, with totals that
+ *  include what this build stored. No older build opens a compact store
+ *  (tk-compact.ts), so these are not written on one; they stay as they are. */
 const V1_DAILY_DDL = `CREATE TABLE IF NOT EXISTS tk_daily (
   day            TEXT NOT NULL,
   model          TEXT NOT NULL,
@@ -121,8 +126,78 @@ export const TK_REBUILD_PAGE = 5000
  *  (usage track MP11): sums then cover the priced models only, and a model
  *  or session with no price reads as none, never as $0. */
 const COST = (a: string) => `(CASE WHEN p.pm IS NULL THEN NULL ELSE (${a}.inTok*p.pin+${a}.outTok*p.pout+${a}.cacheReadTok*p.pcr+${a}.cacheCreateTok*p.pcw)/1000000.0 END)`
-/** The providers a summary splits its figures by (MP11). */
-const PROVIDERS: readonly TkProvider[] = ['claude', 'codex']
+/** The accounts a query leaves out (Settings, Tokenomics; 2.1.3-beta.4): a
+ *  condition on a table's account column, bound by value, and its binds;
+ *  nothing when none is left out. It filters what a query answers and nothing
+ *  else: the rows stay stored and are still written, so it saves no reading,
+ *  and an account included again is whole. Usage recorded to no account is
+ *  never left out (tkExcludedAccounts).
+ *
+ *  Each stored turn carries its own account, and so do the daily and hourly
+ *  rollups, so the totals and charts leave out exactly the turns of those
+ *  accounts. A session row carries one account, its first. A Claude session
+ *  resumed under another account has turns of both, so the sessions list,
+ *  a session's detail and the session counts go by its turns as well
+ *  (`sessions`, and keptByModel below): such a session is listed while any
+ *  turn of it is kept, with the figures of the kept turns only, under its
+ *  own account while that is kept (so with both of its accounts kept it
+ *  reads exactly as it does with none left out), else under the account of
+ *  its latest kept turn. A session is looked at turn by turn only when the
+ *  account it was last attributed to is not its first, which is one keyed
+ *  read per session; no other session's turns are read for it.
+ *
+ *  The Account filter and the session counts go by that same account, the
+ *  one the row is shown under (`shownAs`), in the query itself, so a page is
+ *  cut after the filter and stays full and in order. With none left out
+ *  that is the session's own account, and the query is as it was.
+ *
+ *  Two things are left as they are, both because the list is ordered,
+ *  filtered and paged by the session row (its last time and last model):
+ *  - A moved session shown with its kept turns only keeps the session's
+ *    last time and last model, even when that last turn is one of an
+ *    account left out. Its place in the list, the range and model filters
+ *    and the cursor all go by that time; a row shown with another time
+ *    would sit out of order and no longer match the cursor that continues
+ *    after it, so only the figures and the account go by the kept turns.
+ *  - A session that went to another account and then back to its first is
+ *    treated in the list and the counts as its first account's as a whole
+ *    (the index keeps a session's first and latest account, not each
+ *    change). With that account left out it is neither listed nor counted,
+ *    while the turns it spent under the other account stay in the totals,
+ *    so the list is short by those turns. Its detail goes by its turns. */
+interface LeftOutAccounts {
+  keys: string[]
+  /** For a table whose rows each carry their own account. */
+  sql: (alias: string) => string
+  /** For tk_sessions: the session's own account is kept, or it moved to an
+   *  account that is and has a turn that is. */
+  sessions: (alias: string) => string
+  /** For tk_sessions: the account the row is shown under, as an
+   *  expression. Its own while that is kept, else the account of its latest
+   *  kept turn ('' when it has none); its own when none is left out. The
+   *  latest kept turn is read only for a session whose own account is left
+   *  out. */
+  shownAs: (alias: string) => string
+  binds: Record<string, unknown>
+}
+function leftOutAccounts(keys: unknown): LeftOutAccounts {
+  const list = tkExcludedAccounts(keys)
+  const binds: Record<string, unknown> = {}
+  list.forEach((key, i) => { binds[`xa${i}`] = key })
+  const names = list.map((_, i) => `@xa${i}`).join(',')
+  const sql = (alias: string): string => (list.length ? ` AND ${alias}.accountKey NOT IN (${names})` : '')
+  const sessions = (alias: string): string => (list.length
+    ? ` AND (${alias}.accountKey NOT IN (${names}) OR EXISTS (SELECT 1 FROM tk_session_accounts xs
+        WHERE xs.sessionId = ${alias}.sessionId AND xs.accountKey NOT IN (${names})
+          AND EXISTS (SELECT 1 FROM tk_events xe WHERE xe.sessionId = ${alias}.sessionId AND xe.accountKey NOT IN (${names}))))`
+    : '')
+  const shownAs = (alias: string): string => (list.length
+    ? `(CASE WHEN ${alias}.accountKey NOT IN (${names}) THEN ${alias}.accountKey
+        ELSE COALESCE((SELECT xl.accountKey FROM tk_events xl WHERE xl.sessionId = ${alias}.sessionId AND xl.accountKey NOT IN (${names})
+          ORDER BY xl.ts DESC, xl.rowid DESC LIMIT 1), '') END)`
+    : `${alias}.accountKey`)
+  return { keys: list, sql, sessions, shownAs, binds }
+}
 
 const DDL = `
 PRAGMA journal_mode=WAL;
@@ -144,27 +219,9 @@ CREATE TABLE IF NOT EXISTS tk_files (
   codexCwd       TEXT    NOT NULL DEFAULT '',
   codexTurns     INTEGER NOT NULL DEFAULT 0,
   accountKey     TEXT    NOT NULL DEFAULT '',
-  accountReread  INTEGER NOT NULL DEFAULT 0
+  accountReread  INTEGER NOT NULL DEFAULT 0,
+  readMark       TEXT    NOT NULL DEFAULT ''
 );
-
-CREATE TABLE IF NOT EXISTS tk_events (
-  dedupKey       TEXT PRIMARY KEY,
-  sessionId      TEXT NOT NULL,
-  provider       TEXT NOT NULL,
-  model          TEXT NOT NULL,
-  priceModel     TEXT NOT NULL,
-  ts             INTEGER NOT NULL,
-  day            TEXT NOT NULL,
-  configId       TEXT,
-  projectDir     TEXT NOT NULL DEFAULT '',
-  inTok          INTEGER NOT NULL,
-  outTok         INTEGER NOT NULL,
-  cacheReadTok   INTEGER NOT NULL,
-  cacheCreateTok INTEGER NOT NULL,
-  accountKey     TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS idx_events_session ON tk_events(sessionId);
-CREATE INDEX IF NOT EXISTS idx_events_day ON tk_events(day);
 
 CREATE TABLE IF NOT EXISTS tk_sessions (
   sessionId      TEXT PRIMARY KEY,
@@ -179,7 +236,8 @@ CREATE TABLE IF NOT EXISTS tk_sessions (
   cacheReadTok   INTEGER NOT NULL DEFAULT 0,
   cacheCreateTok INTEGER NOT NULL DEFAULT 0,
   msgCount       INTEGER NOT NULL DEFAULT 0,
-  accountKey     TEXT NOT NULL DEFAULT ''
+  accountKey     TEXT NOT NULL DEFAULT '',
+  machine        TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_lastts ON tk_sessions(lastTs DESC, sessionId DESC);
 
@@ -218,6 +276,30 @@ CREATE TABLE IF NOT EXISTS tk_configs (
 );
 `
 
+/** The stored turns in the shape a store starts in. A store whose turns are in
+ *  the compact shape (tk-compact.ts) has a view of this name instead, and this
+ *  is not run on it. */
+const EVENTS_DDL = `
+CREATE TABLE IF NOT EXISTS tk_events (
+  dedupKey       TEXT PRIMARY KEY,
+  sessionId      TEXT NOT NULL,
+  provider       TEXT NOT NULL,
+  model          TEXT NOT NULL,
+  priceModel     TEXT NOT NULL,
+  ts             INTEGER NOT NULL,
+  day            TEXT NOT NULL,
+  configId       TEXT,
+  projectDir     TEXT NOT NULL DEFAULT '',
+  inTok          INTEGER NOT NULL,
+  outTok         INTEGER NOT NULL,
+  cacheReadTok   INTEGER NOT NULL,
+  cacheCreateTok INTEGER NOT NULL,
+  accountKey     TEXT NOT NULL DEFAULT '',
+  machine        TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_events_session ON tk_events(sessionId);
+`
+
 export interface TkFileCursor {
   path: string
   size: number
@@ -252,6 +334,16 @@ export interface TkFileCursor {
   /** Read-only here (the DB keeps it): 1 while the file waits to be re-read
    *  for the one-off account attribution, 2 once it has been. */
   accountReread?: number
+  /** A mark of what was read of the file, as the worker writes it: a hash
+   *  of its first bytes and of the bytes just before `lastOffset`, with
+   *  where they are and how many, or '' for none. The next read checks it
+   *  before it reads on from `lastOffset`: a file deleted and made again at
+   *  the same path, as long as what was read of the old one or longer, is
+   *  told by it and read from its first byte. A cursor from before the mark
+   *  was kept has none and is read on as it always was. An older build that
+   *  opens this database (one not yet made smaller) names its own columns, so
+   *  it never sees the mark and leaves it as it was. */
+  readMark?: string
 }
 
 /** One step of the rollup rebuild (usage track MP9). */
@@ -263,6 +355,13 @@ export interface TkDb {
   setMeta(key: string, value: string): void
   getFileCursor(path: string): TkFileCursor | null
   setFileCursor(c: TkFileCursor): void
+  /** #843: puts stored price names right after the price list changed, in the
+   *  events, the live daily and hourly totals and the per-session models (and a
+   *  rebuild's totals while one runs). `closer` gives the name a stored pair of
+   *  model and price name takes now, or null to leave it. Returns how many
+   *  pairs moved. Never throws: a failure moves nothing, is logged once, gives
+   *  null, and the next call tries again. */
+  rekeyPriceModels(closer: (model: string, stored: string) => string | null): number | null
   /** Insert events AND advance that file's cursor in ONE transaction. Two
    *  separate transactions leave a window where the rows are committed and the
    *  cursor is not; the next tick then re-reads the same bytes against a moved
@@ -270,15 +369,37 @@ export interface TkDb {
    *  spend permanently. The supervisor hard-kills the worker on app quit, so
    *  that window is hit in normal use, not only in a crash. */
   insertEventsWithCursor(events: TkEvent[], cursor: TkFileCursor): number
+  /** The stored events: counted once, at the first ask, then kept (moved by what a committed write inserted, counted again after a delete or a write that threw). */
   eventCount(): number
   insertEvents(events: TkEvent[]): number
   upsertConfigs(configs: Array<{ configId: string; label: string; workingDirectory: string }>): void
-  getSessionCwd(sessionId: string): string | null
+  getSessionCwd(sessionId: string, machine?: string): string | null
+  /** 2.1.3-beta.44: delete what a machine's copies put in (a machine left out); the number of turns removed. The cursors under
+   *  `copiesDir` go with them, so the other machines' copies are read again. */
+  forgetMachine(machine: string, copiesDir?: string): number
   querySummary(pricing: Record<string, TkPricing>, filter?: TkSummaryFilter, nowMs?: number): TkSummary
   querySessions(pricing: Record<string, TkPricing>, query?: TkSessionsQuery): TkSessionsPage
-  querySessionDetail(pricing: Record<string, TkPricing>, sessionId: string): TkSessionDetail | null
-  /** Usage track MP9: every provider and account the stored usage has. */
-  queryAccounts(): TkAccountPresent[]
+  /** `excludeAccountKeys` (2.1.3-beta.4): the session's figures are of its
+   *  turns less the accounts the figures leave out; with no turn kept it
+   *  answers null, as one that is not stored. */
+  querySessionDetail(pricing: Record<string, TkPricing>, sessionId: string, excludeAccountKeys?: unknown): TkSessionDetail | null
+  /** Usage track MP9: every provider and account the stored usage has, less
+   *  the accounts the figures leave out (2.1.3-beta.4). */
+  queryAccounts(excludeAccountKeys?: unknown): TkAccountPresent[]
+  /** The page's Rescan (2.1.3-beta.4): put every file's stored progress back
+   *  to its start, so the next walk reads each from its first byte. No row is
+   *  deleted: a turn read again carries the key it was stored under, so it is
+   *  not stored twice and the totals do not move. Whose file it is, and where
+   *  the one-off account re-read stands, are kept. Returns the files reset. */
+  resetFileProgress(): number
+  /** Every path the file-progress table holds a row for (2.1.3-beta.5): the
+   *  worker compares them with what a complete walk found. */
+  listFilePaths(): string[]
+  /** Delete the file-progress rows for these paths and return how many went
+   *  (2.1.3-beta.5). Only the progress rows: a stored usage event is never
+   *  touched, and a file read again later is read from its first byte and
+   *  stored once (events are keyed by turn). */
+  deleteFileRows(paths: readonly string[]): number
   /** Usage track MP10: record the account a Claude session runs under now:
    *  rows stored after it take it (another account than before applies from
    *  then on; rows already attributed keep theirs; the same again records
@@ -303,6 +424,13 @@ export interface TkDb {
   /** Replay up to `maxRows` more events into the shadow tables. The step
    *  that reaches the end swaps them in, in the same transaction. */
   stepRollupRebuild(maxRows?: number): TkRebuildStep
+  /** TKST43: one step of making the store smaller (tk-compact.ts): a page of
+   *  turns copied and checked, the switch to the compact shape, or the file's
+   *  space given back once `hasRoom` says there is room. Stopped after any
+   *  step, it goes on later; with nothing left it says finished at once. */
+  compactStep(hasRoom: (needBytes: number) => boolean, maxRows?: number): TkCompactStep
+  /** TKST43: the next compactStep takes long: the switch or the VACUUM. */
+  compactSwitchOrVacuumNext(): boolean
   checkpoint(): void
   close(): void
 }
@@ -325,6 +453,10 @@ export function openTkDb(dbPath: string, opts: TkDbOpenOptions = {}): TkDb {
 
 function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   sqlite.exec(DDL)
+  tkRegisterTurnKey(sqlite)
+  /** TKST43: the turns are in the compact shape (tk-compact.ts). */
+  let compact = tkIsCompact(sqlite)
+  if (!compact) sqlite.exec(EVENTS_DDL)
 
   // `CREATE TABLE IF NOT EXISTS` leaves an existing tk_files alone, so the
   // per-file streaming state added after the first release has to be grafted
@@ -341,6 +473,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       // Usage track MP9 (schema v2): whose file, and the account re-read.
       ['accountKey', "TEXT NOT NULL DEFAULT ''"],
       ['accountReread', 'INTEGER NOT NULL DEFAULT 0'],
+      // The mark of what was read: none on an existing row, which is read
+      // on from its offset as before and marked then.
+      ['readMark', "TEXT NOT NULL DEFAULT ''"],
     ]
     for (const [col, ddl] of added) if (!have.has(col)) sqlite.exec(`ALTER TABLE tk_files ADD COLUMN ${col} ${ddl}`)
     // A pre-migration row has scannedTo=0 but was in fact scanned to
@@ -366,8 +501,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   //  - the rollups by account are NEW tables (MP9 round 1, Q-1): tk_daily2,
   //    keyed by account too, and tk_heatmap2, by provider and account too.
   //    The v1 tk_daily and tk_heatmap stay exactly as they were and are
-  //    still written, so a build from before MP9 opening this file after a
-  //    downgrade keeps working on its own tables. The new tables start as
+  //    still written while the turns are in the old shape, so a build from
+  //    before MP9 opening this file after a downgrade keeps working on its
+  //    own tables. The new tables start as
   //    copies of the v1 ones ('' for what was not recorded; the hourly
   //    rollup never recorded its provider) and are rebuilt from the stored
   //    events later, worker-side and in steps (beginRollupRebuild), once
@@ -439,10 +575,18 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       throw err
     }
   }
+  // 2.1.3-beta.44: the machine a turn and a session came from ('' this computer). Columns only, so an older build reads on: its
+  // text-shape inserts take the default, and its compact ones leave NULL, which the view reads as ''.
+  sqlite.transaction(() => {
+    if (!compact && !colsOf('tk_events').has('machine')) sqlite.exec("ALTER TABLE tk_events ADD COLUMN machine TEXT NOT NULL DEFAULT ''")
+    if (!colsOf('tk_sessions').has('machine')) sqlite.exec("ALTER TABLE tk_sessions ADD COLUMN machine TEXT NOT NULL DEFAULT ''")
+    tkAddMachine(sqlite)
+  })()
   sqlite.exec('CREATE INDEX IF NOT EXISTS idx_sessions_account ON tk_sessions(provider, accountKey)')
 
-  // MP9 round 1 (Q-1): after a downgrade, a build from before MP9 stores
-  // events and writes only its own (v1) rollups. `rollupRowid` says how far
+  // MP9 round 1 (Q-1): after a downgrade, a build from before MP9 (which can
+  // open only a store not yet made smaller) stores events and writes only its
+  // own (v1) rollups. `rollupRowid` says how far
   // the v2 rollups have seen; rows past it were stored by such a build. Its
   // Claude rows of attributed sessions take their account (MP10), and the
   // v2 rollups are rebuilt from the events. Its Codex rows stay not recorded.
@@ -471,14 +615,14 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
 
   // The #307 one-off re-index runs further down, once the rollup upserts it
   // rebuilds with have been prepared (see `reindex307`).
-  const getCursorStmt = sqlite.prepare('SELECT path,size,mtime,lastOffset,lastIngestedAt,scannedTo,codexSessionId,codexModel,codexCwd,codexTurns,accountKey,accountReread FROM tk_files WHERE path = ?')
+  const getCursorStmt = sqlite.prepare('SELECT path,size,mtime,lastOffset,lastIngestedAt,scannedTo,codexSessionId,codexModel,codexCwd,codexTurns,accountKey,accountReread,readMark FROM tk_files WHERE path = ?')
   // MP9: a file waiting for the account re-read is done once a write says it
   // has been scanned to its end.
-  const setCursorStmt = sqlite.prepare(`INSERT INTO tk_files(path,size,mtime,lastOffset,lastIngestedAt,scannedTo,codexSessionId,codexModel,codexCwd,codexTurns,accountKey)
-      VALUES(@path,@size,@mtime,@lastOffset,@lastIngestedAt,@scannedTo,@codexSessionId,@codexModel,@codexCwd,@codexTurns,@accountKey)
+  const setCursorStmt = sqlite.prepare(`INSERT INTO tk_files(path,size,mtime,lastOffset,lastIngestedAt,scannedTo,codexSessionId,codexModel,codexCwd,codexTurns,accountKey,readMark)
+      VALUES(@path,@size,@mtime,@lastOffset,@lastIngestedAt,@scannedTo,@codexSessionId,@codexModel,@codexCwd,@codexTurns,@accountKey,@readMark)
     ON CONFLICT(path) DO UPDATE SET size=excluded.size,mtime=excluded.mtime,lastOffset=excluded.lastOffset,lastIngestedAt=excluded.lastIngestedAt,
       scannedTo=excluded.scannedTo,codexSessionId=excluded.codexSessionId,codexModel=excluded.codexModel,codexCwd=excluded.codexCwd,codexTurns=excluded.codexTurns,
-      accountKey=excluded.accountKey,
+      accountKey=excluded.accountKey,readMark=excluded.readMark,
       accountReread=CASE WHEN tk_files.accountReread = 1 AND excluded.scannedTo >= excluded.size THEN 2 ELSE tk_files.accountReread END`)
 
   // Fill the columns a caller predating them does not know about. `scannedTo`
@@ -492,15 +636,63 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     codexCwd: c.codexCwd ?? '',
     codexTurns: c.codexTurns ?? 0,
     accountKey: tkAccountKeyOk(c.accountKey) ? c.accountKey : TK_ACCOUNT_NOT_RECORDED,
+    // None from a caller that names none: nothing is then checked at the
+    // next read, as for a cursor from before the mark was kept.
+    readMark: c.readMark ?? '',
   })
-  const countStmt = sqlite.prepare('SELECT COUNT(*) AS n FROM tk_events')
+  // The turns themselves, counted by their own table: a view's count would
+  // join each one's session.
+  const countSql = (): Database.Statement => sqlite.prepare(compact ? 'SELECT COUNT(*) AS n FROM tk_turns' : 'SELECT COUNT(*) AS n FROM tk_events')
+  let countStmt = countSql()
 
-  const insEvent = sqlite.prepare(`INSERT OR IGNORE INTO tk_events
-    (dedupKey,sessionId,provider,model,priceModel,ts,day,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey)
-    VALUES (@dedupKey,@sessionId,@provider,@model,@priceModel,@ts,@day,@configId,@projectDir,@inTok,@outTok,@cacheReadTok,@cacheCreateTok,@accountKey)`)
+  // 2.1.3-beta.40 (FRZ40 PR 4): the number of stored events is COUNTED ONCE (the
+  // first time it is asked for), then kept. The worker used to run the COUNT
+  // after every pass, which walks a whole index: on one install 23,719 pages
+  // (97 MB) for 4.5 million rows, about one every 2.5 s with the page open and
+  // nearly all of the worker's reads and CPU. The kept number moves by the rows
+  // a COMMITTED transaction inserted, and is dropped (counted again at the next
+  // ask) after any delete on this connection and after a write that threw.
+  //  - First ask, not the open: the open's own time is unchanged, and the first
+  //    ask is the worker's `ready`, straight after it.
+  //  - Any delete: a TEMP trigger (this connection only, never written to the
+  //    file) calls forgetEventCount, so a delete added later, by anyone, cannot
+  //    leave a stale number; no one has to remember to reset it.
+  //  - Another process writing the same file is not seen: one worker owns it.
+  let eventTotal: number | null = null
+  /** Rows the transaction under way has inserted; added to the total only once it committed. */
+  let uncommittedInserts = 0
+  const eventCount = (): number => {
+    if (eventTotal === null) eventTotal = (countStmt.get() as { n: number }).n
+    return eventTotal
+  }
+  const forgetEventCount = (): void => { eventTotal = null }
+  sqlite.function('tk_forget_event_count', () => { forgetEventCount(); return 0 })
+  const watchDeletes = (): void => {
+    sqlite.exec(`CREATE TEMP TRIGGER IF NOT EXISTS tk_events_forget_count AFTER DELETE ON ${compact ? 'tk_turns' : 'tk_events'} BEGIN SELECT tk_forget_event_count(); END`)
+  }
+  watchDeletes()
+  /** Runs a write that inserts events and keeps the total with its outcome. */
+  const countingInserts = <R>(write: () => R): R => {
+    // A transaction of the caller's own: its commit is not seen from here, so the number is counted again.
+    const callerOwns = sqlite.inTransaction
+    uncommittedInserts = 0
+    try {
+      const result = write()
+      if (callerOwns) forgetEventCount()
+      else if (eventTotal !== null) eventTotal += uncommittedInserts
+      return result
+    } catch (err) {
+      forgetEventCount()
+      throw err
+    } finally {
+      uncommittedInserts = 0
+    }
+  }
+
+  /** The insert of a turn and the stamp by its key, for the store's shape. */
   // MP9: a row stored before its account was known is stamped by the re-read
   // of its rollout (same dedup key), never re-stamped once known.
-  const restampEvent = sqlite.prepare("UPDATE tk_events SET accountKey = @accountKey WHERE dedupKey = @dedupKey AND accountKey = ''")
+  let turns = compact ? tkCompactTurnWriter(sqlite) : tkTextTurnWriter(sqlite)
   // MP9 round 1 (B-F2): only a Codex session row: a rollout names its own
   // session id, and one naming a Claude session's never stamps it.
   const restampSession = sqlite.prepare("UPDATE tk_sessions SET accountKey = @accountKey WHERE sessionId = @sessionId AND provider = 'codex' AND accountKey = ''")
@@ -520,8 +712,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   const upHeat = sqlite.prepare(heatmapUpsert(HEAT))
   const upHeatV1 = sqlite.prepare(V1_HEATMAP_UPSERT)
 
-  const upSession = sqlite.prepare(`INSERT INTO tk_sessions(sessionId,provider,configId,projectDir,firstTs,lastTs,lastModel,inTok,outTok,cacheReadTok,cacheCreateTok,msgCount,accountKey)
-    VALUES(@sessionId,@provider,@configId,@projectDir,@ts,@ts,@model,@inTok,@outTok,@cacheReadTok,@cacheCreateTok,1,@accountKey)
+  const upSession = sqlite.prepare(`INSERT INTO tk_sessions(sessionId,provider,configId,projectDir,firstTs,lastTs,lastModel,inTok,outTok,cacheReadTok,cacheCreateTok,msgCount,accountKey,machine)
+    VALUES(@sessionId,@provider,@configId,@projectDir,@ts,@ts,@model,@inTok,@outTok,@cacheReadTok,@cacheCreateTok,1,@accountKey,@machine)
     ON CONFLICT(sessionId) DO UPDATE SET
       inTok=inTok+excluded.inTok, outTok=outTok+excluded.outTok,
       cacheReadTok=cacheReadTok+excluded.cacheReadTok, cacheCreateTok=cacheCreateTok+excluded.cacheCreateTok,
@@ -537,13 +729,31 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     ON CONFLICT(configId) DO UPDATE SET label=excluded.label, workingDirectory=excluded.workingDirectory`)
   const getCwd = sqlite.prepare('SELECT projectDir FROM tk_sessions WHERE sessionId = ?')
 
+  /** Whether any stored turn is a machine's: only then is a turn met again here looked at. */
+  let holdsMachineRows = !!getMetaStmt.get('machineRows')
+  const sessionTurns = sqlite.prepare('SELECT sessionId,provider,model,priceModel,ts,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey,machine FROM tk_events WHERE sessionId = ? ORDER BY rowid')
+  const dropSession = sqlite.prepare('DELETE FROM tk_sessions WHERE sessionId = ?')
+  const dropSessionModels = sqlite.prepare('DELETE FROM tk_session_models WHERE sessionId = ?')
+  /** A session's row and model rows, made again from the turns it still holds. */
+  const sumAgain = (sessionId: string): void => {
+    dropSession.run(sessionId)
+    dropSessionModels.run(sessionId)
+    for (const row of sessionTurns.all(sessionId) as Array<Record<string, unknown>>) {
+      const e = { ...row, configId: row.configId ?? '' }
+      upSession.run(e)
+      upSessionModel.run(e)
+    }
+  }
   // MP10: the account a Claude session was attributed to, if it was.
   const sessionAccountStmt = sqlite.prepare('SELECT accountKey FROM tk_session_accounts WHERE sessionId = ?')
   const insertEventsTxn = sqlite.transaction((events: Array<TkEvent & { configId?: string | null }>) => {
     let inserted = 0
     let restamped = false
     let lastRowid = 0
+    /** Machine sessions that lost a turn to this computer. */
+    const lost = new Set<string>()
     const attributed = new Map<string, string>()
+    turns.begin()
     const sessionAccount = (sessionId: string): string => {
       let key = attributed.get(sessionId)
       if (key === undefined) {
@@ -556,37 +766,56 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     for (const e of events) {
       // '' = no-config sentinel (see KEY DESIGN). MUST be non-NULL for rollup PK aggregation.
       const configId = e.configId ?? ''
+      const machine = e.machine ?? ''
+      // A machine's session is its own: see tkStoredSessionId.
+      const sessionId = tkStoredSessionId(e.sessionId, machine)
       const stamped = tkAccountKeyOk(e.accountKey) ? e.accountKey : TK_ACCOUNT_NOT_RECORDED
       // MP10: a Claude row with no account of its own takes its session's.
-      const accountKey = stamped === TK_ACCOUNT_NOT_RECORDED && e.provider === 'claude' ? sessionAccount(e.sessionId) : stamped
+      const accountKey = stamped === TK_ACCOUNT_NOT_RECORDED && e.provider === 'claude' ? sessionAccount(sessionId) : stamped
       const day = dayOf(e.ts)
       const bucket = bucketOf(e.ts)
-      const info = insEvent.run({ ...e, day, configId, projectDir: e.cwd, accountKey })
+      // A machine's row alone is given its id: a local one with none keeps none, so the insert refuses it.
+      const row = { ...e, ...(machine ? { sessionId } : {}), day, configId, projectDir: e.cwd, accountKey, machine }
+      let info = turns.insert(row)
+      if (info.changes === 0 && machine === '' && holdsMachineRows) {
+        // Held for a machine and met in this computer's own files: the machine's row goes, and this one is stored as any new one.
+        const from = turns.dropMachine(e.dedupKey)
+        if (from !== null) {
+          lost.add(from)
+          info = turns.insert(row)
+        }
+      }
       if (info.changes === 0) {
         // Dedup hit -> do NOT touch rollups. MP9: a row stored before its
         // account was known is stamped now; the rollups catch up by rebuild.
         // Only by the row's own stamp (its folder's): a session's account
         // never re-stamps a row stored under another session (MP10: a
         // resumed transcript repeats earlier turns under the same keys).
-        if (stamped !== TK_ACCOUNT_NOT_RECORDED && restampEvent.run({ dedupKey: e.dedupKey, accountKey: stamped }).changes > 0) {
-          restampSession.run({ sessionId: e.sessionId, accountKey: stamped })
+        if (stamped !== TK_ACCOUNT_NOT_RECORDED && turns.restamp(e.dedupKey, stamped, machine) > 0) {
+          restampSession.run({ sessionId, accountKey: stamped })
           restamped = true
         }
         continue
       }
       inserted++
       lastRowid = Number(info.lastInsertRowid)
-      upSession.run({ ...e, configId, projectDir: e.cwd, accountKey })
-      upSessionModel.run(e)
+      upSession.run(row)
+      if (machine !== '' && !holdsMachineRows) { holdsMachineRows = true; setMetaStmt.run('machineRows', '1') }
+      upSessionModel.run(row)
       upDaily.run({ ...e, day, configId, accountKey })
       upHeat.run({ ...e, bucket, configId, accountKey })
-      // MP9 round 1 (Q-1): the v1 rollups too, for a build from before MP9.
-      upDailyV1.run({ ...e, day, configId })
-      upHeatV1.run({ ...e, bucket, configId })
+      // MP9 round 1 (Q-1): the v1 rollups too, for a build from before MP9;
+      // none opens a compact store.
+      if (!compact) {
+        upDailyV1.run({ ...e, day, configId })
+        upHeatV1.run({ ...e, bucket, configId })
+      }
     }
+    for (const sessionId of lost) sumAgain(sessionId)
     // Once per transaction (MP9 round 1, Q-3).
-    if (restamped) { dirtyEpoch++; setMetaStmt.run('rollupsDirty', '1') }
+    if (restamped || lost.size > 0) { dirtyEpoch++; setMetaStmt.run('rollupsDirty', '1') }
     if (lastRowid > 0) setMetaStmt.run('rollupRowid', String(lastRowid))
+    uncommittedInserts += inserted
     return inserted
   })
 
@@ -629,7 +858,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   // on the machine's zone at re-index time and disagree with tk_events.day.
   // (`bucket` is not stored, so the heatmap is recomputed -- same maths the
   // live ingest uses, and the only value that exists for it.)
-  const eventsPageStmt = sqlite.prepare('SELECT rowid AS rid,sessionId,provider,model,priceModel,ts,day,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey FROM tk_events WHERE rowid > ? ORDER BY rowid ASC LIMIT 5000')
+  const eventsPageStmt = sqlite.prepare('SELECT rowid AS rid,sessionId,provider,model,priceModel,ts,day,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey,machine FROM tk_events WHERE rowid > ? ORDER BY rowid ASC LIMIT 5000')
   const reindex307 = sqlite.transaction(() => {
     sqlite.exec(`
       DELETE FROM tk_events WHERE provider = 'codex';
@@ -669,6 +898,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
         cacheReadTok: row.cacheReadTok as number,
         cacheCreateTok: row.cacheCreateTok as number,
         accountKey: (row.accountKey as string | null) ?? '',
+        machine: (row.machine as string | null) ?? '',
       }
       upSession.run(e)
       upSessionModel.run(e)
@@ -680,7 +910,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     }
     setMetaStmt.run('codexReindex307', 'done')
   })
-  if ((getMetaStmt.get('codexReindex307') as { value?: string } | undefined)?.value !== 'done') {
+  // A compact store has had it: it is changed to that shape only after.
+  if (!compact && (getMetaStmt.get('codexReindex307') as { value?: string } | undefined)?.value !== 'done') {
     try {
       reindex307()
     } catch (err) {
@@ -742,6 +973,28 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     return keys
   }
 
+  // 2.1.3-beta.44: a machine left out. Its turns and sessions go, and the daily and hourly rollups are left for the rebuild.
+  // Its files' cursors go, so ticked again they are read from the start. The other machines' copies are read again too: a
+  // message one of them shares with this one was stored once, under this one.
+  const forgetMachine = (machine: string, copiesDir?: string): number => {
+    if (!machine) return 0
+    return sqlite.transaction(() => {
+      sqlite.prepare("DELETE FROM tk_files WHERE instr(path, ?) > 0").run(machine)
+      sqlite.prepare('DELETE FROM tk_session_models WHERE sessionId IN (SELECT sessionId FROM tk_sessions WHERE machine = ?)').run(machine)
+      sqlite.prepare('DELETE FROM tk_sessions WHERE machine = ?').run(machine)
+      let removed = 0
+      if (compact) {
+        sqlite.prepare('DELETE FROM tk_turn_keys WHERE rid IN (SELECT rowid FROM tk_events WHERE machine = ?)').run(machine)
+        removed = sqlite.prepare('DELETE FROM tk_turns WHERE machine = (SELECT id FROM tk_text WHERE s = ?)').run(machine).changes
+      } else removed = sqlite.prepare('DELETE FROM tk_events WHERE machine = ?').run(machine).changes
+      if (!removed) return 0
+      if (copiesDir) sqlite.prepare('DELETE FROM tk_files WHERE instr(path, ?) = 1').run(copiesDir + sep)
+      dirtyEpoch++
+      setMetaStmt.run('rollupsDirty', '1')
+      return removed
+    })()
+  }
+
   // Usage track MP9: rebuilding the daily and hourly rollups from the stored
   // events, in steps the worker paces (TK_REBUILD_PAGE rows each, yielding
   // between them), into shadow tables. Queries keep reading the live tables
@@ -756,7 +1009,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     sqlite.exec(`DROP TABLE IF EXISTS ${DAILY}_next; DROP TABLE IF EXISTS ${HEAT}_next;
       ${dailyTable(`${DAILY}_next`)}
       ${heatmapTable(`${HEAT}_next`)}`)
-    rebuild = { lastRid: 0, done: 0, total: (countStmt.get() as { n: number }).n, epoch: dirtyEpoch, upD: sqlite.prepare(dailyUpsert(`${DAILY}_next`)), upH: sqlite.prepare(heatmapUpsert(`${HEAT}_next`)) }
+    rebuild = { lastRid: 0, done: 0, total: eventCount(), epoch: dirtyEpoch, upD: sqlite.prepare(dailyUpsert(`${DAILY}_next`)), upH: sqlite.prepare(heatmapUpsert(`${HEAT}_next`)) }
   }
   const stepRebuildTxn = sqlite.transaction((maxRows: number): TkRebuildStep => {
     const r = rebuild
@@ -790,6 +1043,50 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     rebuild = null
     return { done: r.done, total: r.done, finished: true }
   })
+
+  // #843: a turn read before the price list held its model is stored under the
+  // closest older name, and so are the totals it opened (a later turn adds to a
+  // row and leaves its name). When the list changes, the names are put right.
+  // The pairs that can move are those stored under another name than the model
+  // itself, so an assistant priced by its model's own id is never looked at.
+  // Run with nothing to move it only reads the four tables, once (about 50 ms
+  // at 200,000 stored turns, with Node's SQLite on a developer PC). A rebuild
+  // under way has already copied older names into its own totals, which the
+  // same transaction corrects; the pages it has still to read are in tk_events,
+  // corrected there. The older builds' totals are left as they are.
+  /** The live tables that keep a price name: what is read and what is written. */
+  const priceNameTables = ['tk_events', DAILY, HEAT, 'tk_session_models']
+  const priceNameRows = (table: string): string => `SELECT model, priceModel FROM ${table} WHERE priceModel <> model`
+  type PriceNameMove = { model: string; stored: string; closer: string }
+  const movePriceNamesTxn = sqlite.transaction((moves: PriceNameMove[]) => {
+    const tables = [...priceNameTables, ...(rebuild ? [`${DAILY}_next`, `${HEAT}_next`] : [])]
+    for (const table of tables) {
+      const update = sqlite.prepare(`UPDATE ${table} SET priceModel = @closer WHERE model = @model AND priceModel = @stored`)
+      for (const move of moves) update.run(move)
+    }
+  })
+  let priceNameFailureLogged = false
+  const rekeyPriceModels = (closer: (model: string, stored: string) => string | null): number | null => {
+    try {
+      // Prepared per call: a rebuild swaps the rollup tables.
+      const pairs = sqlite.prepare(priceNameTables.map(priceNameRows).join(' UNION '))
+        .all() as Array<{ model: string; priceModel: string }>
+      const moves: PriceNameMove[] = []
+      for (const pair of pairs) {
+        const next = closer(pair.model, pair.priceModel)
+        if (next !== null) moves.push({ model: pair.model, stored: pair.priceModel, closer: next })
+      }
+      if (moves.length) movePriceNamesTxn(moves)
+      priceNameFailureLogged = false
+      return moves.length
+    } catch (err) {
+      if (!priceNameFailureLogged) {
+        priceNameFailureLogged = true
+        opts.log?.(`[tokenomics] stored price names not refreshed, tried again when the price list is next set: ${err instanceof Error ? err.message : String(err)}`)
+      }
+      return null
+    }
+  }
 
   // Usage track MP10: a Claude session's account, recorded once, and the rows
   // already stored for it re-attributed in the same transaction. The rollups
@@ -872,32 +1169,93 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     return { recorded: true, stamped: rows.length }
   })
 
+  // 2.1.3-beta.4: a session's figures from its stored turns less the
+  // accounts left out, by model, each model priced by the key the session's
+  // own model row carries (so a session with no turn left out reads exactly
+  // as its own rows do). Empty when no turn of it is kept.
+  const keptByModel = (sessionId: string, leftOut: LeftOutAccounts, cte: string, pb: Record<string, unknown>): any[] => sqlite.prepare(
+    `WITH ${cte}, kept AS (
+        SELECT e.model AS model, SUM(e.inTok) AS inTok, SUM(e.outTok) AS outTok,
+          SUM(e.cacheReadTok) AS cacheReadTok, SUM(e.cacheCreateTok) AS cacheCreateTok, COUNT(*) AS msgCount
+        FROM tk_events e WHERE e.sessionId = @sid${leftOut.sql('e')} GROUP BY e.model
+      )
+      SELECT sm.model AS model, ${COST('sm')} AS costUsd,
+        sm.inTok AS inTok, sm.outTok AS outTok, sm.cacheReadTok AS cacheReadTok,
+        sm.cacheCreateTok AS cacheCreateTok, sm.msgCount AS msgCount
+      FROM kept sm LEFT JOIN tk_session_models own ON own.sessionId = @sid AND own.model = sm.model
+        LEFT JOIN pricing p ON own.priceModel = p.pm
+      ORDER BY costUsd DESC`
+  ).all({ ...pb, ...leftOut.binds, sid: sessionId }) as any[]
+  // A session's figures from its rows by model. MP11: the priced models'
+  // cost, none when no model has a price, and the tokens of the unpriced.
+  const totalsOf = (byModel: any[]): { costUsd: number | null; unpricedTokens: number; inTok: number; outTok: number; cacheReadTok: number; cacheCreateTok: number; msgCount: number } => {
+    const tokensOf = (m: any): number => (m.inTok as number) + (m.outTok as number) + (m.cacheReadTok as number) + (m.cacheCreateTok as number)
+    const priced = byModel.filter((m: any) => m.costUsd !== null && m.costUsd !== undefined)
+    const sum = (k: string): number => byModel.reduce((a: number, m: any) => a + (Number(m[k]) || 0), 0)
+    return {
+      costUsd: priced.length ? priced.reduce((a: number, m: any) => a + (m.costUsd as number), 0) : null,
+      unpricedTokens: byModel.filter((m: any) => m.costUsd === null || m.costUsd === undefined).reduce((a: number, m: any) => a + tokensOf(m), 0),
+      inTok: sum('inTok'), outTok: sum('outTok'), cacheReadTok: sum('cacheReadTok'), cacheCreateTok: sum('cacheCreateTok'), msgCount: sum('msgCount'),
+    }
+  }
+  // The account a session shows under with accounts left out: its own
+  // while that one is kept (so a session of two kept accounts shows as it
+  // does with none left out), else the account of its latest kept turn.
+  // The same expression the Account filter and the session counts use.
+  const keptAccount = (sessionId: string, own: string, leftOut: LeftOutAccounts): string => {
+    if (!leftOut.keys.includes(own)) return own
+    const shown = sqlite.prepare(`SELECT ${leftOut.shownAs('s')} AS accountKey FROM tk_sessions s WHERE s.sessionId = @sid`)
+      .get({ ...leftOut.binds, sid: sessionId }) as { accountKey?: string | null } | undefined
+    return shown?.accountKey ?? ''
+  }
+
+  // TKST43: the change to the compact shape. At the switch the turn writes,
+  // the count and the delete watch move to the compact table.
+  const compactor = tkCompactor(sqlite, {
+    log: opts.log,
+    onSwitched: () => {
+      compact = true
+      turns = tkCompactTurnWriter(sqlite)
+      countStmt = countSql()
+      watchDeletes()
+    },
+  })
+
   return {
     raw: sqlite,
     getMeta: (key) => (getMetaStmt.get(key) as { value: string } | undefined)?.value ?? null,
     setMeta: (key, value) => { setMetaStmt.run(key, value) },
     getFileCursor: (path) => (getCursorStmt.get(path) as TkFileCursor | undefined) ?? null,
     setFileCursor: (c) => { setCursorStmt.run(cursorRow(c)) },
-    insertEventsWithCursor: (events, cursor) => insertEventsWithCursorTxn(events as any, cursor),
-    eventCount: () => (countStmt.get() as { n: number }).n,
-    insertEvents: (events) => insertEventsTxn(events as any),
+    rekeyPriceModels,
+    insertEventsWithCursor: (events, cursor) => countingInserts(() => insertEventsWithCursorTxn(events as any, cursor)),
+    eventCount,
+    insertEvents: (events) => countingInserts(() => insertEventsTxn(events as any)),
     upsertConfigs: (configs) => { const txn = sqlite.transaction((cs: any[]) => { for (const c of cs) upConfig.run(c) }); txn(configs) },
-    getSessionCwd: (sessionId) => { const r = getCwd.get(sessionId) as { projectDir: string } | undefined; return r?.projectDir || null },
+    getSessionCwd: (sessionId, machine = '') => { const r = getCwd.get(tkStoredSessionId(sessionId, machine)) as { projectDir: string } | undefined; return r?.projectDir || null },
+    forgetMachine,
     querySummary(pricing, filter = {}, nowMs) {
       const now = nowMs ?? Date.now()
       const { cte, binds: pb } = pricingCte(pricing, usedPriceModels())
       const cfg = filter.configId   // undefined=all, null=External(''), string=that id
       const cfgVal = cfg === undefined ? undefined : (cfg === null ? '' : cfg)
+      const leftOut = leftOutAccounts(filter.excludeAccountKeys)
 
       // Build a WHERE fragment for a given table alias.
       // modelCol differs per table; withRange (day) only valid on tk_daily.
-      const frag = (alias: string, modelCol: string, withRange: boolean): string => {
+      // `sessions`: the alias is tk_sessions, whose rows carry one account.
+      const frag = (alias: string, modelCol: string, withRange: boolean, sessions = false): string => {
         let s = ''
         if (cfg !== undefined) s += ` AND ${alias}.configId = @cfg`
         if (filter.model !== undefined) s += ` AND ${alias}.${modelCol} = @model`
         // MP9: one provider's, or one account's, usage.
         if (filter.provider !== undefined) s += ` AND ${alias}.provider = @provider`
-        if (filter.accountKey !== undefined) s += ` AND ${alias}.accountKey = @accountKey`
+        // 2.1.3-beta.4: a session is counted under the account it is listed
+        // under (see leftOutAccounts), as its turns are in the totals.
+        if (filter.accountKey !== undefined) s += ` AND ${sessions ? leftOut.shownAs(alias) : `${alias}.accountKey`} = @accountKey`
+        // 2.1.3-beta.4: every table read here carries the account; a
+        // session row carries its first, and is counted by its turns.
+        s += sessions ? leftOut.sessions(alias) : leftOut.sql(alias)
         if (withRange && filter.from !== undefined) s += ` AND ${alias}.day >= @fromDay`
         if (withRange && filter.to !== undefined) s += ` AND ${alias}.day <= @toDay`
         return s
@@ -907,6 +1265,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       const prev7Cut = dayOf(now - 14 * 86_400_000)
       const binds: Record<string, unknown> = {
         ...pb,
+        ...leftOut.binds,
         ...(cfgVal !== undefined ? { cfg: cfgVal } : {}),
         ...(filter.model !== undefined ? { model: filter.model } : {}),
         ...(filter.provider !== undefined ? { provider: filter.provider } : {}),
@@ -920,36 +1279,20 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
 
       // KPIs: config+model scope, NO range (life-to-date / cache are all-time).
       // MP11: per provider, and in all; costs of priced models only.
+      // 2.1.3-beta.4: the tokens of the same rows, every model counted.
       const life = sqlite.prepare(`WITH ${cte} SELECT d.provider AS provider,
           COALESCE(SUM(${COST('d')}),0) AS cost,
-          COALESCE(SUM(d.cacheReadTok),0) AS cr,
-          COALESCE(SUM(d.inTok),0) AS inp,
+          ${tkTokenSumsSql('d')},
           COALESCE(SUM(d.cacheReadTok*(COALESCE(p.pin,0)-COALESCE(p.pcr,0))/1000000.0),0) AS savings
-        FROM ${dailyJoin} WHERE 1=1 ${frag('d','model',false)} GROUP BY d.provider`).all(binds) as any[]
-      const l7 = sqlite.prepare(`WITH ${cte} SELECT d.provider AS provider, COALESCE(SUM(${COST('d')}),0) AS c FROM ${dailyJoin} WHERE d.day > @last7Cut ${frag('d','model',false)} GROUP BY d.provider`).all(binds) as any[]
-      const p7 = sqlite.prepare(`WITH ${cte} SELECT d.provider AS provider, COALESCE(SUM(${COST('d')}),0) AS c FROM ${dailyJoin} WHERE d.day > @prev7Cut AND d.day <= @last7Cut ${frag('d','model',false)} GROUP BY d.provider`).all(binds) as any[]
-      const kpisOf = (keep: (provider: string) => boolean): TkKpis => {
-        const sum = (rows: any[], k: string): number => rows.filter((r) => keep(String(r.provider))).reduce((a, r) => a + (Number(r[k]) || 0), 0)
-        const cr = sum(life, 'cr'), inp = sum(life, 'inp')
-        return {
-          lifeToDateCostUsd: sum(life, 'cost'),
-          last7dCostUsd: sum(l7, 'c'),
-          prev7dCostUsd: sum(p7, 'c'),
-          cacheEfficiencyPct: (cr + inp) > 0 ? (cr / (cr + inp)) * 100 : 0,
-          cacheSavingsUsd: sum(life, 'savings'),
-        }
-      }
+        FROM ${dailyJoin} WHERE 1=1 ${frag('d','model',false)} GROUP BY d.provider`).all(binds) as TkLifeRow[]
+      const last7 = sqlite.prepare(`WITH ${cte} SELECT d.provider AS provider, COALESCE(SUM(${COST('d')}),0) AS cost, ${tkTokenSumsSql('d')} FROM ${dailyJoin} WHERE d.day > @last7Cut ${frag('d','model',false)} GROUP BY d.provider`).all(binds) as TkWeekRow[]
+      const prev7 = sqlite.prepare(`WITH ${cte} SELECT d.provider AS provider, COALESCE(SUM(${COST('d')}),0) AS cost FROM ${dailyJoin} WHERE d.day > @prev7Cut AND d.day <= @last7Cut ${frag('d','model',false)} GROUP BY d.provider`).all(binds) as TkPrevWeekRow[]
+      const kpiRows = { life, last7, prev7 }
 
-      // Charts: config+model+range scope. MP11: the daily series per provider.
-      const dailyRows = sqlite.prepare(`WITH ${cte} SELECT d.day AS day, d.provider AS provider, SUM(${COST('d')}) AS costUsd FROM ${dailyJoin} WHERE 1=1 ${frag('d','model',true)} GROUP BY d.day, d.provider ORDER BY d.day`).all(binds) as any[]
-      const daily: TkSummary['dailySeries'] = []
-      for (const r of dailyRows) {
-        let day = daily[daily.length - 1]
-        if (!day || day.day !== r.day) { day = { day: r.day, costUsd: 0, byProvider: { claude: 0, codex: 0 } }; daily.push(day) }
-        const c = Number(r.costUsd) || 0
-        day.costUsd += c
-        if ((PROVIDERS as readonly string[]).includes(r.provider)) day.byProvider[r.provider as TkProvider] += c
-      }
+      // Charts: config+model+range scope. MP11: the daily series per
+      // provider; 2.1.3-beta.4: with each day's tokens.
+      const dailyRows = sqlite.prepare(`WITH ${cte} SELECT d.day AS day, d.provider AS provider, SUM(${COST('d')}) AS costUsd, ${tkTokenSumsSql('d')} FROM ${dailyJoin} WHERE 1=1 ${frag('d','model',true)} GROUP BY d.day, d.provider ORDER BY d.day`).all(binds) as TkDailyRow[]
+      const daily = tkDailySeriesOf(dailyRows)
       // MP11: the models in these figures with no price, and their tokens,
       // over the range shown (MP11 round 1: as the charts are), so the notice
       // names what the view holds.
@@ -964,7 +1307,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       const cbcRaw = sqlite.prepare(`WITH ${cte} SELECT d.configId AS configId, SUM(${COST('d')}) AS costUsd FROM ${dailyJoin} WHERE 1=1 ${frag('d','model',true)} GROUP BY d.configId`).all(binds) as any[]
 
       // Sessions count per config (config+model scope only; lastModel is the model col)
-      const sessCounts = sqlite.prepare(`SELECT configId, COUNT(*) AS sessions FROM tk_sessions s WHERE 1=1 ${frag('s','lastModel',false)} GROUP BY configId`).all(binds) as any[]
+      const sessCounts = sqlite.prepare(`SELECT configId, COUNT(*) AS sessions FROM tk_sessions s WHERE 1=1 ${frag('s','lastModel',false,true)} GROUP BY configId`).all(binds) as any[]
 
       // Heatmap (config+model scope; no range — heatmap has no day col)
       const heat = sqlite.prepare(`SELECT bucket, SUM(inTok+outTok+cacheReadTok+cacheCreateTok) AS tokens FROM ${HEAT} h WHERE 1=1 ${frag('h','model',false)} GROUP BY bucket`).all(binds) as any[]
@@ -982,8 +1325,10 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       })).sort((a: any, b: any) => (b.costUsd ?? -1) - (a.costUsd ?? -1))
 
       return {
-        kpis: kpisOf(() => true),
-        kpisByProvider: { claude: kpisOf((p) => p === 'claude'), codex: kpisOf((p) => p === 'codex') },
+        // 2.1.3-beta.44: every turn of a machine has its session's row, so this asks the small table.
+        ...(sqlite.prepare("SELECT 1 FROM tk_sessions WHERE machine <> '' LIMIT 1").get() ? { machines: true } : {}),
+        kpis: tkKpisOf(kpiRows, () => true),
+        kpisByProvider: { claude: tkKpisOf(kpiRows, (p) => p === 'claude'), codex: tkKpisOf(kpiRows, (p) => p === 'codex') },
         dailySeries: daily,
         // A model with no price has no cost (null), never $0.
         modelSplit: models.map((m: any) => ({ model: m.model, costUsd: m.costUsd ?? null, tokens: m.tokens ?? 0 })),
@@ -1004,8 +1349,14 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       if (query.to !== undefined) { where += ` AND s.lastTs <= @to`; fb.to = query.to }
       if (query.model !== undefined) { where += ` AND s.lastModel = @model`; fb.model = query.model }
       if (query.provider !== undefined) { where += ` AND s.provider = @provider`; fb.provider = query.provider }
-      if (query.accountKey !== undefined) { where += ` AND s.accountKey = @accountKey`; fb.accountKey = query.accountKey }
-      if (query.search) { where += ` AND s.sessionId LIKE @search`; fb.search = `%${query.search}%` }
+      const leftOut = leftOutAccounts(query.excludeAccountKeys)
+      // 2.1.3-beta.4: the account the row is shown under, before the page
+      // is cut (see leftOutAccounts).
+      if (query.accountKey !== undefined) { where += ` AND ${leftOut.shownAs('s')} = @accountKey`; fb.accountKey = query.accountKey }
+      where += leftOut.sessions('s')
+      Object.assign(fb, leftOut.binds)
+      // The id as it is shown: a machine's stored one says the machine too.
+      if (query.search) { where += ` AND substr(s.sessionId, 1, instr(s.sessionId || char(31), char(31)) - 1) LIKE @search`; fb.search = `%${query.search}%` }
       if (query.cursor) { where += ` AND (s.lastTs < @ct OR (s.lastTs = @ct AND s.sessionId < @cs))`; fb.ct = query.cursor.lastTs; fb.cs = query.cursor.sessionId }
       const lim = Math.min(Math.max(query.limit ?? 50, 1), 200)
       const binds = { ...pb, ...fb, lim: lim + 1 }
@@ -1018,7 +1369,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
         SELECT page.sessionId AS sessionId, page.provider AS provider, page.configId AS configId,
           page.lastModel AS model, page.inTok AS inTok, page.outTok AS outTok,
           page.cacheReadTok AS cacheReadTok, page.cacheCreateTok AS cacheCreateTok,
-          page.msgCount AS msgCount, page.lastTs AS lastTs, page.accountKey AS accountKey,
+          page.msgCount AS msgCount, page.lastTs AS lastTs, page.accountKey AS accountKey,${leftOut.keys.length ? `
+          (SELECT xs.accountKey FROM tk_session_accounts xs WHERE xs.sessionId = page.sessionId) AS movedTo,` : ''}
           (SELECT SUM(${COST('sm')}) FROM tk_session_models sm LEFT JOIN pricing p ON sm.priceModel=p.pm WHERE sm.sessionId = page.sessionId) AS costUsd,
           (SELECT COALESCE(SUM(sm.inTok+sm.outTok+sm.cacheReadTok+sm.cacheCreateTok), 0) FROM tk_session_models sm LEFT JOIN pricing p ON sm.priceModel=p.pm WHERE sm.sessionId = page.sessionId AND p.pm IS NULL) AS unpricedTokens,
           c.label AS cfgLabel
@@ -1027,62 +1379,78 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       const raw = sqlite.prepare(sql).all(binds) as any[]
       const hasMore = raw.length > lim
       const pageRows = hasMore ? raw.slice(0, lim) : raw
-      const rows = pageRows.map((r: any) => ({
-        sessionId: r.sessionId as string,
-        provider: r.provider as TkProvider,
-        configId: (r.configId === '' ? null : r.configId) as string | null,
-        configLabel: (r.cfgLabel && r.cfgLabel !== '') ? r.cfgLabel as string : 'External / no config',
-        model: r.model as string,
-        // MP11: null when none of its models has a price.
-        costUsd: (r.costUsd ?? null) as number | null,
-        unpricedTokens: Number(r.unpricedTokens) || 0,
-        inTok: r.inTok as number,
-        outTok: r.outTok as number,
-        cacheReadTok: r.cacheReadTok as number,
-        cacheCreateTok: r.cacheCreateTok as number,
-        msgCount: r.msgCount as number,
-        lastTs: r.lastTs as number,
-        accountKey: (r.accountKey as string | null) ?? '',
-      }))
+      const rows = pageRows.map((r: any) => {
+        const stored = r.sessionId as string
+        const row = {
+          ...tkShownSession(stored),
+          provider: r.provider as TkProvider,
+          configId: (r.configId === '' ? null : r.configId) as string | null,
+          configLabel: (r.cfgLabel && r.cfgLabel !== '') ? r.cfgLabel as string : 'External / no config',
+          model: r.model as string,
+          // MP11: null when none of its models has a price.
+          costUsd: (r.costUsd ?? null) as number | null,
+          unpricedTokens: Number(r.unpricedTokens) || 0,
+          inTok: r.inTok as number,
+          outTok: r.outTok as number,
+          cacheReadTok: r.cacheReadTok as number,
+          cacheCreateTok: r.cacheCreateTok as number,
+          msgCount: r.msgCount as number,
+          lastTs: r.lastTs as number,
+          accountKey: (r.accountKey as string | null) ?? '',
+        }
+        // 2.1.3-beta.4: a session that moved to another account, with
+        // accounts left out: the figures of its kept turns, under its own
+        // account while that is kept, else the account of its latest kept
+        // turn. Its time and model stay the session's: they are the keys
+        // the list is ordered, filtered and paged by (see leftOutAccounts).
+        if (typeof r.movedTo === 'string' && r.movedTo !== row.accountKey) {
+          Object.assign(row, totalsOf(keptByModel(stored, leftOut, cte, pb)), { accountKey: keptAccount(stored, row.accountKey, leftOut) })
+        }
+        return row
+      })
       const nextCursor = hasMore
         ? { lastTs: pageRows[lim - 1].lastTs as number, sessionId: pageRows[lim - 1].sessionId as string }
         : null
       return { rows, nextCursor }
     },
 
-    querySessionDetail(pricing, sessionId) {
+    querySessionDetail(pricing, sessionId, excludeAccountKeys) {
       const { cte, binds: pb } = pricingCte(pricing, usedPriceModels())
       const s = sqlite.prepare(
         `SELECT s.*, c.label AS cfgLabel FROM tk_sessions s LEFT JOIN tk_configs c ON s.configId=c.configId WHERE s.sessionId=@sid`
       ).get({ sid: sessionId }) as any
       if (!s) return null
-      const byModel = sqlite.prepare(
+      // 2.1.3-beta.4: with accounts left out, the session's figures are of
+      // its kept turns; with none kept it is as one that is not stored.
+      const leftOut = leftOutAccounts(excludeAccountKeys)
+      const filtered = leftOut.keys.length > 0
+      const byModel = filtered ? keptByModel(sessionId, leftOut, cte, pb) : sqlite.prepare(
         `WITH ${cte} SELECT sm.model AS model, ${COST('sm')} AS costUsd,
           sm.inTok AS inTok, sm.outTok AS outTok, sm.cacheReadTok AS cacheReadTok,
           sm.cacheCreateTok AS cacheCreateTok, sm.msgCount AS msgCount
         FROM tk_session_models sm LEFT JOIN pricing p ON sm.priceModel=p.pm
         WHERE sm.sessionId=@sid ORDER BY costUsd DESC`
       ).all({ ...pb, sid: sessionId }) as any[]
-      // MP11: the priced models' cost; none when no model has a price.
-      const priced = byModel.filter((m: any) => m.costUsd !== null && m.costUsd !== undefined)
-      const costUsd = priced.length ? priced.reduce((a: number, m: any) => a + (m.costUsd as number), 0) : null
-      const unpricedTokens = byModel.filter((m: any) => m.costUsd === null || m.costUsd === undefined)
-        .reduce((a: number, m: any) => a + (m.inTok as number) + (m.outTok as number) + (m.cacheReadTok as number) + (m.cacheCreateTok as number), 0)
+      if (filtered && byModel.length === 0) return null
+      const kept = totalsOf(byModel)
+      const own = (s.accountKey as string | null) ?? ''
       return {
-        sessionId: s.sessionId as string,
+        ...tkShownSession(sessionId),
         provider: s.provider as TkProvider,
         configId: (s.configId === '' ? null : s.configId) as string | null,
         configLabel: (s.cfgLabel && s.cfgLabel !== '') ? s.cfgLabel as string : 'External / no config',
+        // The session's own last model and time, as the list shows them
+        // (see leftOutAccounts); the figures below are of the kept turns.
         model: s.lastModel as string,
-        costUsd,
-        unpricedTokens,
-        inTok: s.inTok as number,
-        outTok: s.outTok as number,
-        cacheReadTok: s.cacheReadTok as number,
-        cacheCreateTok: s.cacheCreateTok as number,
-        msgCount: s.msgCount as number,
+        costUsd: kept.costUsd,
+        unpricedTokens: kept.unpricedTokens,
+        inTok: filtered ? kept.inTok : s.inTok as number,
+        outTok: filtered ? kept.outTok : s.outTok as number,
+        cacheReadTok: filtered ? kept.cacheReadTok : s.cacheReadTok as number,
+        cacheCreateTok: filtered ? kept.cacheCreateTok : s.cacheCreateTok as number,
+        msgCount: filtered ? kept.msgCount : s.msgCount as number,
         lastTs: s.lastTs as number,
-        accountKey: (s.accountKey as string | null) ?? '',
+        accountKey: filtered ? keptAccount(sessionId, own, leftOut) : own,
         firstTs: s.firstTs as number,
         projectDir: s.projectDir as string,
         byModel: byModel.map((m: any) => ({
@@ -1101,9 +1469,19 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       if (typeof sessionId !== 'string' || sessionId.length === 0 || !tkClaudeAccountKeyOk(accountKey)) return { recorded: false, stamped: 0 }
       return setSessionAccountTxn(sessionId, accountKey, now)
     },
-    queryAccounts() {
+    queryAccounts(excludeAccountKeys) {
       const rows = sqlite.prepare(`SELECT provider, accountKey FROM ${DAILY} GROUP BY provider, accountKey ORDER BY provider, accountKey`).all() as Array<{ provider: TkProvider; accountKey: string }>
-      return rows.map((r) => ({ provider: r.provider, accountKey: r.accountKey ?? '' }))
+      const leftOut = leftOutAccounts(excludeAccountKeys).keys
+      return rows.map((r) => ({ provider: r.provider, accountKey: r.accountKey ?? '' })).filter((r) => !leftOut.includes(r.accountKey))
+    },
+    resetFileProgress: () => sqlite.prepare(`UPDATE tk_files SET lastOffset = 0, scannedTo = 0, codexTurns = 0,
+      codexSessionId = '', codexModel = '', codexCwd = '', readMark = ''`).run().changes,
+    listFilePaths: () => (sqlite.prepare('SELECT path FROM tk_files').all() as Array<{ path: string }>).map((r) => r.path),
+    deleteFileRows: (paths) => {
+      const del = sqlite.prepare('DELETE FROM tk_files WHERE path = ?')
+      let gone = 0
+      sqlite.transaction(() => { for (const p of paths) gone += del.run(p).changes })()
+      return gone
     },
     accountRereadPending: () => (getMetaStmt.get('accountReread') as { value?: string } | undefined)?.value === 'pending',
     finishAccountReread: () => {
@@ -1118,6 +1496,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     rollupsDirty: () => (getMetaStmt.get('rollupsDirty') as { value?: string } | undefined)?.value === '1',
     beginRollupRebuild: () => { beginRebuild() },
     stepRollupRebuild: (maxRows = TK_REBUILD_PAGE) => stepRebuildTxn(Math.max(1, Math.floor(maxRows))),
+    compactStep: (hasRoom, maxRows = TK_COMPACT_PAGE) => compactor.step(hasRoom, maxRows),
+    compactSwitchOrVacuumNext: () => compactor.switchOrVacuumNext(),
     checkpoint: () => { sqlite.pragma('wal_checkpoint(TRUNCATE)') },
     close: () => { sqlite.close() },
   }

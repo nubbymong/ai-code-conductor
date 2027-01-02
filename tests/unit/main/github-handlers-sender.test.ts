@@ -15,6 +15,7 @@
  * process or opens a connection.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { EventEmitter } from 'node:events'
 import { notAppMainFrameEvents } from '../../helpers/app-window-events'
 
 const h = vi.hoisted(() => {
@@ -33,6 +34,8 @@ const h = vi.hoisted(() => {
     calls,
     rec,
     config: { authProfiles: {} } as Record<string, unknown>,
+    /** What the Local Git read does, when a test names it (null: the state of a repository on main). */
+    localGit: null as null | (() => Promise<unknown>),
   }
 })
 
@@ -47,8 +50,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { h.logs.push(['INFO', ...a].map(String).join(' ')) },
   logWarn: (...a: unknown[]) => { h.logs.push(['WARN', ...a].map(String).join(' ')) },
   logError: (...a: unknown[]) => { h.logs.push(['ERROR', ...a].map(String).join(' ')) },
-  logDebug: () => {}, logTrace: () => {}, setVerboseMode: () => {}, isVerboseMode: () => false, setVerboseBaseline: () => {},
-  setTraceMode: () => {}, isTraceMode: () => false, installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
+  installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
 }))
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: h.rec('readConfig', () => null) }))
 vi.mock('../../../src/main/session-registry', () => ({ updateSessionMeta: h.rec('updateSessionMeta') }))
@@ -57,8 +59,16 @@ vi.mock('../../../src/main/active-session', () => ({ setActiveSessionId: h.rec('
 vi.mock('../../../src/main/github/github-config-store', () => ({
   GitHubConfigStore: class {
     read = h.rec('config.read', async () => h.config)
+    readState = h.rec('config.readState', async () => ({ config: h.config, readFailed: false }))
+    lookupState = h.rec('config.lookupState', async () => ({ config: h.config, readFailed: false }))
+    endFailedReadHold = h.rec('config.endFailedReadHold')
+    readForWrite = h.rec('config.readForWrite', async () => h.config)
     write = h.rec('config.write', async () => {})
   },
+  GitHubConfigUnreadableError: class extends Error {},
+  GitHubConfigWriteError: class extends Error {},
+  GITHUB_CONFIG_UNREADABLE: 'the settings file could not be read',
+  GITHUB_CONFIG_NOT_SAVED: 'the settings file could not be saved',
 }))
 vi.mock('../../../src/main/github/github-config-migrate', () => ({
   migrateGitHubConfig: h.rec('migrateGitHubConfig', (config: unknown) => ({ config, changed: false })),
@@ -69,7 +79,7 @@ vi.mock('../../../src/main/github/auth/auth-profile-store', () => ({
     removeProfile = h.rec('profiles.remove', async () => {})
     updateProfile = h.rec('profiles.update', async () => {})
     getToken = h.rec('profiles.getToken', async () => 'fake-token-value')
-    replaceSameAccountOAuth = h.rec('profiles.replaceSameAccountOAuth', async () => {})
+    editConfig = h.rec('profiles.editConfig', async () => h.config)
   },
   pickRendererProfilePatch: h.rec('pickRendererProfilePatch', () => ({})),
 }))
@@ -96,7 +106,7 @@ vi.mock('../../../src/main/github/session/repo-detector', () => ({
   defaultGitRun: h.rec('defaultGitRun', () => async () => 'main'),
 }))
 vi.mock('../../../src/main/github/session/local-git-reader', () => ({
-  readLocalGitState: h.rec('readLocalGitState', async () => ({ branch: 'main' })),
+  readLocalGitState: h.rec('readLocalGitState', async () => (h.localGit ? h.localGit() : { branch: 'main' })),
 }))
 vi.mock('../../../src/main/github/security/slug-validator', () => ({
   validateSlug: h.rec('validateSlug', () => true),
@@ -155,6 +165,7 @@ vi.mock('../../../src/main/github/copilot-usage', () => ({
 
 const { registerGitHubHandlers } = await import('../../../src/main/ipc/github-handlers')
 const { IPC } = await import('../../../src/shared/ipc-channels')
+const { GitNotAnswered } = await import('../../../src/main/github/session/git-not-answered')
 
 /** The `{ ok }` channels' refusal, in this file's error vocabulary. */
 const NOT_APP = { ok: false, error: 'not-app-window' }
@@ -186,9 +197,9 @@ const ROWS: Record<string, Row> = {
   [IPC.GITHUB_OAUTH_CANCEL]: { args: ['flow-one'], refused: NOT_APP },
   [IPC.GITHUB_REAUTH_PROFILE]: { args: ['profile-one'], refused: NOT_APP },
   [IPC.GITHUB_GHCLI_DETECT]: { args: [], refused: { ok: false, users: [] } },
-  [IPC.GITHUB_REPO_DETECT]: { args: ['C:/fake/repo-folder'], refused: { ok: false, slug: null } },
+  [IPC.GITHUB_REPO_DETECT]: { args: ['C:/fake/repo-folder', 'session-one'], refused: { ok: false, slug: null } },
   [IPC.GITHUB_SESSION_CONFIG_UPDATE]: { args: ['session-one', { enabled: false }], refused: NOT_APP },
-  [IPC.GITHUB_LOCALGIT_GET]: { args: ['C:/fake/repo-folder'], refused: { ok: false, state: null } },
+  [IPC.GITHUB_LOCALGIT_GET]: { args: ['C:/fake/repo-folder', 'session-one'], refused: { ok: false, state: null } },
   [IPC.GITHUB_DATA_GET]: { args: ['octo/repo'], refused: { ok: false, data: null } },
   [IPC.GITHUB_SYNC_NOW]: { args: ['session-one'], refused: NOT_APP },
   [IPC.GITHUB_SYNC_FOCUSED_NOW]: { args: [], refused: NOT_APP },
@@ -205,7 +216,9 @@ const ROWS: Record<string, Row> = {
 const CHANNELS = Object.keys(ROWS)
 
 const mainFrame = { name: 'main' }
-const webContents = { mainFrame, send: vi.fn() }
+// An event emitter with an id, as a webContents is: a sign-in is tied to the
+// webContents that starts it (github-oauth-flow-owner.test.ts).
+const webContents = Object.assign(new EventEmitter(), { id: 1, mainFrame, send: vi.fn(), isDestroyed: () => false })
 let destroyed = false
 const win = { isDestroyed: () => destroyed, webContents }
 /** Read by main's getter at call time: null is "no window" (none yet, or a closed one not re-created). */
@@ -236,6 +249,7 @@ const refusalLines = () => h.logs.filter((l) => l.includes('not the app window')
 beforeEach(async () => {
   h.handlers.clear()
   h.listeners.clear()
+  webContents.removeAllListeners()
   destroyed = false
   current = win
   registerGitHubHandlers({
@@ -243,6 +257,7 @@ beforeEach(async () => {
     getWindow: () => current as never,
     loadSessions,
     saveSessions,
+    isRemoteTab: () => false,
   })
   // Registration reads the config and the sessions in the background; let it
   // settle, so only what a request itself reaches is counted below.
@@ -292,5 +307,44 @@ describe('every github channel answers only the app window', () => {
     expect(h.logs.length).toBe(1)
     expect(h.logs[0]).toMatch(/^WARN \[github\] .*refused: not the app window$/)
     for (const part of requestStrings(ROWS[channel].args)) expect(h.logs[0]).not.toContain(part)
+  })
+})
+
+describe('the Local Git read: what the section is told when git said nothing (GITS42)', () => {
+  const asApp = (): Promise<unknown> => Promise.resolve(h.handlers.get(IPC.GITHUB_LOCALGIT_GET)!(APP, 'C:/fake/repo-folder', 'session-one'))
+
+  it('a state is { ok: true, state }, as before', async () => {
+    h.localGit = null
+    expect(await asApp()).toEqual({ ok: true, state: { branch: 'main' } })
+  })
+
+  it('git that did not answer (the file thread refused, failed or gave up) is { ok: false, state: null }: the section keeps the state it had, it is not blanked', async () => {
+    h.localGit = () => Promise.reject(new GitNotAnswered('EGIVENUP'))
+    try {
+      expect(await asApp()).toEqual({ ok: false, state: null })
+    } finally { h.localGit = null }
+  })
+
+  it('a poll that comes while a look at the same folder is out joins it: one look is made, and both polls are answered with its state', async () => {
+    let release: (v: unknown) => void = () => {}
+    h.localGit = () => new Promise((resolve) => { release = resolve })
+    const before = h.calls.filter((c) => c === 'readLocalGitState').length
+    try {
+      const first = asApp()
+      const second = asApp() // the next poll, with the first look still out
+      // Both polls first ask where the session runs (one turn of the loop), then reach the look.
+      await new Promise((r) => setTimeout(r, 0))
+      release({ branch: 'main' })
+      expect(await first).toEqual({ ok: true, state: { branch: 'main' } })
+      expect(await second).toEqual({ ok: true, state: { branch: 'main' } })
+      expect(h.calls.filter((c) => c === 'readLocalGitState').length - before).toBe(1)
+    } finally { h.localGit = null }
+  })
+
+  it('any other failure is not swallowed here: it is the handler\'s own failure, as before', async () => {
+    h.localGit = () => Promise.reject(new Error('something else'))
+    try {
+      await expect(asApp()).rejects.toThrow('something else')
+    } finally { h.localGit = null }
   })
 })

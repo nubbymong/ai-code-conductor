@@ -4,6 +4,8 @@ import { stampChips, trailLineParts } from '../canvas/canvas-state-stamp'
 import { trailClockTime } from '../../shared/canvas-review-serialize'
 import { PAGE_REPORTED_MARK, PAGE_REPORTED_TITLE } from '../canvas/page-reported'
 import { DismissButton } from './ui/DismissButton'
+import { WaitColumn } from './ui/Waiting'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 
 /**
  * The one sentence that explains why there is no live site here.
@@ -122,7 +124,12 @@ export function CanvasEvidenceRecall({
     [count],
   )
 
+  // The arrow keys step the evidence only while its canvas is on screen
+  // (#505): a recall left open in a hidden session hears no arrow pressed in
+  // the session in front.
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
@@ -136,7 +143,7 @@ export function CanvasEvidenceRecall({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [step])
+  }, [onScreen, step])
 
   const chips = useMemo(() => (note?.evidence ? stampChips(note.evidence.stamp) : []), [note])
 
@@ -252,17 +259,19 @@ export function CanvasEvidenceRecall({
             >
               {shot ? (
                 <img src={shot} alt="" className="block w-full h-auto" />
+              ) : shot === undefined ? (
+                <div className="flex items-center justify-center min-h-[220px] px-4">
+                  <div className="w-full max-w-[280px]"><WaitColumn word="Loading the saved screen" testId="canvas-recall-wait" /></div>
+                </div>
               ) : (
                 <div
                   className="flex items-center justify-center text-[11px] min-h-[220px] px-4 text-center"
                   style={{ color: 'var(--text-muted)' }}
                   data-testid="canvas-recall-no-shot"
                 >
-                  {shot === undefined
-                    ? 'Loading the saved screen…'
-                    : note?.evidence
-                      ? 'The saved screen for this note could not be read.'
-                      : 'No screen was saved with this note.'}
+                  {note?.evidence
+                    ? 'The saved screen for this note could not be read.'
+                    : 'No screen was saved with this note.'}
                 </div>
               )}
               {/* The drawing, laid back over the shot at the box it was drawn

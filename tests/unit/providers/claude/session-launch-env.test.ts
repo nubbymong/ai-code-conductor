@@ -13,6 +13,7 @@
 // passes a synthetic one and sets a different value on this process, and
 // every case but the Ask/picker one compares the whole result.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 const host = vi.hoisted(() => ({ platform: 'win32' as NodeJS.Platform }))
 vi.mock('os', async (importOriginal) => {
@@ -30,7 +31,8 @@ vi.mock('../../../../src/main/windows-programs', async (importOriginal) => {
   }
 })
 
-const { buildClaudeLocalSpawn } = await import('../../../../src/main/providers/claude/spawn')
+const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } = await import('../../../../src/main/providers/claude/spawn')
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
 
 const BASE_OPTS = { sessionId: 'ses-1', cwd: 'C:\\work\\project', cols: 80, rows: 24 }
 
@@ -42,6 +44,9 @@ const APP_OWNED = {
   CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1',
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
 }
+
+// Off Windows the app adds one more: Claude Code's redraws drawn whole.
+const APP_OWNED_OFF_WINDOWS = { ...APP_OWNED, CLAUDE_CODE_FORCE_SYNC_OUTPUT: '1' }
 
 const WIN_SOURCE: Readonly<Record<string, string>> = Object.freeze({
   SystemRoot: 'D:\\SourceWindows',
@@ -159,6 +164,31 @@ describe('a terminal tab keeps the environment it is given', () => {
   })
 })
 
+// The app starts Claude Code in a sign-in tab (npm's
+// claude.cmd among the programs it may start), so the tab's shell is a Claude
+// session's: the same PATH rule and lookup setting, never an elevated one.
+describe('a sign-in tab runs under the Claude session\'s launcher', () => {
+  const PATHS = '.;tools;C:\\Tools;\\\\server\\share\\bin'
+
+  it('Windows: exactly a Claude session\'s shell and environment, not a terminal tab\'s', () => {
+    const source = { ...WIN_SOURCE, Path: PATHS }
+    const session = buildClaudeLocalSpawn({ ...BASE_OPTS }, source)
+    expect(session.env[LOOKUP_SETTING]).toBe('1')
+    expect(session.env.Path).toBe('C:\\Tools;\\\\server\\share\\bin')
+    expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, signIn: true }, source)).toEqual(session)
+  })
+
+  it('Windows: never elevated, whatever the options say', () => {
+    expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, signIn: true, elevated: true }, WIN_SOURCE)).toEqual(buildClaudeLocalSpawn({ ...BASE_OPTS }, WIN_SOURCE))
+  })
+
+  it('it gets no shell secrets: they are for a terminal tab\'s own commands', () => {
+    const { env } = buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, signIn: true, terminalSecret: 'arg-secret', commandSecrets: { aaa111: 'tok-a' } }, WIN_SOURCE)
+    expect(env.CCC_ARG_SECRET).toBeUndefined()
+    expect(Object.keys(env).some((k) => k.startsWith('CCC_CMD_SECRET_'))).toBe(false)
+  })
+})
+
 describe('the install or update tab finds what its line starts only in the folders PATH names in full', () => {
   // The tab the app opens to run its own install or update line
   // (fullyQualifiedLookup, from terminalOptions.noCommandSecrets): its shell,
@@ -196,7 +226,7 @@ describe('the install or update tab finds what its line starts only in the folde
     expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, fullyQualifiedLookup: true }, source)).toEqual({
       cmd: '/bin/zsh',
       args: ['-l'],
-      env: { ...source, ...APP_OWNED },
+      env: { ...source, ...APP_OWNED_OFF_WINDOWS },
     })
   })
 })
@@ -217,13 +247,45 @@ describe('the environment is built from the one the caller passes', () => {
     expect(buildClaudeLocalSpawn({ ...BASE_OPTS }, source)).toEqual({
       cmd: '/bin/zsh',
       args: ['-l'],
-      env: { ...source, ...APP_OWNED },
+      env: { ...source, ...APP_OWNED_OFF_WINDOWS },
     })
     const tabSource = { ...source, SHELL: '/opt/homebrew/bin/fish' }
     expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true }, tabSource)).toEqual({
       cmd: '/opt/homebrew/bin/fish',
       args: ['-l'],
-      env: { ...tabSource, ...APP_OWNED },
+      env: { ...tabSource, ...APP_OWNED_OFF_WINDOWS },
     })
+  })
+})
+
+// Claude Code puts the synchronized-output marks round each redraw when the
+// variable says so, and the app's terminal then draws the redraw whole. It is
+// set wherever a tab's terminal is not a Windows console.
+describe('every Claude Code the app starts in a tab draws its redraws whole, except on a Windows console', () => {
+  const NAME = 'CLAUDE_CODE_FORCE_SYNC_OUTPUT'
+  const SOURCE = { SHELL: '/bin/zsh', PATH: '/usr/bin:/bin' }
+  const KINDS: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+    ['a Claude session', {}],
+    ['a terminal tab, where Claude Code is started by hand', { shellOnly: true }],
+    ['a sign-in tab', { shellOnly: true, signIn: true }],
+  ]
+  const EVERY_SETTING_OFF = { classicTerminalCopyPaste: false, clickableQuestions: true, disableBackgroundTasks: false }
+
+  it.each(['linux', 'darwin'] as const)('%s: each kind of launch carries it, whatever the settings', (platform) => {
+    host.platform = platform
+    for (const [kind, opts] of KINDS) {
+      expect(buildClaudeLocalSpawn({ ...BASE_OPTS, ...opts }, SOURCE).env[NAME], kind).toBe('1')
+      expect(buildClaudeLocalSpawn({ ...BASE_OPTS, ...opts, ...EVERY_SETTING_OFF }, SOURCE).env[NAME], `${kind}, every setting off`).toBe('1')
+    }
+    expect(claudeTerminalTabEnv(null)[NAME]).toBe('1')
+    expect(claudeTerminalTabEnv(EVERY_SETTING_OFF)).toEqual({ [NAME]: '1' })
+  })
+
+  it('Windows: no kind of launch is given it', () => {
+    for (const [kind, opts] of KINDS) {
+      expect(buildClaudeLocalSpawn({ ...BASE_OPTS, ...opts }, WIN_SOURCE).env, kind).not.toHaveProperty(NAME)
+    }
+    expect(claudeTerminalTabEnv(null)).not.toHaveProperty(NAME)
+    expect(claudeTerminalTabEnv(EVERY_SETTING_OFF)).toEqual({})
   })
 })

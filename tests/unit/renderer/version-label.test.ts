@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   formatInstalledVersion,
+  formatUpdateOffer,
   releaseLine,
   isPrereleaseVersion,
-  defaultUpdateChannelForVersion,
 } from '../../../src/renderer/utils/versionLabel'
 
 describe('formatInstalledVersion', () => {
@@ -17,6 +17,22 @@ describe('formatInstalledVersion', () => {
 
   it('preserves rc-style prerelease suffixes verbatim', () => {
     expect(formatInstalledVersion('2.2.0-rc.1', 'beta')).toBe('v2.2.0-rc.1 (beta)')
+  })
+})
+
+// Settings and the footer's Update pill say which version is
+// on offer, its prerelease part kept, so a beta never reads as the stable one.
+describe('formatUpdateOffer', () => {
+  it('names a beta, an rc and a stable offer as main sends them', () => {
+    expect(formatUpdateOffer('2.1.3-beta.11')).toBe('Update available -- v2.1.3-beta.11')
+    expect(formatUpdateOffer('2.1.3-rc.1')).toBe('Update available -- v2.1.3-rc.1')
+    expect(formatUpdateOffer('2.1.3')).toBe('Update available -- v2.1.3')
+  })
+
+  it('says only "Update available" when no version is named', () => {
+    expect(formatUpdateOffer(null)).toBe('Update available')
+    expect(formatUpdateOffer(undefined)).toBe('Update available')
+    expect(formatUpdateOffer('')).toBe('Update available')
   })
 })
 
@@ -51,20 +67,5 @@ describe('isPrereleaseVersion', () => {
     expect(isPrereleaseVersion('')).toBe(false)
     expect(isPrereleaseVersion('nonsense')).toBe(false)
     expect(isPrereleaseVersion(undefined as unknown as string)).toBe(false)
-  })
-})
-
-describe('defaultUpdateChannelForVersion', () => {
-  it('puts a prerelease build on the beta channel', () => {
-    expect(defaultUpdateChannelForVersion('2.1.0-beta.10')).toBe('beta')
-    expect(defaultUpdateChannelForVersion('2.2.0-rc.1')).toBe('beta')
-  })
-
-  it('leaves a final release on stable', () => {
-    expect(defaultUpdateChannelForVersion('2.1.0')).toBe('stable')
-  })
-
-  it('degrades to stable when the version is unusable', () => {
-    expect(defaultUpdateChannelForVersion('')).toBe('stable')
   })
 })

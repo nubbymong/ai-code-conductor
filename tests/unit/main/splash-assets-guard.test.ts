@@ -18,10 +18,13 @@ const splashDir = join(repoRoot, 'resources', 'splash')
 const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8'))
 
 describe('splash assets guard', () => {
-  it('all five splash assets are present', () => {
+  it('all the splash assets are present', () => {
     // splash-info.js (#384) prints the build identity line; it is a separate
     // classic script so the line shows even when the three.js module fails.
-    for (const f of ['index.html', 'splash.js', 'splash-info.js', 'three.module.min.js', 'montserrat-italic-600-latin.woff2']) {
+    // 2.1.3-beta.42 (WAIT42 PR 6): the Inter 600 latin subset (the word under the
+    // mark, with its licence) and splash-readings.js (the debug readings, loaded
+    // only on ?readings=1) joined the five.
+    for (const f of ['index.html', 'splash.js', 'splash-info.js', 'three.module.min.js', 'montserrat-italic-600-latin.woff2', 'inter-600-latin.woff2', 'Inter-OFL.txt', 'Montserrat-OFL.txt', 'three.js-LICENSE.txt', 'splash-readings.js']) {
       expect(existsSync(join(splashDir, f)), `resources/splash/${f} missing`).toBe(true)
     }
   })
@@ -36,7 +39,7 @@ describe('splash assets guard', () => {
   })
 
   it('splash html + js reference no remote origin (offline at boot)', () => {
-    for (const f of ['index.html', 'splash.js', 'splash-info.js']) {
+    for (const f of ['index.html', 'splash.js', 'splash-info.js', 'splash-readings.js']) {
       const text = readFileSync(join(splashDir, f), 'utf-8')
       for (const line of text.split('\n')) {
         // xmlns namespace tokens and the CSP/comment prose legitimately

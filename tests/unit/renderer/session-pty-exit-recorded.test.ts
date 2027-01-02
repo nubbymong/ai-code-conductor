@@ -52,8 +52,8 @@ describe('a PTY that exits is recorded on its session', () => {
   it('the exit handler marks the session as no longer live', () => {
     // Without this, a session object outlives its process indistinguishably
     // from a running one, and anything that writes to "the existing session"
-    // writes into main's pendingWrites buffer -- which only a spawn drains, and
-    // which a spawn clears before it fills.
+    // writes to a tab main holds no write for: with no process, main drops
+    // it.
     expect(body).toMatch(/ptyExited:\s*true/)
     expect(body).toMatch(/updateSession\(sessionId/)
   })

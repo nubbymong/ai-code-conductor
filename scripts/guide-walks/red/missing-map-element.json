@@ -1,0 +1,60 @@
+{
+  "name": "Red proof, a mapped element that is not on the screen",
+  "group": "start",
+  "line": "A walk that must fail.",
+  "button": {
+    "label": "None",
+    "opens": {
+      "page": "help"
+    }
+  },
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "title": "Names what is not there",
+      "says": "This step names what is not there, so the run must fail.",
+      "view": [],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "tab-strip.session-tab.rename"
+          }
+        }
+      ]
+    }
+  ]
+}

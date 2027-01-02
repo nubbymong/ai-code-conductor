@@ -6,7 +6,11 @@
  */
 import type { CustomCommand, CommandSection } from '../../stores/commandStore'
 import { bandMembers, type CommandBand } from '../../lib/command-bands'
-import { describeTarget, type SessionCapabilities, type CommandTarget } from '../../lib/session-capabilities'
+import type { SessionCapabilities, CommandTarget } from '../../lib/session-capabilities'
+import { placeApplies, placeOf, chipPlaceWord, tabPlaceWord, PLACE_WORDS } from '../../lib/command-place'
+import { isBroadcastButton, oneOffBroadcastBlocker, savedBroadcastSide, BROADCAST_WHY } from '../../lib/commandBroadcast'
+import { showsInWord } from '../../lib/shows-in-words'
+import { commandHoldsSecret } from '../../../shared/command-secret'
 
 /** Where a button's text goes. 'agent' = the agent in the main pane; 'main-shell' =
  *  the main pane when it IS a shell; 'partner' = the partner shell; 'page' = the browser. */
@@ -39,11 +43,27 @@ export function clusterOf(cmd: CustomCommand, caps: SessionCapabilities): Cluste
   return 'agent'
 }
 
-/** The order clusters appear inside a band. */
-export const CLUSTER_ORDER: readonly ClusterKind[] = ['agent', 'main-shell', 'partner', 'page']
+/** The order clusters appear inside a band. 2.1.3-beta.31:
+ *  pages come before the shell clusters. Only a shell cluster
+ *  opens with a mark now, so nothing unmarked sits after a shell mark and
+ *  reads as a shell line. */
+export const CLUSTER_ORDER: readonly ClusterKind[] = ['agent', 'page', 'main-shell', 'partner']
+
+/** The clusters that open with a mark: the two shells.
+ *  A prompt is the same prompt in every agent, and a page button wears its
+ *  own globe, so neither has one. */
+export type ShellClusterKind = Extract<ClusterKind, 'main-shell' | 'partner'>
+export function isShellCluster(kind: ClusterKind): kind is ShellClusterKind {
+  return kind === 'main-shell' || kind === 'partner'
+}
+
+const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 export interface Inapplicable {
+  /** The sentence (a hover, a greyed row's line in "N more"). */
   reason: string
+  /** The same, as a menu refuses its item: a few words (2.1.3-beta.38). */
+  why: string
 }
 
 /**
@@ -55,10 +75,48 @@ export function inapplicability(cmd: CustomCommand, caps: SessionCapabilities): 
   const kind = effectiveKind(cmd, caps)
   if (kind === 'page') return null
   const target: CommandTarget = cmd.target === 'partner' ? 'partner' : 'claude'
-  if (kind === 'prompt' && !caps.agent) return { reason: 'No agent in this session to read a prompt' }
-  if (kind === 'shell' && target === 'claude' && !caps.mainPaneIsShell) return { reason: 'This shell line was made for a terminal-only session; here the main pane is an agent' }
-  if (cmd.hasSecretArg && !caps.canDeliverSecret(target)) return { reason: 'Secret values reach shells on this PC only' }
+  if (kind === 'prompt' && !caps.agent) return { reason: 'No agent in this session to read a prompt', why: 'No agent' }
+  if (kind === 'shell' && target === 'claude' && !caps.mainPaneIsShell) return { reason: 'This shell line was made for a terminal-only session; here the main pane is an agent', why: 'Terminal only' }
+  // Command buttons v1 (ADR-040, PR 2): a place this build does not know (a
+  // named machine, later) fails closed: the button is not run, and sits
+  // greyed here with its reason.
+  const place = placeApplies(cmd) ? placeOf(cmd) : undefined
+  if (place === null) return { reason: PLACE_WORDS.unknown, why: PLACE_WORDS.unknown }
+  // A secret reaches a shell on this computer only: any partner of a tab on
+  // this computer, and this computer's partner of a far tab ('here'). Any
+  // secret: the unnamed one or a named one (2.1.3-beta.38).
+  if (commandHoldsSecret(cmd) && !caps.canDeliverSecret(target, place)) return { reason: PLACE_WORDS.secretHereOnly, why: sentenceCase(PLACE_WORDS.secretHereOnly) }
   return null
+}
+
+/** What the right-click menu's "Broadcast…" (once "Send to all sessions…") offers. */
+export interface SendToAllOffer {
+  /** Why it cannot be chosen in this session, or null when it can. */
+  blockedBy: string | null
+  /** The same in a few words, as the menu refuses the item (2.1.3-beta.38). */
+  why: string | null
+}
+
+/**
+ * 2.1.3-beta.21, plan block 7: the right-click menu's
+ * "Broadcast…" for this button in THIS session, a one-off
+ * broadcast through the same chooser, send path and note as a broadcast
+ * press; the button's own option does not change. Null when the menu does
+ * not offer it: not a send-a-prompt button (a shell line, a page), or a
+ * broadcast button, whose own press already asks. Else why it cannot be
+ * chosen here, as the Run item says why a button cannot run: Ask Conductor
+ * and a terminal-only tab send to no other session, and only a prompt with no
+ * arguments goes (oneOffBroadcastBlocker, so a Session prompt goes too). Its
+ * enabled state matches CommandBar's canBroadcastOnce, the check at the
+ * chooser's answer; keep the two in step. This one also hides the item on a
+ * broadcast button, a shell line and a page.
+ */
+export function sendToAllOffer(cmd: CustomCommand, caps: SessionCapabilities): SendToAllOffer | null {
+  if (effectiveKind(cmd, caps) !== 'prompt' || cmd.target === 'partner' || isBroadcastButton(cmd)) return null
+  if (caps.isAsk) return { blockedBy: 'Ask Conductor cannot send to other sessions.', why: 'Not from Ask Conductor' }
+  if (!caps.agent) return { blockedBy: 'Only an agent session can send to other sessions.', why: 'No agent' }
+  const blockedBy = oneOffBroadcastBlocker(cmd)
+  return { blockedBy, why: blockedBy ? BROADCAST_WHY[blockedBy] : null }
 }
 
 export interface SectionGroup {
@@ -148,28 +206,34 @@ export function planBar(
   return plans
 }
 
-/** What the mark before a cluster says on hover. */
-export function clusterTitle(kind: ClusterKind, caps: SessionCapabilities): string {
-  switch (kind) {
-    case 'agent': return caps.mainRunsOn === 'remote' ? `These run in ${caps.agentName} on ${caps.remoteHost ?? 'the host'}` : `These run in ${caps.agentName}`
-    case 'main-shell': return caps.mainRunsOn === 'remote' ? `These run in this shell on ${caps.remoteHost ?? 'the host'}` : 'These run in this shell'
-    // #86: the partner runs where the session runs; over SSH, on its host.
-    case 'partner': return caps.partnerRunsOn === 'remote' ? `These run in the partner shell on ${caps.remoteHost ?? 'the host'}`
-      : caps.panesOnDifferentMachines ? 'These run in the partner shell — on this PC, not the host' : 'These run in the partner shell'
-    case 'page': return 'These open a page in the browser pane, from this PC'
-  }
+/** The name of the mark before a shell cluster (Command buttons v1): the
+ *  partner's cluster is Partner terminal, whichever partner each of its
+ *  buttons types into (session's machine and this computer share it); a
+ *  terminal-only tab's own shell is This terminal. */
+export function clusterTitle(kind: ShellClusterKind): string {
+  return kind === 'partner' ? 'Partner terminal' : PLACE_WORDS.thisTerminal
 }
 
-/** The one string a chip's tooltip and its menu header share (D4). */
+/** A chip's hover (Command buttons v1, question 8): on a far tab a command
+ *  chip's place and nothing else (This computer, or the machine's name); no
+ *  hover on a tab on this computer, nor for a prompt or a page. */
+export function chipHover(cmd: CustomCommand, caps: SessionCapabilities): string | undefined {
+  return chipPlaceWord(cmd, caps, effectiveKind(cmd, caps))
+}
+
+/** The one string a chip's menu header says (D4): its label, then a word for
+ *  each fact, no sentence: its kind (Prompt, Command, Page), its place (the
+ *  agent, This computer or the machine; a page's address), and where it
+ *  shows; then the rest it holds. */
 export function chipTitle(cmd: CustomCommand, caps: SessionCapabilities, sectionName?: string): string {
   const kind = effectiveKind(cmd, caps)
-  const kindWord = kind === 'page' ? 'Page' : kind === 'shell' ? 'Shell line' : 'Prompt'
-  const where = kind === 'page'
-    ? `Opens ${cmd.pageUrl ?? '(no page set)'} in the browser pane. Types nothing`
-    : `runs in ${describeTarget(caps, cmd.target === 'partner' ? 'partner' : 'claude')}`
-  const scope = cmd.scope === 'global' ? 'Global — every config' : 'Session — this config only'
-  const parts = [`${cmd.label} — ${kindWord}`, where, scope]
-  if (sectionName) parts.push(`section ${sectionName}`)
-  if (cmd.kind !== 'page' && cmd.defaultArgs?.length) parts.push(`args: ${cmd.defaultArgs.join(' ')} (Ctrl+click to change for one run)`)
-  return parts.join(' · ')
+  const kindWord = kind === 'page' ? 'Page' : kind === 'shell' ? 'Command' : 'Prompt'
+  const where = kind === 'page' ? (cmd.pageUrl ?? '') : tabPlaceWord(cmd, caps, kind)
+  const parts = [`${cmd.label} — ${kindWord}`, where, showsInWord(cmd)]
+  // A broadcast press goes to every open session, or the ones picked.
+  // 2.1.3-beta.42 (#819): Broadcast, and the side a button is saved for.
+  if (isBroadcastButton(cmd)) { const side = savedBroadcastSide(cmd); parts.push(side === 'all' ? 'Broadcast' : `Broadcast ${side}`) }
+  if (sectionName) parts.push(sectionName)
+  if (cmd.kind !== 'page' && cmd.defaultArgs?.length) parts.push(cmd.defaultArgs.join(' '))
+  return parts.filter(Boolean).join(' · ')
 }

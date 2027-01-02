@@ -9,7 +9,8 @@
 import React, { useRef, useState } from 'react'
 import type { AuthProfile, ReauthPlan } from '../../../../shared/github-types'
 import { useGitHubStore } from '../../../stores/githubStore'
-import { useSessionStore } from '../../../stores/sessionStore'
+import { quietly } from './quietly'
+import { useSessionsBesidesFigures } from '../../../lib/sessionsOn'
 import {
   AUTH_FEATURE_KEYS,
   FEATURE_CAPABILITIES,
@@ -52,7 +53,7 @@ interface Props {
 export default function AccountPanel({ profile, index }: Props) {
   const config = useGitHubStore((s) => s.config)
   const profiles = useGitHubStore((s) => s.profiles)
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const setProfileFeature = useGitHubStore((s) => s.setProfileFeature)
   const applyProfileToAll = useGitHubStore((s) => s.applyProfileToAll)
   const removeProfile = useGitHubStore((s) => s.removeProfile)
@@ -176,6 +177,7 @@ export default function AccountPanel({ profile, index }: Props) {
         <div
           className="w-8 h-8 rounded-full bg-surface0 text-text text-xs font-semibold flex items-center justify-center shrink-0"
           aria-label={`${profile.username} avatar`}
+          data-testid="github-account-avatar"
           title={profile.username}
         >
           {initials}
@@ -217,7 +219,7 @@ export default function AccountPanel({ profile, index }: Props) {
             type="button"
             onClick={() => {
               if (confirm(`Remove profile "${profile.label}"? The token is wiped from keychain.`)) {
-                void removeProfile(profile.id)
+                quietly(removeProfile(profile.id))
               }
             }}
             className="text-xs bg-red/20 hover:bg-red/40 text-red px-2 py-1 rounded transition-colors"
@@ -263,7 +265,8 @@ export default function AccountPanel({ profile, index }: Props) {
                 <ToggleSwitch
                   state={on ? 'on' : 'off'}
                   label={meta.label}
-                  onToggle={() => void setProfileFeature(profile.id, key, !on)}
+                  testId={`github-account-feature-${key}`}
+                  onToggle={() => quietly(setProfileFeature(profile.id, key, !on))}
                 />
                 <div className="flex-1 text-text text-sm">{meta.label}</div>
                 {differs && <Chip tone="custom">differs across accounts</Chip>}
@@ -311,7 +314,7 @@ export default function AccountPanel({ profile, index }: Props) {
               </span>
               <button
                 type="button"
-                onClick={() => void applyProfileToAll(profile.id)}
+                onClick={() => quietly(applyProfileToAll(profile.id))}
                 className={ghostBtn}
               >
                 Apply to all accounts

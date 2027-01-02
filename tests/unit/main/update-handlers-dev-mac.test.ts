@@ -7,7 +7,6 @@
  * no file is read, copied or opened.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { EventEmitter } from 'events'
 import * as path from 'path'
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -24,14 +23,16 @@ vi.mock('electron', () => ({
   app: { exit: vi.fn(), getVersion: () => '2.1.1', getPath: () => '/mock/userData' },
   BrowserWindow: { getAllWindows: () => [] },
 }))
-vi.mock('child_process', () => ({
-  spawn: (cmd: string, args: string[]) => {
-    s.opened.push({ cmd, args })
-    const child = new EventEmitter() as EventEmitter & { unref: () => void }
-    child.unref = () => {}
-    setImmediate(() => child.emit('spawn'))
-    return child
+// 2.1.3-beta.42 (WAIT42 PR 5): the installer is started by a worker thread (detached-start.ts), which a test cannot make: the start is a stand-in
+// that records what it is given, and nothing is started on this thread either.
+vi.mock('../../../src/main/detached-start', () => ({
+  startDetached: (file: string, args: string[]) => {
+    s.opened.push({ cmd: file, args: [...args] })
+    return { result: Promise.resolve(), over: Promise.resolve('started'), isOver: () => true }
   },
+}))
+vi.mock('child_process', () => ({
+  spawn: () => { throw new Error('the update starts nothing on this thread') },
   execFile: vi.fn(),
   spawnSync: vi.fn(),
 }))
@@ -63,6 +64,9 @@ vi.mock('../../../src/main/update-watcher', () => ({
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/pty-manager', () => ({ killAllPty: vi.fn() }))
+vi.mock('../../../src/main/conductor-mcp-server', () => ({ noteUpdateHandOver: vi.fn() }))
+// What app.exit runs first (the vision browser's end); not what this file tests.
+vi.mock('../../../src/main/hard-exit', () => ({ hardExitTeardown: vi.fn() }))
 
 import { registerUpdateHandlers } from '../../../src/main/ipc/update-handlers'
 

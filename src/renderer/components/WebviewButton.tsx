@@ -23,9 +23,13 @@ interface Props {
  * The tint reports a page WATCH when one is live (a command that watches
  * for a page to respond):
  *   idle      — plain; nothing is being watched
- *   pending   — blue border, faint pulsing dot (polling)
- *   available — GREEN border + pulsing dot (the page answered)
+ *   pending   — blue border, faint dot that pulses three times (polling)
+ *   available — GREEN border + still dot (the page answered)
  *   failed    — RED border + dot (no answer within 30 s)
+ *
+ * No endless motion (#555, plan 2.1.3-beta.32 D14): the loading dot pulses
+ * three times when loading starts, and "a page is waiting" pings three times,
+ * and again each time the window gets focus back (styles.css).
  *
  * Click toggles the pane. With nothing loaded yet the pane opens on its start
  * page (address bar, favourites, home) -- clicking is never a dead end.
@@ -47,22 +51,22 @@ export default function WebviewButton({ sessionId }: Props) {
 
   // Catppuccin-leaning accent palette — green for ready, red for
   // unreachable. Border colour does the heavy lifting; the dot is a
-  // small punctuation that animates only while something is happening
-  // (so a failure isn't constantly nagging once acknowledged).
+  // small punctuation that moves only when loading starts, three pulses,
+  // then holds (so a failure isn't constantly nagging once acknowledged,
+  // and a ready page is a still dot).
   let borderClass = 'border-surface1/80'
   let dotClass = 'bg-overlay0/50'
   let dotPulseClass = ''
   if (isAvailable) {
     borderClass = 'border-green/60'
     dotClass = 'bg-green'
-    dotPulseClass = 'animate-pulse'
   } else if (isFailed) {
     borderClass = 'border-red/60'
     dotClass = 'bg-red'
   } else if (isPending) {
     borderClass = 'border-blue/40'
     dotClass = 'bg-blue/70'
-    dotPulseClass = 'animate-pulse'
+    dotPulseClass = 'browser-loading-pulse'
   }
 
   const titleParts = [
@@ -169,7 +173,7 @@ export default function WebviewButton({ sessionId }: Props) {
           data-testid="browser-agent-pill"
           aria-label="A page is waiting for you in the browser"
         >
-          <span className="absolute inline-flex h-2.5 w-2.5 rounded-full bg-mauve/60 animate-ping" aria-hidden />
+          <span className="absolute inline-flex h-2.5 w-2.5 rounded-full bg-mauve/60 browser-page-waiting" aria-hidden />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-mauve ring-2 ring-[var(--surface-chrome)]" aria-hidden />
         </span>
       )}

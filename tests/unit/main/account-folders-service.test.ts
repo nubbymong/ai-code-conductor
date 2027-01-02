@@ -60,9 +60,9 @@ describe('the Codex package names a realm\'s own folders (launch.accountFolders)
     expect(await opsFor(named, 'C:\\Users\\\u00d6zil\\.codex').accountFolders(ref)).toEqual(foldersOf(named))
     // Its real path naming the Kelvin sign where the home has k: to Windows
     // another folder, so not the home's own path.
-    const nik = opsFor('C:\\Users\\Nik\\.codex', 'C:\\Users\\Ni\u212a\\.codex')
-    expect(await nik.accountFolders(ref)).toBeNull()
-    expect(await nik.usageSessionsDir(ref)).toBeNull()
+    const erik = opsFor('C:\\Users\\Erik\\.codex', 'C:\\Users\\Eri\u212a\\.codex')
+    expect(await erik.accountFolders(ref)).toBeNull()
+    expect(await erik.usageSessionsDir(ref)).toBeNull()
   })
 })
 

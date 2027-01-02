@@ -1,0 +1,380 @@
+{
+  "schema": "session-contract/1",
+  "note": "The session contract's closed list (tests/unit/architecture/session-contract-lock.test.ts, which says exactly what is counted and what is not). `stores`: per file under src/main outside the session directory, each map or set made at module level or as a class field that the same file keys by a tab's id. `held`: under each held row of the release table, the file that holds it and the listed stores it lets go of. `notHeld`: how many listed stores are under no held row. `teardown`: the calls of the three places that end things by a tab's id outside a row (the pty:kill handler after its close, endRun, finishSession), as written, in order. `fixedRows`: how many rows of the release table are not held. `doors`: the core's and the launch bindings' doors named after the second provider (not renamed by S2.10; S2.11 takes them): one added fails, one renamed or gone comes off. Only goes down: take a store off when it moves to the tab's record or goes, and lower notHeld with it; a new per-tab store is held under a held row instead, or raises notHeld in review. `<second>` stands for the second provider's id (`<Second>` capitalised). `notes`: who takes each file's stores, where it is not the store's own door (the ADR on the single session contract has the whole closed list).",
+  "stores": {
+    "src/main/account-web/account-pane.ts": [
+      "panes"
+    ],
+    "src/main/ask-conductor/ask-sessions.ts": [
+      "launches"
+    ],
+    "src/main/background-context.ts": [
+      "depthBySession",
+      "toolDepthBySession",
+      "mainTranscriptBySession",
+      "namesAgentsBySession",
+      "workBySession"
+    ],
+    "src/main/canvas/canvas-evidence.ts": [
+      "lastCaptureAt"
+    ],
+    "src/main/canvas/canvas-marker-delivery.ts": [
+      "again",
+      "heard",
+      "awaiting"
+    ],
+    "src/main/canvas/canvas-marker-queue.ts": [
+      "CanvasMarkerQueue.sessions"
+    ],
+    "src/main/canvas/canvas-session-link.ts": [
+      "spawnInfo"
+    ],
+    "src/main/canvas/canvas-store.ts": [
+      "uatRootsBySession",
+      "designatedRootsBySession",
+      "rootRefusalBySession",
+      "sessionIndex",
+      "draftIndex"
+    ],
+    "src/main/canvas/claude-marker-typing.ts": [
+      "chains"
+    ],
+    "src/main/canvas/<second>-guidance.ts": [
+      "records"
+    ],
+    "src/main/canvas/decision-inbox.ts": [
+      "DecisionInbox.sessions",
+      "DecisionInbox.holders",
+      "DecisionInbox.notes"
+    ],
+    "src/main/channel-rules.ts": [
+      "turns"
+    ],
+    "src/main/claude-account-identity.ts": [
+      "bySession",
+      "captured",
+      "remoteProfileBySession",
+      "watched",
+      "lastReadBySession"
+    ],
+    "src/main/attention-state.ts": [
+      "idleMarks",
+      "pendingQuestions",
+      "openCalls"
+    ],
+    "src/main/question-watch.ts": [
+      "watches"
+    ],
+    "src/main/<second>-review-mcp-tool.ts": [
+      "requestsBySession"
+    ],
+    "src/main/<second>-review-usage.ts": [
+      "inMemory"
+    ],
+    "src/main/conductor-mcp-server.ts": [
+      "sessionRecords",
+      "noRecordLogged",
+      "handedOverAtUpdate",
+      "handOverRefusalLogged",
+      "transports",
+      "transportOwners",
+      "<second>ReviewOptedIn",
+      "claudeReviewOptedIn",
+      "sessionCwds"
+    ],
+    "src/main/config-accounts.ts": [
+      "savedTabAccounts"
+    ],
+    "src/main/effort-tracker.ts": [
+      "lastBySession"
+    ],
+    "src/main/github/session/sync-orchestrator.ts": [
+      "SyncOrchestrator.sessions"
+    ],
+    "src/main/hooks/hooks-gateway.ts": [
+      "HooksGateway.secrets",
+      "HooksGateway.oversizeLoggedSessions"
+    ],
+    "src/main/hooks/per-session-settings.ts": [
+      "launchedWithoutAppStatusLine"
+    ],
+    "src/main/hooks/session-token-files.ts": [
+      "reserved",
+      "waiting",
+      "startedWithout"
+    ],
+    "src/main/ipc/program-update-handlers.ts": [
+      "ProgramUpdates.running"
+    ],
+    "src/main/ipc/pty-handlers.ts": [
+      "restoredTabsNotStarted"
+    ],
+    "src/main/launch-one-at-a-time.ts": [
+      "held",
+      "inflight",
+      "restored"
+    ],
+    "src/main/logging/indexing-gaps.ts": [
+      "openBy"
+    ],
+    "src/main/logging/session-name-sidecar.ts": [
+      "pendingNames"
+    ],
+    "src/main/providers/claude/run-screen.ts": [
+      "lastRetry"
+    ],
+    "src/main/providers/claude/telemetry.ts": [
+      "listeners"
+    ],
+    "src/main/providers/<second>/lifecycle.ts": [
+      "gatewayTokens"
+    ],
+    "src/main/providers/<second>/remote-launch.ts": [
+      "CODEX_TAB_REPORTS"
+    ],
+    "src/main/providers/<second>/session-screen.ts": [
+      "runs"
+    ],
+    "src/main/remote-helper/helper-update.ts": [
+      "retryNext"
+    ],
+    "src/main/remote-helper/index.ts": [
+      "signInTabs",
+      "lastPath",
+      "restoredTabs",
+      "keptOn",
+      "keptShown",
+      "clockShown",
+      "conversations",
+      "freshAsked",
+      "programRestarts",
+      "statusModels",
+      "promptsSeen"
+    ],
+    "src/main/remote-helper/journals.ts": [
+      "RemoteJournalCarries.accounts",
+      "RemoteJournalCarries.ranOn",
+      "RemoteJournalCarries.armed"
+    ],
+    "src/main/remote-helper/review-sessions.ts": [
+      "targets"
+    ],
+    "src/main/remote-helper/session.ts": [
+      "endings"
+    ],
+    "src/main/remote-helper/tab-launch-account.ts": [
+      "entries",
+      "onAgreement"
+    ],
+    "src/main/restart-resume-target.ts": [
+      "readableRuns",
+      "keptByRestart"
+    ],
+    "src/main/review-request.ts": [
+      "reviewsInFlight"
+    ],
+    "src/main/services/hooks-gateway-proxy.ts": [
+      "HooksGatewayProxy.secrets"
+    ],
+    "src/main/services/pty-integrity-monitor.ts": [
+      "PtyIntegrityMonitor.sessions",
+      "PtyIntegrityMonitor.ended"
+    ],
+    "src/main/session-accounts.ts": [
+      "entries"
+    ],
+    "src/main/session-helper/manager.ts": [
+      "SessionHelperManager.released",
+      "SessionHelperManager.keptForTabs",
+      "SessionHelperManager.launchRecords",
+      "SessionHelperManager.recordsDue",
+      "SessionHelperManager.reclaimed",
+      "SessionHelperManager.adoptable",
+      "SessionHelperManager.keepers",
+      "SessionHelperManager.live",
+      "SessionHelperManager.endings",
+      "SessionHelperManager.holdStarts",
+      "SessionHelperManager.agentClears",
+      "SessionHelperManager.agentsNotCleared",
+      "SessionHelperManager.bindings",
+      "SessionHelperManager.savedTabs",
+      "SessionHelperManager.savedTabAccounts",
+      "SessionHelperManager.savedTabEntries",
+      "SessionHelperManager.handover"
+    ],
+    "src/main/session-input/index.ts": [
+      "promptChains",
+      "lastPromptPress",
+      "pasteQueues"
+    ],
+    "src/main/session-signals/helper-status.ts": [
+      "helperAccounts",
+      "tabCalls"
+    ],
+    "src/main/session-signals/hooks.ts": [
+      "heard",
+      "helperRuns"
+    ],
+    "src/main/session-signals/status.ts": [
+      "localReads"
+    ],
+    "src/main/sessions/carried-journals.ts": [
+      "JournalCarries.accounts",
+      "JournalCarries.ranOn",
+      "JournalCarries.lastId",
+      "JournalCarries.armed"
+    ],
+    "src/main/sessions/launch-bindings.ts": [
+      "unseenServed",
+      "servedTokens"
+    ],
+    "src/main/tokenomics/tk-supervisor.ts": [
+      "TokenomicsSupervisor.sessionAccounts"
+    ],
+    "src/main/tokenomics/tokenomics-service.ts": [
+      "_keptSessionAccounts"
+    ],
+    "src/main/usage/account-usage.ts": [
+      "liveUsageBySession",
+      "remoteProfileCache",
+      "remoteNotFiledLogged",
+      "helperRefusalLogged",
+      "statusSeenOnMachine"
+    ],
+    "src/main/vision-manager.ts": [
+      "VisionManager.opening",
+      "VisionManager.sessions",
+      "lostPages"
+    ],
+    "src/main/watchdog/watchdog-manager.ts": [
+      "WatchdogManager.entries"
+    ],
+    "src/main/webview-manager.ts": [
+      "views"
+    ]
+  },
+  "notes": {
+    "src/main/remote-helper/index.ts": "Eleven, fixed: none is added (2.1.3-beta.39, lane LEG39 PR 1: todayTabs went, its one reader with it). Behind one door, forgetRemoteHelperTab (T1's first call: a close forgets all eleven, a Restart only the start's route mark and, for a tab attached to its session under tmux, ends that session). The tmux re-attach's standing (restoredTabs, which restoredUnmarked reads, and lastPath's value for a tab attached to its session under tmux, which the End and the Restart read): both STAY after the old SSH path's deletion (2.1.3-beta.40, lane LEG39 PR 6) and go with the re-attach, not with the old path. The tab's facts across a Restart (signInTabs, keptOn, keptShown, clockShown, conversations, freshAsked, programRestarts, the rest of lastPath): several are written before a record exists. One start's facts (statusModels, promptsSeen): the transport part's by right, the first to move when a lane next edits that door.",
+    "src/main/session-helper/manager.ts": "The session helper's own, each let go of by its own doors: the held terminal and its ending (live, endings, launchRecords, recordsDue, holdStarts, agentClears, agentsNotCleared), the adoption surface (released, keptForTabs, reclaimed, adoptable, keepers, bindings, handover) and the saved tabs, replaced whole at each save (savedTabs, savedTabAccounts, savedTabEntries). storesForTest reads each for the teardown ledger.",
+    "src/main/providers/<second>/lifecycle.ts": "The gateway token mark stays in its package, not held: it outlives its run and marks a served session, which has no record.",
+    "src/main/providers/<second>/remote-launch.ts": "The tab's report into its account's live figure (PARI42 PR 5, D36): opened at the tab's start on an account and let go by the tab's next start or end (helper-status.ts endHelperTabSession), by its own door, as the usage source's other per-tab hooks are. It holds no lease.",
+    "src/main/canvas/canvas-store.ts": "The canvas maps: the Canvas service step.",
+    "src/main/canvas/canvas-session-link.ts": "The Canvas service step.",
+    "src/main/canvas/canvas-evidence.ts": "The Canvas service step.",
+    "src/main/canvas/canvas-marker-queue.ts": "The Canvas service step.",
+    "src/main/canvas/canvas-marker-delivery.ts": "The Canvas service step.",
+    "src/main/canvas/claude-marker-typing.ts": "The Canvas service step.",
+    "src/main/canvas/<second>-guidance.ts": "The Canvas service step.",
+    "src/main/canvas/decision-inbox.ts": "The Canvas service step.",
+    "src/main/vision-manager.ts": "The vision session: the Canvas service step. lostPages (2.1.3-beta.42, #787) is one more: the sessions whose page the idle end took, let go of by teardownVisionSession, the call that already ends the session's pinned page (the release table's vision row); raised by one in review, and it goes with that row's move onto the tab's record. VisionManager.opening (2.2.0-rc.2, #944) is one more: the page being made for a session, there only until it is made or has failed, and teardownSession, the same call, waits for it; raised by one in review, and it goes with the same move."
+  },
+  "held": {
+    "pastes": {
+      "holdIn": "src/main/session-input/index.ts",
+      "stores": {
+        "src/main/session-input/index.ts": [
+          "pasteQueues"
+        ]
+      }
+    },
+    "backgroundContext": {
+      "holdIn": "src/main/background-context.ts",
+      "stores": {
+        "src/main/background-context.ts": [
+          "depthBySession",
+          "toolDepthBySession",
+          "mainTranscriptBySession",
+          "namesAgentsBySession",
+          "workBySession"
+        ]
+      }
+    },
+    "idleMarks": {
+      "holdIn": "src/main/attention-source.ts",
+      "stores": {
+        "src/main/attention-state.ts": [
+          "idleMarks",
+          "pendingQuestions",
+          "openCalls"
+        ],
+        "src/main/question-watch.ts": [
+          "watches"
+        ]
+      }
+    },
+    "keptRead": {
+      "holdIn": "src/main/session-signals/status.ts",
+      "stores": {
+        "src/main/session-signals/status.ts": [
+          "localReads"
+        ]
+      }
+    },
+    "effort": {
+      "holdIn": "src/main/effort-tracker.ts",
+      "stores": {
+        "src/main/effort-tracker.ts": [
+          "lastBySession"
+        ]
+      }
+    },
+    "earlierOutput": {
+      "holdIn": "src/main/session-copy.ts",
+      "stores": {}
+    },
+    "browserView": {
+      "holdIn": "src/main/webview-manager.ts",
+      "stores": {
+        "src/main/webview-manager.ts": [
+          "views"
+        ]
+      }
+    }
+  },
+  "notHeld": 121,
+  "teardown": {
+    "ptyKillAfterClose": [
+      "forgetRemoteHelperTab",
+      "forgetCanvasMarkers",
+      "forgetAskLaunch",
+      "keptTabClosed",
+      "restoredTabsNotStarted.delete",
+      "carryForgotten"
+    ],
+    "endRun": [
+      "currentRun",
+      "logInfo",
+      "walkingEnd",
+      "walkRunEnd"
+    ],
+    "finishSession": [
+      "Number.isFinite",
+      "walkingEnd",
+      "walkSessionEnd"
+    ]
+  },
+  "fixedRows": 41,
+  "doors": [
+    "LifecycleCore.noteGatewayToken(<second>)",
+    "LifecycleCore.mark<Second>ConversationUncertain",
+    "LifecycleCore.<second>RunWriters",
+    "LifecycleCore.<second>RunWriters(<second>Run)",
+    "LifecycleCore.bind<Second>Lease",
+    "LifecycleCore.bind<Second>Pane",
+    "LocalLaunchCore.mint<Second>Hooks",
+    "LocalLaunchCore.keep<Second>Hooks",
+    "LocalLaunchCore.taken<Second>Leases",
+    "LocalLaunchCore.release<Second>LeaseOnExit",
+    "LaunchBindingPorts.taken<Second>Leases",
+    "LaunchBindingPorts.noteGatewayToken(<second>)",
+    "LaunchBindingPorts.mark<Second>ConversationUncertain",
+    "LaunchBindingPorts.close<Second>RunScreen",
+    "LaunchBindingPorts.<second>RunWriters",
+    "LaunchBindingPorts.<second>RunWriters(<second>Run)",
+    "launch-bindings.mint<Second>Hooks",
+    "launch-bindings.keep<Second>Hooks",
+    "launch-bindings.bind<Second>Lease",
+    "launch-bindings.bind<Second>Pane",
+    "launch-bindings.holds<Second>GatewayToken"
+  ]
+}

@@ -1,5 +1,6 @@
 import type { Terminal } from '@xterm/xterm'
 import type { WebglAddon } from '@xterm/addon-webgl'
+import { installCanvasFontTrim } from './canvasFontTrim'
 
 /**
  * Options that let callers (or tests) inject dependencies.
@@ -87,7 +88,8 @@ export interface WebglHandle {
    * Detach WebGL and hand this terminal back to the DOM renderer. Idempotent,
    * and it also stops the context-loss recovery machinery -- without that, a
    * recreate already scheduled for the next frame would resurrect the context
-   * after the caller believed it gone.
+   * after the caller believed it gone. The graphics context is given back at
+   * once (releaseCanvases), not at the next collection of the window's memory.
    *
    * Detaching matters for two reasons that are easy to forget while looking at
    * one terminal. Chromium allows about 16 WebGL contexts per renderer and
@@ -143,6 +145,62 @@ export function createAtlasResync(
   }
 }
 
+/** The canvases in the terminal's screen. */
+function screenCanvases(term: Terminal): HTMLCanvasElement[] {
+  return Array.from(term.element?.querySelectorAll<HTMLCanvasElement>('.xterm-screen canvas') ?? [])
+}
+
+/**
+ * #848: the addon's dispose takes its canvases out of the terminal and keeps the WebGL context, and the graphics
+ * process holds that context's memory until the window's memory is collected. So each canvas the addon took away loses
+ * its context here (its 2D link canvas has none to lose) and becomes 1 x 1. Only those: a canvas still in the terminal
+ * is not this addon's to touch.
+ */
+function releaseCanvases(taken: HTMLCanvasElement[]): void {
+  for (const canvas of taken) {
+    try {
+      canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
+      canvas.width = 1
+      canvas.height = 1
+    } catch { /* gone already */ }
+  }
+}
+
+/** What is let go of inside the addon (0.19), which has no public way to it. terminal-webgl-memory.test.ts reads both on
+ *  the real addon and goes red if a new version names them otherwise. */
+interface AddonRenderer {
+  _cursorBlinkStateManager?: { dispose?: () => void }
+  _charAtlas?: { _pages?: Array<{ _glyphs?: unknown[]; _usedPixels?: number; version?: number }> }
+}
+const rendererOf = (addon: WebglAddon): AddonRenderer | undefined => (addon as unknown as { _renderer?: AddonRenderer })._renderer
+
+/**
+ * Rebuilds the glyph atlas and lets go of the glyphs it wiped. The addon empties each page's picture and keeps the
+ * page's list of glyphs, so a rebuild left one more record of each glyph on screen for as long as the atlas lived.
+ * Only the records from before the rebuild go, and only of a page it emptied (its version changed); the page's count of
+ * used pixels, by which the addon picks the pages it merges, goes down with them. One record stays: the addon reads a
+ * page's place from its first one when it merges.
+ */
+function rebuildAtlas(addon: WebglAddon): void {
+  const pages = rendererOf(addon)?._charAtlas?._pages ?? []
+  const before = pages.map((page) => ({ page, version: page.version, glyphs: page._glyphs?.length ?? 0, pixels: page._usedPixels ?? 0 }))
+  addon.clearTextureAtlas()
+  for (const { page, version, glyphs, pixels } of before) {
+    if (page.version === version || glyphs < 2) continue
+    page._glyphs!.splice(1, glyphs - 1)
+    page._usedPixels = Math.max(0, (page._usedPixels ?? 0) - pixels)
+  }
+}
+
+/**
+ * Disposes the addon and ends its cursor's blink timer, which it leaves running where the terminal has the keyboard:
+ * the timer held the renderer and its whole atlas for as long as the window lived.
+ */
+function disposeAddon(addon: WebglAddon): void {
+  const blink = rendererOf(addon)?._cursorBlinkStateManager
+  try { addon.dispose() } finally { blink?.dispose?.() }
+}
+
 /**
  * Loads a WebGL addon onto `term` and wires a self-reloading context-loss handler.
  *
@@ -160,6 +218,10 @@ export function createAtlasResync(
  * loss) is otherwise identical to the original single-line version.
  */
 export function installWebglWithRecovery(term: Terminal, opts: WebglRecoveryOptions): WebglHandle {
+  // #313: main.tsx installs the canvas font trim at renderer startup (see
+  // canvasFontTrim.ts). This repeat is a guard, idempotent: whatever the entry
+  // point, the trim is in place before any addon builds its glyph atlas.
+  installCanvasFontTrim()
   const { WebglAddonCtor, raf, isDisposed } = opts
   const maxRecreates = opts.maxRecreates ?? DEFAULT_MAX_RECREATES
   const stablePeriodMs = opts.stablePeriodMs ?? DEFAULT_STABLE_PERIOD_MS
@@ -204,7 +266,7 @@ export function installWebglWithRecovery(term: Terminal, opts: WebglRecoveryOpti
       // before disposing so a repaint racing the recovery no-ops instead of
       // touching a dead addon.
       currentAddon = null
-      addon.dispose()
+      disposeAddon(addon)
       // A loss that arrives after the context has held for stablePeriodMs is a
       // new incident, not the continuation of a storm — start its count afresh.
       // Must run BEFORE the cap check, or a terminal that recovered cleanly
@@ -246,7 +308,7 @@ export function installWebglWithRecovery(term: Terminal, opts: WebglRecoveryOpti
     clearTextureAtlas() {
       if (!currentAddon) return false
       try {
-        currentAddon.clearTextureAtlas()
+        rebuildAtlas(currentAddon)
         return true
       } catch {
         // Addon disposed mid-call, or an internal WebGL error — treat as "not
@@ -258,13 +320,16 @@ export function installWebglWithRecovery(term: Terminal, opts: WebglRecoveryOpti
       return currentAddon !== null
     },
     dispose() {
+      // Set first: a context given back below is not a loss to recover from.
       detached = true
       const addon = currentAddon
       currentAddon = null
+      const canvases = addon ? screenCanvases(term) : []
       // Disposing the addon is what returns xterm to its DOM renderer. The
       // viewport it leaves behind is whatever WebGL last drew, so repaint --
       // the same thing the context-loss path does.
-      try { addon?.dispose() } catch { /* already gone */ }
+      try { if (addon) disposeAddon(addon) } catch { /* already gone */ }
+      releaseCanvases(canvases.filter((canvas) => !canvas.parentNode))
       if (addon) forceDomRepaint()
     },
   }

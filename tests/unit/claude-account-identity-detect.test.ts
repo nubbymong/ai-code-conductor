@@ -1,5 +1,5 @@
 // tests/unit/claude-account-identity-detect.test.ts
-// Tests for the ACCOUNT_NEW_DETECTED broadcast in recheckAll. Bug 2: identity lives
+// Tests for the ACCOUNT_NEW_DETECTED broadcast in recheckAllAsync. Bug 2: identity lives
 // in the account's shared PROFILE home now, so a /login rewrites the profile home's
 // .claude.json and the watcher detects it there. Sessions sharing a home dedupe.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -17,7 +17,7 @@ import { _setRootsForTest, getProfileConfigDir, upsertProfile } from '../../src/
 import {
   captureClaudeAccount,
   startWatchingAccountIdentity,
-  recheckAll,
+  recheckAllAsync,
   _resetClaudeAccounts,
 } from '../../src/main/claude-account-identity'
 import { IPC } from '../../src/shared/ipc-channels'
@@ -58,8 +58,8 @@ function rewriteProfileIdentity(profileId: string, email: string): void {
   }
 }
 
-describe('recheckAll — ACCOUNT_NEW_DETECTED', () => {
-  it('fires when /login switches to an email not yet a known profile', () => {
+describe('recheckAllAsync — ACCOUNT_NEW_DETECTED', () => {
+  it('fires when /login switches to an email not yet a known profile', async () => {
     const profileId = 'profile-detect-1'
     const sessionId = 's1'
     upsertProfile({ id: profileId, name: 'Test', accountEmail: 'a@x.com', createdAt: Date.now() })
@@ -69,14 +69,14 @@ describe('recheckAll — ACCOUNT_NEW_DETECTED', () => {
     startWatchingAccountIdentity(sessionId, profileId)
 
     rewriteProfileIdentity(profileId, 'new@x.com')
-    recheckAll()
+    await recheckAllAsync()
 
     const detected = sent.filter((m) => m.channel === IPC.ACCOUNT_NEW_DETECTED)
     expect(detected).toHaveLength(1)
     expect(detected[0].payload).toEqual({ sessionId, profileId, email: 'new@x.com' })
   })
 
-  it('broadcasts only ONCE when two sessions share the profile home (dedup)', () => {
+  it('broadcasts only ONCE when two sessions share the profile home (dedup)', async () => {
     const profileId = 'profile-shared'
     upsertProfile({ id: profileId, name: 'Shared', accountEmail: 'a@x.com', createdAt: Date.now() })
     writeProfileIdentity(profileId, 'a@x.com')
@@ -88,13 +88,13 @@ describe('recheckAll — ACCOUNT_NEW_DETECTED', () => {
 
     // One /login changes the SHARED home; both sessions will observe it.
     rewriteProfileIdentity(profileId, 'new@x.com')
-    recheckAll()
+    await recheckAllAsync()
 
     const detected = sent.filter((m) => m.channel === IPC.ACCOUNT_NEW_DETECTED)
     expect(detected).toHaveLength(1)
   })
 
-  it('does NOT fire when /login switches to an email that IS already a known profile', () => {
+  it('does NOT fire when /login switches to an email that IS already a known profile', async () => {
     const profileA = 'profile-detect-a'
     const profileB = 'profile-detect-b'
     const sessionId = 's2'
@@ -107,13 +107,13 @@ describe('recheckAll — ACCOUNT_NEW_DETECTED', () => {
     startWatchingAccountIdentity(sessionId, profileA)
 
     rewriteProfileIdentity(profileA, 'b@x.com') // b@x.com IS already profile B
-    recheckAll()
+    await recheckAllAsync()
 
     const detected = sent.filter((m) => m.channel === IPC.ACCOUNT_NEW_DETECTED)
     expect(detected).toHaveLength(0)
   })
 
-  it('does NOT fire for a default (profileId=undefined) session even on email change', () => {
+  it('does NOT fire for a default (profileId=undefined) session even on email change', async () => {
     const homeRoot = path.dirname(path.join(tmp, 'shared')) // parent of sharedRoot = tmp
     const defaultIdentityFile = path.join(homeRoot, '.claude.json')
     fs.writeFileSync(defaultIdentityFile, JSON.stringify({ oauthAccount: { emailAddress: 'default@x.com' } }))
@@ -128,7 +128,7 @@ describe('recheckAll — ACCOUNT_NEW_DETECTED', () => {
       fs.utimesSync(defaultIdentityFile, future, future)
     }
 
-    recheckAll()
+    await recheckAllAsync()
 
     const detected = sent.filter((m) => m.channel === IPC.ACCOUNT_NEW_DETECTED)
     expect(detected).toHaveLength(0)

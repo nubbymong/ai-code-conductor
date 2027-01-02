@@ -22,11 +22,12 @@ import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent, WebContents } fro
 import { z } from 'zod'
 import { IPC } from '../../shared/ipc-channels'
 import { ipcStreamEnd } from '../../shared/ipc-stream'
-import { isOpaqueId, isProviderId, isLegacyId, SECRET_HANDLE_RE, FRIENDLY_NAME_MAX, GROUP_NAME_MAX, PROVIDER_USAGE_RESULT_RE } from '../../shared/providers'
+import { isOpaqueId, isProviderId, isLegacyId, SECRET_HANDLE_RE, FRIENDLY_NAME_MAX, GROUP_NAME_MAX, PROVIDER_USAGE_RESULT_RE, SETTINGS_CHOICE_ID_RE } from '../../shared/providers'
 import type { AccountsFailure, OpaqueIdKind, ProviderId } from '../../shared/providers'
 import type { AccountsService } from '../providers/core'
 import { logError } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
+import { forgetAccountEverywhere } from '../config-accounts'
 
 const opaque = (kind: OpaqueIdKind) => z.string().max(80).refine((v) => isOpaqueId(v, kind))
 const accountId = opaque('account')
@@ -75,13 +76,20 @@ export const PROVIDER_ACCOUNTS_SCHEMAS = {
     keep: z.enum(['registry', 'legacy']),
   }).strict(),
   setReviewerDefault: z.object({ providerId, accountId: accountId.nullable() }).strict(),
+  setSettingsChoice: z.object({ accountId, choice: z.string().regex(SETTINGS_CHOICE_ID_RE), on: z.boolean() }).strict(),
   // Usage track MP3: the reply channel is the preload's exact private shape,
   // so a stream can address no other listener in the caller's renderer.
-  // MP8 round 2 (ADR-022 bound 7): `read` is true only for the page's own
-  // asks (opening it, Refresh, a card's Retry); absent, nothing is read
-  // afresh.
-  usageStream: z.object({ providerId, channel: z.string().max(64).regex(PROVIDER_USAGE_RESULT_RE), read: z.boolean().optional() }).strict(),
-  usageOne: z.object({ accountId, read: z.boolean().optional() }).strict(),
+  // These channels never read. There is no
+  // `read` key (it once let the page's own asks start a fresh read): a
+  // request that carries one is not valid. An idle account is read by main
+  // (accounts-service.ts backgroundUsageRead): by the background check, or
+  // by a Refresh (ACCOUNTS_USAGE_REFRESH, ipc/accounts-handlers.ts), the one
+  // renderer ask that reads, outside the check's spacing, on which main
+  // decides alone: one account whose reading is more than 6 hours old or says
+  // No reading since reset, at most once a minute, never while a rate limit
+  // pauses its host (account-usage.ts readUsageOnAsk).
+  usageStream: z.object({ providerId, channel: z.string().max(64).regex(PROVIDER_USAGE_RESULT_RE) }).strict(),
+  usageOne: z.object({ accountId }).strict(),
 } as const
 
 const refusal = (code: AccountsFailure['code'], message: string): AccountsFailure => ({ ok: false, code, message })
@@ -182,7 +190,14 @@ export function registerProviderAccountsHandlers(getWindow: () => BrowserWindow 
   handle(IPC.PROVIDER_ACCOUNTS_ABANDON_SETUP, S.account, (i, svc) => svc.abandonSetup(i))
   handle(IPC.PROVIDER_ACCOUNTS_REFRESH_STATUS, S.account, (i, svc) => svc.refreshStatus(i))
   handle(IPC.PROVIDER_ACCOUNTS_LOGOUT, S.logout, (i, svc) => svc.logout(i))
-  handle(IPC.PROVIDER_ACCOUNTS_SET_LIFECYCLE, S.setLifecycle, (i, svc) => svc.setLifecycle(i))
+  handle(IPC.PROVIDER_ACCOUNTS_SET_LIFECYCLE, S.setLifecycle, async (i, svc) => {
+    const r = await svc.setLifecycle(i)
+    // 2.1.3-beta.37 (crash recovery, phase 2): an account archived is gone
+    // from every config's record (config-accounts.ts). Only on that answer;
+    // made inactive, a config keeps it and returns to it once it is active.
+    if (i.lifecycle === 'archived' && r && typeof r === 'object' && (r as { ok?: unknown }).ok === true) forgetAccountEverywhere(i.accountId)
+    return r
+  })
   handle(IPC.PROVIDER_ACCOUNTS_SET_DEFAULT, S.account, (i, svc) => svc.setDefault(i))
   handle(IPC.PROVIDER_ACCOUNTS_UPDATE_IDENTITY, S.updateIdentity, (i, svc) => svc.updateIdentity(i))
   handle(IPC.PROVIDER_ACCOUNTS_CREATE_GROUP, S.createGroup, (i, svc) => svc.createGroup(i))
@@ -197,6 +212,7 @@ export function registerProviderAccountsHandlers(getWindow: () => BrowserWindow 
   handle(IPC.PROVIDER_ACCOUNTS_RECONCILE_SIGN_IN, S.account, (i, svc) => svc.reconcileSignIn(i))
   handle(IPC.PROVIDER_ACCOUNTS_RESOLVE_CONFLICT, S.resolveConflict, (i, svc) => svc.resolveIdentityConflict(i))
   handle(IPC.PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT, S.setReviewerDefault, (i, svc) => svc.setReviewerDefault(i))
+  handle(IPC.PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE, S.setSettingsChoice, (i, svc) => svc.setSettingsChoice(i))
 
   // Usage track MP3: allowance views. A stream's views go to the CALLER's
   // own renderer on its private reply channel, and only while it is the
@@ -262,7 +278,7 @@ export function registerProviderAccountsHandlers(getWindow: () => BrowserWindow 
     usageOnes.set(sender.id, mine)
     const unsubscribe = stopOnLeave(sender, stop)
     try {
-      return await svc.readAccountUsage({ accountId: i.accountId }, { read: i.read === true, signal: stop.signal })
+      return await svc.readAccountUsage({ accountId: i.accountId }, { signal: stop.signal })
     } finally {
       unsubscribe()
       mine.delete(stop)
@@ -282,7 +298,7 @@ export function registerProviderAccountsHandlers(getWindow: () => BrowserWindow 
       return await svc.streamAccountUsage({ providerId: i.providerId }, (view) => {
         if (!live()) return
         try { sender.send(i.channel, view) } catch { /* a renderer going away never breaks the stream */ }
-      }, { shouldContinue: live, signal: stop.signal, read: i.read === true })
+      }, { shouldContinue: live, signal: stop.signal })
     } finally {
       unsubscribe()
       if (usageStreams.get(key)?.gen === gen) usageStreams.delete(key)

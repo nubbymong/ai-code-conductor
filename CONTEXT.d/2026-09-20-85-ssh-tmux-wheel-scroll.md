@@ -1,6 +1,6 @@
-## 2026-09-20 -- aicc_planning #85: wheel scrollback for SSH/tmux sessions
+## 2026-09-20 -- wheel scrollback for SSH/tmux sessions
 
-Governing ticket: nubbymong/aicc_planning#85. Lands on `beta`, folds into the
+Lands on `beta`, folds into the
 pending 2.1.1-beta.1 release.
 
 ### The bug

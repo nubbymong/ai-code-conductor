@@ -16,6 +16,7 @@
 //   2. ONE test that re-derives from the pinned development fixture and requires
 //      byte-for-byte reproduction. It SKIPS when the binary is absent. The
 //      binary is proprietary and is never vendored, excerpted or committed.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi } from 'vitest'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'

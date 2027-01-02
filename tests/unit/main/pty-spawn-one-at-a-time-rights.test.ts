@@ -62,7 +62,6 @@ vi.mock('../../../src/main/logging/transcript-discovery', async (importOriginal)
   ...(await importOriginal<typeof import('../../../src/main/logging/transcript-discovery')>()),
   resolveResumeTargetFromTranscript: () => null,
 }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 const logs: string[] = []
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (m: string) => { logs.push(m) }, logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn(async () => ({ ok: true })) }))
@@ -93,6 +92,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { createAppSessionDurability } = await import('../../../src/main/app-session-durability')
 const { _resetConfigLaunchClaimsForTest, _claimedSessionCountForTest } = await import('../../../src/main/launch-one-at-a-time')
+const { forgetMacNoticesForTest } = await import('../../../src/main/mac-permission')
 const { partnerSshOf } = await import('../../../src/shared/multi-spawn-rule')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
@@ -102,7 +102,7 @@ const A = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const B = 'b1b2c3d4e5f6a1b2c3d4e5f6'
 const C = 'c1b2c3d4e5f6a1b2c3d4e5f6'
 const D = 'd1b2c3d4e5f6a1b2c3d4e5f6'
-const SSH = { host: 'build-box', port: 22, username: 'nick', remotePath: '~/proj' }
+const SSH = { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' }
 const savedClaude = (over: Record<string, unknown> = {}) => ({ id: 'cfgclaude', label: 'App Dev', provider: 'claude', sessionType: 'local', workingDirectory: 'C:/w', ...over })
 const savedCodex = (over: Record<string, unknown> = {}) => ({ id: 'cfgcodex', label: 'Codex Dev', provider: 'codex', sessionType: 'local', workingDirectory: 'C:/w', ...over })
 const savedSsh = (over: Record<string, unknown> = {}) => ({ id: 'cfgssh', label: 'Build Box', provider: 'claude', sessionType: 'ssh', sshConfig: { ...SSH }, ...over })
@@ -129,6 +129,7 @@ beforeEach(() => {
   state.prepGate = null
   configsOnDisk = null
   _resetConfigLaunchClaimsForTest()
+  forgetMacNoticesForTest()
 })
 
 describe('M1: a session restored at this start keeps its right to run', () => {
@@ -471,7 +472,7 @@ describe('M6 (#86): the partner shell of an SSH session', () => {
     expect(isRefused(await spawn({}, `${A}-partner`, partnerReq()))).toBe(false)
     const o = spawned.find((s) => s.sid === `${A}-partner`)!.o
     expect(o.shellOnly).toBe(true)
-    expect(o.ssh).toEqual({ host: 'build-box', port: 22, username: 'nick', remotePath: '~/proj', detachable: false, password: 'secret-for-cfgssh', sudoPassword: undefined })
+    expect(o.ssh).toEqual({ host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj', detachable: false, password: 'secret-for-cfgssh', sudoPassword: undefined })
     expect(loadCredential.mock.calls.map((c) => String(c[0]))).toEqual(['cfgssh'])
     // and it never counts: with the session gone, a new tab of the config starts
     kill({}, A)

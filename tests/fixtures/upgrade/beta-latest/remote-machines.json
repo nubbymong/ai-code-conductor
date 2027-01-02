@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "installId": "ffffffffffffffffffffffffffffffff",
+  "machines": [
+    {
+      "did": "0123456789abcdef0123456789abcdef",
+      "host": "linux1.example",
+      "port": 22,
+      "user": "dev",
+      "label": "dev@linux1.example",
+      "addedAt": 1765000000000,
+      "os": "Linux",
+      "arch": "x86_64",
+      "home": "/home/dev",
+      "shell": "/bin/bash",
+      "shellIsSh": true,
+      "claudePath": "/home/dev/.local/bin/claude",
+      "path": "/home/dev/.local/bin:/usr/bin:/bin",
+      "lang": null,
+      "helper": {
+        "path": "linux-x64/aicc-helper",
+        "version": "0.1.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "folder": "0.1.0-aaaaaaaaaaaa"
+      },
+      "check": {
+        "at": 1765000000000,
+        "ok": true
+      },
+      "logind": {
+        "kill": "no",
+        "exclude": "",
+        "linger": "no"
+      }
+    },
+    {
+      "did": "fedcba9876543210fedcba9876543210",
+      "host": "mac1.example",
+      "port": 22,
+      "user": "dev",
+      "label": "dev@mac1.example",
+      "addedAt": 1765000000000,
+      "os": "Darwin",
+      "arch": "arm64",
+      "home": "/Users/dev",
+      "shell": "/bin/zsh",
+      "shellIsSh": true,
+      "claudePath": "/Users/dev/.local/bin/claude",
+      "path": "/Users/dev/.local/bin:/usr/bin:/bin",
+      "lang": null,
+      "helper": {
+        "path": "macos-arm64/aicc-helper",
+        "version": "0.1.0",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "folder": "0.1.0-bbbbbbbbbbbb"
+      },
+      "check": {
+        "at": 1765000000000,
+        "ok": true
+      }
+    }
+  ]
+}

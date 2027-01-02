@@ -46,7 +46,9 @@ class FakeWin {
     }
     created.push(this)
   }
-  loadURL = vi.fn(async () => {})
+  /** Whether the size was already held when it first loaded. */
+  heldAtLoad?: boolean
+  loadURL = vi.fn(async () => { this.heldAtLoad ??= !!this.handlers['content-bounds-updated'] })
   isDestroyed() { return this.destroyed }
   destroy() { this.destroyed = true; this.destroyCalls++; this.closedCb?.() }
   on(ev: string, fn: () => void) { if (ev === 'closed') this.closedCb = fn }
@@ -56,13 +58,25 @@ class FakeWin {
 
 vi.mock('electron', () => ({
   BrowserWindow: FakeWin,
+  screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }) },
   session: { fromPartition },
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
 
 const { runInAppSignIn, toChromeUserAgent, closeInAppSignInWindow } = await import('../../src/main/account-web/in-app-sign-in')
+const { allowPartitionPermissions } = await import('../../src/main/account-web/partition-permissions')
 const { logError } = await import('../../src/main/debug-logger')
 const { webSessionFromElectronCookies } = await import('../../src/main/account-web/cookie-harvest')
+const { setWindowsOver } = await import('../../src/main/account-web/window-place')
+
+/** The app's window, as the place helper reads it. */
+const APP_AT = () => ({ isDestroyed: () => false, isMinimized: () => false, getBounds: () => ({ x: 100, y: 100, width: 1200, height: 800 }) }) as never
+/** The engine's content-bounds-updated: whether the change would go ahead. */
+const movesFromInside = (handlers: Record<string, Function>): boolean => {
+  const e = { preventDefault: vi.fn() }
+  handlers['content-bounds-updated']?.(e, { x: 0, y: 0, width: 3000, height: 2000 })
+  return e.preventDefault.mock.calls.length === 0
+}
 
 const SK = (over: Record<string, unknown> = {}) => ({ name: 'sessionKey', value: 'sk', ...over })
 
@@ -80,6 +94,7 @@ beforeEach(() => {
   throwOnPartition = false
   sessionEvents = {}
   vi.mocked(logError).mockClear()
+  setWindowsOver(() => null)
   uaValue = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) AI Code Conductor/2.1.0 Chrome/128.0.0.0 Electron/33.0.0 Safari/537.36'
   closeInAppSignInWindow()
 })
@@ -144,6 +159,16 @@ describe('runInAppSignIn — window flow', () => {
     expect(setUA.mock.calls[0][0]).toContain('Chrome/')
   })
 
+  it('opens over the app, never larger than it opens, and keeps its size', async () => {
+    setWindowsOver(APP_AT)
+    cookieResponse = [SK({ expirationDate: 1_800_000_000 })]
+    evalResult = 'me@example.com'
+    await runInAppSignIn({ ...RUN, shouldCancel: () => false })
+    expect(created[0].opts).toMatchObject({ x: 100, y: 70, width: 1200, height: 860, maxWidth: 1200, maxHeight: 860, maximizable: false, fullscreenable: false })
+    expect(movesFromInside(created[0].handlers)).toBe(false)
+    expect(created[0].heldAtLoad).toBe(true)
+  })
+
   it('denies permissions, blocks non-https navigation, allows https, denies popups', async () => {
     cookieResponse = [SK({ expirationDate: 1_800_000_000 })]
     evalResult = 'me@example.com'
@@ -154,6 +179,19 @@ describe('runInAppSignIn — window flow', () => {
     const pcb = vi.fn()
     permHandlers[0](null, 'media', pcb)
     expect(pcb).toHaveBeenCalledWith(false)
+    // Plan 2.1.3-beta.32 L9: the partition's ONE handler (partition-permissions.ts):
+    // another window's own grant holds through it, and this window gets none.
+    const forget = allowPartitionPermissions(4242, () => true)
+    try {
+      const yes = vi.fn()
+      permHandlers[0]({ id: 4242 }, 'clipboard-sanitized-write', yes, { requestingUrl: 'https://platform.claude.com/x' })
+      expect(yes).toHaveBeenCalledWith(true)
+      const no = vi.fn()
+      permHandlers[0]({ id: 4243 }, 'clipboard-sanitized-write', no, { requestingUrl: 'https://claude.ai/' })
+      expect(no).toHaveBeenCalledWith(false)
+    } finally {
+      forget()
+    }
     // https allowed (IdP hop), non-https blocked
     for (const ev of ['will-navigate', 'will-redirect']) {
       const okE = { preventDefault: vi.fn() }

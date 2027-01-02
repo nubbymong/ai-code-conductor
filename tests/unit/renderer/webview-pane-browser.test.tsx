@@ -42,6 +42,9 @@ const { default: WebviewPane } = await import('../../../src/renderer/components/
 const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
 const { useBrowserStore } = await import('../../../src/renderer/stores/browserStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
+const { useExcalidrawStore } = await import('../../../src/renderer/stores/excalidrawStore')
+const { useLogsStore } = await import('../../../src/renderer/stores/useLogsStore')
+const { openAltPane } = await import('../../../src/renderer/stores/altPane')
 
 let container: HTMLDivElement
 let root: Root
@@ -102,6 +105,8 @@ describe('the start page', () => {
     const word = byTest('browser-start-masthead')!.querySelector('h2')
     expect(word?.textContent).toBe('Browser')
     expect(word?.className).toContain('bsp-mast-word')
+    // The pane takes the terminal's place (App.tsx), it does not stand beside it.
+    expect(byTest('browser-start-masthead')!.parentElement!.textContent).toContain("A page of your own, in the terminal's place. Type an address, or pick a favourite.")
   })
   it('typing a scheme-less local address and submitting loads http://… and creates the view at the placeholder bounds', async () => {
     open()
@@ -231,10 +236,27 @@ describe('with a page loaded', () => {
     expect(byTest('browser-watch')).toBeNull()
     act(() => { useWebviewStore.getState().startActivation('s1', 'http://localhost:3000/') })
     expect(byTest('browser-watch')!.textContent).toContain('waiting')
+    // The pill's own word is the waiting part, an edge with the light running.
+    const watching = byTest('browser-watch-wait')!
+    expect(watching.getAttribute('data-wait-form')).toBe('edge')
+    expect(watching.querySelector('.wt-light')).not.toBeNull()
+    expect(watching.querySelector('output')!.textContent).toBe('waiting for the page')
     act(() => { useWebviewStore.getState().markAvailable('s1', 'http://localhost:3000/') })
     expect(byTest('browser-watch')!.textContent).toContain('responding')
     act(() => { useWebviewStore.getState().markFailed('s1') })
     expect(byTest('browser-watch')!.textContent).toContain('no answer')
+  })
+  it('a page that is loading: the waiting line under the address bar after 300 ms, never for a quick load', async () => {
+    await loaded()
+    act(() => { navHandler!({ sessionId: 's1', url: 'http://localhost:5173/', title: '', canGoBack: false, canGoForward: false, loading: true }) })
+    expect(byTest('browser-loading-wait')!.querySelector('.wt-light')).toBeNull()
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    const wait = byTest('browser-loading-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('loading')
+    act(() => { navHandler!({ sessionId: 's1', url: 'http://localhost:5173/', title: '', canGoBack: false, canGoForward: false, loading: false }) })
+    expect(byTest('browser-loading-wait')).toBeNull()
   })
   it('unmount destroys the view', async () => {
     await loaded()
@@ -482,6 +504,26 @@ describe('the account surface (#439/#475) — claude.ai as this session’s acco
     expect(byTest('browser-nav')).toBeNull()
     expect(byTest('browser-start')).toBeNull()
     expect(byTest('account-pane-auth')!.textContent).toContain('checking')
+    // The word is the waiting part: an edge on the strip, the light running, there at once (the pane was opened by a press).
+    const wait = byTest('account-pane-checking-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('checking')
+  })
+
+  it('the account pane\'s page that is loading: the waiting line on the strip after 300 ms', async () => {
+    localSession()
+    act(() => { useWebviewStore.getState().navigate('s1', 'http://localhost:5173/') })
+    render()
+    await flush()
+    act(() => { useWebviewStore.getState().openAccountPane('s1', 'profile-aaa111') })
+    await flush()
+    act(() => { useWebviewStore.getState().setPage({ sessionId: 's1', url: 'https://claude.ai/', title: '', canGoBack: false, canGoForward: false, loading: true } as never) })
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    const wait = byTest('account-pane-loading-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('loading')
   })
 
   it('a signed-in push updates the strip; pushes for another session or account are ignored', async () => {
@@ -546,6 +588,316 @@ describe('the account surface (#439/#475) — claude.ai as this session’s acco
 // [host] WP2 PR 4, P4.6 second half (row 58): a Codex session's own account on
 // chatgpt.com. The account is the one the session runs under (never a Claude
 // profile); the view opens through the Codex channel, which main gates.
+// #910: a sign-in started on the Accounts page opens the account surface in a
+// session's pane; it ends with that sign-in. And a session that changed account
+// never shows the account it had before.
+describe('the account surface that ends by itself', () => {
+  const OWN = 'profile-aaa111'
+  const OTHER = 'profile-bbb222'
+  let hydrate: ReturnType<typeof vi.fn>
+  let realHydrate: () => Promise<void>
+  let push: (st: unknown) => void = () => {}
+  const st = () => useWebviewStore.getState().bySessionId.s1
+  beforeEach(() => {
+    SESSIONS = [{ id: 's1', configId: 'cfg1', sessionType: 'local', profileId: OWN }, { id: 's2' }]
+    realHydrate = useAccountProfilesStore.getState().hydrate
+    hydrate = vi.fn(async () => {})
+    useAccountProfilesStore.setState({ hydrate, profiles: [{ id: OWN, isPrimary: true, name: 'Work', accountEmail: 'w@x.y' }, { id: OTHER, name: 'Side', accountEmail: 's@x.y' }] } as never)
+    acct.onPaneState.mockImplementation((h: (s: unknown) => void) => { push = h; return () => {} })
+  })
+  afterEach(() => { useAccountProfilesStore.setState({ hydrate: realHydrate, profiles: [] } as never) })
+  const signedIn = (profileId = OWN) => act(() => { push({ sessionId: 's1', profileId, authed: true, email: 'w@x.y', signInDone: true }) })
+
+  it('opened for a sign-in in a closed pane: signed in, the pane closes, and the accounts are read again', async () => {
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    render()
+    await flush()
+    expect(acct.paneOpen).toHaveBeenCalledTimes(1)
+    act(() => { push({ sessionId: 's1', profileId: OWN, authed: true, email: 'w@x.y' }) })
+    expect(st()).toMatchObject({ isOpen: true, accountPane: { profileId: OWN, authed: true } })
+    signedIn()
+    expect(st()).toMatchObject({ isOpen: false, accountPane: null })
+    expect(hydrate).toHaveBeenCalledTimes(1)
+  })
+
+  it('opened for a sign-in over an open page: signed in, that page is back', async () => {
+    act(() => { useWebviewStore.getState().navigate('s1', 'http://localhost:3000/') })
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    render()
+    await flush()
+    signedIn()
+    expect(st()).toMatchObject({ isOpen: true, accountPane: null, currentUrl: 'http://localhost:3000/' })
+  })
+
+  it('a surface the user opened stays after a sign-in in it, also when a sign-in was asked for while it showed', async () => {
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN) })
+    render()
+    await flush()
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    signedIn()
+    expect(st()).toMatchObject({ isOpen: true, accountPane: { profileId: OWN, authed: true } })
+  })
+
+  it('the user\'s own opening of a surface that is there for a sign-in makes it theirs: it no longer ends by itself', async () => {
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    render()
+    await flush()
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN) })
+    signedIn()
+    expect(st()).toMatchObject({ isOpen: true, accountPane: { profileId: OWN, authed: true } })
+    expect(st().accountPane).not.toHaveProperty('forSignIn')
+  })
+
+  it('a page asked for during a sign-in: the pane stays open after it, showing that page', async () => {
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    render()
+    await flush()
+    act(() => { useWebviewStore.getState().navigate('s1', 'http://localhost:3000/') })
+    signedIn()
+    await flush()
+    expect(st()).toMatchObject({ isOpen: true, accountPane: null, currentUrl: 'http://localhost:3000/' })
+  })
+
+  it('a home set for the session does not keep open a pane a sign-in had opened', async () => {
+    useBrowserStore.getState().setHome('cfg1', 'http://localhost:4000/')
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    render()
+    await flush()
+    signedIn()
+    await flush()
+    expect(st()).toMatchObject({ isOpen: false, accountPane: null })
+  })
+
+  it.each(['canvas', 'logs'] as const)('the %s surface that was open before a sign-in is open again after it', async (kind) => {
+    const isOpen = () => !!(kind === 'canvas' ? useExcalidrawStore : useLogsStore).getState().bySessionId.s1?.isOpen
+    act(() => { openAltPane('s1', kind) })
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    expect(isOpen()).toBe(false)
+    // Asked for again while it shows: what to bring back is remembered.
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    render()
+    await flush()
+    signedIn()
+    expect(isOpen()).toBe(true)
+    expect(st()).toMatchObject({ isOpen: false, accountPane: null })
+    act(() => { (kind === 'canvas' ? useExcalidrawStore : useLogsStore).getState().setOpen('s1', false) })
+  })
+
+  it('but not when the user opened something else since', async () => {
+    const open = (kind: 'canvas' | 'logs') => !!(kind === 'canvas' ? useExcalidrawStore : useLogsStore).getState().bySessionId.s1?.isOpen
+    // Another surface.
+    act(() => { openAltPane('s1', 'canvas') })
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    act(() => { openAltPane('s1', 'logs') })
+    act(() => { useWebviewStore.getState().endAccountPane('s1') })
+    expect([open('canvas'), open('logs')]).toEqual([false, true])
+    // A page of the browser's.
+    act(() => { openAltPane('s1', 'canvas') })
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    act(() => { useWebviewStore.getState().navigate('s1', 'http://localhost:3000/') })
+    act(() => { useWebviewStore.getState().endAccountPane('s1') })
+    expect([open('canvas'), open('logs')]).toEqual([false, false])
+    // The sign-in's surface, made the user's own.
+    act(() => { openAltPane('s1', 'canvas') })
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN) })
+    act(() => { useWebviewStore.getState().endAccountPane('s1') })
+    expect([open('canvas'), open('logs')]).toEqual([false, false])
+  })
+
+  it('built again on another account: the surface of the account before is never opened, and a pane a sign-in had opened closes', async () => {
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OTHER, { forSignIn: true }) })
+    render()
+    await flush()
+    expect(acct.paneOpen).not.toHaveBeenCalled()
+    expect(st()).toMatchObject({ isOpen: false, accountPane: null })
+  })
+
+  it('the account changes under an open surface of the user\'s: the surface goes, their page comes back', async () => {
+    act(() => { useWebviewStore.getState().navigate('s1', 'http://localhost:3000/') })
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN) })
+    render()
+    await flush()
+    expect(acct.paneOpen).toHaveBeenCalledTimes(1)
+    api.open.mockClear()
+    SESSIONS = [{ id: 's1', configId: 'cfg1', sessionType: 'local', profileId: OTHER }, { id: 's2' }]
+    render()
+    await flush()
+    expect(acct.paneClose).toHaveBeenCalledWith('s1')
+    expect(st()).toMatchObject({ isOpen: true, accountPane: null, currentUrl: 'http://localhost:3000/' })
+    expect(api.open).toHaveBeenCalledTimes(1)
+    expect(api.open.mock.calls[0].slice(0, 2)).toEqual(['s1', 'http://localhost:3000/'])
+  })
+
+  it('says in the open request that a surface is for a sign-in, and nothing of the user\'s own', async () => {
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+    render()
+    await flush()
+    expect(acct.paneOpen.mock.calls[0][0]).toMatchObject({ sessionId: 's1', profileId: OWN, forSignIn: true })
+    act(() => { useWebviewStore.getState().closeAccountPane('s1') })
+    await flush()
+    acct.paneOpen.mockClear()
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN) })
+    await flush()
+    expect(acct.paneOpen.mock.calls[0][0]).not.toHaveProperty('forSignIn')
+  })
+
+  const ask = () => act(() => { useWebviewStore.getState().openAccountPane('s1', OWN, { forSignIn: true }) })
+  const own = () => act(() => { useWebviewStore.getState().openAccountPane('s1', OWN) })
+  /** For each open request, in turn: did it ask for a sign-in? */
+  const asks = () => acct.paneOpen.mock.calls.map((c: any[]) => c[0].forSignIn === true)
+
+  it('a sign-in asked for while the user\'s surface shows reaches main, each time it is asked', async () => {
+    own()
+    render()
+    await flush()
+    expect(asks()).toEqual([false])
+    ask()
+    await flush()
+    expect(asks()).toEqual([false, true])
+    ask()
+    await flush()
+    expect(asks()).toEqual([false, true, true])
+    // The surface stays the user's.
+    expect(st().accountPane).not.toHaveProperty('forSignIn')
+  })
+
+  it.each([
+    ['answers no', () => Promise.resolve({ ok: false, error: 'no' })],
+    ['fails', () => Promise.reject(new Error('no'))],
+  ])('a sign-in asked of a surface that shows, where main %s: the surface stays', async (_how, answer) => {
+    own()
+    render()
+    await flush()
+    acct.paneClose.mockClear()
+    acct.paneOpen.mockImplementationOnce(answer)
+    ask()
+    await flush()
+    expect(asks()).toEqual([false, true])
+    expect(st().accountPane).toMatchObject({ profileId: OWN })
+    expect(acct.paneClose).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['answers no', (r: { yes: (v: unknown) => void; no: (e: Error) => void }) => r.yes({ ok: false, error: 'no' })],
+    ['fails', (r: { yes: (v: unknown) => void; no: (e: Error) => void }) => r.no(new Error('no'))],
+  ])('a sign-in asked for while main is asked the last one, which %s: it is asked too', async (_how, end) => {
+    own()
+    render()
+    await flush()
+    let open: { yes: (v: unknown) => void; no: (e: Error) => void } | null = null
+    acct.paneOpen.mockImplementationOnce(() => new Promise((yes, no) => { open = { yes, no } }))
+    ask()
+    await flush()
+    ask()
+    await flush()
+    expect(asks()).toEqual([false, true])
+    await act(async () => { end(open!) })
+    await flush()
+    expect(asks()).toEqual([false, true, true])
+  })
+
+  it.each([
+    ['claude.ai', (id: string) => useWebviewStore.getState().openAccountPane('s1', id), (id: string) => ({ profileId: id })],
+    ['chatgpt.com', (id: string) => useWebviewStore.getState().openCodexAccountPane('s1', id), (id: string) => ({ service: 'codex' as const, accountId: id })],
+  ])('a %s surface opened again while it shows keeps what is known of its sign-in; another account\'s starts anew', (_which, open, of) => {
+    open('one')
+    expect(st().accountPane).toMatchObject({ ...of('one'), authed: null, email: null })
+    useWebviewStore.setState((s) => ({ bySessionId: { ...s.bySessionId, s1: { ...s.bySessionId.s1, accountPane: { ...of('one'), authed: true, email: 'w@x.y' } } } }) as never)
+    open('one')
+    expect(st().accountPane).toMatchObject({ ...of('one'), authed: true, email: 'w@x.y' })
+    open('two')
+    expect(st().accountPane).toMatchObject({ ...of('two'), authed: null, email: null })
+  })
+
+  it('one open uses the ask up: neither the pane coming back to the screen nor a new mount asks again', async () => {
+    ask()
+    render()
+    await flush()
+    render({ isActive: false })
+    await flush()
+    render()
+    await flush()
+    expect(asks()).toEqual([true])
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    render()
+    await flush()
+    expect(asks()).toEqual([true, false])
+  })
+
+  it('a sign-in asked for while the pane is not on screen is asked once it is, whatever was pushed or opened meanwhile', async () => {
+    own()
+    render()
+    await flush()
+    render({ isActive: false })
+    await flush()
+    ask()
+    act(() => { push({ sessionId: 's1', profileId: OWN, authed: true, email: 'w@x.y' }) })
+    own()
+    await flush()
+    expect(asks()).toEqual([false])
+    render()
+    await flush()
+    expect(asks()).toEqual([false, true])
+  })
+
+  it('a sign-in asked for while the first open is on its way is asked after it', async () => {
+    let answerOpen: (r: { ok: boolean }) => void = () => {}
+    acct.paneOpen.mockImplementationOnce(() => new Promise((r) => { answerOpen = r }))
+    own()
+    render()
+    await flush()
+    ask()
+    await flush()
+    expect(asks()).toEqual([false])
+    await act(async () => { answerOpen({ ok: true }) })
+    await flush()
+    expect(asks()).toEqual([false, true])
+  })
+
+  it('while no email has arrived from the session the surface stays', async () => {
+    SESSIONS = [{ id: 's1', configId: 'cfg1', sessionType: 'ssh' }, { id: 's2' }]
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN) })
+    render()
+    await flush()
+    expect(acct.paneOpen).toHaveBeenCalledTimes(1)
+    expect(st().accountPane).not.toBeNull()
+  })
+
+  it.each([
+    ['a machine', { sessionType: 'ssh', accountEmail: 'nobody@x.y' }],
+    ['a machine, from its setup', { sessionType: 'ssh', sshRemoteAccount: 'nobody@x.y' }],
+    ['the command line here', { sessionType: 'local', profileId: OWN, accountEmail: 'nobody@x.y' }],
+  ])('%s reports an email that is not the surface\'s account: the surface is left over', async (_who, over) => {
+    SESSIONS = [{ id: 's1', configId: 'cfg1', ...over }, { id: 's2' }]
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OWN) })
+    render()
+    await flush()
+    expect(acct.paneOpen).not.toHaveBeenCalled()
+    expect(st().accountPane).toBeNull()
+  })
+
+  it('of two accounts with one email, the surface of the one a machine\'s session was started on stays', async () => {
+    useAccountProfilesStore.setState({ profiles: [{ id: OWN, isPrimary: true, name: 'Work', accountEmail: 'w@x.y' }, { id: OTHER, name: 'Side', accountEmail: 'w@x.y' }] } as never)
+    SESSIONS = [{ id: 's1', configId: 'cfg1', sessionType: 'ssh', profileId: OTHER, accountEmail: 'w@x.y' }, { id: 's2' }]
+    act(() => { useWebviewStore.getState().openAccountPane('s1', OTHER) })
+    render()
+    await flush()
+    expect(acct.paneOpen).toHaveBeenCalledTimes(1)
+    expect(st().accountPane).toMatchObject({ profileId: OTHER })
+  })
+
+  it('offers no claude.ai entry on the start page for a session that reports another email', async () => {
+    SESSIONS = [{ id: 's1', configId: 'cfg1', sessionType: 'local', profileId: OWN, accountEmail: 'nobody@x.y' }, { id: 's2' }]
+    open()
+    render()
+    await flush()
+    expect(byTest('browser-start')).not.toBeNull()
+    expect(byTest('browser-start-claudeai')).toBeNull()
+  })
+})
+
 describe('the account surface for a Codex session: chatgpt.com as its own account', () => {
   const ACCT = 'acct-0123456789abcdef'
   let providerStore: any

@@ -57,14 +57,16 @@ const PRESENT: TkAccountPresent[] = [
   { provider: 'codex', accountKey: `codex:${A_REVIEW}` },
   { provider: 'codex', accountKey: `codex:${A_OLD}` },
 ]
-const K = (v: number) => ({ lifeToDateCostUsd: v, last7dCostUsd: v / 10, prev7dCostUsd: v / 20, cacheEfficiencyPct: 50, cacheSavingsUsd: 1 })
+// The token figures (2.1.3-beta.4) are not what these cases test, so none.
+const T0 = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }
+const K = (v: number) => ({ lifeToDateCostUsd: v, last7dCostUsd: v / 10, prev7dCostUsd: v / 20, cacheEfficiencyPct: 50, cacheSavingsUsd: 1, lifeToDateTokens: T0, last7dTokens: T0 })
 function summary(over: Partial<TkSummary> = {}): TkSummary {
   return {
     kpis: K(1284.4),
     kpisByProvider: { claude: K(1102.1), codex: K(182.3) },
     dailySeries: [
-      { day: '2026-09-25', costUsd: 10, byProvider: { claude: 7, codex: 3 } },
-      { day: '2026-09-26', costUsd: 12, byProvider: { claude: 8, codex: 4 } },
+      { day: '2026-09-25', costUsd: 10, byProvider: { claude: 7, codex: 3 }, tokens: T0, tokensByProvider: { claude: 0, codex: 0 } },
+      { day: '2026-09-26', costUsd: 12, byProvider: { claude: 8, codex: 4 }, tokens: T0, tokensByProvider: { claude: 0, codex: 0 } },
     ],
     modelSplit: [{ model: 'claude-opus-4-8', costUsd: 824.1, tokens: 1 }, { model: 'gpt-5.4', costUsd: null, tokens: 1_000_000 }],
     unpriced: [{ model: 'gpt-5.4', provider: 'codex', tokens: 1_000_000 }, { model: 'gpt-5.4-mini', provider: 'codex', tokens: 400_000 }],
@@ -115,19 +117,37 @@ describe('the labels (MP12)', () => {
   })
 
   it('the unpriced notice names the models and their tokens', () => {
-    expect(tkUnpricedNotice(summary().unpriced)).toBe('gpt-5.4 and gpt-5.4-mini have no price yet (1.4M tokens), so their cost is not in these figures.')
-    expect(tkUnpricedNotice([{ model: 'gpt-5.4', provider: 'codex', tokens: 220_000 }])).toBe('gpt-5.4 has no price yet (220.0k tokens), so its cost is not in these figures.')
-    expect(tkUnpricedNotice([{ model: 'a', provider: 'codex', tokens: 1 }, { model: 'b', provider: 'claude', tokens: 1 }, { model: 'c', provider: 'codex', tokens: 1 }])).toMatch(/^a, b and c have no price yet/)
+    // 2.1.3-beta.34 (TK9, #565): a state; the Feature Guide says what it leaves out.
+    expect(tkUnpricedNotice(summary().unpriced)).toBe('No price yet: gpt-5.4 and gpt-5.4-mini (1.4M tokens)')
+    expect(tkUnpricedNotice([{ model: 'gpt-5.4', provider: 'codex', tokens: 220_000 }])).toBe('No price yet: gpt-5.4 (220.0k tokens)')
+    expect(tkUnpricedNotice([{ model: 'a', provider: 'codex', tokens: 1 }, { model: 'b', provider: 'claude', tokens: 1 }, { model: 'c', provider: 'codex', tokens: 1 }])).toMatch(/^No price yet: a, b and c \(/)
     expect(tkUnpricedNotice([])).toBeNull()
     expect(tkUnpricedNotice(undefined)).toBeNull()
   })
 
+  // A model with no tokens in the figures has nothing for its
+  // missing price to leave out; the notice named "<synthetic>" at 0 tokens.
+  it('the unpriced notice does not name a model with no tokens, and still names one that has some', () => {
+    expect(tkUnpricedNotice([{ model: '<synthetic>', provider: 'claude', tokens: 0 }])).toBeNull()
+    expect(tkUnpricedNotice([{ model: 'gpt-5.4', provider: 'codex', tokens: 0 }, { model: 'claude-new-9', provider: 'claude', tokens: 0 }])).toBeNull()
+    expect(tkUnpricedNotice([
+      { model: '<synthetic>', provider: 'claude', tokens: 0 },
+      { model: 'claude-new-9', provider: 'claude', tokens: 220_000 },
+    ])).toBe('No price yet: claude-new-9 (220.0k tokens)')
+    // The same model on two providers: one with tokens is named once, with its tokens.
+    expect(tkUnpricedNotice([
+      { model: 'x', provider: 'claude', tokens: 5 },
+      { model: 'x', provider: 'codex', tokens: 0 },
+    ])).toBe('No price yet: x (5 tokens)')
+  })
+
   it('the notice while usage is sorted by account, in both stages, says the totals are complete', () => {
-    expect(tkRereadNotice({ stage: 'reread', done: 3, total: 12 })).toBe('Sorting Codex history by account: 3 of 12 files. Totals are complete; the split by account fills in.')
-    expect(tkRereadNotice({ stage: 'rebuild', done: 5000, total: 21000 })).toBe('Sorting usage by account and provider: 5000 of 21000 entries. Totals are complete; the split fills in.')
-    expect(tkRereadNotice({ stage: 'reread', done: 0, total: 0 })).toBe('Sorting Codex history by account. Totals are complete; the split by account fills in.')
+    // 2.1.3-beta.34 (TK9, #565): the state alone; the Feature Guide says the totals are complete.
+    expect(tkRereadNotice({ stage: 'reread', done: 3, total: 12 })).toBe('Sorting Codex history by account: 3 of 12 files')
+    expect(tkRereadNotice({ stage: 'rebuild', done: 5000, total: 21000 })).toBe('Sorting usage by account and provider: 5000 of 21000 entries')
+    expect(tkRereadNotice({ stage: 'reread', done: 0, total: 0 })).toBe('Sorting Codex history by account')
     // Before its files are counted (VM: ~9 s on a 5,397-rollout upgrade).
-    expect(tkRereadNotice({ stage: 'reread', done: 0, total: 0, counting: true })).toBe('Sorting Codex history by account: counting files. Totals are complete; the split by account fills in.')
+    expect(tkRereadNotice({ stage: 'reread', done: 0, total: 0, counting: true })).toBe('Sorting Codex history by account: counting files')
     expect(tkRereadNotice(null)).toBeNull()
   })
 
@@ -147,7 +167,7 @@ describe('the labels (MP12)', () => {
   it('the cost chart\'s series: the providers with cost in the range shown, or none when fewer than two', () => {
     const both = summary().dailySeries
     expect(tkSeriesInRange(['claude', 'codex'], both)).toEqual(['claude', 'codex'])
-    const claudeOnly = [{ day: '2026-09-26', costUsd: 8, byProvider: { claude: 8, codex: 0 } }]
+    const claudeOnly = [{ day: '2026-09-26', costUsd: 8, byProvider: { claude: 8, codex: 0 }, tokens: T0, tokensByProvider: { claude: 0, codex: 0 } }]
     expect(tkSeriesInRange(['claude', 'codex'], claudeOnly)).toBeUndefined()
     expect(tkSeriesInRange(['claude', 'codex'], [])).toBeUndefined()
     expect(tkSeriesInRange(undefined, both)).toBeUndefined()
@@ -176,6 +196,14 @@ describe('the components (MP12)', () => {
     container.remove()
   })
   const render = (el: ReturnType<typeof createElement>) => act(() => { root.render(el) })
+
+  it('the filter bar\'s Range says which span is chosen, as its Provider buttons do', async () => {
+    render(createElement(FilterBar))
+    const range = () => [...container.querySelectorAll('button')].filter((b) => ['7d', '30d', 'All'].includes(b.textContent ?? '') && !b.closest('[data-testid="tk-provider-filter"]'))
+    expect(range().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['7d', 'false'], ['30d', 'false'], ['All', 'true']])
+    await act(async () => { range()[1].click() })
+    expect(range().map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
+  })
 
   it('the filter bar: Provider only when both have usage; Account grouped, "Not recorded" under both', async () => {
     render(createElement(FilterBar))
@@ -260,6 +288,25 @@ describe('the components (MP12)', () => {
     expect(swatch.style.backgroundColor).not.toBe('')
     expect((rows[0].lastElementChild as HTMLElement).className).toContain('italic')
     expect(container.textContent).not.toContain('$0.00')
+  })
+
+  it('the legend does not list a model with no price and no tokens ("<synthetic>" showed as "System, no price"), and still lists one with tokens', () => {
+    const s = summary()
+    const split = [
+      ...s.modelSplit,
+      { model: '<synthetic>', costUsd: null, tokens: 0 },
+    ]
+    render(createElement(ModelCacheDonut, { modelSplit: split, cacheSplit: s.cacheSplit }))
+    const rows = [...container.querySelectorAll('[data-testid="tk-no-price-model"]')]
+    // The same one row as without it: the model that has tokens.
+    expect(rows).toHaveLength(1)
+    expect(container.textContent).not.toContain('System')
+  })
+
+  it('a breakdown whose only model with no price has no tokens shows no "no price" row at all', () => {
+    const s = summary()
+    render(createElement(ModelCacheDonut, { modelSplit: [{ model: '<synthetic>', costUsd: null, tokens: 0 }, { model: 'claude-opus-4-8', costUsd: 3, tokens: 100 }], cacheSplit: s.cacheSplit }))
+    expect(container.querySelectorAll('[data-testid="tk-no-price-model"]')).toHaveLength(0)
   })
 
   it('the heatmap says its hours are filling in while usage is sorted by account', () => {
@@ -359,13 +406,15 @@ describe('the page wires the split and the notices (MP12)', () => {
     expect(page).toMatch(/const split = summary \? tkKpiSplit\(summary, accounts, filter\.provider \?\? filter\.account\?\.provider\) : undefined/)
     expect(page).toMatch(/<KpiRow kpis=\{summary\.kpis\} split=\{split\} \/>/)
     // MP12 round 1: a series only for a provider with cost in the range shown.
-    expect(page).toMatch(/<CostOverTimeChart data=\{summary\.dailySeries\} series=\{tkSeriesInRange\(split\?\.providers, summary\.dailySeries\)\} \/>/)
+    // 2.1.3-beta.4: and the series of tokens beside it, for the chart's switch.
+    expect(page).toMatch(/<CostOverTimeChart\s+data=\{summary\.dailySeries\}\s+series=\{tkSeriesInRange\(split\?\.providers, summary\.dailySeries\)\}\s+tokenSeries=\{tkSeriesInRange\(split\?\.providers, summary\.dailySeries, 'tokens'\)\}\s+\/>/)
     expect(page).toMatch(/const rereading = useTokenomicsStore\(\(s\) => !!s\.indexStatus\?\.accountReread\)/)
     expect(page).toMatch(/const splitFilling = rereading && !!\(filter\.provider \|\| filter\.account\)/)
     expect(page).toMatch(/<ActivityHeatmap data=\{summary\.heatmap\} filling=\{splitFilling\} \/>/)
     expect(page).toMatch(/\[unpricedNotice, rereadNotice\]\.filter/)
     // Both after the unread-files notice, and the strip before the filter bar.
-    expect(page.indexOf('[unpricedNotice, rereadNotice]')).toBeGreaterThan(page.indexOf('transcripts could not be read'))
+    expect(page.indexOf('[unpricedNotice, rereadNotice]')).toBeGreaterThan(page.indexOf('tkFilesFailedNotice(filesFailed)'))
+    expect(page.indexOf('tkFilesFailedNotice(filesFailed)')).toBeGreaterThan(-1)
     expect(page.indexOf('<IndexNotices unpricedNotice={unpricedNotice} />')).toBeGreaterThan(-1)
     expect(page.indexOf('<IndexNotices unpricedNotice={unpricedNotice} />')).toBeLessThan(page.indexOf('<NewFilterBar />'))
   })

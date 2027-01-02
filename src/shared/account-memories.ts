@@ -57,8 +57,8 @@ export interface MemoryScanWithAccounts extends MemoryScanResult {
  *  refuses an account path while it is false. */
 export const ACCOUNT_MEMORY_DELETE_SHOWN: boolean = false
 
-/** The longest path the memory channels take (memory:read, memory:delete,
- *  memory:writeFrontmatter), counted in UTF-16 code units (a JavaScript
+/** The longest path the memory channels take (memory:read, memory:delete),
+ *  counted in UTF-16 code units (a JavaScript
  *  string's length: a character outside the Basic Multilingual Plane, such as
  *  an emoji, counts as two). Both sides apply it through memoryPathWithinBound:
  *  the channels refuse a longer path, and the account listing leaves one out,

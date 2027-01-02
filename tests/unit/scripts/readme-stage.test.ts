@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * [host] P4.11 review C-1, C-2, C-5, C-6: the README staging scripts work
  * only in one throwaway staging root of their own, and the seed's project
@@ -12,13 +13,13 @@
  * write there; the child's PATH holds only node's folder and System32, so the
  * seed's later steps (python) cannot run. The refusals happen before the seed
  * writes anything: each case snapshots the decoy tree and compares it after.
- * launch.js and shoot.js are never run (they would start or drive an app):
- * launch.js's plan and the shared guard are checked as functions.
+ * launch.js is never run (it would start an app): its plan and the shared
+ * guard are checked as functions.
  *
  * Writes only inside folders this file makes (its own prefix, directly in the
  * temp folder), removed by that prefix and parent alone.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, existsSync, statSync } from 'fs'
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'path'
 import { tmpdir } from 'os'
@@ -35,9 +36,8 @@ const S = req('./stage-root.js') as {
   ensureMarker: (root: string, o: { create: boolean }) => string
   validDevEntry: (e: unknown, dev: string) => boolean
   readLaunchRecord: (stage: Record<string, string>) => unknown
-  shootPaths: (stage: Record<string, string>, env: Record<string, string | undefined>) => { OUT: string; LOG: string }
-  processIdentity: (pid: number, platform: string, exec: FakeExec) => { command: string; startedAt: number } | null
-  isRecordedProcess: (rec: Record<string, unknown>, ident: { command: string; startedAt: number } | null, platform: string) => boolean
+  processIdentity: (pid: number, platform: string, exec: FakeExec) => { command: string; startedAt: number } | null | undefined
+  isRecordedProcess: (rec: Record<string, unknown>, ident: { command: string; startedAt: number } | null | undefined, platform: string) => boolean
   checkLaunchedApp: (rec: Record<string, unknown>, deps: { platform: string; exec: FakeExec }) => void
   checkDevTargets: (dev: string, deps?: Record<string, unknown>) => void
   noLinkBelow: (root: string, p: string, platform: string, deps: Record<string, unknown>) => boolean
@@ -240,7 +240,7 @@ describe('the staging guard (stage-root.js)', () => {
     }
   })
 
-  it('[host] shoot.js attaches only by launch.js\'s record for this root\'s data folder', () => {
+  it('[host] the launch record is read only for this root\'s data folder', () => {
     const b = base()
     const root = join(b, 'stage')
     const st = S.resolveStage({ CCC_STAGE_ROOT: root, CCC_STAGE_DEV: join(root, 'dev') }, process.platform, noReg)
@@ -249,9 +249,6 @@ describe('the staging guard (stage-root.js)', () => {
     expect(() => S.readLaunchRecord(st)).toThrow(/another data folder/)
     write(join(st.RUNNER, 'launch.json'), JSON.stringify({ pid: 1, port: 9335, dataDir: st.DATA }))
     expect(S.readLaunchRecord(st)).toMatchObject({ port: 9335 })
-    const shoot = readFileSync(resolve(STAGE_DIR, '..', 'shoot.js'), 'utf8')
-    expect(shoot).not.toMatch(/\bspawn\b/)
-    expect(shoot).toMatch(/S\.readLaunchRecord\(STAGE\)/)
   })
 })
 
@@ -348,23 +345,12 @@ describe('the staging root is compared by its real path, and UNC and device root
   })
 })
 
-describe('shoot.js keeps its output in the root and attaches only to the recorded app (V NITs)', () => {
-  it('[host] CCC_SHOOT_OUT and CCC_SHOOT_LOG must be inside the root', () => {
-    const b = base()
-    const root = join(b, 'stage')
-    const st = S.resolveStage({ CCC_STAGE_ROOT: root, CCC_STAGE_DEV: join(root, 'dev') }, process.platform, { registryFolders: () => [] })
-    expect(S.shootPaths(st, {})).toEqual({ OUT: join(root, 'out'), LOG: join(root, 'shoot.log') })
-    expect(S.shootPaths(st, { CCC_SHOOT_OUT: join(root, 'pngs') }).OUT).toBe(join(root, 'pngs'))
-    expect(() => S.shootPaths(st, { CCC_SHOOT_OUT: join(b, 'elsewhere') })).toThrow(/CCC_SHOOT_OUT .* not inside the staging root/)
-    expect(() => S.shootPaths(st, { CCC_SHOOT_LOG: join(b, 'shoot.log') })).toThrow(/CCC_SHOOT_LOG .* not inside the staging root/)
-    expect(() => S.shootPaths(st, { CCC_SHOOT_OUT: 'out' })).toThrow(/absolute/)
-  })
-
+describe('a tool attaches only to the app launch.js recorded (V NITs)', () => {
   const rec = { pid: 4242, port: 9335, exe: 'C:\\Apps\\AI Code Conductor\\AI Code Conductor.exe', startedAt: '2026-10-03T18:00:00.000Z', dataDir: 'C:\\x' }
   const winExec = (row: string, owner: string): FakeExec => (cmd, args) => {
     const script = args.join(' ')
     if (/Get-NetTCPConnection/.test(script)) return owner
-    if (/Win32_Process/.test(script)) return row
+    if (/Get-Process -Id 4242 /.test(script)) return row
     throw new Error('unexpected ' + cmd)
   }
   it('[host] the recorded process on Windows: same exe, started at or after the record', () => {
@@ -399,12 +385,9 @@ describe('shoot.js keeps its output in the root and attaches only to the recorde
     expect(() => S.checkLaunchedApp(rec, { platform: 'win32', exec: winExec(live, '') })).toThrow(/not held by the recorded app/)
     expect(() => S.checkLaunchedApp(rec, { platform: 'win32', exec: winExec('', '4242') })).toThrow(/not running any more/)
   })
-  it('[host] shoot.js and launch.js use those checks', () => {
-    const shoot = readFileSync(resolve(STAGE_DIR, '..', 'shoot.js'), 'utf8')
-    expect(shoot).toMatch(/S\.shootPaths\(STAGE, process\.env\)/)
-    expect(shoot).toMatch(/S\.checkLaunchedApp\(LAUNCH\)/)
+  it('[host] launch.js ends only the process it recorded', () => {
     const launch = readFileSync(join(STAGE_DIR, 'launch.js'), 'utf8')
-    expect(launch).toMatch(/S\.isRecordedProcess\(rec, S\.processIdentity\(rec\.pid\)\)/)
+    expect(launch).toMatch(/const itsWord = await saysItIsOurs\(rec, ask\)\r?\n  if \(!itsWord\) \{\r?\n    const ident = recordedNow\(rec\)\r?\n    if \(!S\.isRecordedProcess\(rec, ident\)\) \{/)
     expect(launch).not.toMatch(/process\.kill\(-rec\.pid, 'SIGTERM'\) \} catch/)
   })
 })

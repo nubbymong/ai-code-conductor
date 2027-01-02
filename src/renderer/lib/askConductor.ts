@@ -1,12 +1,13 @@
 import { create } from 'zustand'
 import { generateId } from '../utils/id'
-import { useSessionStore, type Session } from '../stores/sessionStore'
+import { NEW_RUN_CLEARED, useSessionStore, type Session } from '../stores/sessionStore'
 import { useAccountGateStore } from '../stores/accountGateStore'
 import { clearSpawned } from '../ptyTracker'
-import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
 import { ASK_CLAUDE_OFF, askConductorProviderNow, askProviderIsOn, askTabProviderOff, isAskConductorBlocked } from './askConductorGate'
 import { ASK_HELP_FOLDER_FAILED, type AskConductorProvider } from '../../shared/ask-conductor-provider'
+import { NOT_SENT_WORDS, TOAST_WORDS, waitingFor } from './tab-toast-words'
 import type { AskConductorNotice, CodexOptions, SubmitNotDeliveredReason } from '../../shared/types'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 
 /**
  * Ask Conductor — the in-app help session.
@@ -58,10 +59,10 @@ const CONTROLS_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
  * One line, bounded, and free of control characters. Newlines are collapsed
  * rather than preserved because the same question has to work down two very
  * different paths: as a positional argument on a fresh spawn, and as keystrokes
- * typed into an ALREADY-RUNNING Claude TUI.
+ * typed into an ALREADY-RUNNING session.
  *
- * On that second path the question is not text, it is KEY INPUT — the write
- * below appends `\r` and submits it. Collapsing whitespace alone left every
+ * On that second path the question is not text, it is KEY INPUT — main types
+ * it at the prompt and submits it. Collapsing whitespace alone left every
  * other control character intact, so a pasted question could carry ESC (which
  * the TUI reads as interrupt/clear), CSI sequences like back-tab that drive its
  * mode chords, `\x03`, or a bracketed-paste terminator. `<input>` strips CR and
@@ -80,9 +81,10 @@ export function normaliseQuestion(raw: string | undefined): string | undefined {
   return one.slice(0, last >= 0xd800 && last <= 0xdbff ? MAX_QUESTION - 1 : MAX_QUESTION)
 }
 
-/** The live Ask session, if one is open. */
-export function findAskSession(sessions: Session[]): Session | undefined {
-  return sessions.find((s) => s.kind === 'ask')
+/** The Ask session, if one is open: the one find the launch, the hand-over and the sidebar all use. One of an assistant this version does not
+ *  have is left as it is and is not it (2.1.3-beta.43). */
+export function findAskSession(sessions: readonly Session[]): Session | undefined {
+  return sessions.find((s) => s.kind === 'ask' && unavailableAssistantOf(s) === undefined)
 }
 
 /**
@@ -92,8 +94,8 @@ export function findAskSession(sessions: Session[]): Session | undefined {
  * `pty:exit`, the renderer prints "[Process exited]" into the terminal, and
  * the session stays in the list looking exactly like a live one. Writing a
  * question to that id does not fail -- `pty.write` is `ipcRenderer.send`, so it
- * cannot report anything -- it lands in main's `pendingWrites` buffer, which
- * only a spawn drains and which a spawn CLEARS before it fills. The question is
+ * cannot report anything -- main drops it: a tab with no process holds no
+ * write (a run holds its own, only while its launch line is pending). The question is
  * not delayed, it is destroyed, and the box it was typed into is emptied as
  * though it had been sent.
  */
@@ -101,7 +103,8 @@ export function findAskSession(sessions: Session[]): Session | undefined {
 // argument the predicate narrows the false branch to `never`, which is exactly
 // the branch the revive lives in.
 export function askSessionIsLive(session: Session | undefined): boolean {
-  return !!session && !session.ptyExited
+  // One whose start was refused never had a process.
+  return !!session && !session.ptyExited && !session.neverStarted
 }
 
 /**
@@ -132,44 +135,12 @@ const WORKSPACE_FAILED = ASK_HELP_FOLDER_FAILED
  *  (its session carries none, so no --permission-mode reaches the launch), so
  *  it runs in Claude's default mode, the session dialog's "Ask permissions"
  *  ("Claude asks before most actions"). P4.1 pairs the Codex presets with
- *  Claude's modes by their words (codexPresetApprovedTools,
- *  providers/codex/spawn.ts): Read Only with Ask permissions, Standard with
- *  Accept edits, Plan with Plan mode. So Read Only. Nothing relies on it to
- *  keep the help folder read-only: that folder is rebuilt before every Ask
- *  launch instead (help-workspace.ts). */
+ *  Claude's modes by their words: Read Only with Ask permissions, Standard
+ *  with Accept edits, Plan with Plan mode. So Read Only, whatever a new
+ *  session of the user's starts on (2.1.3-beta.42: Default). Nothing relies
+ *  on it to keep the help folder read-only: that folder is rebuilt before
+ *  every Ask launch instead (help-workspace.ts). */
 export const ASK_CODEX_PRESET: CodexOptions['permissionsPreset'] = 'read-only'
-
-/**
- * What a restart clears from the previous run (useRestartSession's
- * forceRemount). A revive is a new start too, on the same assistant or the
- * other one, so none of the previous run's live state stays painted on it
- * (a Claude tab's usage limits on the Codex run that revives it, say). A test
- * reads the restart's list off the restart and holds this one to it.
- */
-const PREVIOUS_RUN_CLEARED = {
-  contextPercent: undefined,
-  costUsd: undefined,
-  needsAttention: false,
-  modelName: undefined,
-  launchedCodexPreset: undefined,
-  effortLive: undefined,
-  fastMode: undefined,
-  ptyExited: undefined,
-  sshTmuxPersistent: undefined,
-  linesAdded: undefined,
-  linesRemoved: undefined,
-  inputTokens: undefined,
-  outputTokens: undefined,
-  totalDurationMs: undefined,
-  rateLimitCurrent: undefined,
-  rateLimitCurrentResets: undefined,
-  rateLimitWeekly: undefined,
-  rateLimitWeeklyResets: undefined,
-  rateLimitExtra: undefined,
-  usageBuckets: undefined,
-  usageUnavailable: undefined,
-  watchdog: undefined,
-} satisfies Partial<Session>
 
 /** The provider fields of an Ask session on `provider`. A Codex session needs
  *  its `codexOptions` (main refuses a Codex spawn without them). */
@@ -181,47 +152,104 @@ function askProviderFields(provider: AskConductorProvider): Pick<Session, 'provi
 
 // -- The notice lines (P4.3) --------------------------------------------------
 
-/** A notice as the dock shows it. `starting`: main had no running Ask session
- *  for the question while the tab was open and not ended, so the session was
- *  still starting, not closed (review RASK-5). */
-export type ShownAskNotice = AskConductorNotice & { starting?: true }
+/** A notice as the dock shows it, without its question. `starting`: main had no running session while the
+ *  tab was open, so it was still starting (review RASK-5). `went`: a Cancel came after the question was sent. */
+export type ShownAskNotice = (WithoutQuestion<Exclude<AskConductorNotice, { kind: 'sent' }>> & { starting?: true }) | { sessionId: string; kind: 'went' }
+type WithoutQuestion<N> = N extends unknown ? Omit<N, 'question'> : never
+
+export interface AskKept { sessionId: string; question: string }
+interface AskHeld { kept: AskKept; notice: ShownAskNotice }
+/** How many questions not sent are kept at once: the one on show and those behind it. */
+const ASK_KEPT_MAX = 5
 
 /**
- * Ask Conductor's one-line notices, drawn in the dock (AskConductorDock), and
- * the question they are about.
- *
- * Main raises them (askConductor:notice) when it hands a question to Codex's
- * prompt: `removed`, the characters taken out first because the prompt would
- * have dropped them (question 6, default A); `not-delivered`, the question was
- * not sent, and why. The dock then KEEPS the question -- it is held here, the
- * last one handed to the Ask session, in memory only and never saved -- so the
- * user can send it again or copy it instead of losing it.
+ * Ask Conductor's notices and the questions they are about, the one place a question's state is kept:
+ * it waits, it was not sent, or it went (nothing is said). The card, the rail and the Ask tab's notice
+ * read it through shownAsk. A question not sent is KEPT, in memory only, to send again or copy; a
+ * second one waits its turn behind it.
  */
 interface AskNoticeState {
-  /** The last question handed to an Ask session. */
-  kept: { sessionId: string; question: string } | null
-  /** The notice on show, or none. */
+  /** The last question handed over, and what there is to say of it. */
+  kept: AskKept | null
   notice: ShownAskNotice | null
+  /** A removal note the waiting line stands over, shown again once the question went. */
+  under: ShownAskNotice | null
+  /** Earlier questions still waiting or not sent, oldest first. */
+  behind: AskHeld[]
   keep: (sessionId: string, question: string) => void
-  show: (notice: ShownAskNotice) => void
+  /** `question`: the one the notice is about, where that is not the last. */
+  show: (notice: ShownAskNotice, question?: string) => void
+  sent: (sessionId: string, question: string) => void
+  drop: (sessionId: string, question: string) => void
   dismiss: () => void
 }
-export const useAskNoticeStore = create<AskNoticeState>((set) => ({
+
+const sameAsk = (k: AskKept | null, sessionId: string, question: string): boolean => k?.sessionId === sessionId && k.question === question
+
+/** The question on show: one that waits first (it can be taken back), else the last one's note, else the oldest not sent. */
+export function shownAsk(s: Pick<AskNoticeState, 'kept' | 'notice' | 'behind'>): { kept: AskKept | null; notice: ShownAskNotice | null } {
+  const last = s.notice ? { kept: s.kept, notice: s.notice } : null
+  const waits = last?.notice.kind === 'waiting' ? undefined : s.behind.find((h) => h.notice.kind === 'waiting')
+  return waits ?? last ?? s.behind[0] ?? { kept: s.kept, notice: null }
+}
+
+/** Past ASK_KEPT_MAX not sent, the oldest goes; one that waits is never dropped. */
+function fewerUnsent(s: Pick<AskNoticeState, 'notice' | 'behind'>): AskHeld[] {
+  const unsent = s.behind.filter((h) => h.notice.kind === 'not-delivered')
+  const over = unsent.length + (s.notice?.kind === 'not-delivered' ? 1 : 0) - ASK_KEPT_MAX
+  if (over <= 0) return s.behind
+  const gone = new Set(unsent.slice(0, over))
+  return s.behind.filter((h) => !gone.has(h))
+}
+
+export const useAskNoticeStore = create<AskNoticeState>((set, get) => ({
   kept: null,
   notice: null,
-  // A new question replaces the last one, and what was said about the last
-  // one no longer applies to it.
-  keep: (sessionId, question) => set({ kept: { sessionId, question }, notice: null }),
-  show: (notice) => set({ notice }),
-  dismiss: () => set({ notice: null }),
+  under: null,
+  behind: [],
+  // A new question takes the front; the last one, still waiting or not sent, goes behind.
+  keep: (sessionId, question) => set((s) => {
+    const held = sameAsk(s.kept, sessionId, question) ? s.notice : s.behind.find((h) => sameAsk(h.kept, sessionId, question))?.notice
+    // The same question asked again while it waits: its line, and Cancel, stay.
+    if (held?.kind === 'waiting') return {}
+    let behind = s.behind.filter((h) => !sameAsk(h.kept, sessionId, question))
+    if (s.kept && (s.notice?.kind === 'waiting' || s.notice?.kind === 'not-delivered') && !sameAsk(s.kept, sessionId, question)) behind = [...behind, { kept: s.kept, notice: s.notice }]
+    return { kept: { sessionId, question }, notice: null, under: null, behind }
+  }),
+  show: (notice, question) => {
+    const s = get()
+    if (question !== undefined && !sameAsk(s.kept, notice.sessionId, question)) {
+      const at = s.behind.findIndex((h) => sameAsk(h.kept, notice.sessionId, question))
+      // A removal note about an earlier question is not shown.
+      if (notice.kind === 'removed') return
+      if (at >= 0) { set({ behind: s.behind.map((h, i) => (i === at ? { kept: h.kept, notice } : h)) }); set((now) => ({ behind: fewerUnsent(now) })); return }
+      s.keep(notice.sessionId, question)
+    }
+    set((now) => ({ notice, under: notice.kind !== 'waiting' ? null : now.notice?.kind === 'removed' ? now.notice : now.under }))
+    set((now) => ({ behind: fewerUnsent(now) }))
+  },
+  sent: (sessionId, question) => set((s) => {
+    if (sameAsk(s.kept, sessionId, question)) return s.notice?.kind === 'waiting' ? { notice: s.under, under: null } : {}
+    return { behind: s.behind.filter((h) => !sameAsk(h.kept, sessionId, question)) }
+  }),
+  drop: (sessionId, question) => set((s) => ({
+    ...(sameAsk(s.kept, sessionId, question) ? { notice: null, under: null } : {}),
+    behind: s.behind.filter((h) => !sameAsk(h.kept, sessionId, question)),
+  })),
+  dismiss: () => set((s) => {
+    const on = shownAsk(s).notice
+    if (!on) return {}
+    return on === s.notice ? { notice: null, under: null } : { behind: s.behind.filter((h) => h.notice !== on) }
+  }),
 }))
 
+/** Why a question was not sent, in words true of either assistant. */
 const NOT_DELIVERED: Record<SubmitNotDeliveredReason, string> = {
-  'busy-timeout': 'Codex was still working, and its prompt did not come free in time.',
-  'prompt-on-screen': 'Codex was showing a question of its own (folder trust, sandbox setup or an approval). Answer it in the Ask tab first.',
-  'too-tall': 'it is too long to check in Codex\'s prompt at this pane size. Make the pane taller, or the question shorter.',
-  'not-drawn': 'the app could not confirm it in Codex\'s prompt. If it is still there, send it or clear it in the Ask tab.',
-  'refused-text': 'it holds characters Codex\'s prompt cannot take.',
+  'busy-timeout': 'the assistant was still working, and its prompt did not come free in time.',
+  'prompt-on-screen': 'the prompt was not ready, so nothing was typed. In the Ask tab, answer any question on the screen and send or clear any text at the prompt first.',
+  'too-tall': 'it is too long to check in the prompt at this pane size. Make the pane taller, or the question shorter.',
+  'not-drawn': 'the app could not confirm it in the prompt. If it is still there, send it or clear it in the Ask tab.',
+  'refused-text': 'it holds characters the prompt cannot take.',
   'session-gone': 'the Ask session closed before it could be typed.',
 }
 
@@ -234,12 +262,16 @@ export function parseAskNotice(raw: unknown): AskConductorNotice | null {
   if (!raw || typeof raw !== 'object') return null
   const n = raw as Record<string, unknown>
   if (typeof n.sessionId !== 'string' || !n.sessionId) return null
+  const question = typeof n.question === 'string' && n.question ? n.question : undefined
+  const about = question ? { question } : {}
   if (n.kind === 'removed' && typeof n.count === 'number' && Number.isInteger(n.count) && n.count > 0) {
-    return { sessionId: n.sessionId, kind: 'removed', count: n.count }
+    return { sessionId: n.sessionId, kind: 'removed', count: n.count, ...about }
   }
   if (n.kind === 'not-delivered' && isNotDeliveredReason(n.reason)) {
-    return { sessionId: n.sessionId, kind: 'not-delivered', reason: n.reason }
+    return { sessionId: n.sessionId, kind: 'not-delivered', reason: n.reason, ...(n.typed === true ? { typed: true } : {}), ...about }
   }
+  if (n.kind === 'waiting' && question) return { sessionId: n.sessionId, kind: 'waiting', question, ...(n.cancel === true ? { cancel: true } : {}) }
+  if (n.kind === 'sent' && question) return { sessionId: n.sessionId, kind: 'sent', question }
   return null
 }
 
@@ -247,19 +279,37 @@ export function parseAskNotice(raw: unknown): AskConductorNotice | null {
  *  (review RASK-5): it is kept, and Send again then reaches the session. */
 const STILL_STARTING = 'the Ask session was still starting. Send it again in a moment.'
 
-/** The line the dock shows for a notice. */
-export function askNoticeText(notice: ShownAskNotice): string {
+/** The line the dock shows for a notice. `assistant`: the name of the one a waiting question waits for. */
+export function askNoticeText(notice: ShownAskNotice, assistant = 'the assistant'): string {
+  if (notice.kind === 'waiting') return waitingFor(assistant)
+  if (notice.kind === 'went') return 'Your question was already sent.'
   if (notice.kind === 'removed') {
     return `Codex cannot take emoji or some rare characters typed into its prompt; ${notice.count} removed from your question.`
   }
+  // #853: written before the answer, so it may be there: the bar's words.
+  if (notice.typed === true) return TOAST_WORDS.mayBeSent
   return `Your question was not sent: ${notice.starting === true && notice.reason === 'session-gone' ? STILL_STARTING : NOT_DELIVERED[notice.reason]}`
+}
+
+export function askNoticeShort(notice: ShownAskNotice & { kind: 'not-delivered' | 'went' }): string {
+  if (notice.kind === 'went') return TOAST_WORDS.alreadySent
+  if (notice.typed === true) return TOAST_WORDS.mayBeSent
+  if (notice.starting === true && notice.reason === 'session-gone') return TOAST_WORDS.stillStarting
+  return notice.reason === 'prompt-on-screen' ? TOAST_WORDS.promptNotReady : NOT_SENT_WORDS[notice.reason]
 }
 
 /** Raise a notice for the dock (main's, through the listener below, or a
  *  hand-off's own answer). */
 export function showAskNotice(raw: unknown): void {
   const notice = parseAskNotice(raw)
-  if (notice) useAskNoticeStore.getState().show(notice)
+  if (!notice) return
+  if (notice.kind === 'sent') { saidSent(notice.sessionId, notice.question); return }
+  if (notice.kind === 'not-delivered' && notice.question) {
+    const ask = asks.get(askKey(notice.sessionId, notice.question))
+    if (ask) ask.takenBack = false
+  }
+  const { question, ...shown } = notice
+  useAskNoticeStore.getState().show(shown, question)
 }
 
 let stopNotices: (() => void) | null = null
@@ -278,50 +328,86 @@ export function listenForAskNotices(): void {
 export function _resetAskNoticesForTest(): void {
   stopNotices?.()
   stopNotices = null
-  useAskNoticeStore.setState({ kept: null, notice: null })
+  asks.clear()
+  useAskNoticeStore.setState({ kept: null, notice: null, under: null, behind: [] })
+}
+
+/** Each question handed to the running tab, by session and text: the number of its last hand-off, and whether it was
+ *  taken back with no word yet on whether it went. Only the last hand-off's answer changes anything. */
+const asks = new Map<string, { handOff: number; takenBack: boolean }>()
+let handOffCount = 0
+const askKey = (sessionId: string, question: string): string => `${sessionId}\n${question}`
+
+export const _askRecordsForTest = (): number => asks.size
+
+/** It went: one taken back says so, else its waiting line goes. `ask`: its record, where it has one. */
+function saidSent(sessionId: string, question: string, ask = asks.get(askKey(sessionId, question))): void {
+  if (ask?.takenBack) useAskNoticeStore.getState().show({ sessionId, kind: 'went' }, question)
+  else useAskNoticeStore.getState().sent(sessionId, question)
+  if (ask) ask.takenBack = false
+}
+
+/** Take back a question that waits: main types nothing for it from now on. Where main had nothing left to take back, it went. */
+export function cancelAsk(sessionId: string, question: string): void {
+  const key = askKey(sessionId, question)
+  const ask = asks.get(key) ?? { handOff: 0, takenBack: false }
+  ask.takenBack = true
+  asks.set(key, ask)
+  useAskNoticeStore.getState().drop(sessionId, question)
+  void window.electronAPI?.askConductor?.cancel?.({ sessionId, question })
+    ?.then((taken) => {
+      if (taken === false && ask.takenBack && asks.get(key) === ask) saidSent(sessionId, question)
+      if (ask.handOff === 0 && asks.get(key) === ask) asks.delete(key)
+    })
+    .catch(() => {})
 }
 
 /**
  * Hand a question to the RUNNING Ask session `id`, kept for the dock first.
  *
- * An Ask session on Codex gets it through main's submit primitive (askConductor:handOff,
- * WP2 PR 4, P4.3), never as the raw question and Enter: Codex submits no
- * such write (PB3), and the primitive types only at its ready, empty prompt,
- * never into a trust, sandbox or approval screen. Main removes the characters
- * Codex's prompt would drop and says so, and says when the question was not
- * sent; the answer is shown here too, so a notice main could not push still
- * lands. The answer is about THIS question, so a not-delivered one keeps it
- * again: Send again and Copy then offer the question that was not sent, not
- * one handed over while it was being typed. A Claude tab keeps the PTY write
- * a command button uses (its TUI submits the line and its Enter).
+ * Main types it (askConductor:handOff, WP2 PR 4, P4.3), by the running assistant's own rule, never as the question and Enter in
+ * one write: Codex submits no such write (PB3), and Claude Code takes an Enter as a key only in a read under 64 characters. It types
+ * only at a ready prompt, never into a question's screen. Main removes the characters Codex's prompt would drop and says so, and says
+ * when the question was not sent; the answer is shown here too, so a notice main could not push still lands. The answer is about THIS
+ * question, so a not-delivered one keeps it again: Send again and Copy then offer the question that was not sent, not one handed over
+ * while it was being typed.
  */
-function handQuestionToRunning(id: string, provider: Session['provider'] | undefined, question: string): void {
+function handQuestionToRunning(id: string, question: string): void {
   useAskNoticeStore.getState().keep(id, question)
-  if (provider !== 'codex') {
-    writeSessionInput(id, question + '\r')
-    return
+  const key = askKey(id, question)
+  const own = ++handOffCount
+  asks.set(key, { handOff: own, takenBack: false })
+  /** This hand-off's record, taken as it is answered, while it is still the last for its question. */
+  const answered = () => {
+    const ask = asks.get(key)
+    if (ask?.handOff !== own) return undefined
+    asks.delete(key)
+    return ask
   }
-  const notDelivered = (reason: SubmitNotDeliveredReason, mainAnswered = false): void => {
+  const notDelivered = (reason: SubmitNotDeliveredReason, mainAnswered = false, typed = false): void => {
+    const ask = answered()
+    // An earlier hand-off's, or taken back with nothing typed: nothing to say.
+    if (!ask || (ask.takenBack && !typed)) return
     useAskNoticeStore.getState().keep(id, question)
     // Main answered that it has no such running session while the tab is
     // open and has not ended: its process is still starting (a second click,
     // or a question handed over in its first moments), not closed (review
     // RASK-5).
     const tab = useSessionStore.getState().sessions.find((s) => s.id === id)
-    if (mainAnswered && reason === 'session-gone' && askSessionIsLive(tab)) {
-      useAskNoticeStore.getState().show({ sessionId: id, kind: 'not-delivered', reason, starting: true })
+    if (mainAnswered && !typed && reason === 'session-gone' && askSessionIsLive(tab)) {
+      useAskNoticeStore.getState().show({ sessionId: id, kind: 'not-delivered', reason, starting: true }, question)
       return
     }
-    showAskNotice({ sessionId: id, kind: 'not-delivered', reason })
+    showAskNotice({ sessionId: id, kind: 'not-delivered', reason, typed, question })
   }
   const handOff = window.electronAPI?.askConductor?.handOff
   if (typeof handOff !== 'function') { notDelivered('session-gone'); return }
   void Promise.resolve()
     .then(() => handOff({ sessionId: id, question }))
     .then((answer) => {
-      if (answer?.delivered === true) return
+      if (answer?.delivered === true) { const ask = answered(); if (ask) saidSent(id, question, ask); return }
       const said = (answer as { reason?: unknown } | null | undefined)?.reason
-      notDelivered(isNotDeliveredReason(said) ? said : 'session-gone', isNotDeliveredReason(said))
+      notDelivered(isNotDeliveredReason(said) ? said : 'session-gone', isNotDeliveredReason(said), (answer as { typed?: unknown } | null | undefined)?.typed === true)
     })
     .catch(() => notDelivered('session-gone'))
 }
@@ -365,14 +451,10 @@ export function launchAskConductor(question?: string): Promise<string> {
     // Join the launch already running. A question typed on the second click
     // still has to land, and the session it belongs to is the one being staged,
     // so hand it over once that resolves -- the same hand-over the
-    // already-running branch does (a PTY write on Claude Code, main's submit
-    // primitive on Codex).
+    // already-running branch does (through main).
     const askPrompt = normaliseQuestion(question)
     return inFlightLaunch.then((id) => {
-      if (id && askPrompt) {
-        const session = useSessionStore.getState().sessions.find((s) => s.id === id)
-        handQuestionToRunning(id, session?.provider, askPrompt)
-      }
+      if (id && askPrompt) handQuestionToRunning(id, askPrompt)
       return id
     })
   }
@@ -387,8 +469,7 @@ export function _resetAskLaunchForTest(): void {
 
 /**
  * Hand a question to the Ask session that is running (handQuestionToRunning):
- * the spawn route is spawn-time only, so mid-session a Claude tab gets the
- * PTY write a command button uses, and one on Codex main's submit primitive.
+ * the spawn route is spawn-time only, so mid-session main types it.
  *
  * The tab keeps the assistant it started on. When that assistant has been
  * switched off since, nothing is typed into it (nothing is typed into an
@@ -404,7 +485,7 @@ function handOverToLive(existing: Session, askPrompt: string | undefined): strin
   }
   useAskErrorStore.getState().setError(null)
   store.setActiveSession(existing.id)
-  if (askPrompt) handQuestionToRunning(existing.id, existing.provider, askPrompt)
+  if (askPrompt) handQuestionToRunning(existing.id, askPrompt)
   return existing.id
 }
 
@@ -424,7 +505,8 @@ function handOverToLive(existing: Session, askPrompt: string | undefined): strin
  * decided as on a first launch; on the same assistant the account was decided
  * when the session was first opened, and the revive must not re-pop the
  * picker over it, which is what restart does too. Either way the previous
- * run's live state is cleared as a restart clears it (PREVIOUS_RUN_CLEARED).
+ * run's live state is cleared by the one list a restart clears too
+ * (sessionStore NEW_RUN_CLEARED; the revive sets its own askPrompt after it).
  * `dir` is the help folder just rebuilt for this start.
  */
 function revive(existing: Session, askPrompt: string | undefined, dir: string, provider: AskConductorProvider): string {
@@ -448,9 +530,11 @@ function revive(existing: Session, askPrompt: string | undefined, dir: string, p
   store.addSession({
     ...existing,
     ...providerFields,
-    ...PREVIOUS_RUN_CLEARED,
+    ...NEW_RUN_CLEARED,
     id: existing.id,
     askPrompt,
+    // It is being started again, so it reads as live: a second press hands over and does not replace the question.
+    neverStarted: undefined,
     workingDirectory: dir,
     status: 'idle',
     createdAt: Date.now(),

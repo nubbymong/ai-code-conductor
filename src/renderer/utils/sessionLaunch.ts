@@ -2,7 +2,7 @@
 //
 // Small pure helpers for the session-launch path in TerminalView, extracted so
 // the launch decisions are unit-testable (TerminalView itself is xterm-bound).
-import type { ProviderId } from '../../shared/types'
+import type { ProviderId, RemoteAccountNotShown } from '../../shared/types'
 
 /** How the partner terminal's strip names the assistant of the session it
  *  sits beside: beside a Codex session it reads "not Codex", with the way
@@ -22,6 +22,8 @@ export function sessionAgentName(provider?: ProviderId): string {
  * Codex home, resolved at launch by utils/launchAccount.ts, and an SSH
  * session runs under the REMOTE host's own login, so neither must ever show
  * the Claude account picker.
+ * 2.1.3-beta.44: a tab on a machine asks too, between the accounts signed in
+ * or ticked there (utils/machineStart.ts), when there are two or more.
  * The old gate checked only `shellOnly` + a session record + `profileCount >= 2`
  * and so fired for Codex (BUG-1) and SSH (BUG-13) sessions whenever a second
  * Claude account profile existed. Provider- + SSH-gating fixes that.
@@ -32,25 +34,45 @@ export function shouldGateAccountChoice(opts: {
   profileCount: number
   provider?: ProviderId
   isSsh?: boolean
+  /** For a tab on a machine: how many accounts it may start on there. */
+  machineAccounts?: number
 }): boolean {
+  if (opts.isSsh) return !opts.shellOnly && opts.hasSession && (opts.machineAccounts ?? 0) >= 2
   const provider = opts.provider ?? 'claude'
-  return !opts.shellOnly && opts.hasSession && opts.profileCount >= 2 && provider === 'claude' && !opts.isSsh
+  return !opts.shellOnly && opts.hasSession && opts.profileCount >= 2 && provider === 'claude'
 }
 
 /**
  * Whether the mid-session "Switch Account" control applies to a session (the
  * Sidebar context menu + the SessionStatusStrip pill). Same rule as the launch
  * gate minus the launch-only conditions: a LOCAL session with a real choice of
- * its own provider's accounts. Claude's are its local profiles, so an SSH
+ * its own provider's accounts. For Claude Code a real choice is an account to go
+ * to: one it is not on (its own `profileId`, else the primary), so a single
+ * added account with no primary one is offered to a session that names none.
+ * Ask Conductor is offered it from two accounts up. Claude's are its local profiles, so an SSH
  * session (the remote host's login) never switches one (BUG-13). P3.6 (row
  * 22): a Codex session switches among the Codex accounts (its registry
  * accounts, archived ones left out: `providerAccountCount`), also local only
  * in this release; Claude's profiles never count for it.
+ *
+ * 2.1.3-beta.20 section 5: a Claude tab through the session helper
+ * (`viaHelper`, isHelperTab) switches too: each account signs in on that
+ * machine in a folder of its own, and the tab's launch there runs on the
+ * account it names (remote-helper/host-accounts.ts). Today's plain SSH path
+ * still never switches (its CLI runs on the host's one login), nor does a
+ * shell-only pane.
  */
 export function canSwitchAccountForSession(opts: {
   provider?: ProviderId
   isSsh?: boolean
+  /** The SSH tab runs through the session helper (isHelperTab). */
+  viaHelper?: boolean
   profileCount: number
+  /** The app's Claude Code accounts and the one the session names, and whether
+   *  it is Ask Conductor: how one account alone is judged on this computer. */
+  profiles?: ReadonlyArray<{ id: string; isPrimary?: boolean }>
+  profileId?: string
+  isAsk?: boolean
   /** How many accounts a Switch account would list for a session of a
    *  provider other than Claude Code (utils/switchAccountItems). */
   providerAccountCount?: number
@@ -61,8 +83,15 @@ export function canSwitchAccountForSession(opts: {
   shellOnly?: boolean
 }): boolean {
   const provider = opts.provider ?? 'claude'
-  if (opts.shellOnly || opts.isSsh) return false
+  if (opts.shellOnly) return false
+  if (opts.isSsh && opts.viaHelper !== true) return false
+  // 2.1.3-beta.25 plan phase 4: a Codex session through the
+  // session helper switches too, to a Codex account signed in on its machine
+  // in a folder of its own (utils/helperSwitch.ts), as a local one switches.
   if (provider !== 'claude') return (opts.providerAccountCount ?? 0) >= 2
+  // A helper tab is on a Linux machine through this computer's Windows-only
+  // helper, so the macOS rule below does not apply to it.
+  if (opts.isSsh) return opts.profileCount >= 2
   // macOS: Claude Code keeps its live OAuth token in the login Keychain,
   // which per-profile HOME redirection cannot isolate — switching would
   // relabel the session while every API call kept using the shared token
@@ -71,7 +100,29 @@ export function canSwitchAccountForSession(opts: {
   // Claude Code's; a Codex session switches as it launches, in the account's
   // own folder.)
   if (typeof window !== 'undefined' && window.electronPlatform === 'darwin') return false
-  return opts.profileCount >= 2
+  if (opts.profileCount >= 2) return true
+  if (opts.isAsk) return false
+  const own = opts.profileId ?? opts.profiles?.find((p) => p.isPrimary)?.id
+  return !!opts.profiles?.some((p) => p.id !== own)
+}
+
+/**
+ * 2.1.3-beta.20 section 5: a tab through the session helper, whose account is
+ * one of this computer's (signed in on its machine in a folder of its own):
+ * an SSH tab the helper keeps (its saved mark, `remoteVia`), or one main says
+ * runs through the helper now (`throughHelper`, useThroughHelper). Never a
+ * shell-only pane or a sign-in tab (`remoteAccountSignIn`): neither runs a
+ * session on an account. The saved mark counts only while the Connection is
+ * SSH Persistent, as main counts it (remote-helper/index.ts: `marked` is
+ * persistent and remoteVia): a kept tab whose config was set to SSH since
+ * goes the usual way unless main says otherwise.
+ */
+export function isHelperTab(
+  session: { sessionType?: string; shellOnly?: boolean; remoteVia?: 'helper'; remoteAccountSignIn?: boolean; sshConfig?: { detachable?: boolean } } | null | undefined,
+  throughHelper: boolean,
+): boolean {
+  if (!session || session.sessionType !== 'ssh' || session.shellOnly || session.remoteAccountSignIn) return false
+  return (session.remoteVia === 'helper' && session.sshConfig?.detachable !== false) || throughHelper
 }
 
 /**
@@ -89,8 +140,10 @@ export function canSwitchAccountForSession(opts: {
  *
  * Returns undefined for a local / shell-only / non-Claude session, or an SSH
  * session whose remote account has no matching local profile. Account SWITCHING
- * stays disabled for SSH regardless (see canSwitchAccountForSession) — switching
- * respawns under a different LOCAL profile, which cannot change the remote's.
+ * stays disabled on today's SSH path regardless (see canSwitchAccountForSession):
+ * there, switching respawns under a different LOCAL profile, which cannot
+ * change the remote's. A tab through the session helper switches (2.1.3-beta.20
+ * section 5): each account signs in on its machine in a folder of its own.
  */
 export function sshMappedProfileId(
   session: {
@@ -100,6 +153,7 @@ export function sshMappedProfileId(
     accountEmail?: string
     sshRemoteAccount?: string
     profileId?: string
+    remoteAccountNotShown?: RemoteAccountNotShown
   },
   profiles: ReadonlyArray<{ id: string; accountEmail?: string }>,
 ): string | undefined {
@@ -118,6 +172,8 @@ export function sshMappedProfileId(
   // takes over (and corrects it if not).
   const email = session.accountEmail || session.sshRemoteAccount
   if (email) return profiles.find((p) => p.accountEmail === email)?.id
+  // Once the tab has been told why no account is named, nothing stands in: the launch profile may be the very account it is not.
+  if (session.remoteAccountNotShown) return undefined
   return session.profileId && profiles.some((p) => p.id === session.profileId) ? session.profileId : undefined
 }
 
@@ -142,8 +198,16 @@ export function resolveResumeAccountMode(value: unknown): 'ask' | 'auto-last' {
  * (the default), false in 'ask' (let the gate open per restored session).
  * Extracted so the App restore branch is pinned by a unit test rather than
  * living only in App.tsx (which is not unit-testable).
+ *
+ * The restore after an app update the user chose Save
+ * sessions for (`afterUpdate`) carries every tab on on the account it was on,
+ * whatever the setting says: the sessions were kept running for the update,
+ * and a tab the session helper kept is taken over only on that account. A
+ * tab that cannot carry on as it is (its account gone, its provider off)
+ * says why in the tab, as a restore in 'auto-last' does.
  */
-export function shouldPredetermineRestoredAccount(resumeAccountMode: unknown): boolean {
+export function shouldPredetermineRestoredAccount(resumeAccountMode: unknown, restore: { afterUpdate?: boolean } = {}): boolean {
+  if (restore.afterUpdate === true) return true
   return resolveResumeAccountMode(resumeAccountMode) === 'auto-last'
 }
 

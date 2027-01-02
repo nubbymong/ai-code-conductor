@@ -8,6 +8,7 @@ import { createCodexPackage } from '../../src/main/providers/codex'
 import type { CodexRealmFsPort, CodexCommand, CodexRunOptions, CodexRunResult, CodexDiscoveryDeps, CodexFsEntry, CodexUsageFsPort, CodexLiveUsage, CodexRealmFolderLimits, CodexConversationCarry, CodexCatalogueDeps, CodexCarryMarks } from '../../src/main/providers/codex'
 import { createClaudePackage } from '../../src/main/providers/claude'
 import type { ClaudeReviewPorts } from '../../src/main/providers/claude'
+import type { ClaudeUsagePorts } from '../../src/main/providers/claude/usage'
 import { AccountRegistryStore, AccountsService, ConsumerLeaseRegistry, SecretHandleStore, registerProviderPackage, _resetProviderRegistryForTest } from '../../src/main/providers/core'
 import type { RegistryFsPort, ProviderPackage, LegacyAccountsPort, AccountsServiceDeps } from '../../src/main/providers/core'
 import { findRealm, realmOperable } from '../../src/shared/providers'
@@ -138,6 +139,8 @@ export interface HarnessOpts {
   /** The composition root's check that a session holds a mirrored record (Claude profile). */
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
   preference?: Partial<Record<ProviderId, ProviderPreference | (() => ProviderPreference)>>
+  /** The composition root's answer to "is this computer still in its first setup?". */
+  firstSetupAsks?: () => boolean
   experimental?: ScopedCapabilityKey[]
   script?: CliScript
   /** Claude accounts as its own profiles list would show them. */
@@ -157,11 +160,17 @@ export interface HarnessOpts {
   readOwnerOnly?: (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string }>>
   /** Running sessions that hold no account lease, per provider (Claude's). */
   unleasedSessions?: (providerId: ProviderId) => number
+  /** A review or background run on an account ended (#904). */
+  runEnded?: (account: { accountId: string; profileId?: string }) => void
   /** The Claude reviewer's ports (WP2 5b): absent, Claude has no launch. */
   claudeReview?: ClaudeReviewPorts
+  /** The Claude package's usage figures: absent, it has no usage operations. */
+  claudeUsage?: ClaudeUsagePorts
   /** Awaited at the start of every Codex CLI discovery (WP2 6g): a test
    *  holds a discovery in flight with it. */
   beforeDiscovery?: () => Promise<void> | void
+  /** Runs each time the auth operations ask where the CLI is, before the answer. */
+  beforeLookup?: () => Promise<void> | void
   /** The environment the app inherited, as the Codex package reads it
    *  (CODEX_HOME). Absent: none set. */
   hostEnv?: Record<string, string>
@@ -174,6 +183,7 @@ export interface HarnessOpts {
   usageReads?: AccountsServiceDeps['usageReads']
   /** Whether the registry's load has run (MP9). Absent: never settled. */
   registrySettled?: () => boolean
+  bringSettings?: AccountsServiceDeps['bringSettings']
   /** Wraps the Codex package's sign-in operations as the service sees them
    *  (P3.3: a provider that reports a subject). Absent: Codex's own. */
   authWrap?: (auth: NonNullable<ProviderPackage['auth']>) => NonNullable<ProviderPackage['auth']>
@@ -208,6 +218,11 @@ export interface HarnessOpts {
    *  invert this default, or seed the record by writing the registry and
    *  delete the seam, is left to the release's ADR-009 security review. */
   retiredAdoption?: boolean
+  /** CODEXID (2.1.3-beta.37): who each realm's sign-in names, as the package's
+   *  identity read gives it (auth-operations.ts CodexAuthDeps.signInIdentity).
+   *  Absent: none is read, as with a test folder tree the package reads no
+   *  sign-in file on its own. */
+  signInIdentity?: (home: string) => Promise<{ subject: string; authority: string; email?: string } | null>
 }
 
 /** A usage filesystem with nothing in it. */
@@ -308,16 +323,17 @@ export async function harness(o: HarnessOpts = {}) {
       discoveries++
       await o.beforeDiscovery?.()
       return {
-        resolve: () => (state.cli ? EXE : null), realpath: (p) => p, stat: () => STAT,
+        resolve: () => (state.cli ? EXE : null), realpath: (p) => p, stat: () => state.exeStat,
         run: async () => ({ exitCode: 0, stdout: `${state.cliVersion}\n`, stderr: '', timedOut: false, truncated: false }),
         env: { SystemRoot: 'C:\\Windows' }, platform: 'win32',
         versionHome: () => ({ home: 'C:\\tmp\\v', dispose: () => {} }), now: () => 1,
       }
     },
     authPorts: {
-      executablePorts: { resolve: () => EXE, realpath: (p) => p, stat: () => state.exeStat, platform: 'win32' },
+      executablePorts: { resolve: () => EXE, ...(o.beforeLookup ? { lookUp: async () => { await o.beforeLookup!(); return EXE } } : {}), realpath: (p) => p, stat: () => state.exeStat, platform: 'win32' },
       baseEnv: async () => { baseEnvReads++; return { PATH: 'C:\\Tools', SystemRoot: 'C:\\Windows', OPENAI_API_KEY: 'sk-ambient-0000000000000000' } },
       envFilePresent: (home) => state.envFile.has(home.toLowerCase()),
+      ...(o.signInIdentity ? { signInIdentity: o.signInIdentity } : {}),
       run: async (cmd: CodexCommand, opts: CodexRunOptions): Promise<CodexRunResult> => {
         const r: CliRun = { args: cmd.args.join(' '), home: opts.env.CODEX_HOME ?? '', env: { ...opts.env }, opts }
         runs.push(r)
@@ -327,7 +343,7 @@ export async function harness(o: HarnessOpts = {}) {
       },
     },
   })
-  const claude = createClaudePackage(o.claudeReview ? { review: o.claudeReview } : {})
+  const claude = createClaudePackage({ ...(o.claudeReview ? { review: o.claudeReview } : {}), ...(o.claudeUsage ? { usage: o.claudeUsage } : {}) })
   // The launch environment is applied through the registry (the one removal
   // site, realmEnvForProvider): register this harness's packages there, as
   // boot does. Vitest isolates each test file's module registry.
@@ -371,8 +387,11 @@ export async function harness(o: HarnessOpts = {}) {
     reconcileLegacy: async () => { await store.reconcileLegacy(claudeLegacy) },
     ...(o.legacyRecordInUse ? { legacyRecordInUse: o.legacyRecordInUse } : {}),
     ...(o.unleasedSessions ? { unleasedSessions: o.unleasedSessions } : {}),
+    ...(o.runEnded ? { runEnded: o.runEnded } : {}),
     ...(o.usageReads ? { usageReads: o.usageReads } : {}),
     ...(o.registrySettled ? { registrySettled: o.registrySettled } : {}),
+    ...(o.bringSettings ? { bringSettings: o.bringSettings } : {}),
+    ...(o.firstSetupAsks ? { firstSetupAsks: o.firstSetupAsks } : {}),
     ...(o.retiredAdoption ? {} : { beta2ExternalAdoptionForTests: true }),
     log: (m) => logs.push(m),
   })

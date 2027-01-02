@@ -271,7 +271,8 @@ async function render(): Promise<void> {
 }
 
 function byTestId(id: string): HTMLElement | null {
-  return container.querySelector(`[data-testid="${id}"]`)
+  // The History menu is drawn on the page (the one menu part), not in the pane.
+  return document.querySelector(`[data-testid="${id}"]`)
 }
 
 function channelHandlers(): ChannelHandlers {
@@ -340,8 +341,14 @@ describe('the pause shield', () => {
     const iframe = container.querySelector('iframe') as HTMLIFrameElement
     iframe.focus()
     expect(document.activeElement).toBe(iframe)
+    // The shield blurs the frame that holds focus; Chromium then hands focus
+    // back to the page. jsdom 31 keeps focus in the frame's own document on
+    // that call (its reading of the spec), so this checks the request itself.
+    const blur = vi.spyOn(iframe, 'blur')
     await startNote()
-    expect(document.activeElement).not.toBe(iframe)
+    expect(byTestId('canvas-pause-shield')).not.toBeNull()
+    expect(blur).toHaveBeenCalled()
+    blur.mockRestore()
   })
 
   it('hides the host layers for the shot, then puts them back', async () => {

@@ -8,6 +8,7 @@
 // happened to have none of its own. Deleting touches files, so the path
 // discipline is pinned here: an id-only surface, resolved and confined to the
 // canvas store, refusing to follow a link that points out of it.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
 import { describe, it, expect, beforeEach, afterAll } from 'vitest'
 import * as fs from 'fs'

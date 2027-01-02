@@ -14,8 +14,9 @@
  *     up (never by Claude Code being off), main's rejection is shown; a Retry
  *     of an agent whose sign-in needs confirming asks first and sends the
  *     acknowledgement only on a yes.
- *   - The page: Retry is held back by the agent's own provider; the summary
- *     names the assistant and the Codex account.
+ *
+ * The page itself is retired with cloud agents in 2.1.3 (replaced in a later version):
+ * it shows one line, so its summary's check went with it.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -48,7 +49,6 @@ const { useAccountProfilesStore } = await import('../../../src/renderer/stores/a
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { default: NewAgentDialog } = await import('../../../src/renderer/components/NewAgentDialog')
-const { SummaryTab } = await import('../../../src/renderer/components/CloudAgentsPage')
 
 const CLAUDE_OFF = 'Claude Code is off. Turn it on in Settings, Accounts.'
 
@@ -170,6 +170,8 @@ describe('New agent: a Codex agent', () => {
     expect(byTest('new-agent-codex-windows')).toBeNull()
     act(() => { permission().click() })
     expect(byTest('new-agent-codex-windows')!.textContent).toBe(CODEX_AGENT_WINDOWS_NOTE)
+    // ADR-068: folders the user's own Codex settings add are brought into the account, so the agent can change them too.
+    expect(permission().closest('label')!.textContent).toContain('It cannot change files outside the project, except in folders your own Codex settings add.')
     await act(async () => { byTest('new-agent-dispatch')!.click() })
     await flush()
     expect(api.cloudAgent.dispatch).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex', skipPermissions: true }))
@@ -200,7 +202,7 @@ describe('New agent: a Codex agent', () => {
     const ack = byTest<HTMLInputElement>('new-agent-codex-ack')!
     expect(ack.closest('label')!.textContent).toBe('Run this agent with the Codex sign-in already on this computer (alex@example.com)')
     // O5 (owner decision 2026-10-11): that sign-in is being retired, and the confirmation says so.
-    expect(byTest('new-agent-codex-ack-retiring')!.textContent).toBe('This sign-in is being retired: in Settings, Accounts, add a Codex account, make it the default, then make this one inactive and archive it.')
+    expect(byTest('new-agent-codex-ack-retiring')!.textContent).toBe('This sign-in is being retired: on the Accounts page, add a Codex account, make it the default, then make this one inactive and archive it.')
     act(() => { ack.click() })
     expect(byTest('new-agent-dispatch')!.disabled).toBe(false)
     // The tick belongs to the account it was given for: another account
@@ -295,12 +297,3 @@ describe('the store', () => {
   })
 })
 
-describe('the page', () => {
-  it('the summary names the assistant and the Codex account as Accounts names it', () => {
-    act(() => { root.render(<SummaryTab agent={{ id: 'ca-x', name: 'Tidy', description: 'd', status: 'completed', createdAt: 1, updatedAt: 1, projectPath: 'C:/p', output: '', provider: 'codex', providerAccountId: 'acc-work', accountEmail: 'alex@work.example' } as any} />) })
-    expect(byTest('cloud-agent-assistant')!.textContent).toBe('Codex')
-    expect(container.textContent).toContain('Work')
-    act(() => { root.render(<SummaryTab agent={{ id: 'ca-y', name: 'Old', description: 'd', status: 'completed', createdAt: 1, updatedAt: 1, projectPath: 'C:/p', output: '' } as any} />) })
-    expect(byTest('cloud-agent-assistant')!.textContent).toBe('Claude Code')
-  })
-})

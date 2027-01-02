@@ -3,18 +3,23 @@
 // small steps, kept out of the workflow so no expression is ever spliced into a
 // shell line.
 //
-//   node tests/integration/codex-conformance-ci.mjs version <minimum|pinned|rc>
+//   node tests/integration/codex-conformance-ci.mjs version <minimum|pinned|max-tested|rc>
 //     The version this run installs: the minimum and pinned versions are read
 //     from the app's own contract (src/main/providers/codex/cli-contract.ts),
 //     never restated in the workflow; the release candidate is the dispatched
 //     input, from the RC_VERSION environment variable, and must be a plain
-//     semver (it becomes an npm package spec). Writes `version=` to
-//     GITHUB_OUTPUT.
+//     semver (it becomes an npm package spec). max-tested is the newest version
+//     the app supports (the contract's too), for the right press check
+//     (codex-right-press.test.ts). Writes `version=` to GITHUB_OUTPUT.
 //   node tests/integration/codex-conformance-ci.mjs bin <prefix>
 //     Where `npm install -g --prefix <prefix>` put the CLI: `<prefix>\codex.cmd`
 //     on Windows (the npm shim the app resolves there), `<prefix>/bin/codex`
 //     elsewhere. Fails unless it exists. Writes `bin=` and `dir=` to
 //     GITHUB_OUTPUT and the folder to GITHUB_PATH, for the flag-drift suite.
+//   node tests/integration/codex-conformance-ci.mjs native <prefix>
+//     The program the npm package holds beside that shim on Windows x64, found
+//     from the package's own launcher (bin/codex.js). Fails unless it exists.
+//     Writes `bin=` to GITHUB_OUTPUT and nothing to the PATH.
 //   node tests/integration/codex-conformance-ci.mjs homes <name>...
 //     A fresh, empty folder per name under the runner's temp folder, each a
 //     CODEX_HOME for one step that runs the CLI outside the suite (Codex
@@ -33,6 +38,7 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdtempSync, r
 import { join, resolve, dirname } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
 import { picture, ownHomeVerdict } from './codex-own-home.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -53,8 +59,9 @@ if (what === 'version') {
   }
   const version = arg === 'minimum' ? pick('CODEX_MIN_SUPPORTED_VERSION')
     : arg === 'pinned' ? pick('CODEX_PINNED_CLI_VERSION')
-      : arg === 'rc' ? (process.env.RC_VERSION ?? '').trim()
-        : fail(`unknown version class ${JSON.stringify(arg)} (minimum, pinned or rc)`)
+      : arg === 'max-tested' ? pick('CODEX_MAX_TESTED_VERSION')
+        : arg === 'rc' ? (process.env.RC_VERSION ?? '').trim()
+          : fail(`unknown version class ${JSON.stringify(arg)} (minimum, pinned, max-tested or rc)`)
   if (!version || !SEMVER.test(version)) fail(`no plain semver for the ${arg} version (got ${JSON.stringify(version)})`)
   output({ version })
 } else if (what === 'bin') {
@@ -64,6 +71,20 @@ if (what === 'version') {
   if (!existsSync(bin)) fail(`npm put no CLI at ${bin}`)
   output({ bin, dir: dirname(bin) })
   if (process.env.GITHUB_PATH) appendFileSync(process.env.GITHUB_PATH, `${dirname(bin)}\n`)
+} else if (what === 'native') {
+  if (!arg) fail('native needs the install prefix')
+  const launcher = join(resolve(arg), 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
+  if (!existsSync(launcher)) fail(`npm put no launcher at ${launcher}`)
+  let platformPackage
+  try {
+    platformPackage = createRequire(launcher).resolve('@openai/codex-win32-x64/package.json')
+  } catch {
+    fail(`npm put no @openai/codex-win32-x64 beside ${launcher}`)
+  }
+  const root = join(dirname(platformPackage), 'vendor', 'x86_64-pc-windows-msvc')
+  const bin = [join(root, 'bin', 'codex.exe'), join(root, 'codex', 'codex.exe')].find((f) => existsSync(f))
+  if (!bin) fail(`npm's package holds no codex.exe under ${root}`)
+  output({ bin })
 } else if (what === 'homes') {
   const names = process.argv.slice(3)
   if (names.length === 0 || names.some((n) => !/^[a-z][a-z0-9]*$/.test(n))) fail('homes needs one or more plain names')
@@ -90,5 +111,5 @@ if (what === 'version') {
     console.log(verdict.message)
   }
 } else {
-  fail('usage: codex-conformance-ci.mjs version <minimum|pinned|rc> | bin <prefix> | homes <name>... | own-home record|check <file>')
+  fail('usage: codex-conformance-ci.mjs version <minimum|pinned|max-tested|rc> | bin <prefix> | native <prefix> | homes <name>... | own-home record|check <file>')
 }

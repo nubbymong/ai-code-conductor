@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { saveConfigDebounced, saveConfigNow } from '../utils/config-saver'
+import type { BroadcastSide } from '../lib/commandBroadcast'
 
 // Command-bar UI state lives outside CommandBar's local useState so the Claude
 // and Partner terminals (separate TerminalView + CommandBar instances per
@@ -15,8 +16,10 @@ import { saveConfigDebounced, saveConfigNow } from '../utils/config-saver'
 export const CORE_TOOL_IDS = ['snap', 'canvas', 'logs', 'browser', 'artifacts', 'partner', 'notes'] as const
 export type CoreToolId = typeof CORE_TOOL_IDS[number]
 
-/** One row and fold the rest (default), or wrap to at most a second row then fold. */
-export type CommandBarOverflow = 'fold' | 'wrap2'
+/** What a command button does, as its dialog's switch names it (Prompt,
+ *  Command, Page): the kind a NEW button opens on. */
+export const BUTTON_KINDS = ['prompt', 'shell', 'page'] as const
+export type ButtonKind = typeof BUTTON_KINDS[number]
 
 export interface HiddenCoreTools {
   /** Hidden everywhere; comes back only from Settings -> Custom Commands (or the
@@ -32,22 +35,50 @@ export interface CommandBarUiState {
   // Whole-bar collapse -- when true the CommandBar renders nothing but is
   // restorable from Settings ("Show the command bar"). Shared and persisted.
   barCollapsed: boolean
-  overflow: CommandBarOverflow
+  // 2.1.3-beta.38: the bar is one row. A file saved with "Two rows, then
+  // fold" (overflow: 'wrap2') loads with all it holds, and that bar shows as
+  // one row with the rest in each band's "N more"; the old field is not kept.
   hiddenCoreTools: HiddenCoreTools
   /** The one-time upgrade review of existing commands ran for this version
    *  (0 = never). See lib/command-upgrade. */
   upgradeReviewVersion: number
+  /** 2.1.3-beta.37 (lane CBC): Compact, from the bar's menu: each command
+   *  button its symbol alone, in a square the size of Announce. Present
+   *  (true) only while it is on: off is the shape the state had before
+   *  Compact existed, so a file that never had it loads and is written back
+   *  as it was. */
+  compact?: true
+  /** 2.1.3-beta.38: the kind last picked in a NEW button's switch, the one
+   *  the next new button opens on (absent: Prompt). Present only once a
+   *  kind was picked, so a file that never had it loads and is written back
+   *  as it was. */
+  lastButtonKind?: ButtonKind
 }
 
 interface CommandBarStore {
   state: CommandBarUiState
   isLoaded: boolean
+  /** 2.1.3-beta.31: Announce's draft, one for the whole
+   *  app. It outlives the box being closed unsent and a tab switch (the bar is
+   *  mounted again for each tab); a send clears it. Kept for this run of the
+   *  app only, outside `state`, so it is never written to disk. */
+  announceDraft: string
+  setAnnounceDraft: (text: string) => void
+  /** 2.1.3-beta.42 (#819): the side Announce's switch is on, All, Local or
+   *  Remote. Beside the draft, for the same reason: it stays where it was
+   *  left while a draft is kept and starts on All when the box opens with an
+   *  empty one (CommandBar). This run of the app only, never written to disk. */
+  announceSide: BroadcastSide
+  setAnnounceSide: (side: BroadcastSide) => void
   hydrate: (state: Partial<CommandBarUiState> | Record<string, unknown>) => void
   isCollapsed: (sectionId: string) => boolean
   toggleSection: (sectionId: string) => void
   toggleBar: () => void
   setBarCollapsed: (value: boolean) => void
-  setOverflow: (value: CommandBarOverflow) => void
+  /** Compact on or off, written at once. */
+  setCompact: (value: boolean) => void
+  /** The kind picked in a new button's switch, written at once. */
+  setLastButtonKind: (kind: ButtonKind) => void
   hideCoreTool: (tool: CoreToolId, where: 'session' | 'everywhere', sessionId: string) => void
   /** Show a tool again: in one session, or everywhere (clears every hide of it). */
   showCoreTool: (tool: CoreToolId, where: 'session' | 'everywhere', sessionId?: string) => void
@@ -61,7 +92,6 @@ interface CommandBarStore {
 const DEFAULTS: CommandBarUiState = {
   collapsedSectionIds: [],
   barCollapsed: false,
-  overflow: 'fold',
   hiddenCoreTools: { everywhere: [], bySession: {} },
   upgradeReviewVersion: 0,
 }
@@ -86,15 +116,20 @@ export function coerceCommandBarUi(next: Record<string, unknown> | Partial<Comma
   return {
     collapsedSectionIds: Array.isArray(n.collapsedSectionIds) ? (n.collapsedSectionIds as unknown[]).filter((s): s is string => typeof s === 'string') : [],
     barCollapsed: typeof n.barCollapsed === 'boolean' ? n.barCollapsed : false,
-    overflow: n.overflow === 'wrap2' ? 'wrap2' : 'fold',
     hiddenCoreTools: { everywhere: toolList(hidden.everywhere), bySession },
     upgradeReviewVersion: typeof n.upgradeReviewVersion === 'number' && Number.isFinite(n.upgradeReviewVersion) ? n.upgradeReviewVersion : 0,
+    ...(n.compact === true ? { compact: true as const } : {}),
+    ...((BUTTON_KINDS as readonly unknown[]).includes(n.lastButtonKind) ? { lastButtonKind: n.lastButtonKind as ButtonKind } : {}),
   }
 }
 
 export const useCommandBarStore = create<CommandBarStore>((set, get) => ({
   state: { ...DEFAULTS },
   isLoaded: false,
+  announceDraft: '',
+  setAnnounceDraft: (text) => set((s) => (s.announceDraft === text ? s : { announceDraft: text })),
+  announceSide: 'all',
+  setAnnounceSide: (side) => set((s) => (s.announceSide === side ? s : { announceSide: side })),
 
   hydrate: (next) => set({ state: coerceCommandBarUi(next), isLoaded: true }),
 
@@ -130,10 +165,19 @@ export const useCommandBarStore = create<CommandBarStore>((set, get) => ({
       return { state: nextState }
     }),
 
-  setOverflow: (value) =>
+  setCompact: (value) =>
     set((s) => {
-      if (s.state.overflow === value) return s
-      const nextState = { ...s.state, overflow: value }
+      if ((s.state.compact === true) === value) return s
+      const { compact: _was, ...rest } = s.state
+      const nextState: CommandBarUiState = value ? { ...rest, compact: true } : rest
+      saveConfigNow('commandBarUi', nextState)
+      return { state: nextState }
+    }),
+
+  setLastButtonKind: (kind) =>
+    set((s) => {
+      if (s.state.lastButtonKind === kind) return s
+      const nextState: CommandBarUiState = { ...s.state, lastButtonKind: kind }
       saveConfigNow('commandBarUi', nextState)
       return { state: nextState }
     }),

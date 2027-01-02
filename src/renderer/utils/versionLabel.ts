@@ -1,6 +1,5 @@
 import type { UpdateChannel } from '../stores/settingsStore'
 import { releaseLine as sharedReleaseLine, isPrerelease } from '../../shared/version-order'
-import { channelForVersion } from '../../shared/build-identity'
 
 // "current installed version + channel" label for the update UI -- the Settings
 // Check-for-Updates field and the BottomBar update-pill tooltip (#250). Pure so
@@ -9,6 +8,17 @@ import { channelForVersion } from '../../shared/build-identity'
 // settings.updateChannel.
 export function formatInstalledVersion(version: string, channel: UpdateChannel): string {
   return `v${version} (${channel})`
+}
+
+/**
+ * "Update available", with the offered version when main has said which:
+ * `2.1.3-beta.11` -> "Update available -- v2.1.3-beta.11". Main sends the
+ * offered version with its prerelease part (update:getVersion), so a beta or
+ * an rc offer never reads as the stable release. Settings,
+ * General, Check for Updates and the footer's Update pill both use this.
+ */
+export function formatUpdateOffer(offered: string | null | undefined): string {
+  return offered ? `Update available -- v${offered}` : 'Update available'
 }
 
 /**
@@ -37,18 +47,4 @@ export function releaseLine(version: string): string {
  */
 export function isPrereleaseVersion(version: string): boolean {
   return isPrerelease(String(version || ''))
-}
-
-/**
- * The update channel a build should arrive on.
- *
- * `updateChannel` defaults to 'stable', so someone who deliberately installed a
- * beta build received no further betas and got no signal about it (the beta
- * re-onboarding gate reads the same value, so that was dead for them too). The
- * onboarding Transparency recap pre-selects this and lets the user override it.
- */
-export function defaultUpdateChannelForVersion(version: string): UpdateChannel {
-  // One definition of "which channel is this build on" (#384): the splash and
-  // Settings → About derive it the same way via the shared helper.
-  return channelForVersion(version)
 }

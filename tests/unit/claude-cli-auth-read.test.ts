@@ -17,6 +17,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => 'C:\\Tools\\claude.cmd',
+  // Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
 }))
 // On Windows, programs are found in PATH's folders (windows-programs.ts); stubbed here,
 // so no real PATH is read: the first name asked for, in one fully qualified folder
@@ -34,6 +36,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import { join } from 'node:path'
 import { composeProviders } from '../../src/main/providers/compose'
+import { withKeptFolders } from '../helpers/kept-login-path'
 
 let root: string
 
@@ -288,6 +291,9 @@ describe('readClaudeCliAuth — CLI probe preferred, and registered as a consume
 
     const p1 = readClaudeCliAuth(ID)
     const p2 = readClaudeCliAuth(ID)
+    // On Windows the start is made in the call itself, off Windows after the lookup of Claude Code.
+    await vi.waitFor(() => expect(calls).toBeGreaterThan(0))
+    await new Promise((r) => setTimeout(r, 10))
     expect(calls).toBe(1)                       // one subprocess covers both callers
     expect(hasTransientProfileConsumer(ID)).toBe(true) // and exactly one consumer ref
 
@@ -299,7 +305,7 @@ describe('readClaudeCliAuth — CLI probe preferred, and registered as a consume
 
     // The in-flight entry clears on settle, so a later probe is not blocked.
     const p3 = readClaudeCliAuth(ID)
-    expect(calls).toBe(2)
+    await vi.waitFor(() => expect(calls).toBe(2))
     pending!(null, { stdout: JSON.stringify({ loggedIn: true }), stderr: '' })
     await p3
   })
@@ -371,6 +377,20 @@ describe('readClaudeCliAuth -- through a runner, and on macOS [host]', () => {
     expect(hasTransientProfileConsumer(ID)).toBe(false)
   })
 
+  it('off Windows both ways of asking give the CLI the folders the login shell gave, behind its own', async () => {
+    fs.mkdirSync(join(root, ID), { recursive: true })
+    let seen: Record<string, string> | undefined
+    execFileImpl = (_c, _a, o, cb) => { seen = (o as { env: Record<string, string> }).env; cb(null, { stdout: JSON.stringify({ loggedIn: true }), stderr: '' }) }
+    const r = runner({ exitCode: 0, stdout: JSON.stringify({ loggedIn: true }), timedOut: false })
+    await withKeptFolders(async () => {
+      await readClaudeCliAuth(ID, r)
+      await readClaudeCliAuth(ID)
+    })
+    // The profile's own additions stay ahead; the host's path rules shape them.
+    expect(r.calls[0].env.PATH).toContain(':/opt/ccc-nodes/bin')
+    expect(seen?.PATH).toContain(':/opt/ccc-nodes/bin')
+  })
+
   it('a runner that could not start the CLI falls back to the credential file, which says where its answer came from', async () => {
     writeCredFile(ID, '.claude')
     for (const answer of [
@@ -397,5 +417,35 @@ describe('readClaudeCliAuth -- through a runner, and on macOS [host]', () => {
     expect(seen).toBeDefined()
     expect(seen!.HOME).not.toBe(join(root, ID))
     // Elsewhere it is still pointed at the profile home (the case above this block).
+  })
+
+  it('macOS: an account other than the primary one is not checked: nothing runs, no fault is logged, and it is not read as signed out', async () => {
+    // Every account's CLI there would answer with the Mac's own sign-in, so only the primary
+    // one can be read. The answer says so (the Accounts panel shows it); it is an expected state.
+    const prof = await import('../../src/main/account-profiles')
+    const sandbox = fs.mkdtempSync(join(os.tmpdir(), 'ccc-cli-auth-mac-'))
+    prof._setRootsForTest({ resourcesDir: sandbox, sharedRoot: join(sandbox, 'shared') })
+    const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    try {
+      fs.mkdirSync(join(sandbox, 'account-profiles'), { recursive: true })
+      fs.writeFileSync(join(sandbox, 'account-profiles', 'profiles.json'), JSON.stringify({ profiles: [
+        { id: 'profile-primary-1', name: 'Main', createdAt: 1, isPrimary: true },
+        { id: ID, name: ID, createdAt: 1 },
+      ] }))
+      writeCredFile(ID, '.claude') // a file that must not be read as an answer for this account
+      let spawned = false
+      execFileImpl = (_c, _a, _o, cb) => { spawned = true; cb(null, { stdout: JSON.stringify({ loggedIn: true }), stderr: '' }) }
+      const warn = vi.mocked((await import('../../src/main/debug-logger')).logWarn)
+      warn.mockClear()
+      Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+      const out = await readClaudeCliAuth(ID)
+      expect(out).toEqual({ authenticated: false, notChecked: prof.MAC_NOT_CHECKABLE })
+      expect(spawned, 'the CLI ran for an account that cannot be checked on a Mac').toBe(false)
+      expect(warn, 'an expected state was logged as an isolation fault').not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(process, 'platform', realPlatform)
+      prof._setRootsForTest(null)
+      fs.rmSync(sandbox, { recursive: true, force: true })
+    }
   })
 })

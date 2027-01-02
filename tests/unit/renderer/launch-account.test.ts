@@ -13,11 +13,13 @@
  *    one-shot grant, which never covers a second launch and is never saved.
  */
 import { describe, it, expect, beforeEach } from 'vitest'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import {
   sessionAccountOptions, defaultAccountId, accountFieldState, resolveLaunchAccount, launchStep, describeLaunchFailure,
   providerTooOldText, restartPicksConversation, noticeText,
   NEEDS_ATTENTION, NEEDS_ATTENTION_TEXT, SIGNED_IN_ELSEWHERE, SIGNED_IN_ELSEWHERE_TEXT, NOT_CHECKED,
-  switchAccountOptions, switchTarget, configRepointPatch,
+  machineAccountNotice, machineAccountLaunchRefusal, machineTabMayAttach,
 } from '../../../src/renderer/utils/launchAccount'
 import { grantLaunchAcknowledgement, consumeLaunchAcknowledgement, useLaunchAckStore } from '../../../src/renderer/stores/launchAckStore'
 import { buildLaunchSession } from '../../../src/renderer/hooks/useLaunchConfig'
@@ -26,7 +28,7 @@ import { useSessionStore, type Session } from '../../../src/renderer/stores/sess
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import type { TerminalConfig } from '../../../src/renderer/stores/configStore'
 import { resolveLaunchBinding, chooseSessionAccount, emptyRegistry, makeOpaqueId, type ProviderRegistryDoc } from '../../../src/shared/providers'
-import { snapshot, provider, work, local } from './accounts-snapshot-harness'
+import { snapshot, provider, work, local, old, parked, gone } from './accounts-snapshot-harness'
 
 // Electron wraps a handler's throw like this on the way to the renderer; main
 // throws `Codex session refused: <reason>` (src/main/ipc/pty-handlers.ts).
@@ -136,6 +138,35 @@ describe('the account a launch names, and its next step', () => {
   it('an unbound session whose default is the external sign-in names that default for the acknowledgement', () => {
     const s = snapshot({ accounts: [{ ...work, isProviderDefault: false }, { ...local, isProviderDefault: true }] })
     expect(resolveLaunchAccount(s, 'codex', undefined)).toMatchObject({ accountId: 'acc-local', needsAck: true })
+  })
+
+  // 2.1.3-beta.37 (ADR-041 decision 8): a launch that names the provider
+  // default only to carry its acknowledgement says so on the spawn, so main's
+  // record of the config's last account leaves it out and the config goes on
+  // following the default. A launch bound to an account never says so.
+  it('a launch naming the default only for its acknowledgement is marked as the default, asked or not; a bound launch never is', () => {
+    const s = snapshot({ accounts: [{ ...work, isProviderDefault: false }, { ...local, isProviderDefault: true }] })
+    const plan = resolveLaunchAccount(s, 'codex', undefined)
+    expect(launchStep(s, plan, true)).toEqual({ kind: 'spawn', fields: { providerAccountId: 'acc-local', acknowledgeRealmOnly: true, accountFromDefault: true } })
+    expect(launchStep(s, plan, false)).toMatchObject({ kind: 'ask', fields: { providerAccountId: 'acc-local', acknowledgeRealmOnly: true, accountFromDefault: true } })
+    // Bound to that same account: a choice, so never marked.
+    expect(launchStep(s, resolveLaunchAccount(s, 'codex', 'acc-local'), true)).toEqual({ kind: 'spawn', fields: { providerAccountId: 'acc-local', acknowledgeRealmOnly: true } })
+    expect(launchStep(s, resolveLaunchAccount(s, 'codex', 'acc-work'), false)).toEqual({ kind: 'spawn', fields: { providerAccountId: 'acc-work' } })
+    // A default that needs nothing is not named, so there is nothing to mark.
+    expect(launchStep(snapshot(), resolveLaunchAccount(snapshot(), 'codex', undefined), false)).toEqual({ kind: 'spawn', fields: {} })
+  })
+
+  it('once the default moves, an unbound launch names the new default, and the last acknowledgement is not carried to it', () => {
+    const other = { ...work, id: 'acc-other', identityId: 'id-work', unverified: true, isProviderDefault: false }
+    const first = snapshot({ accounts: [{ ...work, isProviderDefault: false }, { ...local, isProviderDefault: true }, other] })
+    grantLaunchAcknowledgement('s-moved', 'acc-local')
+    const firstPlan = resolveLaunchAccount(first, 'codex', undefined)
+    expect(launchStep(first, firstPlan, consumeLaunchAcknowledgement('s-moved', firstPlan.accountId ?? ''))).toMatchObject({ kind: 'spawn', fields: { providerAccountId: 'acc-local', accountFromDefault: true } })
+    const moved = snapshot({ accounts: [{ ...work, isProviderDefault: false }, { ...local, isProviderDefault: false }, { ...other, isProviderDefault: true }] })
+    const next = resolveLaunchAccount(moved, 'codex', undefined)
+    expect(next).toMatchObject({ accountId: 'acc-other', needsAck: true })
+    // The first launch's grant was used up by it: the next one asks.
+    expect(launchStep(moved, next, consumeLaunchAcknowledgement('s-moved', next.accountId ?? ''))).toMatchObject({ kind: 'ask', fields: { providerAccountId: 'acc-other', acknowledgeRealmOnly: true, accountFromDefault: true } })
   })
 
   it('with no account list at all, a bound session asks rather than assume nothing is needed', () => {
@@ -299,45 +330,61 @@ describe('the binding rides config -> session -> saved session; the acknowledgem
   })
 })
 
-// O5 (owner-agreed 2026-10-11): the confirm before a later launch on the
-// account 2.1.1-beta.2 registered for the sign-in already on this computer
-// offers another Codex account; the pure half of that.
-describe('another account instead of the sign-in already on this computer (O5)', () => {
-  it('offers the picker list less the account asked about and any external one', () => {
-    const s = snapshot()
-    expect(switchAccountOptions(s, 'codex', 'acc-local').map((o) => [o.id, o.disabled])).toEqual([['acc-work', false], ['acc-personal', false], ['acc-old', true]])
-    // A second external row (never two in practice) is never offered either.
-    const ext2 = { ...local, id: 'acc-local-2' }
-    expect(switchAccountOptions(snapshot({ accounts: [...s.accounts, ext2] }), 'codex', 'acc-local').map((o) => o.id)).not.toContain('acc-local-2')
-    expect(switchAccountOptions(null, 'codex', 'acc-local')).toEqual([])
+// Plan phase 4 fix round 2: a Codex tab on another machine
+// on an account this computer starts no session on now starts nothing,
+// saying so as a launch here does; the dialog says the same of the account.
+describe('a saved account of a tab on another machine', () => {
+  beforeEach(() => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexEnabled: true, codexAnswered: true } })
   })
 
-  it('moves only to an account of the provider a launch could use now, never the sign-in on this computer', () => {
-    const s = snapshot()
-    expect(switchTarget(s, 'codex', 'acc-work')?.id).toBe('acc-work')
-    expect(switchTarget(s, 'codex', 'acc-personal')?.id).toBe('acc-personal')
-    for (const id of ['acc-local', 'acc-old', 'acc-parked', 'acc-gone', 'acc-claude-main', 'acc-nope', '']) expect(switchTarget(s, 'codex', id), id).toBeUndefined()
-    expect(switchTarget(null, 'codex', 'acc-work')).toBeUndefined()
+  it('needs attention while it is inactive, archived or blocked, in the words a launch here uses; an active one needs nothing', () => {
+    for (const a of [parked, gone, old]) expect(machineAccountNotice(snapshot(), 'codex', a.id), a.id).toBe(NEEDS_ATTENTION)
+    expect(machineAccountNotice(snapshot(), 'codex', work.id)).toBeNull()
+    for (const a of [parked, gone, old]) expect(machineAccountLaunchRefusal(snapshot(), 'codex', a.id)).toBe(`Not started: ${NEEDS_ATTENTION_TEXT}`)
+    expect(machineAccountLaunchRefusal(snapshot(), 'codex', work.id)).toBeNull()
   })
 
-  it('re-points a saved config that named the account asked about, or followed the default that was it; nothing else', () => {
-    // Named it: moves, whether the session named it too or resolved it from the default.
-    expect(configRepointPatch({ provider: 'codex', providerAccountId: 'acc-local' }, 'codex', 'acc-local', 'acc-work', 'acc-local')).toEqual({ providerAccountId: 'acc-work' })
-    expect(configRepointPatch({ provider: 'codex', providerAccountId: 'acc-local' }, 'codex', 'acc-local', 'acc-work', undefined)).toEqual({ providerAccountId: 'acc-work' })
-    // Named no account, and this launch resolved from the default (the session names none): it followed the default that was it.
-    expect(configRepointPatch({ provider: 'codex' }, 'codex', 'acc-local', 'acc-work', undefined)).toEqual({ providerAccountId: 'acc-work' })
-    expect(configRepointPatch({ provider: 'codex', providerAccountId: 'acc-personal' }, 'codex', 'acc-local', 'acc-work', 'acc-local')).toBeNull()
-    expect(configRepointPatch({ provider: 'codex', providerAccountId: 'acc-work' }, 'codex', 'acc-local', 'acc-work', 'acc-local')).toBeNull()
-    expect(configRepointPatch({ provider: 'claude' }, 'codex', 'acc-local', 'acc-work', undefined)).toBeNull()
-    expect(configRepointPatch({}, 'codex', 'acc-local', 'acc-work', undefined)).toBeNull()
-    expect(configRepointPatch(undefined, 'codex', 'acc-local', 'acc-work', undefined)).toBeNull()
+  it("is not judged before the snapshot arrives, with no account named, for another provider's id, for an id the snapshot does not hold, or for this computer's own sign-in: main refuses what it must", () => {
+    expect(machineAccountLaunchRefusal(null, 'codex', parked.id)).toBeNull()
+    expect(machineAccountLaunchRefusal(snapshot(), 'codex', undefined)).toBeNull()
+    expect(machineAccountLaunchRefusal(snapshot(), 'claude', parked.id)).toBeNull()
+    expect(machineAccountLaunchRefusal(snapshot(), 'codex', 'acc-removed')).toBeNull()
+    expect(machineAccountLaunchRefusal(snapshot({ accounts: [{ ...local, lifecycle: 'inactive' }] }), 'codex', local.id)).toBeNull()
   })
 
-  // The session was bound to the account asked about
-  // (a Switch account onto it) while its config named none and followed
-  // another default. That config never used the account: nothing to move.
-  it('leaves a config that named no account when the session itself named the account asked about', () => {
-    expect(configRepointPatch({ provider: 'codex' }, 'codex', 'acc-local', 'acc-personal', 'acc-local')).toBeNull()
-    expect(configRepointPatch({ provider: 'codex', providerAccountId: undefined }, 'codex', 'acc-local', 'acc-work', 'acc-local')).toBeNull()
+  it("says nothing while Codex is off or not set up: main's refusal says why", () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexEnabled: false, codexAnswered: true } })
+    expect(machineAccountLaunchRefusal(snapshot(), 'codex', parked.id)).toBeNull()
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexEnabled: true, codexAnswered: true } })
+    const notSetUp = snapshot({ providers: [provider({ providerId: 'codex', displayName: 'Codex', preference: 'undecided' })] })
+    expect(machineAccountLaunchRefusal(notSetUp, 'codex', parked.id)).toBeNull()
+  })
+
+  it('a tab on another machine asks it, once the snapshot has arrived, before it spawns on a saved account, and starts nothing when it refuses; a sign-in tab is not judged', () => {
+    const view = readFileSync(resolve(__dirname, '../../../src/renderer/components/TerminalView.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    expect(view).toContain('if (onMachine.providerAccountId && !session?.remoteAccountSignIn && !machineTabMayAttach(session?.sshConfig)) { void launchOnMachineAccount(resolvedProfileId, onMachine); return }\n')
+    expect(view).toContain([
+      'const snapshot = await accountsSnapshotWhenLoaded()',
+      'if (disposed) return',
+      'const refusal = provider ? machineAccountLaunchRefusal(snapshot, provider, account.providerAccountId) : null',
+      "if (refusal) { settleOwnStart('nothing-started', refusal); return }",
+      'startSpawn(resolvedProfileId, account, {})',
+    ].join('\n            '))
+  })
+
+  // Follow-up round: an attach to a session the helper keeps for the tab
+  // starts no CLI, so main (which attaches, and refuses a launch) decides for
+  // a tab that may attach; only a tab that cannot is judged before the spawn.
+  // The rendered TerminalView is in terminalview-account-launch.test.tsx.
+  it('a tab the helper may keep until it is ended may attach, so its saved account is left to main; a plain SSH tab cannot, so it is judged first', () => {
+    // detachable is opt-out: an SSH Persistent tab names none or true.
+    expect(machineTabMayAttach({})).toBe(true)
+    expect(machineTabMayAttach({ detachable: true })).toBe(true)
+    expect(machineTabMayAttach({ detachable: undefined })).toBe(true)
+    expect(machineTabMayAttach({ detachable: false })).toBe(false)
+    // A tab with no SSH config is not a tab on another machine.
+    expect(machineTabMayAttach(undefined)).toBe(false)
+    expect(machineTabMayAttach(null)).toBe(false)
   })
 })

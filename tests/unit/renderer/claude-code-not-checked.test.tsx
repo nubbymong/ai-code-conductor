@@ -38,6 +38,7 @@ const { useAccountAuthStore, _resetAccountAuthForTest, claudeCodeNotChecked } = 
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { default: SIDEBAR_SOURCE } = await import('../../../src/renderer/components/Sidebar.tsx?raw')
+const { launchBlockedTag } = await import('../../../src/renderer/hooks/useLaunchConfig')
 
 const PROFILE = 'profile-work'
 let container: HTMLDivElement
@@ -130,22 +131,38 @@ describe('the sidebar session menu', () => {
       onSignInCode: vi.fn(), codeSignedIn: false, ...over,
     } as any)))
 
-  it('offers no Claude Code sign-in while it is off, and says why', () => {
+  // 2.1.3-beta.38 lane MENU38 (the one menu part): the sign-in is refused,
+  // and the line that said why is its why; the reason is its hover.
+  const item = () => document.querySelector('[data-testid="session-ctx-code"]') as HTMLElement
+  const why = () => document.querySelector('[data-testid="session-ctx-code-why"]')
+
+  it('refuses the Claude Code sign-in while it is off, and says why', () => {
+    const onSignInCode = vi.fn()
+    renderMenu({ codeNotChecked: claudeCodeNotChecked(undefined, true), onSignInCode })
+    expect(item().getAttribute('aria-disabled')).toBe('true')
+    expect(why()?.textContent).toBe('Claude Code off')
+    expect(item().getAttribute('title')).toBe(OFF)
+    act(() => { item().click() })
+    expect(onSignInCode).not.toHaveBeenCalled()
+  })
+
+  it("says it in the config row's words: one reason for both sidebar menus (a config's Start, a session's sign-in)", () => {
     renderMenu({ codeNotChecked: claudeCodeNotChecked(undefined, true) })
-    expect(container.textContent).not.toContain('Sign in to Claude Code')
-    const row = container.querySelector('[data-testid="session-menu-claude-code-not-checked"]') as HTMLElement
-    expect(row.textContent).toBe('Claude Code is off')
-    expect(row.getAttribute('title')).toBe(OFF)
+    expect(why()?.textContent).toBe(launchBlockedTag({ provider: 'claude' } as never, { claudeEnabled: false } as never))
   })
 
   it('offers it as before when Claude Code is on (the control)', () => {
     renderMenu({ codeNotChecked: claudeCodeNotChecked({}, false) ?? undefined })
-    expect(container.textContent).toContain('Sign in to Claude Code')
-    expect(container.querySelector('[data-testid="session-menu-claude-code-not-checked"]')).toBeNull()
+    expect(item().textContent).toBe('Sign in to Claude Code')
+    expect(item().getAttribute('aria-disabled')).toBeNull()
+    expect(why()).toBeNull()
   })
 
   it("the sidebar hands the menu the account's not-checked state and the Claude-off rule", () => {
-    expect(SIDEBAR_SOURCE).toContain('codeNotChecked={actionProfileId ? claudeCodeNotChecked(authByProfile[actionProfileId], claudeOffForMenu) ?? undefined : undefined}')
+    // 2.1.3-beta.42 (PARI42 PR 5, D7): the menu's state is claudeCodeMenuState's (cliSignInOf's rule: this computer's setting is asked
+    // for a session here only), handed the acting profile's status or null with none, and the Claude-off rule.
+    expect(SIDEBAR_SOURCE).toContain('claudeCodeMenuState(s, actionProfileId ? authByProfile[actionProfileId] : null, claudeOffForMenu, cliMachines)')
+    expect(SIDEBAR_SOURCE).toContain('codeNotChecked={claudeMenu.codeNotChecked}')
     expect(SIDEBAR_SOURCE).toContain('const claudeOffForMenu = useClaudeOff()')
   })
 })

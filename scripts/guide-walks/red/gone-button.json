@@ -1,0 +1,193 @@
+{
+  "name": "Red proof, a button whose place is gone",
+  "group": "start",
+  "line": "A walk that must fail at its button.",
+  "entry": "session-marks",
+  "button": {
+    "label": "Show a place that is gone",
+    "opens": {
+      "sidebar": {
+        "file": "src/renderer/components/Sidebar.tsx",
+        "testid": "panel-tab-gone"
+      }
+    }
+  },
+  "sample": {
+    "states": {
+      "storefront": "working",
+      "api-gateway": "needs-you",
+      "pipeline": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-running"
+        },
+        "expect": {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "running-list"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "infra"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "docs-site"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        },
+        "expect": {
+          "terminal": "Do you want to proceed?"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "pipeline"
+        },
+        "expect": {
+          "terminal": "accept edits on"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        },
+        "expect": [
+          {
+            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "session": "api-gateway",
+            "attr": [
+              "data-state",
+              "waiting"
+            ]
+          },
+          {
+            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "session": "pipeline",
+            "attr": [
+              "data-state",
+              "idle"
+            ]
+          },
+          {
+            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "session": "storefront",
+            "attr": [
+              "data-state",
+              "working"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "panel": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "pipeline"
+        },
+        {
+          "terminal": "Do you want to proceed?",
+          "through": "3. No"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "title": "Every session has a card",
+      "says": "Each running session has a card here. The mark at its top right says what the session is doing.",
+      "words": "card cards session sessions panel list mark marks status state doing",
+      "view": [
+        "panel"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway",
+          "with": [
+            {
+              "file": "src/renderer/components/sidebar/SessionRow.tsx",
+              "session": "infra"
+            },
+            {
+              "file": "src/renderer/components/sidebar/SessionRow.tsx",
+              "session": "storefront"
+            },
+            {
+              "file": "src/renderer/components/sidebar/SessionRow.tsx",
+              "session": "docs-site"
+            },
+            {
+              "file": "src/renderer/components/sidebar/SessionRow.tsx",
+              "session": "pipeline"
+            }
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    }
+  ]
+}

@@ -20,11 +20,11 @@ function fakeGateway(status: HooksGatewayStatus): HooksGatewayLike {
   return {
     registerSession: () => '',
     unregisterSession: () => {},
-    getBuffer: () => [],
+    hasSecret: () => false,
+    setSessionEndedSink: () => {},
     status: () => status,
     start: async () => status,
     stop: async () => {},
-    setPermissionGateActive: () => {},
     subscribe: () => () => {},
   } as unknown as HooksGatewayLike
 }

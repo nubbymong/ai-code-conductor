@@ -1,0 +1,152 @@
+/**
+ * Clipboard image paste (ADR-032; plan 2.1.3-beta.21 phase 2): what the
+ * renderer reports when the image paste key is pressed in a session, what
+ * main answers, and the words the paste hint shows. Shared by main and the
+ * renderer; pure.
+ *
+ * Every picture goes in through the CLI's own clipboard paste: main writes
+ * the picture to this computer's clipboard only when the clipboard does not
+ * already hold what the CLI reads, then sends the CLI's own paste key as one
+ * write. No file path is typed or pasted into any session (ADR-032 decision
+ * 1). The path route 2.1.3-beta.21 kept behind a test switch for its proof
+ * was deleted in 2.1.3-beta.22, with its answers.
+ */
+import { CLAUDE_NOT_READY_WORDS, type ClaudeNotReadyWhy } from './claude-screen'
+import { PICTURE_ROWS } from './picture-words'
+
+/** The renderer's report of one press (paste:imageKey). It carries no
+ *  clipboard content and no path: main reads the clipboard itself. */
+export interface PasteKeyPress {
+  sessionId: string
+  /** `image`: the image paste shortcut (Alt+V by default). `text`: the text
+   *  paste chord (Ctrl+V, Cmd+V) pressed while the clipboard held no text,
+   *  so main pastes a picture only when the clipboard holds one (ADR-032
+   *  decision 4; plan Q2). */
+  chord: 'image' | 'text' | 'snap'
+  /** Whether the session's terminal had the keyboard focus. A press in the
+   *  terminal types nothing after the key (the user is writing); a press
+   *  from outside it types the sentence and Enter once the CLI shows its
+   *  placeholder (ADR-032 decision 3). Snap is always from outside. */
+  focused: boolean
+  /** Snap only (plan 2.1.5): the token Snap's capture answered for the
+   *  picture main keeps (never a path), and which item took it. */
+  snap?: { token: string; item: SnapItem }
+}
+
+/** Which of Snap's two items took a picture (its sentence). */
+export type SnapItem = 'rectangle' | 'window'
+
+/** Why a picture was not pasted. */
+export type PasteNotPastedReason =
+  /** No picture on the clipboard, nor a copied image file. */
+  | 'no-picture'
+  /** A copied image file over the cap. */
+  | 'too-large'
+  /** A picture over the most that is sent to a tab on another machine. */
+  | 'too-large-to-send'
+  /** The CLI showed no placeholder within the wait. */
+  | 'no-placeholder'
+  /** The sentence after the placeholder was not sent (the picture is at the prompt). */
+  | 'sentence-not-sent'
+  /** A prompt came up after the key, before the placeholder or the
+   *  sentence's Enter, for a press from outside the terminal or in it (review
+   *  rounds 2 and 3, R2-1 and R3-1): Enter or the key again could act on the
+   *  prompt, so the hint asks for neither. */
+  | 'prompt-on-screen'
+  /** The CLI was not at a composer that takes a paste within the wait. */
+  | 'busy'
+  /** The session's key cannot be sent (an account binding the app cannot express). */
+  | 'no-key'
+  /** The program the CLI reads the clipboard with is not on this computer
+   *  (Claude Code on Linux: xclip under X11, wl-paste under Wayland; plan
+   *  2.1.3-beta.21 phase 3). */
+  | 'no-clipboard-tool'
+  /** This computer's clipboard could not be written. */
+  | 'not-written'
+  /** The route for this kind of session is not in this beta. */
+  | 'not-available'
+  /** The tab's link to its machine was down, or changed before the key. */
+  | 'not-connected'
+  /** The tab's holder is from before the update: a new start of the tab gives it pictures. */
+  | 'old-holder'
+  /** The session has no terminal, or its run ended. */
+  | 'session-gone'
+  /** Lane MACP41: nobody is signed in at the machine's own screen (a picture needs the account's pasteboard). */
+  | 'signed-out'
+  /** Lane MACP41: another image held the machine's one turn for a picture for the whole wait. */
+  | 'machine-busy'
+
+/** Main's answer to one press, and to Snap's capture. */
+export type PasteKeyResult =
+  /** The key went and the CLI showed its placeholder; nothing more was typed
+   *  (a press in the terminal). */
+  | { outcome: 'pasted' }
+  /** The key went, the placeholder showed, then the sentence and Enter. */
+  | { outcome: 'sent' }
+  /** Nothing was pasted, or the picture is at the prompt and was not sent:
+   *  `note` is the paste hint's line. */
+  | { outcome: 'not-pasted'; reason: PasteNotPastedReason; note: string }
+
+/** What Snap's capture answers once it has a picture (plan 2.1.5): a token
+ *  for the picture main keeps, never its path. The renderer then reports the
+ *  Snap on the one paste channel with that token (chord 'snap'), so the Snap
+ *  button is usable again as soon as the capture ends, while the paste runs. */
+export interface SnapPasteAnswer {
+  snapToken: string
+}
+
+/** Whether a capture answer is Snap's token for its picture. */
+export function isSnapPasteAnswer(answer: unknown): answer is SnapPasteAnswer {
+  if (!answer || typeof answer !== 'object') return false
+  const token = (answer as { snapToken?: unknown }).snapToken
+  return typeof token === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(token)
+}
+
+/** The sentence a press from outside the terminal sends after the picture. */
+export const PASTE_SENTENCE = 'I just pasted an image, please view it.'
+/** Snap's sentences, Rectangle's and Window's. */
+export const SNAP_RECTANGLE_SENTENCE = 'I just snapped a region of my screen, please view it.'
+export const SNAP_WINDOW_SENTENCE = 'I just captured a window from my screen, please view it.'
+
+/** The image paste key as the paste hint names it on `platform`: Option+V on
+ *  a Mac (plan 2.1.3-beta.21 phase 3: Option is its Alt, as the changelog and
+ *  the Feature Guide say), Alt+V everywhere else. */
+export function imagePasteKeyName(platform: string | undefined): 'Option+V' | 'Alt+V' {
+  return platform === 'darwin' ? 'Option+V' : 'Alt+V'
+}
+
+/** A paste hint line as `platform` names the image paste key (2.1.3-beta.21
+ *  final read, F-4). The lines are written with Alt+V (shared/picture-words.ts). */
+export function noteForPlatform(note: string, platform: string | undefined): string {
+  return note.replace(/\bAlt\+V\b/g, imagePasteKeyName(platform))
+}
+
+/** 2.1.3-beta.31 (plan S28): a hint line for a picture the
+ *  session did not show, with why in plain words after it when the last
+ *  reading of the session's prompt said (shared/claude-screen.ts). Only a
+ *  word CLAUDE_NOT_READY_WORDS lists adds words; any other adds nothing. */
+export function withNotSeenWhy(note: string, why: string | undefined): string {
+  if (!why || !Object.prototype.hasOwnProperty.call(CLAUDE_NOT_READY_WORDS, why)) return note
+  return `${note} The app could not see it because ${CLAUDE_NOT_READY_WORDS[why as keyof typeof CLAUDE_NOT_READY_WORDS]}.`
+}
+
+/** The screen's why words that mean the key went to something other than the
+ *  prompt (a question or a picker up), so the picture was not shown there.
+ *  Every other why word is a prompt the app could not see, where the picture
+ *  may be: of that nothing is said (#880). */
+const KEY_TAKEN_WHYS: ReadonlySet<string> = new Set<ClaudeNotReadyWhy>(['blocking-words', 'blocking-row'])
+
+/** 2.1.3-beta.31 (lane L7f, review round 2, finding 1): whether a reading's
+ *  why word says the key went to a question or a picker (so the picture was
+ *  not shown at the prompt). An unknown word, or none, is not: that reading
+ *  simply could not see the prompt, where the picture may be. */
+export function pasteKeyTakenWhy(why: string | undefined): boolean {
+  return why !== undefined && KEY_TAKEN_WHYS.has(why)
+}
+
+/** A result that pasted nothing, with its hint line (`there`: a tab on another machine's); for a picture not
+ *  shown, why, when the door said (withNotSeenWhy). */
+export function notPasted(reason: PasteNotPastedReason, why?: string, there = false): PasteKeyResult {
+  const note = (there && PICTURE_ROWS[reason].noteThere) || PICTURE_ROWS[reason].note
+  return { outcome: 'not-pasted', reason, note: reason === 'no-placeholder' ? withNotSeenWhy(note, why) : note }
+}

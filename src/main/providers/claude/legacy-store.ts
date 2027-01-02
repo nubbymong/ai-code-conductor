@@ -10,7 +10,7 @@
 // profile with an email takes its colour from the email-keyed override that
 // every chip reads, and that setting is owned by the renderer, so those
 // writes stay pending here until the renderer applies them.
-import { isAccountActive } from '../../../shared/account-types'
+import { isAccountActive, localDay, withActive, withPassedDayApplied } from '../../../shared/account-types'
 import type { AccountProfile } from '../../../shared/account-types'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import { isValidProfileId } from '../../../shared/profile-id'
@@ -76,7 +76,11 @@ export function createClaudeLegacyAccountsPort(io: ClaudeLegacyAccountsIo): Lega
             // The rules the Claude surfaces enforce: the primary is always
             // active, and the last active account stays active.
             if (!active && (p.isPrimary || !all.some((x) => x.id !== p.id && isAccountActive(x)))) continue
-            p.active = active
+            // Through the one way a switch is written, on the record itself:
+            // the mark of a user's own switch goes with the state.
+            const next = withActive(p, active)
+            delete p.inactiveByHand
+            Object.assign(p, active ? withPassedDayApplied(next, localDay(Date.now())) : next)
             changed = true
           } else if (w.field === 'colourKey') {
             if (hasEmail(p.accountEmail) || !isIdentityColourKey(w.value)) continue

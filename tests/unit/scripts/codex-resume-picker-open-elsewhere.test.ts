@@ -34,7 +34,7 @@ describe('the picker and a conversation open in another tab (P3.10 round 1, V2)'
   })
 
   it('marks the row of a conversation another tab is on, and only that one', () => {
-    const conv = (id: string) => ({ id, label: 'Fix the build', model: 'gpt-5.5', effort: 'medium', mtime: NOW - 120_000 })
+    const conv = (id: string) => ({ id, label: 'Fix the build', model: 'gpt-5.5', effort: 'medium', lastUsed: NOW - 120_000 })
     const rows = lib.buildPickerRows([conv(ID1), conv(ID2)], new Map(), 72, NOW, new Set([ID2]))
     expect(rows[0].meta).not.toContain('open in another tab')
     expect(rows[1].meta).toContain('open in another tab')

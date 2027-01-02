@@ -12,14 +12,14 @@
 // A config with live sessions shows a COUNT indicator instead, and Quick
 // Start keeps showing pinned configs while they run (spawn as many as you
 // like). What remains guarded: DELETE while sessions run (removing the
-// template under live sessions), and group/section launch-all still fills in
+// template under live sessions), and group launch-all still fills in
 // only what is not already running (bring-up semantics — it never doubles a
 // whole group silently; doubling is the single row's deliberate act).
 //
 // Everything decidable without a DOM lives here so it unit-tests flat.
 // Running detection reuses runningConfigCounts from savedConfigsView.ts.
 
-import type { TerminalConfig, ConfigGroup } from '../../stores/configStore'
+import type { TerminalConfig } from '../../stores/configStore'
 
 /** The two modes of the left panel. */
 export type PanelTab = 'saved' | 'running'
@@ -34,7 +34,7 @@ export function resolveQuickStartCollapsed(value: unknown): boolean {
   return value === true
 }
 
-/** Remote Resumable (SSH Persistent Phase 3), same rule as Quick Start's:
+/** Left running (SSH Persistent Phase 3; it was Remote Resumable), same rule as Quick Start's:
  *  absent or unknown => expanded, only an explicit true collapses. */
 export function resolveRemoteResumableCollapsed(value: unknown): boolean {
   return value === true
@@ -71,8 +71,8 @@ export function quickStartConfigs(configs: ReadonlyArray<TerminalConfig>): Termi
  * sessions would strand the Running rows and any relaunch. Editing while
  * running IS allowed: a template edit shapes future launches — with the
  * caveat that a LIVE session restarting after an SSH/terminal edit re-binds
- * against the saved config (SessionDialog warns; see the 2026-08-24 relaunch
- * fragment).
+ * against the saved config (the config editor says so on its Next start
+ * state; see the 2026-08-24 relaunch fragment).
  */
 export const DELETE_WHILE_RUNNING_REASON = 'Running — close its sessions before deleting the config'
 
@@ -84,9 +84,6 @@ export const DELETE_WHILE_RUNNING_REASON = 'Running — close its sessions befor
 export function pinMenuLabel(pinned: boolean | undefined): string {
   return pinned ? 'Unpin from Quick Start' : 'Pin to Quick Start'
 }
-
-/** The hint under the pin item when the config's session is live. */
-export const PIN_WHILE_RUNNING_HINT = 'Running now — Quick Start can spawn another'
 
 /** The running-count pill's accessible/tooltip text. */
 export function runningCountLabel(count: number): string {
@@ -166,25 +163,6 @@ export function launchableInGroup(
 }
 
 /**
- * Launch-all targets for a SECTION: configs in its groups plus its loose
- * configs, minus anything already running (same bring-up rule as the group).
- */
-export function launchableInSection(
-  configs: ReadonlyArray<TerminalConfig>,
-  groups: ReadonlyArray<ConfigGroup>,
-  sectionId: string,
-  running: ReadonlyMap<string, number>,
-): TerminalConfig[] {
-  const sectionGroupIds = new Set(groups.filter((g) => g.sectionId === sectionId).map((g) => g.id))
-  return configs.filter((c) => {
-    if (running.get(c.id)) return false
-    if (c.groupId && sectionGroupIds.has(c.groupId)) return true
-    if (!c.groupId && c.sectionId === sectionId) return true
-    return false
-  })
-}
-
-/**
  * #605: the three switchable watchdog auto-retry checks, in the order they are
  * offered. Labels match the Settings wording so the session menu and the global
  * panel read as the same three things.
@@ -198,6 +176,3 @@ export const WATCHDOG_CHECK_ITEMS: ReadonlyArray<{ key: 'rateLimit' | 'overload'
 /** P3.10: a check this session's CLI has no patterns for (Codex has no
  *  flagged-safeguard message): shown, off, and not switchable. */
 export const WATCHDOG_UNAVAILABLE_HINT = "Not available: this session's assistant has no such message to retry."
-
-/** Says what the session-level toggles are: live, and only for this run. */
-export const WATCHDOG_RUNTIME_HINT = 'Applies to this session now. Relaunching restores the Settings defaults.'

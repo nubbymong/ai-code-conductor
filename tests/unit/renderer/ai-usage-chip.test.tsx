@@ -112,6 +112,19 @@ describe('AI-usage chip gating', () => {
     expect(chip.getAttribute('title')).toContain("Couldn't reach GitHub")
   })
 
+  // CXF38 (2.1.3-beta.38): every placeholder names the meter GitHub Copilot, in
+  // its text and in its spoken label.
+  it('every placeholder reads GitHub Copilot, shown and spoken', async () => {
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, githubAiUsageEnabled: true } }))
+    for (const status of ['scope-missing', 'no-auth', 'error', 'pending'] as const) {
+      useGitHubStore.setState({ aiUsage: null, aiUsageStatus: status })
+      await render()
+      const chip = container.querySelector('[data-ai-usage-chip]') as HTMLElement
+      expect(chip.textContent!.startsWith('GitHub Copilot'), status).toBe(true)
+      expect(chip.getAttribute('aria-label')!.startsWith('GitHub Copilot usage: '), status).toBe(true)
+    }
+  })
+
   it('pending (loading) is a muted placeholder, not "Fix auth"', async () => {
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, githubAiUsageEnabled: true } }))
     useGitHubStore.setState({ aiUsage: null, aiUsageStatus: 'pending' })
@@ -132,7 +145,7 @@ describe('AI-usage chip content', () => {
     await render()
     const chip = container.querySelector('[data-ai-usage-chip]')
     expect(chip).not.toBeNull()
-    expect(chip!.textContent).toBe('Copilot 8.1k credits')
+    expect(chip!.textContent).toBe('GitHub Copilot 8.1k credits')
   })
 
   it('shows used / cap when the cap is set', async () => {
@@ -142,7 +155,70 @@ describe('AI-usage chip content', () => {
     useGitHubStore.setState({ aiUsage: makeReport() })
     await render()
     const chip = container.querySelector('[data-ai-usage-chip]')
-    expect(chip!.textContent).toBe('Copilot 8.1k/20k')
+    expect(chip!.textContent).toBe('GitHub Copilot 8.1k/20k')
+  })
+
+  // #922: in a tight status strip the name gives way first, so it is its own
+  // element before the figure, and the hover still says it whole. Renewed: it
+  // was one truncating text; now it is two words, each whole or not at all.
+  it('keeps the name in its own words that can give way, before the figure, and names itself in the title and the aria-label', async () => {
+    useSettingsStore.setState((s) => ({
+      settings: { ...s.settings, githubAiUsageEnabled: true, copilotIncludedCredits: 20000 },
+    }))
+    useGitHubStore.setState({ aiUsage: makeReport() })
+    await render()
+    const chip = container.querySelector('[data-ai-usage-chip]')!
+    const name = chip.querySelector('[data-chip-name]')!
+    const [hold, ...words] = [...name.children] as HTMLElement[]
+    expect(hold.textContent).toBe('')
+    expect(words.map((w) => w.textContent)).toEqual(['GitHub ', 'Copilot '])
+    for (const w of words) {
+      expect(w.classList.contains('shrink-0'), w.className).toBe(true)
+      expect(w.classList.contains('truncate'), w.className).toBe(false)
+    }
+    // The line before the meter is drawn with the first word, and only there.
+    expect([...chip.querySelectorAll('[data-copilot-line]')].map((l) => l.parentElement)).toEqual([words[0]])
+    const figure = [...chip.querySelectorAll('span')].find((el) => el.textContent === '8.1k/20k')!
+    expect(figure.classList.contains('shrink-0')).toBe(true)
+    expect(name.contains(figure)).toBe(false)
+    expect(chip.getAttribute('title')!.split('\n')[0]).toBe('GitHub Copilot')
+    expect(chip.getAttribute('aria-label')!.startsWith('GitHub Copilot ')).toBe(true)
+  })
+
+  // #922: the status strip's layout check draws this meter from the layout
+  // file's classes, so this holds the component to that nesting and those
+  // classes: root, button, label, name column, figure and bar column.
+  it('is drawn with the layout file\'s classes, nested as the layout check draws it, with a cap and as Fix auth', async () => {
+    const L = await import('../../../src/renderer/components/session-strip-layout')
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, githubAiUsageEnabled: true, copilotIncludedCredits: 20000 } }))
+    useGitHubStore.setState({ aiUsage: makeReport() })
+    const shape = (el: Element): unknown => ({
+      cls: (el as HTMLElement).className,
+      kids: [...el.children].map(shape),
+    })
+    const leaf = (cls: string) => ({ cls, kids: [] })
+    const name = { cls: L.STRIP_CHIP_NAME_WRAP_CLASS, kids: [{ cls: L.STRIP_PIECES_CLASS, kids: [leaf(L.STRIP_FIGURES_HOLD_CLASS), { cls: L.STRIP_CHIP_NAME_CLASS, kids: [leaf(L.STRIP_CHIP_LINE_CLASS)] }, leaf(L.STRIP_CHIP_NAME_CLASS)] }] }
+    const label = { cls: L.STRIP_CHIP_LABEL_CLASS, kids: [name, { cls: L.STRIP_CHIP_FIGURE_CLASS, kids: [] }] }
+    await render()
+    const button = container.querySelector('[data-ai-usage-chip]') as HTMLElement
+    const root_ = button.parentElement as HTMLElement
+    expect(root_.className).toBe(L.STRIP_CHIP_CLASS)
+    expect(root_.firstElementChild).toBe(button)
+    expect(button.className).toBe(L.STRIP_CHIP_BUTTON_CLASS)
+    const [labelEl, barWrap] = [...button.children] as HTMLElement[]
+    expect(shape(labelEl)).toEqual(label)
+    expect(barWrap.className).toBe(L.STRIP_CHIP_BAR_WRAP_CLASS)
+    expect((barWrap.firstElementChild as HTMLElement).className).toBe(L.STRIP_CHIP_BAR_CLASS)
+    expect((barWrap.firstElementChild as HTMLElement).hasAttribute('data-copilot-bar')).toBe(true)
+
+    useGitHubStore.setState({ aiUsage: null, aiUsageStatus: 'scope-missing' })
+    await render()
+    const auth = container.querySelector('[data-ai-usage-chip]') as HTMLElement
+    expect((auth.parentElement as HTMLElement).className).toBe(L.STRIP_CHIP_CLASS)
+    expect(auth.className).toBe(L.STRIP_CHIP_BUTTON_CLASS)
+    expect(auth.children).toHaveLength(1)
+    expect(shape(auth.children[0])).toEqual(label)
+    expect(auth.children[0].textContent).toContain('Fix auth')
   })
 
   it('renders an inline progress bar when the cap is set (like the other status-line meters)', async () => {
@@ -177,7 +253,7 @@ describe('AI-usage chip content', () => {
     })
     await render()
     const chip = container.querySelector('[data-ai-usage-chip]')
-    expect(chip!.textContent).toBe('Copilot 8.1k/20k')
+    expect(chip!.textContent).toBe('GitHub Copilot 8.1k/20k')
     expect(chip!.textContent).not.toContain('$')
   })
 
@@ -193,7 +269,7 @@ describe('AI-usage chip content', () => {
     })
     await render()
     const chip = container.querySelector('[data-ai-usage-chip]') as HTMLElement
-    expect(chip.textContent).toBe('Copilot 891/20k')
+    expect(chip.textContent).toBe('GitHub Copilot 891/20k')
     // The stale prior-plan overage must NOT leak into the strip.
     expect(chip.textContent).not.toContain('$')
   })
@@ -350,7 +426,7 @@ describe('AI-usage popover placement (P3.16 final-head VM finding D2)', () => {
     expect(document.activeElement).toBe(button)
   })
 
-  // Fixer 8b (review Q3): placed once, so a resize closes it (RowMenu's rule).
+  // Fixer 8b (review Q3): placed once, so a resize closes it (a menu on the one menu part follows its trigger and places again).
   it('a window resize closes it', async () => {
     const chip = await renderInStrip()
     await act(async () => { chip.click() })

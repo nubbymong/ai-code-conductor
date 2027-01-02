@@ -1,22 +1,30 @@
 // WP1 provider core (main): public entry point. Provider-neutral only; the
 // dependency-boundary test fails this package on any concrete-provider import.
 export type {
-  ProviderPackage, ProviderPackageFactory, ProviderSetupOperations, ProviderAuthOperations, ProviderRealmOperations,
-  ProviderManagedLaunchOperations, ProviderRealmFolderOperations, ProviderLaunchOperations, LaunchPreparation, ProviderReviewOperations, ReviewRunInput, ReviewRunResult, ReviewUsage, RealmFolderResult, RealmFolderFailureCode, ExternalDefaultRealmSpec, ProviderEnablementSpec,
+  ProviderPackage, ProviderPackageFactory, ProviderSetupOperations, ProviderVersionCheck, ProviderAuthOperations, ProviderRealmOperations,
+  ProviderManagedLaunchOperations, ProviderSettingsPart, ProviderInstructionsFile, ComposedSettings, SettingsChoice, ProviderRealmFolderOperations, ProviderLaunchOperations, LaunchPreparation, ProviderReviewOperations, ProviderRemoteReview, ReviewRunInput, ReviewRunResult, ReviewUsage, RealmFolderResult, RealmFolderFailureCode, ExternalDefaultRealmSpec, ProviderEnablementSpec,
   ProviderBackgroundOperations, BackgroundRunInput, BackgroundRunResult,
   ProviderInsightsOperations, InsightsRunInput, InsightsRunResult,
-  DiscoveryResult, InstallRecipe, InstalledCli, RealmRef, AuthOperationResult, AuthLoginInput, AuthLogoutOptions, AuthStatusOptions, AuthFailureCode, AuthCredentialKind,
+  DiscoveryResult, InstallRecipe, InstalledCli, ProviderInstallFolder, ProviderHomeThrowaway, FirstSignInCommand, FirstSignInRun, FirstSignInResult, ProviderLocalUpdate, RealmRef, AuthOperationResult, AuthLoginInput, AuthLogoutOptions, AuthStatusOptions, AuthFailureCode, AuthCredentialKind,
   ModelCatalogueEntry, ModelCatalogueFailureCode, ModelCatalogueResult,
-  ProviderUsageOperations, UsageReading, UsageLookup, UsageReadOutcome, UsageReadResult, UsageReadOptions,
+  ProviderUsageOperations, TabUsageSession, UsageReading, UsageLookup, UsageReadOutcome, UsageReadResult, UsageReadOptions, ModelListReadResult,
   ProviderPricingOperations, ModelPrice,
 } from './package'
 export {
-  registerProvider, getProvider, tryGetProvider,
+  registerProvider, getProvider, tryGetProvider, providerMembers,
   registerProviderPackage, packageRegistrationProblem, getProviderPackage, tryGetProviderPackage, listProviderPackages,
   providerCapability, realmEnvForProvider, _resetProviderRegistryForTest,
   ambientAuthVariablesForProvider,
-  sanitizeManagedSettingsFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
+  settingsPartFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
+  homeLeftoverNames,
 } from './registry'
+
+// The launch part of a harness: what a launch shares, the one field a harness's own part rides in, and the door's check of it.
+export { requestPartProblems, terminalTabEnvOf, windowPartOf } from './spawn-part'
+
+// S2.7.3, the harness contract: the one judge of a package's harness claim (only the tests call it in 2.1.3).
+export { harnessProblems, claimCells, memberProblem } from './harness'
+export type { HarnessJudged, HarnessClaimCell } from './harness'
 
 // WP2: the account registry store (persistence behind an injected port).
 export { AccountRegistryStore, deterministicOpaqueId, REGISTRY_BACKUPS_KEPT } from './account-registry-store'

@@ -10,14 +10,17 @@
 //
 // Driven end to end: the REAL spawnPty (a local Claude session; the rest of
 // main mocked, as canvas-worktree-spawn.test.ts does), the REAL marker queue
-// and its wiring, the REAL writeCanvasMarkerLine and the module that holds a
+// and its wiring, the REAL session input module's submitMarker (which
+// writeCanvasMarkerLine became, 2.1.3-beta.9 A1) and the module that holds a
 // Claude marker (canvas/claude-marker-typing.ts), and the REAL renderer half
 // (answerClaudeMarkerAsk in src/renderer/lib/claudePrompt.ts reading
 // src/shared/claude-screen.ts) over a fake IPC hop. What reaches the session's
 // process is what the mocked node-pty records.
 //
-// Mutant this must catch: writeCanvasMarkerLine's Claude branch calling
-// writeSubmittedLine(sessionId, line) in place of queueClaudeMarkerLine.
+// Mutant this must catch: the Claude Code package's marker member typing the
+// line and Enter at once, in one write (the Watchdog retry's way, as the
+// module's submitLine did until 2.1.3-beta.18 section 4), in place of
+// queueClaudeMarkerLine.
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -45,7 +48,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
   const nodeOs = require('node:os') as typeof import('node:os')
   const nodePath = require('node:path') as typeof import('node:path')
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'ccc-claude-gate-res-'))
-  return { getResourcesDirectory: () => dir, getDataDirectory: () => dir, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }
+  return { getResourcesDirectory: () => dir, getDataDirectory: () => dir, registerSetupHandlers: () => {} }
 })
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), getVersion: () => '0.0.0-test', on: () => {}, quit: () => {} },
@@ -55,18 +58,26 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
   safeStorage: { isEncryptionAvailable: () => false },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({
   getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {},
 }))
-vi.mock('../../../src/main/providers', () => ({
-  getProvider: () => ({
-    resolveBinary: () => ({ cmd: 'claude', source: 'system' }),
-    buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }),
-    ingestSessionTelemetry: () => ({ stop: () => {} }),
-  }),
-}))
+// Since 2.1.3-beta.18 section 4 the marker door types a Claude Code session
+// through the Claude Code package's own run screen, as the provider hands it.
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (async () => {
+  const { CLAUDE_RUN_SCREEN } = await import('../../../src/main/providers/claude/run-screen')
+  return {
+    providerCapability: () => ({ enabled: true }),
+    getProvider: () => ({
+      resolveBinary: () => ({ cmd: 'claude', source: 'system' }),
+      buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }),
+      ingestSessionTelemetry: () => ({ stop: () => {} }),
+      runScreen: CLAUDE_RUN_SCREEN,
+    }),
+  }
+})()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
@@ -97,12 +108,16 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => null }))
 vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: () => {} }))
 
-const { spawnPty, killPty, writePty, writeCanvasMarkerLine } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty, writePty } = await import('../../../src/main/pty-manager')
+// The session input module's submitMarker, which writeCanvasMarkerLine became (2.1.3-beta.9 A1).
+const { submitMarker: writeCanvasMarkerLine } = await import('../../../src/main/session-input')
 const delivery = await import('../../../src/main/canvas/canvas-marker-delivery')
 const { MARKER_FALLBACK_FLUSH_MS } = await import('../../../src/main/canvas/canvas-marker-queue')
 const typing = await import('../../../src/main/canvas/claude-marker-typing')
 const { answerClaudeMarkerAsk } = await import('../../../src/renderer/lib/claudePrompt')
 const S = await import('../shared/claude-screens')
+const inboxModule = await import('../../../src/main/canvas/decision-inbox')
+const { approvalMarkerLineFor } = await import('../../../src/shared/canvas-marker-line')
 const { setupDir } = await import('../../../src/main/ipc/setup-handlers').then((m) => ({ setupDir: m.getResourcesDirectory() }))
 
 const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as Parameters<typeof spawnPty>[0]
@@ -299,9 +314,14 @@ describe('a canvas marker into a Claude Code session waits for its ready, empty 
     expect(typedMarkers()).toHaveLength(3)
   })
 
-  it("the app's wiring hands each marker's canvas on to writeCanvasMarkerLine", () => {
+  it("the app's wiring hands each marker's canvas on to the session input module's submitMarker", () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'index.ts'), 'utf8')
-    expect(src).toMatch(/write:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*writeCanvasMarkerLine\(sessionId,\s*line,\s*canvasId\)/)
+    // #880: with the word to the tab, where the door holds the line for a running turn, and the word taken back once
+    // that line was typed or dropped, or its write failed.
+    expect(src).toMatch(/const sayNote = \([^)]*\): void => \{[\s\S]{0,200}?IPC\.CANVAS_AGENT_MARKER_WAITING,\s*\{\s*sessionId,\s*line,\s*canvasId,\s*over\s*\}/)
+    expect(src).toMatch(/write:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*\{\s*const tell = \(over\?: boolean\): void => sayNote\(sessionId,\s*line,\s*canvasId,\s*over === true\)\s*\n\s*const answer = submitMarker\(sessionId,\s*line,\s*canvasId,\s*tell\)\s*\n\s*if \(answer\) void answer\.then\(\(\) => tell\(true\),\s*\(\) => tell\(true\)\)/)
+    expect(src).toMatch(/onWaiting:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*sayNote\(sessionId,\s*line,\s*canvasId,\s*false\)/)
+    expect(src).toMatch(/onOver:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*sayNote\(sessionId,\s*line,\s*canvasId,\s*true\)/)
   })
 
   it('a session with no run takes nothing', async () => {
@@ -312,45 +332,56 @@ describe('a canvas marker into a Claude Code session waits for its ready, empty 
   })
 })
 
-/** A screen the reader does not recognise: Claude Code's ready, empty prompt
- *  with one footer row drawn one column in (it holds, fail closed). */
+/** Claude Code's ready, empty prompt with one footer row drawn one column in:
+ *  a row the reader does not know, which holds nothing back (#880). */
 const READY_FOOTER_ONE_COLUMN_IN: S.Row[] = (() => {
   const rows = [...S.READY]
   rows[rows.length - 6] = S.plain(` ${String.fromCharCode(0x26a0)} 1 MCP server failed`)
   return rows
 })()
 
-describe('a Claude Code marker that is not typed is told to its canvas as not sent', () => {
-  it('held past the bound on a screen the reader does not recognise: told once, and never typed later', async () => {
-    screen = READY_FOOTER_ONE_COLUMN_IN
+describe('a Claude Code marker: one ended untyped is told to its canvas as not sent, one held past the bound is not', () => {
+  // 2.1.3-beta.31 (plan D9): a marker held past the bound
+  // is never dropped, and it is typed, once, when the prompt reads ready and
+  // empty. 2.1.3-beta.37: it is not told as not sent either (the app's record
+  // says it waits: the describe at the end of this file).
+  it('held past the bound on a screen the reader does not recognise: nothing told, still held, and typed once the prompt reads ready', async () => {
+    screen = S.SHELL
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
-    await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS - 5_000)
+    await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + 5_000)
     expect(told).toEqual([])
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS_A, line: MARKER, reason: 'busy-timeout' }])
     expect(typedMarkers()).toEqual([])
-    // The prompt reads ready later: the line is not typed after the canvas
-    // was told it was not sent.
+    // The prompt reads ready later: the line is typed then, once.
     screen = S.READY
     await vi.advanceTimersByTimeAsync(600_000)
-    expect(typedMarkers()).toEqual([])
-    expect(told).toHaveLength(1)
+    expect(typedMarkers()).toEqual([`${MARKER}\r`])
+    expect(told).toEqual([])
   })
 
-  it('held past the bound behind a question: told once, never typed over it, and not typed once it is answered', async () => {
+  it('held past the bound behind a question: nothing told, never typed over it, and typed once it is answered', async () => {
     screen = S.TOOL_QUESTION
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + 5_000)
-    expect(told.map((u) => [u.canvasId, u.line, u.reason])).toEqual([[CANVAS_A, MARKER, 'busy-timeout']])
+    expect(told).toEqual([])
+    expect(typedMarkers()).toEqual([])
+    await vi.advanceTimersByTimeAsync(600_000)
     expect(typedMarkers()).toEqual([])
     screen = S.READY
     await vi.advanceTimersByTimeAsync(30_000)
-    expect(typedMarkers()).toEqual([])
-    expect(told).toHaveLength(1)
+    expect(typedMarkers()).toEqual([`${MARKER}\r`])
+    expect(told).toEqual([])
+  })
+
+  it('a row under the box the reader does not know: typed at once', async () => {
+    screen = READY_FOOTER_ONE_COLUMN_IN
+    expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(typedMarkers()).toEqual([`${MARKER}\r`])
+    expect(told).toEqual([])
   })
 
   it('dropped when its run ends: told once (the session gone), and never typed into the next run', async () => {
-    screen = READY_FOOTER_ONE_COLUMN_IN
+    screen = S.SHELL
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(5_000)
     expect(told).toEqual([])
@@ -427,17 +458,15 @@ describe('a marker behind a line just typed waits for the turn that line started
     expect(told).toEqual([])
   })
 
-  it('no Stop ever comes: the second is told once, after the queue\'s fallback and then its own hold, and never typed', async () => {
+  it('no Stop ever comes: the second waits past the queue\'s fallback and then its own hold, is never told as not sent, and is typed once the prompt reads ready', async () => {
     await firstTypedThenBusy()
-    await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + typing.CLAUDE_MARKER_HOLD_MS - 5_000)
+    await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + typing.CLAUDE_MARKER_HOLD_MS + 10_000)
     expect(told).toEqual([])
     expect(typedMarkers()).toEqual([`${MARKER}\r`])
-    await vi.advanceTimersByTimeAsync(15_000)
-    expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS_A, line: MARKER_2, reason: 'busy-timeout' }])
     screen = S.READY
     await vi.advanceTimersByTimeAsync(600_000)
-    expect(typedMarkers()).toEqual([`${MARKER}\r`])
-    expect(told).toHaveLength(1)
+    expect(typedMarkers()).toEqual([`${MARKER}\r`, `${MARKER_2}\r`])
+    expect(told).toEqual([])
   })
 
   it('a verdict filed as that turn opens is typed after the one waiting before it: the order they were filed in', async () => {
@@ -578,7 +607,7 @@ describe('a verdict waiting at the prompt when a turn begins waits for that turn
     expect(told).toEqual([])
   })
 
-  it('a tool hook with no prompt sent (a background agent) sends nothing back: typed once the prompt reads ready', async () => {
+  it('a tool hook with no prompt sent (no agent id on it, so read as the main agent\'s) sends nothing back: typed once the prompt reads ready', async () => {
     screen = S.TYPED
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(5_000)
@@ -594,17 +623,17 @@ describe('a verdict waiting at the prompt when a turn begins waits for that turn
     expect(told).toEqual([])
   })
 
-  it('with no turn event nothing goes back: held at the prompt while the turn runs, and told once when its hold passes', async () => {
+  it('with no turn event nothing goes back: held at the prompt while the turn runs, never told as not sent when its hold passes, and typed once the prompt reads ready', async () => {
     screen = S.TYPED
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(10_000)
     screen = S.BUSY
     await vi.advanceTimersByTimeAsync(typing.CLAUDE_MARKER_HOLD_MS)
-    expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS_A, line: MARKER, reason: 'busy-timeout' }])
+    expect(told).toEqual([])
     screen = S.READY
     await vi.advanceTimersByTimeAsync(600_000)
-    expect(typedMarkers()).toEqual([])
-    expect(told).toHaveLength(1)
+    expect(typedMarkers()).toEqual([`${MARKER}\r`])
+    expect(told).toEqual([])
   })
 })
 
@@ -686,7 +715,7 @@ describe('a verdict the queue still holds when its session ends or restarts is t
     expect(told).toEqual(gone)
   })
 
-  it('one held at the prompt on a screen it does not read, a second queued behind a background agent\'s tool hook, then the session restarts: each told once, in the order filed', async () => {
+  it('one held at the prompt on a screen it does not read, a second queued behind a tool hook with no agent id, then the session restarts: each told once, in the order filed', async () => {
     screen = S.UNKNOWN_QUESTION_UNDER_OLD_PROMPT
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(5_000)
@@ -721,5 +750,57 @@ describe('a verdict the queue still holds when its session ends or restarts is t
     await vi.advanceTimersByTimeAsync(600_000)
     expect(typedMarkers()).toEqual([])
     expect(told).toHaveLength(1)
+  })
+})
+
+// beta.37 CANVASFIX (the canvas tickets on decisions reaching the session): a
+// marker still held past the bound has not been dropped, so nothing reports
+// it through the "not sent" channel. That report put a notice on the open
+// canvas saying the agent did not get the line and that the user could type
+// it into the session; the held marker is typed once the prompt reads ready,
+// so a line typed by hand as well reached the agent twice. The app's record
+// keeps the decision waiting, with why (the tab's and the canvas's decision
+// notices read the record), canvas_inbox can still pull it, and it reaches
+// the agent once.
+// Mutant this must catch: the late hold reported as not sent again.
+describe('a marker still held past the bound is not reported as not sent', () => {
+  const LINE = approvalMarkerLineFor('v2', CANVAS_A)
+  const KEY = `${CANVAS_A}:v2:approved`
+  const REF = { versionId: 'v2', verdict: 'approved' as const }
+  let record: InstanceType<typeof inboxModule.DecisionInbox>
+
+  beforeEach(() => {
+    inboxModule._resetDecisionInboxForTest()
+    record = inboxModule.startDecisionInbox({ route: () => ({ route: 'none', why: 'gateway-off' }), takesHookReply: () => true })
+  })
+  afterEach(() => { inboxModule._resetDecisionInboxForTest() })
+
+  it('behind a question past the bound: nothing told as not sent; the record keeps it waiting with why; typed once when the question is answered', async () => {
+    screen = S.TOOL_QUESTION
+    expect(delivery.deliverCanvasMarker(SID, LINE, CANVAS_A, REF)).toBe('sent')
+    await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + 5_000)
+    expect(typedMarkers()).toEqual([])
+    expect(record.get(SID, KEY)).toMatchObject({ state: 'waiting', reason: 'busy-timeout' })
+    expect(told).toEqual([])
+    screen = S.READY
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(typedMarkers()).toEqual([`${LINE}\r`])
+    expect(record.get(SID, KEY)?.state).toBe('typed')
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(typedMarkers()).toHaveLength(1)
+    expect(told).toEqual([])
+  })
+
+  it('held past the bound, then pulled with canvas_inbox: listed once, never typed after, and never told as not sent', async () => {
+    screen = S.TOOL_QUESTION
+    expect(delivery.deliverCanvasMarker(SID, LINE, CANVAS_A, REF)).toBe('sent')
+    await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + 5_000)
+    const pulled = await inboxModule.pullDecisions(SID)
+    expect(pulled).toEqual({ listed: [{ key: KEY, line: LINE }], arriving: [] })
+    expect(await inboxModule.pullDecisions(SID)).toEqual({ listed: [], arriving: [] })
+    screen = S.READY
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(typedMarkers()).toEqual([])
+    expect(told).toEqual([])
   })
 })

@@ -71,8 +71,9 @@ vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }
 vi.mock('../../../src/renderer/components/ScreenshotButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
+// The dialog draws nothing here; the props the bar hands it are kept.
+const dialogProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }))
+vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: (p: Record<string, unknown>) => { dialogProps.last = p; return null } }))
 
 ;(globalThis as any).window = (globalThis as any).window ?? {}
 ;(globalThis as any).window.electronAPI = { pty: { write: vi.fn() } }
@@ -194,28 +195,65 @@ describe('scope and target are visible on the chip', () => {
     expect(chipNamed('Shell one', global)).toBeUndefined()
   })
 
-  it('opens each cluster with a target mark that says where those buttons run', () => {
+  it('opens each shell cluster with a target mark that says where those buttons run; the agent cluster has none (#538 change 5)', () => {
     render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
     const session = byTestId('command-band-config')!
-    // Session band holds one agent button and one partner button: two marks.
-    const agentMark = byTestId('command-cluster-agent', session)
+    // Session band holds one agent button and one partner button: one mark, the partner's.
     const partnerMark = byTestId('command-cluster-partner', session)
-    expect(agentMark?.getAttribute('title')).toBe('These run in Claude')
-    expect(partnerMark?.getAttribute('title')).toBe('These run in the partner shell')
-    // The Global band holds only a prompt: an agent mark, no partner mark.
+    expect(byTestId('command-cluster-agent', session)).toBeNull()
+    // Command buttons v1: one shell mark, named Partner terminal.
+    expect(partnerMark?.getAttribute('title')).toBe('Partner terminal')
+    expect(partnerMark?.getAttribute('data-ux-id')).toBe('cb-shell-mark-session')
+    // The Global band holds only a prompt: no mark at all.
     const global = byTestId('command-band-global')!
-    expect(byTestId('command-cluster-agent', global)).not.toBeNull()
+    expect(byTestId('command-cluster-agent', global)).toBeNull()
     expect(byTestId('command-cluster-partner', global)).toBeNull()
   })
 
-  it('says in the tooltip which pane a button runs in, and what Global costs -- there is no dashed "global" chip', () => {
+  it('on a tab on this computer a chip has no hover (Command buttons v1: the hover is a far tab\'s place); there is no dashed "global" chip', () => {
     render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
-    expect(chipNamed('Shell one')?.getAttribute('title')).toContain('runs in the partner shell')
-    expect(chipNamed('Claude one')?.getAttribute('title')).toContain('runs in the Claude terminal')
-    expect(chipNamed('Prompt one')?.getAttribute('title')).toContain('Global — every config')
-    expect(chipNamed('Claude one')?.getAttribute('title')).toContain('Session — this config only')
-    // Scope is words in the tooltip, not a badge on the chip surface.
+    for (const name of ['Shell one', 'Claude one', 'Prompt one']) expect(chipNamed(name)?.hasAttribute('title'), name).toBe(false)
+    // Scope is words in the right-click menu's header, not a badge on the chip surface.
     expect(allByTestId('command-global-chip')).toHaveLength(0)
     expect(chipNamed('Prompt one')?.textContent).not.toContain('global')
+  })
+})
+
+describe('Selected configs (2.1.3-beta.38): the bar reads the one show rule', () => {
+  // A button for two configs, cfgA and cfg (this tab's), stored as the
+  // dialog writes it: configId its first, configIds the list.
+  const LISTED = { id: 'l1', label: 'Listed one', prompt: 'npm run e2e', scope: 'config' as const, configId: 'cfgA', configIds: ['cfgA', 'cfg'], target: 'partner' as const, kind: 'shell' as const, webView: { enabled: true, url: 'http://localhost:4173' } }
+
+  it('its chip sits in the config band of each config it lists, and of no other', () => {
+    COMMANDS = [...ALL, LISTED]
+    render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(chipNamed('Listed one', byTestId('command-band-config')!)).toBeDefined()
+    expect(chipNamed('Listed one', byTestId('command-band-global')!)).toBeUndefined()
+    act(() => { root.unmount() }); container.remove()
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    render({ configId: 'other', partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(chipNamed('Listed one')).toBeUndefined()
+  })
+
+  it('hands the button dialog the saved configs, in their order, each its id and label, for Selected configs', async () => {
+    const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+    useConfigStore.setState({ configs: [{ id: 'cfgA', label: 'Alpha site', workingDirectory: '/a' }, { id: 'cfg', label: 'App Dev', workingDirectory: '/b' }] as never })
+    dialogProps.last = null
+    render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    act(() => { byTestId('command-add-button')!.click() })
+    expect(dialogProps.last?.configs).toEqual([{ id: 'cfgA', label: 'Alpha site' }, { id: 'cfg', label: 'App Dev' }])
+  })
+
+  it('the bar\'s own list (the page watches it probes) holds a Selected configs button on each config it lists, and on no other', async () => {
+    const { probeWebviewUrls } = await import('../../../src/renderer/stores/webviewStore')
+    COMMANDS = [...ALL, LISTED]
+    vi.mocked(probeWebviewUrls).mockClear()
+    render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(vi.mocked(probeWebviewUrls).mock.calls.flatMap((c) => c[1] as string[])).toContain('http://localhost:4173')
+    act(() => { root.unmount() }); container.remove()
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    vi.mocked(probeWebviewUrls).mockClear()
+    render({ configId: 'other', partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(vi.mocked(probeWebviewUrls).mock.calls.flatMap((c) => c[1] as string[])).not.toContain('http://localhost:4173')
   })
 })

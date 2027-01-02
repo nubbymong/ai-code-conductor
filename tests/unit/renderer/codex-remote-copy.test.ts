@@ -1,0 +1,51 @@
+// 2.1.3-beta.25 plan phase 2, review fix round 1: a Codex
+// config runs on a Linux machine through the session helper (a preview, off
+// by default), so no text a user reads may still say Codex runs on this
+// computer only, that SSH configs stay on Claude, or that the session dialog
+// turns its SSH options off for Codex. Each surface is read as its source
+// text: the tips library, the onboarding notes,
+// app-knowledge (the
+// Feature Guide reference and what Ask Conductor reads), the user guide and
+// the README. The changelog is the release record and is not read.
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+const ROOT = resolve(__dirname, '../../..')
+
+const SURFACES = [
+  'src/renderer/tips-library.ts',
+  'src/shared/app-knowledge.ts',
+  'docs/USER_GUIDE.md',
+  'README.md',
+  'docs/features.md',
+]
+
+/** What each surface said before Codex ran on another machine. */
+const STALE: RegExp[] = [
+  /Codex (?:sessions )?runs? on this computer only in this release/i,
+  /SSH configs stay on Claude/i,
+  /SSH options are off for Codex/i,
+  /turns? (?:its|the) SSH options off for Codex/i,
+  /Codex sessions run locally, not over SSH/i,
+  /Local sessions only (?:for now|in this release)/i,
+  /'Codex, on this computer'/,
+]
+
+describe('no user-facing text says Codex runs on this computer only', () => {
+  for (const file of SURFACES) {
+    it(`${file} says nothing of the kind`, () => {
+      // Lines folded, as a wrapped Markdown paragraph reads.
+      const text = readFileSync(resolve(ROOT, file), 'utf8').replace(/\s+/g, ' ')
+      for (const re of STALE) expect(text, String(re)).not.toMatch(re)
+    })
+  }
+
+  it('the tips library and the user guide say where Codex runs now', () => {
+    const read = (file: string) => readFileSync(resolve(ROOT, file), 'utf8').replace(/\s+/g, ' ')
+    // 2.1.3-beta.30 (plan section 7, L9): the remote preview runs in the app on every system, and on a Windows machine too.
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): no remote sessions setting, so no "off by default"; the words below are the cutover's.
+    expect(read('src/renderer/tips-library.ts')).toContain('As a preview, add the machine on the **Machines** page, install Codex there')
+    expect(read('docs/USER_GUIDE.md')).toContain('Where the helper cannot take a Codex session, nothing starts and the tab says what to change.')
+  })
+})

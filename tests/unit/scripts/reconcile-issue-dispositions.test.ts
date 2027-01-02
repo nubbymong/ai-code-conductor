@@ -151,6 +151,35 @@ describe('decide — deferred release lines', () => {
   })
 })
 
+// The release that was to be 2.1.3 ships as 2.2.0 (26 December 2026). The label follows package.json, so the
+// same two labels read one way before the number moved and the other way after it.
+describe('the line in work follows package.json: 2.1.3-beta.44, then 2.2.0-beta.1', () => {
+  const at = (version: string, labels: string[]) => decide({ labels, activeLine: activeLineFromVersion(version) })
+
+  it('2.2.0-beta.1 derives release-2.2: it is added to in-beta work, and in-beta with release-2.2 is right', () => {
+    expect(activeLineFromVersion('2.2.0-beta.1')).toBe('release-2.2')
+    for (const state of ['in-beta', 'in-release']) {
+      expect(at('2.2.0-beta.1', [state])).toEqual({ add: ['release-2.2'], flags: [] })
+      expect(at('2.2.0-beta.1', [state, 'release-2.2'])).toEqual({ add: [], flags: [] })
+    }
+  })
+
+  it('under 2.2.0-beta.1 an in-beta issue still on the 2.1 line is flagged, whichever label it kept', () => {
+    for (const old of ['release-2.1', 'release-2.1.3']) {
+      const r = at('2.2.0-beta.1', ['in-beta', old])
+      expect(r.add).toEqual([])
+      expect(r.flags[0]).toContain(`carries ${old}, not the active line release-2.2`)
+      expect(r.flags[0]).toContain('another release line is contradictory')
+    }
+  })
+
+  it('2.1.3-beta.44 derives release-2.1.3, under which in-beta with release-2.2 was flagged', () => {
+    expect(activeLineFromVersion('2.1.3-beta.44')).toBe('release-2.1.3')
+    expect(at('2.1.3-beta.44', ['in-beta', 'release-2.1.3'])).toEqual({ add: [], flags: [] })
+    expect(at('2.1.3-beta.44', ['in-beta', 'release-2.2']).flags[0]).toContain('not the active line release-2.1')
+  })
+})
+
 describe('decide — label matching is case-insensitive', () => {
   it('recognizes mixed-case lifecycle + release labels (no silent miss)', () => {
     // `In-Beta` + `Release-2.1` must be read as committed + on the active line — OK.

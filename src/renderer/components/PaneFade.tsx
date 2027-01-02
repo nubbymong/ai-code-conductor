@@ -30,6 +30,8 @@ export interface PaneFadeProps {
   style?: React.CSSProperties
   children: React.ReactNode
   'data-testid'?: string
+  /** The approved mockup's name for the pane, where it has one (Command buttons v1: cb-partner). */
+  'data-ux-id'?: string
 }
 
 export function PaneFade({ covered, className, style, children, ...rest }: PaneFadeProps): React.JSX.Element {
@@ -71,6 +73,7 @@ export function PaneFade({ covered, className, style, children, ...rest }: PaneF
       className={`${className ?? ''}${fading ? ' pane-fade-in' : ''}`}
       style={style}
       data-testid={rest['data-testid']}
+      data-ux-id={rest['data-ux-id']}
     >
       {children}
     </div>

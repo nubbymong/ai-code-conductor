@@ -36,6 +36,9 @@ vi.mock('../../src/main/account-profiles', async () => {
     },
     mkdirSecure: (dir: string) => fs.mkdirSync(dir, { recursive: true }),
     hardenCredentialDir: vi.fn(),
+    // ensureConfigDir hardens through this one since 2.1.3-beta.40.
+    hardenCredentialDirForWrite: vi.fn(() => true),
+    hardenCredentialDirOffThread: vi.fn(async () => true),
     hardenCredentialFile: vi.fn(),
   }
 })
@@ -222,7 +225,36 @@ describe('config-manager', () => {
       expect(data).toHaveProperty('commands')
       expect(data).toHaveProperty('configs')
       expect(data).toHaveProperty('settings')
-      expect(data).toHaveProperty('cloudAgents')
+      // 2.1.3-beta.37: cloud agents is retired (replaced in a later version); see below.
+      expect(data).not.toHaveProperty('cloudAgents')
+    })
+
+    it('2.1.3-beta.37: the saved cloud agents are neither read nor handed to the renderer, and the renderer cannot write them', () => {
+      // Cloud agents is retired and replaced in a later version, and the saved list is kept
+      // as it is for that version to take over. Nothing in the app reads it, so the bulk
+      // load does not: an unreadable file is not a reason to stop every
+      // config write (the read-failure lock), and up to 500 KB of output per
+      // agent is not sent to a page that drops it. config:save refuses the
+      // key, so the renderer cannot rewrite the list either.
+      mockedFs.existsSync.mockReturnValue(true)
+      mockedFs.readdirSync.mockReturnValue(['cloud-agents.json'] as any)
+      const read: string[] = []
+      mockedFs.readFileSync.mockImplementation((p: any) => {
+        read.push(String(p))
+        if (typeof p === 'string' && p.includes('cloud-agents')) return '[{"id": "ca-1", '
+        return 'null'
+      })
+      const r = loadAllConfig()
+      expect(r.data).not.toHaveProperty('cloudAgents')
+      expect(r.failedKeys).toEqual([])
+      expect(read.filter((p) => p.includes('cloud-agents'))).toEqual([])
+      expect(configManagerModule.isRendererConfigKey('cloudAgents')).toBe(false)
+      expect(configManagerModule.RENDERER_CONFIG_KEYS).not.toContain('cloudAgents')
+      // Still a config file main knows: a CONFIG holding only it is not empty
+      // (no first-run migration over it).
+      expect(configHasData()).toBe(true)
+      expect(mockedFs.writeFileSync).not.toHaveBeenCalled()
+      expect(mockedFs.renameSync).not.toHaveBeenCalled()
     })
 
     it('#443: the retired agent-hub keys are NOT part of the config set', () => {
@@ -241,7 +273,7 @@ describe('config-manager', () => {
       expect(data).not.toHaveProperty('agentTeamRuns')
     })
 
-    it('includes the excalidraw key so draw-mode drawings persist and restore', () => {
+    it('leaves the excalidraw key to be read when a canvas is first opened, and still reads it by name', () => {
       mockedFs.existsSync.mockReturnValue(true)
       mockedFs.readdirSync.mockReturnValue(['excalidraw.json'] as any)
       const scene = { bySessionId: { s1: { drawings: [{ id: 'd1', name: 'Untitled 1' }], activeDrawingId: 'd1' } } }
@@ -250,8 +282,8 @@ describe('config-manager', () => {
         return 'null'
       })
       const { data } = loadAllConfig()
-      expect(data).toHaveProperty('excalidraw')
-      expect(data.excalidraw).toEqual(scene)
+      expect(data).not.toHaveProperty('excalidraw')
+      expect(readConfig('excalidraw')).toEqual(scene)
     })
 
     it('survives a null entry in configs.json instead of rejecting the whole load', () => {

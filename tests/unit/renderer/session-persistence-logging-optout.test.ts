@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// rc.14 review F14 (aicc_planning#58): a session's transcript-indexing opt-out
+// rc.14 review F14: a session's transcript-indexing opt-out
 // must survive Save -> relaunch -> restore.
 //
 // The serializer packed every other Claude option into `claudeOptions` but not

@@ -15,7 +15,9 @@ import {
   resumedAfterLimit,
   hasActiveMonitors,
   hasClaudeInputChrome,
+  contentTailRange,
 } from '../../../../src/main/watchdog/patterns'
+import * as S from '../../shared/claude-screens'
 
 // Mirrors upstream claude-auto-retry's DEFAULT_OVERLOAD.patterns / DEFAULT_SAFEGUARD.patterns
 // (config.js) — colon-form only, so the transient parens-retry form never matches.
@@ -334,7 +336,9 @@ describe('overload and safeguard detection read only the current turn (P3.16, M2
     expect(detectOverload(['> task', ERR, '  > quoted in the answer', ...box()].join('\n'), OVERLOAD_PATTERNS)).toBe(true)
   })
   it('the safeguard flag follows the same rule', () => {
-    const FLAG = "  API Error: Fable 5's safeguards flagged this message (https://www.anthropic.com/legal/aup)."
+    // Claude Code draws a notice with a result marker (2.1.3-beta.43: a bare indented row right under a message is that
+    // message's own text, and masked).
+    const FLAG = "  \u23bf  API Error: Fable 5's safeguards flagged this message (https://www.anthropic.com/legal/aup)."
     expect(detectSafeguard([`${PROMPT} task`, FLAG, ...box()].join('\n'), SAFEGUARD_PATTERNS)).toBe(true)
     expect(detectSafeguard([`${PROMPT} task`, FLAG, `${PROMPT} continue`, OK, ...box()].join('\n'), SAFEGUARD_PATTERNS)).toBe(false)
   })
@@ -501,20 +505,20 @@ describe('hasClaudeInputChrome (SSH send precondition) — bottom-anchored Claud
   // The whole point over SSH: any remote-drawn NON-Claude pane must read false,
   // because ITS content — not Claude's footer — is the bottom line.
   it.each([
-    ['bash prompt', 'nicholas@rocky:~$ '],
-    ['bash prompt with the user half-typed command', 'nicholas@rocky:~$ sudo rm -rf /tmp/build'],
-    ['ssh password prompt', "nicholas@rocky's password: "],
-    ['sudo password prompt', '[sudo] password for nicholas: '],
+    ['bash prompt', 'developer@rocky:~$ '],
+    ['bash prompt with the user half-typed command', 'developer@rocky:~$ sudo rm -rf /tmp/build'],
+    ['ssh password prompt', "developer@rocky's password: "],
+    ['sudo password prompt', '[sudo] password for developer: '],
     ['ssh key passphrase', 'Enter passphrase for key /home/n/.ssh/id_ed25519: '],
     ['a [y/N] confirm', 'Force-push to origin/main? [Y/n] '],
     ['the less/man pager', '(END)'],
     ['a psql REPL', 'production=# SELECT 1;'],
-    ['a starship/zsh shell using ❯ as its own prompt', 'nicholas@rocky ~/src \n❯ '],
+    ['a starship/zsh shell using ❯ as its own prompt', 'developer@rocky ~/src \n❯ '],
     // Round-2 repros: residual Claude chrome must NOT vouch once the pane moved on.
     ['claude exited to a shell (footer still in scrollback, sudo prompt at bottom)',
-      [RULE, '❯ ', RULE, FOOTER, '', 'nicholas@rocky:~/src$ sudo dnf upgrade', '[sudo] password for nicholas: '].join('\n')],
+      [RULE, '❯ ', RULE, FOOTER, '', 'developer@rocky:~/src$ sudo dnf upgrade', '[sudo] password for developer: '].join('\n')],
     ['a stale footer with one shell line below it (the 1-line-gap attack)',
-      [FOOTER, 'nicholas@rocky:~$ '].join('\n')],
+      [FOOTER, 'developer@rocky:~$ '].join('\n')],
     ['a rounded-border TUI (lazygit/gum) — rule + bar but no footer',
       ['╭────────────────────────╮', '│ Drop the production DB? │', '╰────────────────────────╯'].join('\n')],
     ['a tail -f log whose last line merely mentions the words', 'ERROR upstream API Error: 529 overloaded_error'],
@@ -790,5 +794,536 @@ describe('hasActiveMonitors (RC8 — monitor sessions never sleep)', () => {
 
   it('reads through ANSI styling', () => {
     expect(hasActiveMonitors('x\n\x1b[2m⏵⏵ auto mode on · 2 monitors · ← for agents\x1b[0m')).toBe(true)
+  })
+})
+
+// 2.1.3-beta.19 release smoke, W74 (Claude Code 2.1.332 in a tab through the
+// session helper on Rocky Linux 10.2 (x86-64)): after a flagged answer the
+// Watchdog logged "the input box carries the user's unsubmitted draft" every
+// 10 s over an empty prompt, and in manual mode "the remote pane is not
+// showing Claude", and never typed its retry. Claude Code 2.1 prints each
+// message you sent at column 0 behind the same caret its input uses, so the
+// message the retry answers is in the send gate's window, above the box; and
+// its footer outside auto mode is "⏸ manual mode on", which no footer signal
+// knew. These are the shapes, read from the raw text as an SSH tab's gate
+// reads them (no styled read).
+describe('the send gate on Claude Code 2.1\'s own screen (W74)', () => {
+  const RULE = '─'.repeat(41)
+  const SENT = '❯ say hello'
+  const FLAG = '  ⎿  API Error: safeguards flagged this message (s32 flag w1)'
+  const AUTO = '  ⏵⏵ auto mode on'
+  const MANUAL = '  ⏸ manual mode on'
+  const box = (row = '❯ ', footer = AUTO) => [RULE, row, RULE, footer]
+
+  it('the message you sent above an empty prompt is not a draft: the retry may be typed', () => {
+    expect(canSendNow([SENT, FLAG, '', ...box()].join('\n'))).toEqual({ ok: true })
+  })
+
+  it('two messages you sent (the first retry, then a second flag) are not a picker either', () => {
+    const pane = [SENT, FLAG, '', '❯ continue', FLAG, '', ...box()].join('\n')
+    expect(canSendNow(pane)).toEqual({ ok: true })
+  })
+
+  it('a draft in the prompt still refuses, with your message above it', () => {
+    expect(canSendNow([SENT, FLAG, '', ...box('❯ half a thought')].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('text in the prompt with no styled read still refuses (a placeholder cannot be told from a draft): fail closed', () => {
+    expect(canSendNow([SENT, FLAG, '', ...box('❯ Try "fix lint errors"')].join('\n')).ok).toBe(false)
+  })
+
+  it('with the styled read, your message above and a dim placeholder in the prompt: sendable', () => {
+    const raw = [SENT, FLAG, '', ...box('❯ Try "fix lint errors"')].join('\n')
+    const nonDim = [SENT, FLAG, '', ...box('❯ ')].join('\n')
+    expect(canSendNow(raw, nonDim)).toEqual({ ok: true })
+  })
+
+  it('a picker or a draft BELOW the empty prompt\'s top rule still refuses', () => {
+    const picker = [SENT, FLAG, RULE, '❯ ', RULE, 'Review the proposed auto-mode setup?', '❯ Looks good — save it', RULE].join('\n')
+    expect(canSendNow(picker).ok).toBe(false)
+  })
+
+  it('with no live prompt on screen (a picker in its place), a caret row with text still refuses', () => {
+    const oneRow = [SENT, FLAG, 'Review the proposed auto-mode setup?', '❯ Looks good — save it', RULE].join('\n')
+    expect(canSendNow(oneRow).ok).toBe(false)
+  })
+
+  it('a caret row right under a rule is read as a prompt, not as a message you sent: it still refuses', () => {
+    const pane = [RULE, '❯ an old prompt row', RULE, FLAG, '', ...box()].join('\n')
+    expect(canSendNow(pane)).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('an indented caret row above the prompt (not at column 0) is not a message you sent: it still refuses', () => {
+    const pane = ['  ❯ Looks good — save it', FLAG, '', ...box()].join('\n')
+    expect(canSendNow(pane)).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a numbered menu above the prompt still counts as a menu', () => {
+    const pane = ['Do you want to run this command?', '❯ 1. Yes', '  2. No', ...box()].join('\n')
+    expect(canSendNow(pane)).toEqual({ ok: false, reason: 'menu' })
+  })
+
+  it('the footer outside auto mode is Claude Code\'s own: manual mode, and plan mode', () => {
+    expect(hasClaudeInputChrome([SENT, FLAG, '', ...box('❯ ', MANUAL)].join('\n'))).toBe(true)
+    expect(hasClaudeInputChrome([SENT, FLAG, '', ...box('❯ ', '  ⏸ plan mode on (shift+tab to cycle)')].join('\n'))).toBe(true)
+    // In manual mode the message you sent above is not a draft either.
+    expect(canSendNow([SENT, FLAG, '', ...box('❯ ', MANUAL)].join('\n'))).toEqual({ ok: true })
+  })
+
+  it('the words alone do not vouch: mid-line, or without the glyph', () => {
+    expect(hasClaudeInputChrome(['$ grep -n "⏸ manual mode on" src/footer.ts', 'src/footer.ts:3: label: "⏸ manual mode on"'].join('\n'))).toBe(false)
+    expect(hasClaudeInputChrome('Claude Code is now in manual mode on this host')).toBe(false)
+    expect(hasClaudeInputChrome('manual mode on')).toBe(false)
+  })
+
+  it('the manual mode footer is chrome: the flag above the prompt is still found in the current turn', () => {
+    expect(detectSafeguard([SENT, FLAG, '', ...box('❯ ', MANUAL)].join('\n'), SAFEGUARD_PATTERNS)).toBe(true)
+  })
+})
+
+// PR 763 fix round 9 (the 2.1.3-beta.19 release smoke re-read, its item 10):
+// on a local Windows tab (Claude Code 2.1.330) the Watchdog typed its retry
+// onto a draft the user had typed and not sent, and the two went as one
+// message ("zz draft c7 not sents32 hello w1"). Claude Code on Windows draws
+// its input caret, and each message you sent, as ASCII '>', not U+276F. The
+// gate read the fancy caret anywhere, but the bare '>' only as the last
+// non-blank line, so it could tell a markdown blockquote from the prompt;
+// the footer is always the last line, so a Windows draft was never read.
+// Now a '>' row that opens the live input box (the bottom-most box: a top
+// rule, the prompt's row and any rows a long draft wraps onto, a bottom
+// rule) is the prompt, and ink on it, or on a row it wraps onto, is a draft.
+// The cases that say "red on 38e0edcb" were answered otherwise there; the rest pin what
+// must not change (the W74 shapes above stay as they are).
+describe('the send gate on a Windows local tab: the ASCII prompt in its box (PR 763 fix round 9)', () => {
+  const RULE = '─'.repeat(41)
+  const AUTO = '  ⏵⏵ auto mode on'
+  const SENT = '> s32 hello w1'
+  const FLAG = '  ⎿  API Error: safeguards flagged this message (s32 flag c7)'
+
+  it('the Windows render of a draft refuses as a draft (red on 38e0edcb)', () => {
+    expect(canSendNow([RULE, '> zz draft', RULE, AUTO].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('the release smoke\'s shape: your message and the flag above, your draft in the box (red on 38e0edcb)', () => {
+    const pane = [SENT, FLAG, '', RULE, '> zz draft c7 not sent', RULE, AUTO].join('\n')
+    expect(canSendNow(pane)).toEqual({ ok: false, reason: 'draft' })
+    // The styled read of a local tab: the draft is not dim, so it still refuses.
+    expect(canSendNow(pane, pane)).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a draft that wraps onto a second row refuses, the ASCII prompt and the fancy one alike (red on 38e0edcb)', () => {
+    expect(canSendNow([SENT, FLAG, '', RULE, '> zz a draft long enough to wrap onto', '  a second row', RULE, AUTO].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+    // Its first row empty (a line break typed first), its text on the next.
+    expect(canSendNow([SENT, FLAG, '', RULE, '> ', '  zz the draft', RULE, AUTO].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+    expect(canSendNow([RULE, '❯ ', '  zz the draft', RULE, AUTO].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a dim glyph over a non-dim draft still refuses (the glyph is found in the raw row) (red on 38e0edcb)', () => {
+    const raw = [SENT, FLAG, '', RULE, '> zz draft', RULE, AUTO].join('\n')
+    const nonDim = [SENT, FLAG, '', RULE, '  zz draft', RULE, AUTO].join('\n')
+    expect(canSendNow(raw, nonDim)).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('the empty Windows prompt under your message and the flag is sendable', () => {
+    expect(canSendNow([SENT, FLAG, '', RULE, '> ', RULE, AUTO].join('\n'))).toEqual({ ok: true })
+    expect(canSendNow([SENT, FLAG, '', RULE, '>', RULE, AUTO].join('\n'))).toEqual({ ok: true })
+  })
+
+  it('a dim placeholder in the Windows prompt: sendable with the styled read, refused without it, fail closed (red on 38e0edcb)', () => {
+    const raw = [SENT, FLAG, '', RULE, '> Try "fix lint errors"', RULE, AUTO].join('\n')
+    const nonDim = [SENT, FLAG, '', RULE, '> ', RULE, AUTO].join('\n')
+    expect(canSendNow(raw, nonDim)).toEqual({ ok: true })
+    expect(canSendNow(raw)).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a blockquote between two markdown rules in the answer above the prompt is not the prompt', () => {
+    const pane = [RULE, '> the fix looks right to me', RULE, FLAG, '', RULE, '> ', RULE, AUTO].join('\n')
+    expect(canSendNow(pane)).toEqual({ ok: true })
+  })
+
+  it('the message you sent at column 0 above the box is not a draft, with either glyph in the box (red on 38e0edcb: a box with the ASCII prompt was not found)', () => {
+    expect(canSendNow(['❯ say hello', FLAG, '', RULE, '> ', RULE, AUTO].join('\n'))).toEqual({ ok: true })
+    expect(canSendNow([SENT, FLAG, '', RULE, '❯ ', RULE, AUTO].join('\n'))).toEqual({ ok: true })
+  })
+
+  it('a numbered Windows menu still reads as a menu', () => {
+    const pane = ['Do you want to run this command?', '> 1. Yes', '  2. No', RULE, AUTO].join('\n')
+    expect(canSendNow(pane)).toEqual({ ok: false, reason: 'menu' })
+  })
+})
+
+// 2.1.3-beta.31 lane L16g: a tab started with
+// --agent. Claude Code 2.1.332 then draws the agent's name at the right end of
+// its input box's TOP border ("──── aicc-e2e-agent ─"); the bottom border stays
+// plain. The rows are lane L16's fixtures, one source with the screen reading's
+// own tests (tests/unit/shared/claude-screens.ts): the real screen of the remote
+// helper e2e job's linux-x64 leg, run 47954513018. The Watchdog took only a plain
+// rule as the box's top, so the draft under the named border read as a message
+// you sent, and the live box was not found.
+describe('a tab started with --agent: the input box\'s named top border (lane L16g)', () => {
+  const texts = (rows: readonly { text: string }[]): string[] => rows.map((r) => r.text)
+  const READY = texts(S.READY_AGENT_NAME_IN_TOP_BORDER)
+  const AT = READY.findIndex((r) => r.startsWith('❯'))
+  const NAMED_TOP = READY[AT - 1]
+  const BOTTOM = READY[AT + 1]
+  const AUTO = READY[AT + 2]
+  const box = (row = '❯ '): string[] => [NAMED_TOP, row, BOTTOM, AUTO]
+  const SENT = '❯ say hello'
+  const FLAG = '  ⎿  API Error: safeguards flagged this message (s32 flag w1)'
+  const ERR = `  ${String.fromCharCode(0x23bf)}  API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`
+  const OK = `${String.fromCharCode(0x25cf)} Done.`
+
+  // The fixtures end in 30 blank rows, and the send gate reads only the last 14 rows
+  // of a pane (SEND_GATE_TAIL_LINES) while the pane the Watchdog hands it never ends in
+  // blank rows (readPanePair trims them). So the gate is given the screen without
+  // them, the way the Watchdog reads it: the named top border, the prompt row, the
+  // bottom border and the footer. Whole, the gate would read blank rows only.
+  const shown = (rows: readonly { text: string }[]): string[] => texts(rows).slice(0, AT + 3)
+
+  it('the fixture: the named top border, a plain bottom border, the footer; its idle screen is sendable', () => {
+    expect(NAMED_TOP).toMatch(/^─{103} aicc-e2e-agent ─$/)
+    expect(BOTTOM).toBe('─'.repeat(120))
+    expect(AUTO).toMatch(/^ {2}⏵⏵ auto mode on/)
+    // What the gate is given holds the whole box, and what was cut is blank rows only.
+    const idle = shown(S.READY_AGENT_NAME_IN_TOP_BORDER)
+    expect(idle.slice(-14)).toEqual(expect.arrayContaining([NAMED_TOP, BOTTOM, AUTO]))
+    expect(READY.slice(AT + 3).every((r) => r.trim() === '')).toBe(true)
+    expect(canSendNow(idle.join('\n'))).toEqual({ ok: true })
+  })
+
+  it('the fixture\'s typed screen, the text at the prompt, refuses: a draft', () => {
+    const typed = shown(S.TYPED_AGENT_NAME_IN_TOP_BORDER)
+    expect(typed[AT - 1]).toBe(NAMED_TOP)
+    expect(typed[AT]).toMatch(/^❯\s+summarise the diff$/)
+    expect(canSendNow(typed.join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  // The current turn (overload and safeguard): the row above a caret row.
+  it('a draft under the named top border is not a message you sent: the error above it stays live', () => {
+    expect(detectOverload([`❯ task`, ERR, ...box('❯ a draft')].join('\n'), OVERLOAD_PATTERNS)).toBe(true)
+    expect(detectOverload(['> task', ERR, ...box('> half a sentence')].join('\n'), OVERLOAD_PATTERNS)).toBe(true)
+    // With the result marker Claude Code draws (FLT43 PR 6): bare and indented it would be the message's own text.
+    const SAFE = "  \u23bf  API Error: Fable 5's safeguards flagged this message (https://www.anthropic.com/legal/aup)."
+    expect(detectSafeguard([`❯ task`, SAFE, ...box('❯ a draft')].join('\n'), SAFEGUARD_PATTERNS)).toBe(true)
+  })
+
+  it('an error above a newer message you sent is still an earlier turn\'s', () => {
+    expect(detectOverload([`❯ task`, ERR, '❯ continue', OK, ...box()].join('\n'), OVERLOAD_PATTERNS)).toBe(false)
+  })
+
+  // The send gate: the live input box, found by its top border.
+  it('the message you sent above the empty prompt is not a draft: the retry may be typed', () => {
+    expect(canSendNow([SENT, FLAG, '', ...box()].join('\n'))).toEqual({ ok: true })
+    expect(canSendNow([SENT, FLAG, '', '❯ continue', FLAG, '', ...box()].join('\n'))).toEqual({ ok: true })
+  })
+
+  it('the Windows ASCII prompt with a draft in the box refuses', () => {
+    expect(canSendNow(['> s32 hello w1', FLAG, '', ...box('> zz draft c7 not sent')].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a draft wrapped onto a second row of the box refuses', () => {
+    expect(canSendNow([NAMED_TOP, '❯ ', '  zz the draft', BOTTOM, AUTO].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+    expect(canSendNow([SENT, FLAG, '', NAMED_TOP, '> ', '  zz the draft', BOTTOM, AUTO].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a caret row right under a named top border, above the live box, is a prompt row, not a message you sent: it refuses', () => {
+    expect(canSendNow([NAMED_TOP, '❯ an old prompt row', BOTTOM, FLAG, '', ...box()].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  // The negative cases: the name is read only in the TOP border.
+  it('a name in the BOTTOM border is no bottom of the box: with no box read, the caret row above still refuses', () => {
+    const rows = texts(S.AGENT_NAME_IN_BOTTOM_BORDER)
+    const at = rows.findIndex((r) => r.startsWith('❯'))
+    expect(rows[at + 1]).toBe(NAMED_TOP)
+    const pane = [SENT, FLAG, '', rows[at - 1], rows[at], rows[at + 1], rows[at + 2]].join('\n')
+    expect(canSendNow(pane)).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a title set in the middle of a rule is no top border: the caret row under it is a message you sent', () => {
+    const titled = texts(S.TITLED_RULE_ABOVE_PICKER).find((r) => / Select model /.test(r))
+    expect(titled).toMatch(/^─+ Select model ─+$/)
+    expect(detectOverload([`❯ task`, ERR, titled as string, '❯ continue', OK, ...box()].join('\n'), OVERLOAD_PATTERNS)).toBe(false)
+  })
+})
+
+// Lane L16g, found on the way: the chrome walk. The Watchdog measures its windows
+// in content rows, stripping the furniture under the last of them (contentTailRange),
+// and trusts the /usage-credits companion only with nothing but furniture under it.
+// A plain top rule is furniture; the named one was not, so on a tab started with
+// --agent the window ended at the input box's top border, and a task list under a
+// live banner pushed the banner (or the working footer) out of the window.
+describe('a tab started with --agent: the named top border is furniture, as a plain one is (lane L16g)', () => {
+  const texts = (rows: readonly { text: string }[]): string[] => rows.map((r) => r.text)
+  const READY = texts(S.READY_AGENT_NAME_IN_TOP_BORDER)
+  const AT = READY.findIndex((r) => r.startsWith('❯'))
+  const NAMED_TOP = READY[AT - 1]
+  const BOTTOM = READY[AT + 1]
+  const AUTO = READY[AT + 2]
+  const box = (top = NAMED_TOP): string[] => [top, '❯ ', BOTTOM, AUTO]
+  const BANNER = "You've hit your session limit · resets 3pm (UTC)"
+  const TASKS = [
+    '  12 tasks (2 done, 1 in progress, 9 open)',
+    ...Array.from({ length: 9 }, (_, i) => `  □ task ${i + 1}`),
+    '   … +2 completed',
+    '  new task? /clear to save 300k tokens',
+  ]
+
+  it('the window over the fixture ends where it ends with a plain top border', () => {
+    const plain = [...READY.slice(0, AT - 1), BOTTOM, ...READY.slice(AT)]
+    expect(contentTailRange(plain, 12).end).toBe(AT - 3)
+    expect(contentTailRange(READY, 12).end).toBe(AT - 3)
+  })
+
+  it('a live limit banner behind a task list taller than the window is still found', () => {
+    expect(isRateLimited([BANNER, ...TASKS, ...box(BOTTOM)].join('\n'), [], TAIL)).toBe(true)
+    expect(isRateLimited([BANNER, ...TASKS, ...box()].join('\n'), [], TAIL)).toBe(true)
+  })
+
+  it('the working footer behind the same task list is still read', () => {
+    expect(isWorking(['✻ Cogitating… (12s · esc to interrupt)', ...TASKS, '', ...box()].join('\n'))).toBe(true)
+  })
+
+  it('the /usage-credits companion with only the box and its footer under it is trusted', () => {
+    // A notice in words the limit patterns do not know: only the backstop reads it.
+    const pane = ['Session paused · resets 3pm (UTC)', "  /usage-credits to finish what you're working on.", '', ...box()].join('\n')
+    expect(isRateLimited(pane, [], TAIL)).toBe(true)
+  })
+
+  // The negative cases: only the TOP border, right above the prompt row, is furniture.
+  it('a name in the BOTTOM border is not furniture: the window ends at it, as before', () => {
+    const rows = texts(S.AGENT_NAME_IN_BOTTOM_BORDER)
+    const at = rows.findIndex((r) => r.startsWith('❯'))
+    expect(rows[at + 1]).toBe(NAMED_TOP)
+    expect(contentTailRange(rows, 12).end).toBe(at + 2)
+  })
+
+  // The companion's liveness gate, on both kinds of top border: a stale notice with real
+  // work rendered under it (a resumed session's scrollback) is not live. Pinned here
+  // because nothing else tested that half of the backstop.
+  it('the same notice with real work under it is stale: the backstop does not trust it', () => {
+    const notice = ['Session paused · resets 3pm (UTC)', "  /usage-credits to finish what you're working on."]
+    expect(isRateLimited([...notice, '● unrelated work', ...box(BOTTOM)].join('\n'), [], TAIL)).toBe(false)
+    expect(isRateLimited([...notice, '● unrelated work', ...box()].join('\n'), [], TAIL)).toBe(false)
+    // furniture between the notice and the work, and under the work, does not hide the work
+    expect(isRateLimited([...notice, '', '● unrelated work', '  □ task 1', ...box()].join('\n'), [], TAIL)).toBe(false)
+  })
+
+  it('a row of that shape with no prompt row under it is output: a stale banner above the work stays out', () => {
+    const work = Array<string>(11).fill('● unrelated work')
+    const pane = [BANNER, ...work, NAMED_TOP, '', ...box(BOTTOM)].join('\n')
+    expect(isRateLimited(pane, [], TAIL)).toBe(false)
+  })
+})
+
+// 2.1.3-beta.43 (FLT43 PR 6): the Watchdog and your own words. A limit notice
+// or an error you paste into a prompt is your text, not the session's state.
+// The rows are those probe P19 recorded from Claude Code 2.1.328 (CI run
+// 51459768761, the claude-sent launches, on Linux and macOS): a sent message is
+// the prompt glyph and its text at column 0, the rest of it and any further
+// paragraph indented two columns; a draft in the input box is drawn the same way
+// with a no-break space after the glyph; an API error right under a message is a
+// flush-left row under a blank one.
+describe('a message you sent or are typing is never read as a notice (FLT43 PR 6)', () => {
+  const NB = String.fromCharCode(0xa0)
+  const RULE = String.fromCharCode(0x2500).repeat(120)
+  const LIMIT = "You've hit your limit \u00b7 resets 3pm"
+  const REPLY = '\u25cf p19 short line 01 of 30: the quick brown fox jumps over the lazy dog'
+  const BOX = [RULE, `\u276f${NB}`, RULE, '  \u23f5\u23f5 auto mode on (shift+tab to cycle)']
+  const rateLimited = (rows: string[]) => isRateLimited([...rows, ...BOX].join('\n'), [], TAIL)
+  const overloaded = (rows: string[]) => detectOverload([...rows, ...BOX].join('\n'), OVERLOAD_PATTERNS)
+
+  const ONE_ROW = [`\u276f the log said ${LIMIT}`, '', REPLY]
+  const WRAPPED = [
+    "\u276f p19 short: I saw this line in the log, on the day the run stopped by itself with",
+    `  nothing else on the screen: ${LIMIT}; tell me if it matters.`,
+    '',
+    REPLY,
+  ]
+  const TWO_PARAGRAPHS = ["\u276f p19 short: pasted, the run stopped", '', `  and pasted too, ${LIMIT}`, '']
+
+  it.each([['one row', ONE_ROW], ['wrapped', WRAPPED], ['two paragraphs', TWO_PARAGRAPHS]])('a limit quoted in a sent message of %s is not a limit', (_what, rows) => {
+    expect(rateLimited(rows)).toBe(false)
+    expect(findRateLimitMessage([...rows, ...BOX].join('\n'))).toBeNull()
+    expect(resumedAfterLimit([...rows, ...BOX].join('\n'), TAIL)).toBe(isWorking([...rows, ...BOX].join('\n')))
+  })
+
+  it('the same with the ASCII glyph, as Claude Code draws it on Windows', () => {
+    expect(rateLimited(['> the log said', `  ${LIMIT}`, ''])).toBe(false)
+  })
+
+  it.each([
+    ['wrapped', ['\u276f it said this and stopped:', '  API Error: 529 Overloaded and then nothing', '', REPLY]],
+    ['of two paragraphs', ['\u276f p19 short: pasted, the run stopped', '', '  and pasted too, API Error: 529 Overloaded', '', REPLY]],
+  ])('an overload quoted in a sent message %s is not an overload', (_what, rows) => {
+    expect(overloaded(rows)).toBe(false)
+  })
+
+  it('a draft of several rows in the input box is your text too', () => {
+    const draft = [RULE, `\u276f${NB}p19 short: pasted, the run stopped`, '', `  and pasted too, ${LIMIT}`, RULE, '  auto mode on (shift+tab to cycle)']
+    expect(isRateLimited(draft.join('\n'), [], TAIL)).toBe(false)
+    const empty = [RULE, '\u276f', `  ${LIMIT}`, RULE, '  auto mode on (shift+tab to cycle)']
+    expect(isRateLimited(empty.join('\n'), [], TAIL)).toBe(false)
+  })
+
+  // The two-row warning-sign notice Claude Code keeps under the input box is not part of your draft: your text ends at the
+  // box's bottom rule.
+  it('the limit notice under the input box is read below a box that holds a draft', () => {
+    const notice = ['  \u26a0 Usage limit reached \u00b7 limit resets 2:53am', '    Continuing automatically at 2:53am \u00b7 Esc to cancel', BOX[3]]
+    const draft = [RULE, `\u276f${NB}p19 short: half a sentence`, '  and its second row', RULE]
+    expect(isRateLimited([...draft, ...notice].join('\n'), [], TAIL)).toBe(true)
+    expect(isRateLimited(draft.join('\n'), [], TAIL)).toBe(false)
+  })
+
+  it('a real notice right under a sent message is still seen', () => {
+    // Under an elbow, on the next row and after a blank one.
+    expect(rateLimited(['> please go on', `  \u23bf  ${LIMIT}`])).toBe(true)
+    expect(rateLimited(['\u276f please go on', '', `  \u23bf  ${LIMIT}`])).toBe(true)
+    // Flush left, after a blank row, as the recording draws an API error.
+    const recorded = [
+      '\u276f p19 error 529 say anything',
+      '',
+      '\u25cf API Error: 529 Overloaded (p19). This is a server-side issue, usually temporary. If it',
+      '  persists, check your inference gateway (127.0.0.1:39981).',
+    ]
+    expect(overloaded(recorded)).toBe(true)
+    expect(rateLimited(['\u276f please go on', LIMIT])).toBe(true)
+    // After your message's own rows, a limit drawn with a marker is read.
+    expect(rateLimited([...TWO_PARAGRAPHS, `  \u23bf  ${LIMIT}`])).toBe(true)
+  })
+
+  // A limit notice as recorded right under a sent message (CI run 51484706369, claude-sent-pty-limit-1 and
+  // claude-sent-sub-pty-limit-1): with an API key a flush-left row under a blank one, on a subscription a row with the
+  // result marker directly under the message. No indented form without a marker was seen directly under a sent message.
+  const SENT_429 = [
+    '\u276f p19 error 429 say anything: this message is long enough to wrap over two rows of a screen of 120 columns, so the',
+    '  recording shows what stands right under a wrapped message.',
+  ]
+  it.each([
+    ['with an API key', ['', "\u25cf API Error: Request rejected (429) \u00b7 You've hit your limit \u00b7 resets 3pm (p19)"]],
+    ['on a subscription', ["  \u23bf  You've hit your 5-hour limit \u00b7 resets 2:53am (UTC)"]],
+  ])('the limit Claude Code draws right under a sent message is read, %s', (_what, notice) => {
+    expect(rateLimited([...SENT_429, ...notice])).toBe(true)
+  })
+
+  it('a sent message ends a tool call above it: a notice under your message is not that call\'s output', () => {
+    const rows = ['\u25cf Bash(echo hi)', '  \u23bf  hi', '\u276f please go on', `  \u23bf  ${LIMIT}`]
+    expect(rateLimited(rows)).toBe(true)
+  })
+
+  it('a row with the pointer and a numbered answer is a menu, not a sent message', () => {
+    expect(rateLimited(['> 1. Stop and wait for limit to reset', `  ${LIMIT}`])).toBe(true)
+  })
+
+  it('a pattern of your own still reads the raw rows', () => {
+    expect(isRateLimited([`\u276f note: quota-marker`, ...BOX].join('\n'), ['quota-marker'], TAIL)).toBe(true)
+  })
+})
+
+// 2.1.3-beta.43 (FLT43 PR 6): the screen Claude Code draws for a screen reader
+// (recorded by the same P19 run: CLAUDE_AX_SCREEN_READER=1): flat text, no input
+// box. The input row is "$" and a no-break space with the draft after it, wrapped
+// rows at column 0 under it; a question is answered by letter.
+describe('the send gate on a screen reader\'s screen (FLT43 PR 6)', () => {
+  const NB = String.fromCharCode(0xa0)
+  const HEAD = ['auto mode on (shift+tab to cycle)', 'effort: medium \u00b7 /effort']
+  const DRAFT = [
+    ...HEAD,
+    `$${NB} p19 short: I saw this line in the log, on the day the run stopped by itself with`,
+    'nothing else on the screen; tell me if it matters, this first paragraph is long enough to wrap.',
+  ]
+
+  it('a draft after the "$" and its no-break space is a draft', () => {
+    expect(canSendNow(DRAFT.join('\n'))).toEqual({ ok: false, reason: 'draft' })
+    expect(canSendNow(DRAFT.slice(0, 3).join('\n'))).toEqual({ ok: false, reason: 'draft' })
+    // A line break typed first: the text is on the rows under the prompt's row.
+    expect(canSendNow([...HEAD, '$', 'the draft on the next row'].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('the placeholder in an empty prompt, drawn dim, is not a draft', () => {
+    const shown = [...HEAD, `$${NB}Try "fix lint errors"`].join('\n')
+    const notDim = [...HEAD, `$${NB}`].join('\n')
+    expect(canSendNow(shown, notDim)).toEqual({ ok: true })
+    expect(canSendNow(shown, shown)).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('the yes or no question alone, with no lettered answers on screen, is a menu', () => {
+    expect(canSendNow(['Proceed?', 'Enter y/n: '].join('\n'))).toEqual({ ok: false, reason: 'menu' })
+  })
+
+  it('a question answered by letter is a menu', () => {
+    expect(canSendNow(['Claude wants to create notes.txt', 'y. Yes', 'n. No', 'Enter y/n: '].join('\n'))).toEqual({ ok: false, reason: 'menu' })
+    // Claude Code's development channels warning, under an earlier frame's box.
+    const rule = String.fromCharCode(0x2500).repeat(41)
+    const warning = [rule, '\u276f', rule, 'WARNING: Loading development channels', 'y. I am using this for local development', 'n. Exit', 'Enter y/n: ']
+    expect(canSendNow(warning.join('\n'))).toEqual({ ok: false, reason: 'menu' })
+    expect(canSendNow(['Pick one', 'a. The first', 'b. The second'].join('\n'))).toEqual({ ok: false, reason: 'menu' })
+  })
+
+  it('an empty prompt is sendable, also under an error and your message', () => {
+    const recorded = [
+      'you: p19 error 429 say anything',
+      'error: API Error: 529 Overloaded (p19). This is a server-side issue, usually temporary. If it',
+      'persists, check your inference gateway (127.0.0.1:39981).',
+      'auto mode on (shift+tab to cycle)',
+      'Resend your message to try again',
+      '$',
+    ]
+    expect(canSendNow(recorded.join('\n'))).toEqual({ ok: true })
+    expect(canSendNow([...HEAD, `$${NB}`].join('\n'))).toEqual({ ok: true })
+  })
+
+  it('a lettered list in a reply above the prompt, or a "$" line above the input box, is not held', () => {
+    expect(canSendNow(['claude: two ways', 'a. The first', 'b. The second', ...HEAD, '$'].join('\n'))).toEqual({ ok: true })
+    const rule = String.fromCharCode(0x2500).repeat(41)
+    expect(canSendNow(['  run this:', '$', '  and then that', rule, '\u276f ', rule, '  auto mode on'].join('\n'))).toEqual({ ok: true })
+  })
+})
+
+// 2.1.3-beta.44: your own words are left out in a screen reader's screen too, by the same rule as the box screen.
+// There your sent message is "you: " and its text, wrapped rows and further paragraphs at column 0, and your draft is
+// the input row "$" and the rows under it (recorded by probe P19). A notice Claude Code itself draws has a speaker or
+// a mark in front of it, and is still read.
+describe('your own words on a screen reader\'s screen are no notice', () => {
+  const NB = String.fromCharCode(0xa0)
+  const HEAD = ['auto mode on (shift+tab to cycle)', 'effort: medium \u00b7 /effort']
+  const NOTICE = "API Error: 529 Overloaded \u00b7 You've hit your limit \u00b7 resets 3pm"
+  const read = (rows: string[]) => ({
+    limit: isRateLimited(rows.join('\n'), [], TAIL),
+    overload: detectOverload(rows.join('\n'), OVERLOAD_PATTERNS),
+    message: findRateLimitMessage(rows.join('\n')),
+  })
+  const NONE = { limit: false, overload: false, message: null }
+
+  it('a notice quoted in a sent message, on a wrapped row or a further paragraph', () => {
+    const rows = [
+      ...HEAD,
+      'you: I saw this line in the log on the day the run stopped by itself, tell me what it means, it says',
+      NOTICE,
+      '',
+      NOTICE,
+      'claude: That is an error from the server.',
+      `$${NB}`,
+    ]
+    expect(read(rows)).toEqual(NONE)
+    expect(read(['you: ' + NOTICE, 'auto mode on (shift+tab to cycle)', '$'])).toEqual(NONE)
+  })
+
+  it('a notice quoted in the draft, on the prompt\'s row or under it', () => {
+    expect(read([...HEAD, `$${NB}` + NOTICE])).toEqual(NONE)
+    expect(read([...HEAD, `$${NB}look at this line, then say what it means:`, NOTICE])).toEqual(NONE)
+    expect(read([...HEAD, '$', NOTICE])).toEqual(NONE)
+  })
+
+  it('Claude Code\'s own notice under your message is read, with a speaker or a mark in front', () => {
+    const error = read(['you: p19 error 429 say anything', "error: API Error: Request rejected (429) \u00b7 You've hit your limit \u00b7 resets 3pm (p19)", ...HEAD, `$${NB}`])
+    expect(error.limit).toBe(true)
+    expect(error.message).not.toBeNull()
+    expect(read(['you: go on', 'error: API Error: 529 Overloaded (p19). This is a server-side issue', ...HEAD, '$']).overload).toBe(true)
+    expect(read(['you: go on', "\u26a0 You've hit your session limit \u00b7 resets 3pm (Europe/London)", ...HEAD, '$']).limit).toBe(true)
+  })
+
+  it('a "$" line above the input box is no draft: what follows it is read', () => {
+    const rule = String.fromCharCode(0x2500).repeat(41)
+    expect(read(['$', "You've hit your session limit \u00b7 resets 3pm", rule, '\u276f ', rule]).limit).toBe(true)
   })
 })

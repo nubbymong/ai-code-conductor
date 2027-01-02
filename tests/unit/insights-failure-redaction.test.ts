@@ -30,7 +30,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock('../../src/main/debug-logger', async (orig) => {
   const log = (...a: unknown[]) => { h.logs.push(a.map((x) => String(x)).join(' ')) }
-  return { ...(await orig<typeof import('../../src/main/debug-logger')>()), logInfo: log, logWarn: log, logError: log, logDebug: log }
+  return { ...(await orig<typeof import('../../src/main/debug-logger')>()), logInfo: log, logWarn: log, logError: log }
 })
 vi.mock('../../src/main/ipc/setup-handlers', () => ({
   getResourcesDirectory: () => h.resourcesDir,
@@ -279,6 +279,20 @@ describe('failure text hides credentials inside a url', () => {
     expect(agg.authFailed).toBe(true)
     expect(agg.error).toMatch(/needs to sign in again/)
     expectNoCredential()
+  })
+})
+
+// #849: a log line names an account by its id. An account with no name of its
+// own is labelled by its email, which is no thing for the log.
+describe('the log names an account by its id', () => {
+  it('in a combined report, for the account the synthesis runs under', async () => {
+    seedProfile('a', 'a@example.com', true)
+    seedProfile('b', 'b@example.com')
+    for (const p of h.profiles) p.name = ''
+    const id = await runCrossAccountInsights(getWin) as string
+    expect(runOf(id).status).toBe('complete')
+    expect(h.logs.find((l) => l.includes('Cross-account synthesis running under'))).toContain('running under a (primary)')
+    expect(h.logs.filter((l) => l.includes('@example.com'))).toEqual([])
   })
 })
 

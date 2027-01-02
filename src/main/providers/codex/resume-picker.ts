@@ -14,9 +14,10 @@
  * silently no-ops via the `existsSync` guard. Tests inject `sourceRoot` to
  * point at a per-test temp dir instead.
  */
-import * as fs from 'fs'
 import * as path from 'path'
+import { logWarn } from '../../debug-logger'
 import { deployScriptFile, prepareScriptFolder } from '../../script-deploy'
+import { scriptFolderPassed } from '../../script-folders'
 
 /**
  * @param resourcesDir Destination resources directory.
@@ -27,8 +28,11 @@ import { deployScriptFile, prepareScriptFolder } from '../../script-deploy'
  */
 export async function deployCodexResumePickerScript(resourcesDir: string, sourceRoot?: string): Promise<void> {
   const resourcesScriptsDir = path.join(resourcesDir, 'scripts')
-  if (!fs.existsSync(resourcesScriptsDir)) {
-    fs.mkdirSync(resourcesScriptsDir, { recursive: true, mode: 0o700 })
+  // Written only into folders that passed the check in this run
+  // (script-folders.ts), the scripts folder and the lib folder each on its own.
+  if (!scriptFolderPassed(resourcesScriptsDir)) {
+    logWarn('[scripts] the scripts folder in the resources folder did not pass the check in this run, so the Codex resume list is not deployed')
+    return
   }
   // The lib is written only into a real scripts/lib folder: prepareScriptFolder
   // keeps a real folder there, replaces anything else it may remove (a link
@@ -49,5 +53,10 @@ export async function deployCodexResumePickerScript(resourcesDir: string, source
   // F14: read and compared, written only when changed; never copyFileSync,
   // which leaves a temporary file behind for a source inside app.asar.
   deployScriptFile(pickerSrc, path.join(resourcesScriptsDir, 'codex-resume-picker.js'))
+  // A lib folder made just now passes at the next start, and is written into then.
+  if (!scriptFolderPassed(resourcesLibDir)) {
+    logWarn('[scripts] the lib folder in the scripts folder did not pass the check in this run, so the helper of the Codex resume list is not deployed')
+    return
+  }
   deployScriptFile(libSrc, path.join(resourcesLibDir, 'codex-resume-picker-lib.js'))
 }

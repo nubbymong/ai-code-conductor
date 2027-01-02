@@ -113,6 +113,7 @@ const AgentCanvasPane = (await import('../../../src/renderer/components/AgentCan
 const { useCanvasStore } = await import('../../../src/renderer/stores/canvasStore')
 const { useCanvasReviewStore } = await import('../../../src/renderer/stores/canvasReviewStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 
 const SID = 'session-1'
 const CANVAS = 'canvas-1'
@@ -226,6 +227,17 @@ async function click(el: Element | null): Promise<void> {
 }
 
 const STYLES = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+
+describe('the page on its way (the waiting part)', () => {
+  it('until the page says it is ready, a column in the status region says Loading content, the light running after 300 ms', async () => {
+    await render()
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    const wait = byTestId('canvas-load-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('column')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Loading content')
+  })
+})
 
 describe('Sketch gives the pointer back (W17)', () => {
   it('takes the pointer on the first press and returns it on the second', async () => {
@@ -680,5 +692,81 @@ describe('the canvas ⇄ terminal swap fades (W23)', () => {
   it('holds still when the OS asks for less motion', () => {
     const block = STYLES.slice(STYLES.indexOf('.pane-fade-in {'))
     expect(block).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.pane-fade-in \{ animation: none; \}/)
+  })
+})
+
+// A canvas in a hidden session stays mounted (its tab is
+// display:none), and its window-level keys used to act on it from the session
+// in front: Escape disarmed its Region and cleared its focus, ArrowUp widened
+// its focus, and a zoom chord could zoom it. Each listener is added only while
+// the canvas is on screen (useSurfaceOnScreen), so a key pressed elsewhere
+// leaves it as it was, and the same key works again once it is shown.
+describe('a canvas in a hidden session hears no keys (#505)', () => {
+  async function renderIn(shown: boolean): Promise<void> {
+    await act(async () => {
+      root.render(
+        <TabOnScreen shown={shown}>
+          <AgentCanvasPane sessionId={SID} isActive={shown} />
+        </TabOnScreen>,
+      )
+    })
+  }
+  const key = async (k: string, init: KeyboardEventInit = {}): Promise<void> => {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }))
+    })
+  }
+  const review = () => useCanvasReviewStore.getState().bySessionId[SID]
+  const entry = (role: string, name: string) => ({
+    role,
+    name,
+    tag: role === 'button' ? 'button' : 'div',
+    box: { x: 10, y: 20, width: 100, height: 30 },
+    fingerprint: { role, name, ancestorPath: 'main>form', ordinal: 0 },
+  })
+
+  it('Escape leaves an armed Region armed while hidden; shown again, Escape disarms it', async () => {
+    await renderIn(true)
+    await reportViewport()
+    await click(byTestId('canvas-tool-sketch'))
+    await click(byTestId('canvas-tool-region'))
+    expect(review()?.marqueeArmed).toBe(true)
+    await renderIn(false)
+    await key('Escape')
+    expect(review()?.marqueeArmed).toBe(true)
+    await renderIn(true)
+    await key('Escape')
+    expect(review()?.marqueeArmed).toBe(false)
+  })
+
+  it('ArrowUp and Escape leave a focus lock as it was while hidden; shown again, they act', async () => {
+    await renderIn(true)
+    await act(async () => {
+      useCanvasReviewStore.getState().lockFocus(SID, [entry('button', 'Save'), entry('form', '')] as never, 'v1')
+    })
+    expect(review()?.focusChainIndex).toBe(0)
+    await renderIn(false)
+    await key('ArrowUp')
+    expect(review()?.focusChainIndex).toBe(0)
+    await key('Escape')
+    expect(review()?.focus).toBeTruthy()
+    await renderIn(true)
+    await key('ArrowUp')
+    expect(review()?.focusChainIndex).toBe(1)
+    await key('Escape')
+    expect(review()?.focus).toBeFalsy()
+  })
+
+  it('a zoom chord does not zoom it while hidden, even with focus left inside it; shown again, it does', async () => {
+    await renderIn(true)
+    const inside = byTestId('canvas-history-button') as HTMLButtonElement
+    inside.focus()
+    expect(document.activeElement).toBe(inside)
+    await renderIn(false)
+    await key('=', { ctrlKey: true })
+    expect(byTestId('canvas-zoom-chip')).toBeNull()
+    await renderIn(true)
+    await key('=', { ctrlKey: true })
+    expect(byTestId('canvas-zoom-chip')).not.toBeNull()
   })
 })

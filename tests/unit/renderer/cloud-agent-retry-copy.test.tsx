@@ -41,20 +41,24 @@ function ask(extra: Record<string, unknown> = {}) {
 }
 
 describe('the launch confirm', () => {
-  it('a session launch reads Start session, with Launch', () => {
+  // 2.1.3-beta.34 lane ND (the approved "Notices and dialogs" mockup v1,
+  // dlg-start): Start <config>? with Start; an agent's Retry reads Retry
+  // <agent>? with Retry, and never Start.
+  it('a session launch reads Start <config>?, with Start', () => {
     act(() => { ask({ sessionId: 's1', sessionLabel: 'App Dev' }) })
     act(() => { root.render(<LaunchAckConfirm />) })
-    expect(byTest('launch-ack-confirm')!.textContent).toContain('Start session')
-    expect(byTest('launch-ack-launch')!.textContent).toBe('Launch')
+    expect(byTest('launch-ack-confirm')!.querySelector('h2')!.textContent).toBe('Start App Dev?')
+    expect(byTest('launch-ack-launch')!.textContent).toBe('Start')
   })
 
-  it('a cloud agent\'s Retry reads Retry agent, with Retry, and never Start session', () => {
+  it('a cloud agent\'s Retry reads Retry <agent>?, with Retry, and never Start', () => {
     act(() => { ask({ retryAgent: true }) })
     act(() => { root.render(<LaunchAckConfirm />) })
     const text = byTest('launch-ack-confirm')!.textContent ?? ''
-    expect(text).toContain('Retry agent')
-    expect(text).not.toContain('Start session')
-    expect(byTest('launch-ack-question')!.textContent).toBe('Retry Tidy with the Codex sign-in already on this computer?')
+    expect(byTest('launch-ack-confirm')!.querySelector('h2')!.textContent).toBe('Retry Tidy?')
+    expect(text).not.toContain('Start')
+    // The Codex sign-in already on this computer: the account, retiring.
+    expect(byTest('launch-ack-question')!.textContent).toBe('Work retiring')
     expect(byTest('launch-ack-launch')!.textContent).toBe('Retry')
     expect(byTest('launch-ack-cancel')!.getAttribute('title')).toBe('Do not retry this agent')
   })

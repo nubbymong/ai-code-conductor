@@ -1,16 +1,17 @@
-// README staging: the anonymisation scan behind shoot.js's "scan" step. Plain
+// The staging's check for private text in what a picture shows, read by the
+// Feature Guide's recorder (scripts/guide-walks/lib/private-text.cjs). Plain
 // CommonJS with no dependencies, so it can be tested on its own.
 //
 // The repo holds only generic patterns: a user-folder path on a drive (either
 // slash, any case, JSON-escaped too), a /home or macOS /Users path, an IPv4
 // address (not a version
 // number), a host on a private-looking suffix, and any
-// e-mail address outside the fictional example.dev / example.io / example.co
-// the staging uses (content.js). Names that are private to the operator
+// e-mail address outside the fictional example.dev / example.com / example.co
+// the staging uses (content.js): accepted only where that name ends the domain. Names that are private to the operator
 // (people, companies, machines) are never written here: they come from a
 // deny-list file read at run time from OUTSIDE the checkout, named by
-// CCC_SHOTS_DENYLIST, which has no default. A capture whose shot list scans
-// refuses to start without it (fail closed).
+// CCC_SHOTS_DENYLIST, which has no default. Nothing is accepted without it
+// (accept.cjs, fail closed).
 'use strict'
 
 const fs = require('fs')
@@ -30,7 +31,7 @@ const GENERIC = [
   // Bounded as an address is (RFC 5321: a local part of up to 64, labels of up
   // to 63, a name of up to 253, so at most 127 labels), so a long token with no
   // space costs the same at every start position instead of rescanning to its end.
-  { name: 'e-mail outside the example domains', re: /[A-Za-z0-9._%+-]{1,64}@(?!example\.(?:dev|io|co)\b)[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,125}\.[A-Za-z]{2,63}/g },
+  { name: 'e-mail outside the example domains', re: /[A-Za-z0-9._%+-]{1,64}@(?!example\.(?:dev|com|co)(?![A-Za-z0-9_-]|\.[A-Za-z0-9_]))[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,125}\.[A-Za-z]{2,63}/g },
 ]
 
 /** The deny list: one literal term per line (matched case-insensitively

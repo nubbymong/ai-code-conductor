@@ -37,11 +37,15 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { logWarn } from './debug-logger'
 import { isPlainScriptFile, isRealScriptFolder, deployFailedThisRun } from './script-deploy'
+import { cleanLogHead } from './log-clean'
 
 /** One folder's answer from the rule (owner-only-folders.ts
  *  OwnerOnlyFolderResult). `unread`: the call gave no read of this folder at
- *  all (it could not run or end), as against a folder read and refused. */
-export interface ScriptFolderAnswer { dir: string; ok: boolean; detail?: string; unread?: true }
+ *  all (it could not run or end), as against a folder read and refused.
+ *  `timedOut` (beta.35): the call was ended by its time limit, so it read
+ *  nothing: asked once more like any other answer with no read, and a second
+ *  such answer is said as that, never as the folder's rights. */
+export interface ScriptFolderAnswer { dir: string; ok: boolean; detail?: string; unread?: true; timedOut?: true }
 
 /** The owner-only rule, injected (owner-only-folders.ts secureScriptFoldersRule):
  *  given folders in order, says per folder whether it is now this user's and
@@ -72,12 +76,31 @@ async function askRule(secure: SecureScriptFolders, dirs: readonly string[], ask
 }
 
 /** The rule gave no read of this folder: no answer for it, or one that says
- *  `unread`. Never a refusal. */
+ *  `unread` or `timedOut`. Never a refusal. */
 function noRead(a: Asked | undefined): boolean {
-  return !a?.answer || a.answer.unread === true
+  return !a?.answer || a.answer.unread === true || a.answer.timedOut === true
 }
 
-/** How long a local launch waits for this run's check and deploys. */
+/** Why a folder the rule's call, asked twice, gave no read of because it ran
+ *  past its time limit (beta.35, CXSB round 5): a slow start of Windows
+ *  PowerShell, not a verdict on the folder's rights. */
+const TIMED_OUT_WORDS = 'the owner-only check ran past its time limit'
+
+/** How long a local launch waits for this run's check and deploys, counted
+ *  from that launch's own ask (awaitScriptFolders). Not a deadline counted
+ *  from the check's start: one was tried and dropped, since
+ *  a tab asked late into a slow check would then start without the app's
+ *  status line for the session's whole life, a bigger cost than the wait it
+ *  saved. Past this bound the launch no longer waits for the check: one that
+ *  ends later reaches it only if something else still holds the launch then
+ *  (pty-manager reads the scripts at the spawn). Before #513 the other holds
+ *  came after this wait, one after another, so such a check had their sum to
+ *  end in; side by side it has only what the longest of them runs past this
+ *  bound, a trade #513 decided (CONTEXT.d/2026-12-03-b28-snap-d1-holds.md).
+ *  As main saw the check, it took 1.0 to 1.6 s in every later app on a
+ *  runner, 2.6 to 3.5 s with the disk cache purged, and 8.8 to 13.6 s in a
+ *  runner's first app, whose first Windows PowerShell starts cold
+ *  (CONTEXT.d/2026-11-27-b20-snap-d1.md). */
 export const SCRIPT_FOLDERS_LAUNCH_WAIT_MS = 5000
 /** How much of the rule's reason a warning carries. */
 const DETAIL_MAX = 300
@@ -177,9 +200,11 @@ export async function secureScriptFolders(resourcesDir: string, secure: SecureSc
       }
       const why = !answer
         ? failure ?? 'no answer'
-        : answer.ok !== true || answer.unread === true
-          ? String(answer.detail ?? 'refused')
-          : now === null ? 'it has no file id' : 'another folder took its place while it was checked'
+        : answer.timedOut === true
+          ? TIMED_OUT_WORDS
+          : answer.ok !== true || answer.unread === true
+            ? String(answer.detail ?? 'refused')
+            : now === null ? 'it has no file id' : 'another folder took its place while it was checked'
       refused.push({ name: path.basename(dir), why })
     }
   } catch (err) {
@@ -187,7 +212,7 @@ export async function secureScriptFolders(resourcesDir: string, secure: SecureSc
   }
   for (const { name, why } of refused) {
     const skipped = name === 'lib' ? 'the resume list that loads its helper is not used' : "the app's status line, the resume lists and the hook scripts deployed there are not used"
-    logWarn(`[scripts] the ${name} folder in the resources folder could not be made this user's alone (${withoutPaths(why, resourcesDir).slice(0, DETAIL_MAX)}), so ${skipped} this run; sessions still start`)
+    logWarn(`[scripts] the ${name} folder in the resources folder could not be made this user's alone (${cleanLogHead(withoutPaths(why, resourcesDir), DETAIL_MAX)}), so ${skipped} this run; sessions still start`)
   }
   phase = 'deploying'
 }
@@ -226,6 +251,15 @@ export function awaitScriptFolders(waitMs: number = SCRIPT_FOLDERS_LAUNCH_WAIT_M
     ;(timer as { unref?: () => void }).unref?.()
     waiters.push(finish)
   })
+}
+
+/** Whether this run's deploys may write into `dir`: it passed the rule in this
+ *  run, and is still that same folder and a real one. A deploy asks this
+ *  while the deploys run; a launch asks scriptFolderRefusal. */
+export function scriptFolderPassed(dir: string): boolean {
+  if (phase !== 'deploying' && phase !== 'ready') return false
+  const id = passed.get(dir)
+  return id !== undefined && identity(dir) === id && isRealScriptFolder(dir)
 }
 
 /** Why a launch may not take a script from `dir`, in words for the log

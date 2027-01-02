@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useRef, useState } from 'react'
 import { useClickOutside } from '../../hooks/useClickOutside'
+import { useMenuOccludesNativePanes, useOnChange } from '../../stores/paneOcclusionStore'
 import type { InsightsAccountChoice } from './insightsAccounts'
 import { externalSignInRetiring } from '../../stores/providerAccountsStore'
 
@@ -32,6 +33,7 @@ export interface CodexRunConfirmProps {
  */
 export default function CodexRunConfirm({ choice, onRun, onCancel, trigger }: CodexRunConfirmProps) {
   const [ticked, setTicked] = useState(false)
+  useMenuOccludesNativePanes()
   const ref = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLInputElement>(null)
   const dismiss = useCallback(() => {
@@ -39,7 +41,8 @@ export default function CodexRunConfirm({ choice, onRun, onCancel, trigger }: Co
     trigger.current?.focus()
   }, [onCancel, trigger])
   useClickOutside(ref, onCancel, dismiss)
-  useEffect(() => { box.current?.focus() }, [])
+  // Once, as it opens: not again when its page is shown after a hide.
+  useOnChange(() => { box.current?.focus() }, [])
   return (
     <div
       ref={ref}

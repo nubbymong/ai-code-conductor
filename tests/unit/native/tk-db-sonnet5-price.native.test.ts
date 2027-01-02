@@ -15,9 +15,14 @@ import * as os from 'os'
 import * as path from 'path'
 import { openTkDb } from '../../../src/main/tokenomics/tk-db'
 import { getAllPricing } from '../../../src/main/tokenomics/tk-pricing'
+import { registerProviderPackage } from '../../../src/main/providers/core'
+import { createClaudePackage } from '../../../src/main/providers/claude'
 import { parseClaudeUsageLine } from '../../../src/main/tokenomics/tk-parse'
 
 const M = 1_000_000
+
+// Tokenomics reads every harness's prices through the registered packages.
+registerProviderPackage(createClaudePackage())
 
 describe('a Sonnet 5 session in Tokenomics', () => {
   let tmp: string

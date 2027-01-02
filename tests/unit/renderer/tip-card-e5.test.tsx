@@ -29,6 +29,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import type { Tip, TipContent } from '../../../src/renderer/tips-library'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -69,7 +70,8 @@ afterEach(() => {
   document.querySelectorAll('[data-ux-id="sidebar-tip-pill"]').forEach((el) => el.remove())
 })
 
-const q = (id: string) => container.querySelector(`[data-testid="${id}"]`)
+// The card's "..." menu is drawn on the page (the one menu part), not in the card.
+const q = (id: string) => document.body.querySelector(`[data-testid="${id}"]`)
 
 /** Arm a tip and put the card on screen. */
 function open(tip = FREE_TIPS[0]) {
@@ -317,10 +319,10 @@ describe('tip card -- the "stop showing me this" actions live under the header â
     act(() => { (q('tip-card-overflow') as HTMLButtonElement).click() })
     const menu = q('tip-card-overflow-menu')!
     expect(menu.textContent).toContain('Silence until restart')
-    expect(menu.textContent).toContain("Don't show this tip again")
-    for (const item of menu.querySelectorAll('button')) {
-      expect(item.className).toContain('whitespace-nowrap')
-    }
+    expect(menu.textContent).toContain('Never show again')
+    // Its items are the part's, whose rows never wrap.
+    for (const item of menu.querySelectorAll('button')) expect(item.classList.contains('svc-mi')).toBe(true)
+    expect(read('styles.css')).toMatch(/\.svc-menu \.svc-mi \{[^}]*white-space: nowrap/)
   })
 
   it('"Silence until restart" still silences', () => {
@@ -331,7 +333,7 @@ describe('tip card -- the "stop showing me this" actions live under the header â
     expect(closed).toBeGreaterThanOrEqual(1)
   })
 
-  it('"Don\'t show this again" still dismisses the tip for good', () => {
+  it('"Never show again" still dismisses the tip for good', () => {
     const tip = open()
     act(() => { (q('tip-card-overflow') as HTMLButtonElement).click() })
     act(() => { (q('tip-card-never') as HTMLButtonElement).click() })
@@ -349,24 +351,25 @@ describe('tip card -- the "stop showing me this" actions live under the header â
     expect(closed).toBe(1)
   })
 
-  it('the menu closes on mousedown, not on click, and never closes the card', () => {
+  it('the menu closes on a press outside it, not on a click, and never closes the card', () => {
     open()
     act(() => { (q('tip-card-overflow') as HTMLButtonElement).click() })
-    mouse(q('tip-card-overflow-backdrop')!, 'click')
+    mouse(document.body, 'click')
     expect(q('tip-card-overflow-menu')).not.toBeNull()
-    mouse(q('tip-card-overflow-backdrop')!, 'mousedown', { button: 0 })
+    mouse(document.body, 'mousedown', { button: 0 })
     expect(q('tip-card-overflow-menu')).toBeNull()
+    mouse(document.body, 'mouseup', { button: 0 })
     expect(closed, 'dismissing the menu must not dismiss the card').toBe(0)
   })
 
-  it('a right-click on the menu backdrop dismisses the menu inertly, swallowed', () => {
+  it('a right-click outside the menu dismisses it inertly, swallowed', () => {
     open()
     act(() => { (q('tip-card-overflow') as HTMLButtonElement).click() })
-    mouse(q('tip-card-overflow-backdrop')!, 'mousedown', { button: 2 })
-    expect(q('tip-card-overflow-menu'), 'a right-button mousedown must not dismiss').not.toBeNull()
-    const evt = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
-    act(() => { q('tip-card-overflow-backdrop')!.dispatchEvent(evt) })
+    mouse(document.body, 'mousedown', { button: 2, buttons: 2 })
     expect(q('tip-card-overflow-menu')).toBeNull()
+    mouse(document.body, 'mouseup', { button: 2 })
+    const evt = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+    act(() => { document.body.dispatchEvent(evt) })
     expect(evt.defaultPrevented).toBe(true)
     expect(closed).toBe(0)
   })
@@ -404,7 +407,9 @@ describe('tip card -- the look', () => {
 })
 
 describe('tip copy', () => {
-  const lib = read('tips-library.ts')
+  // The words the card shows, not the source: a bold key such as Ctrl+/ reads as
+  // the start of a block comment to the source reader above.
+  const lib = JSON.stringify(TIPS_LIBRARY)
 
   it('locates the Canvas button truthfully -- toolbar order is Snap, Canvas, Logs, Browser', () => {
     expect(lib).not.toContain('Snap and Web')
@@ -472,5 +477,96 @@ describe('Ask Conductor from the card, with Claude Code switched off and Codex n
     } finally {
       useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } })
     }
+  })
+})
+
+// Every tip text, through the card's own body renderer: no bold or code mark
+// shows as text (the beta.17 re-check: a bold span holding code printed its
+// backticks, in the Credential Storage tip).
+//
+// A body the card did not draw is a failure of its own (#426). The sweep used
+// to read a missing body element as '' and find no mark in it, so it passed
+// for the case it exists to catch. Each text must now put a body element on
+// screen, with text in it, before the mark check; a problem is one line naming
+// the tip, the variant and the field.
+type ShownTip = { tip: Tip; content: TipContent } | null
+
+/** Every body text of `tips` through the card. `resolve` is what the store
+ *  hands the card for one text: the tip with that text as its body, as the card
+ *  gets it. A test hands it something else to stand in for a card that shows
+ *  nothing. `checked` counts the texts that went through the card, so a sweep
+ *  that visited nothing cannot pass either. */
+function sweepTipBodies(
+  tips: readonly Tip[],
+  resolve: (tip: Tip, shown: TipContent) => ShownTip = (tip, shown) => ({ tip, content: shown }),
+): { bad: string[]; checked: number } {
+  const real = useTipsStore.getState().getCurrentTip
+  const bad: string[] = []
+  let checked = 0
+  try {
+    for (const tip of tips) {
+      for (const [variant, content] of Object.entries(tip.variants)) {
+        if (!content) continue
+        for (const field of ['body', 'bodyMac', 'bodyWin'] as const) {
+          const text = content[field]
+          if (!text) continue
+          checked++
+          const where = `${tip.id} ${variant}.${field}`
+          // This one text as the body the card shows, on any platform.
+          const shown = { ...content, body: text, bodyMac: undefined, bodyWin: undefined, focusHint: undefined, focusHintMac: undefined, focusHintWin: undefined }
+          const current = resolve(tip, shown)
+          useTipsStore.setState({ currentTipId: tip.id, getCurrentTip: () => current })
+          act(() => { root.render(<TipCard key={`${tip.id}-${variant}-${field}`} onClose={() => {}} />) })
+          const bodyEl = q('tip-card-body')
+          if (!bodyEl) { bad.push(`${where}: the card drew no body element`); continue }
+          const body = bodyEl.textContent ?? ''
+          if (body.trim() === '') { bad.push(`${where}: the body element shows no text`); continue }
+          if (/\*\*|`/.test(body)) bad.push(`${where}: ${body.match(/.{0,30}(\*\*|`).{0,30}/)?.[0]}`)
+        }
+      }
+    }
+  } finally {
+    useTipsStore.setState({ getCurrentTip: real })
+  }
+  return { bad, checked }
+}
+
+describe('tip card -- every tip body reads with its marks as formatting', () => {
+  it('body, bodyMac and bodyWin of every variant of every tip', () => {
+    const { bad, checked } = sweepTipBodies(TIPS_LIBRARY)
+    expect(checked, 'the sweep sent no tip text through the card').toBeGreaterThan(0)
+    expect(bad).toEqual([])
+  })
+
+  // The stand-ins: a tip whose body the card does not draw. The first gets no
+  // card at all (the store resolves nothing for it, as for a tip whose
+  // `excludes` just fired); the second gets a card whose body holds no text.
+  // Each must be reported by name -- on the old sweep both read as '' and passed.
+  describe('a tip whose body did not render fails the sweep', () => {
+    const base = FREE_TIPS[0]
+    const standIn = (id: string, body: string): Tip => ({
+      ...base,
+      id,
+      variants: { primary: { ...base.variants.primary, body, bodyMac: undefined, bodyWin: undefined } },
+    })
+
+    it('no body element at all: one line naming the tip, the variant and the field', () => {
+      const { bad, checked } = sweepTipBodies([standIn('tip.stand-in-no-card', 'A body that is never drawn.')], () => null)
+      expect(checked).toBe(1)
+      expect(bad).toEqual(['tip.stand-in-no-card primary.body: the card drew no body element'])
+    })
+
+    it('a body element with no text in it: one line naming the tip, the variant and the field', () => {
+      const { bad, checked } = sweepTipBodies([standIn('tip.stand-in-blank', '   ')])
+      expect(checked).toBe(1)
+      expect(bad).toEqual(['tip.stand-in-blank primary.body: the body element shows no text'])
+    })
+
+    it('a body that does render is not reported, and a mark left as text in one still is', () => {
+      expect(sweepTipBodies([standIn('tip.stand-in-fine', 'A body with **bold** and `code`.')]).bad).toEqual([])
+      // The beta.17 shape: a bold span holding code prints its backticks.
+      expect(sweepTipBodies([standIn('tip.stand-in-marks', 'Run **`/thing`** now.')]).bad)
+        .toEqual(['tip.stand-in-marks primary.body: Run `/thing` now.'])
+    })
   })
 })

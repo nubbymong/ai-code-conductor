@@ -129,13 +129,18 @@ const PARTIAL_MAX: Record<string, { max: number; what: string }> = {
   'App.tsx': { max: 11, what: 'the "Name this machine" modal and the closing overlay' },
   'components/BottomBar.tsx': { max: 1, what: 'the CLI-not-found confirm modal' },
   'components/github/GitHubPanel.tsx': { max: 1, what: 'the setup modal' },
-  'components/TabBar.tsx': { max: 9, what: 'the tab context menu' },
-  'components/CloudAgentsPage.tsx': { max: 86, what: 'the agent context menu' },
-  'components/ScreenshotButton.tsx': { max: 5, what: 'the dropdown menu' },
-  'components/MultiAccountStatusline.tsx': {
-    max: 3,
-    what: 'the account overflow popover (already on E5; the hits are footer chrome)',
-  },
+  // components/TabBar.tsx left this list in 2.1.3-beta.32
+  // (lane L16): its hits were the tabs' own palette classes, which moved to
+  // styles.css (.tab), so the file is policed in full now.
+  // components/CloudAgentsPage.tsx left this list in 2.1.3-beta.37: cloud
+  // agents is retired (replaced in a later version), and its page, menu and all, is now
+  // one line of text, so the file is policed in full.
+  // Snap's menu is the one menu part's since 2.1.3-beta.38: the hits are the
+  // Snap button's own classes.
+  'components/ScreenshotButton.tsx': { max: 5, what: 'the Snap button\'s own classes' },
+  // components/MultiAccountStatusline.tsx left this list in 2.1.3-beta.31
+  // (#534, lane L14): its three hits were the dots' colour tokens, which moved
+  // to components/usage-dots.tsx, so the file is policed in full now.
   'components/Sidebar.tsx': {
     max: 52,
     what: 'the + New menu (#483) — the menu itself is token-clean (role="menu" is what pulled the file in); the hits are the surrounding sidebar chrome, out of #360\'s dialog scope',
@@ -167,10 +172,9 @@ describe('#360 — the old palette is retired from every dialog in the tree', ()
     // allowlist version of this test missed entirely.
     for (const must of [
       'components/CanvasLibrary.tsx',
-      'components/SessionDialog.tsx',
+      'components/ConfigEditor.tsx',
       'components/ui/Dialog.tsx',
       'components/tokenomics/SessionDetailDrawer.tsx',
-      'components/sidebar/ConfigContextMenu.tsx',
     ]) {
       expect(scanned.map((s) => s.rel), `${must} must be classified as a dialog`).toContain(must)
     }
@@ -277,16 +281,6 @@ describe('#360 — dialog backdrops never close on click', () => {
   const ON_CLICK_BACKDROP = /className=(?:"[^"]*|\{`[^`]*)\binset-0\b[^>]*?onClick=\{/s
   const MOUSEDOWN_BACKDROP = /className=(?:"[^"]*|\{`[^`]*)\binset-0\b[^>]*?on(?:MouseDown|PointerDown)=\{/s
 
-  /** Pre-existing, NOT introduced by #360: these dismiss on any mouse button
-   *  with no `isContextMenuGesture` guard, so a right-click unmounts the
-   *  backdrop and the contextmenu then lands on whatever is underneath. Worth
-   *  a follow-up; out of scope for a colour migration. */
-  const UNGUARDED_PREEXISTING = new Set([
-    'components/TerminalContextMenu.tsx',
-    'components/ToolbarPopup.tsx',
-    'components/sidebar/ConfigLoadFailedRailIndicator.tsx',
-  ])
-
   const policed = scanned.filter((s) => !(s.rel in NOT_A_DIALOG) && !(s.rel in TRACKED_ELSEWHERE))
 
   it('no dialog closes a full-bleed backdrop on click, whatever the handler is called', () => {
@@ -300,8 +294,10 @@ describe('#360 — dialog backdrops never close on click', () => {
   })
 
   it('a mousedown-dismissing backdrop guards the context-menu gesture', () => {
+    // No exceptions: the three backdrops #360 found unguarded (the terminal
+    // menu, the toolbar popup, the config-load-failed popover) are guarded
+    // now (plan 2.1.3-beta.32).
     const offenders = policed
-      .filter((s) => !UNGUARDED_PREEXISTING.has(s.rel))
       .filter((s) => MOUSEDOWN_BACKDROP.test(s.src) && !/isContextMenuGesture/.test(s.src))
       .map((s) => s.rel)
     expect(offenders).toEqual([])

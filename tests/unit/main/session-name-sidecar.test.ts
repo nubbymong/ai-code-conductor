@@ -43,11 +43,11 @@ describe('sidecarPathFor', () => {
 describe('writeNameSidecar', () => {
   it('writes {name, updatedAt} JSON to the sidecar path', () => {
     const deps = makeDeps()
-    writeNameSidecar(TRANSCRIPT, '  aai-core | INSIGHTS FU  ', deps)
+    writeNameSidecar(TRANSCRIPT, '  web-app | RELEASE NOTES  ', deps)
     expect(deps.writeFile).toHaveBeenCalledTimes(1)
     const [p, data] = deps.writeFile.mock.calls[0]
     expect(p).toBe(SIDECAR)
-    expect(JSON.parse(data)).toEqual({ name: 'aai-core | INSIGHTS FU', updatedAt: 1700000000000 })
+    expect(JSON.parse(data)).toEqual({ name: 'web-app | RELEASE NOTES', updatedAt: 1700000000000 })
   })
 
   it('an empty / blank name REMOVES the sidecar (rename back to default clears it)', () => {

@@ -89,8 +89,8 @@ const QUESTION_CONTROLS_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
  *   `how do I fix this" --dangerously-skip-permissions "thanks`
  *      →  `--dangerously-skip-permissions` as an argument of its own
  *
- * THE RULE, which the tests pin: on Windows the value carries no `"` and always
- * ends in a space.
+ * THE RULE, which the tests pin: on Windows the value carries no `"` and no `%`,
+ * no `!` unless Claude Code is an `.exe`, and always ends in a space.
  *
  *  - no `"` → quote parity can never flip, so the binder's decision is a pure
  *    function of "does it contain whitespace";
@@ -102,25 +102,26 @@ const QUESTION_CONTROLS_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
  * Always-quoted buys the `claude.cmd` case too: an npm-installed CLI is a batch
  * shim, so cmd.exe re-parses the line before forwarding `%*`, and `&`/`|`/`^`
  * are live in an UNQUOTED token (`foo&whoami` ran whoami). Inside quotes they
- * are inert. `%VAR%` is still expanded by cmd.exe there — cmd expands inside
- * quotes too — so a question naming a variable substitutes the user's own
- * environment into their own prompt. Left alone rather than mangling every `%`
- * in ordinary English: the question can only NAME a variable, never set one.
- * (If a variable's VALUE contained a `"`, that expansion would reopen cmd's
- * quoting — but writing such a value into the session's environment is already
- * the same-user local-trust boundary this app accepts elsewhere, and it is not
- * reachable from the question text.)
+ * are inert.
  *
- * The `"` → `”` substitution is deliberate and visible: a typographic quote
- * reads identically in the question, and keeping the user's words is worth more
- * than a straight quote. Escaping as `\"` also parses correctly on this host,
+ * No `%`: each goes as U+FF05, as a session name's does
+ * (sessionNameForWindowsShell), so a percent sign stays as written instead of
+ * being read as a variable's name. Every text that opens a session this way
+ * goes through here, so this is the one place. `!` goes as U+FF01 beside it,
+ * so it stays as written too, unless `program`, the Claude Code the launch
+ * starts, is an `.exe` (startsAsExe; not known, as where the shell is built
+ * before Claude Code is looked up, counts as not one).
+ *
+ * The `"` → `”` substitution is deliberate and visible, and so are the `%`
+ * and `!` ones: each reads the same in the text, and keeping the words is
+ * worth more than a straight quote. Escaping as `\"` also parses correctly on this host,
  * but it depends on the binder's backslash handling, which differs across
  * PowerShell versions — this rule depends on nothing.
  *
  * POSIX needs none of it: `"$CCC_ASK_PROMPT"` is expanded after tokenising, so
  * quotes, globs, `$(…)` and `;` are all literal (verified against real bash).
  */
-export function askPromptEnvValue(question: string, isWindows: boolean): string {
+export function askPromptEnvValue(question: string, isWindows: boolean, program?: string): string {
   // Main does not trust the renderer's normalisation: NUL is the one that
   // matters, because node-pty (unlike child_process) will happily put it in an
   // environment block, where it terminates the entry early and everything after
@@ -128,7 +129,8 @@ export function askPromptEnvValue(question: string, isWindows: boolean): string 
   const clean = question.replace(QUESTION_CONTROLS_RE, ' ').replace(/ {2,}/g, ' ').trim()
   if (!clean) return ''
   if (!isWindows) return clean
-  return `${clean.replace(/"/g, '\u201d')} `
+  const value = clean.replace(/"/g, '\u201d').replace(/%/g, '\uff05')
+  return `${startsAsExe(program) ? value : value.replace(/!/g, '\uff01')} `
 }
 
 /** The variable a Windows Claude session's agent templates ride in. The
@@ -144,6 +146,47 @@ export function agentsRef(): string {
   return '${env:CCC_AGENTS}'
 }
 
+/**
+ * The variable that names, for a launch line typed into a session's shell, what
+ * that shell clears before it starts the program: the names the assistant's
+ * package lists as deciding who signs in, less the ones the session's
+ * environment holds (the app's own), and the variable itself. A shell or
+ * PowerShell profile runs after the session's environment is made, so the line
+ * takes out what a profile set. Set only for a session on an added account
+ * and for a sign-in tab ({@link leftOutValue}). App-owned: one inherited from
+ * the app's own environment is removed before every local session starts
+ * (buildClaudeLocalSpawn).
+ */
+export const LEFT_OUT_ENV = 'CCC_LEFT_OUT'
+
+/** A name the line can carry as one word. */
+const ENVIRONMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/** What {@link LEFT_OUT_ENV} holds for such a session: those of
+ *  `names` that `held` (the names its environment has) does not carry, in any
+ *  spelling on Windows, and the variable itself. Null when there is none. */
+export function leftOutValue(names: readonly string[], held: readonly string[], platform: NodeJS.Platform | string): string | null {
+  const spelled = (name: string): string => (platform === 'win32' ? name.toUpperCase() : name)
+  const app = new Set(held.map(spelled))
+  const left = names.filter((name) => ENVIRONMENT_NAME.test(name) && !app.has(spelled(name)))
+  return left.length === 0 ? null : [...left, LEFT_OUT_ENV].join(' ')
+}
+
+/** The statement a launch line runs before its program when the session's
+ *  environment holds {@link LEFT_OUT_ENV}: the shell removes each name it
+ *  lists. PowerShell's cmdlet is named with its module, as the line's folder
+ *  change is (PS_SET_LOCATION). The other shells are of the sh family
+ *  (shFamilyLoginShell), where `eval` reads the list as words of the statement,
+ *  so the shell's own field separator (IFS) has no part in it. Each statement
+ *  still runs, and takes nothing out, when the variable is gone or empty:
+ *  PowerShell's split then gives one empty word, which is passed over, and
+ *  `unset` always has the variable's own name. */
+export function leftOutStatement(isWindows: boolean): string {
+  return isWindows
+    ? `foreach ($n in -split $env:${LEFT_OUT_ENV}) { if ($n) { Microsoft.PowerShell.Management\\Remove-Item -LiteralPath "env:$n" -ErrorAction 0 } }; `
+    : `eval "unset ${LEFT_OUT_ENV} $${LEFT_OUT_ENV}" && `
+}
+
 /** The statement a Windows launch line that carries {@link agentsRef} starts
  *  with. Windows PowerShell 5.1, the session shell (localSessionShell),
  *  always passes a program's arguments this way and reads the line as an
@@ -153,17 +196,53 @@ export function agentsRef(): string {
  *  the templates over unchanged there too. */
 export const PS_LEGACY_ARGUMENT_PASSING = "$PSNativeCommandArgumentPassing = 'Legacy'"
 
+/** The command a Windows Claude Code launch line, and a terminal tab's line
+ *  (pty-manager.ts), change folder with: the same Set-Location cmdlet, named
+ *  with its module, so Windows PowerShell loads that one module by name.
+ *  Named bare, Windows PowerShell 5.1 first looks through every module on its
+ *  module path for it, and with no module analysis cache yet (a new user
+ *  profile; the GitHub Windows runner, whose module path holds the Azure,
+ *  AWS, Microsoft Graph and SQL Server modules) that look took over 20 s in
+ *  Snap e2e run 46040073797, so Claude Code did not start within the check's
+ *  30 s. Named with its module, the folder change took 36 to 43 ms there.
+ *  On purpose, a function or alias named Set-Location in the user's profile
+ *  is not used on these lines. */
+export const PS_SET_LOCATION = 'Microsoft.PowerShell.Management\\Set-Location'
+
 /** Whether Windows starts `program` itself, as an `.exe` file (a trailing dot
  *  or space aside, which Windows drops), rather than through cmd.exe or by a
  *  name PowerShell looks up. A launch line that starts Claude Code by
  *  anything else has its arguments checked for cmd.exe
- *  (buildClaudeLaunchCommand). */
-export function startsAsExe(program: string): boolean {
-  return /\.exe[. ]*$/i.test(program)
+ *  (buildClaudeLaunchCommand), and its opening text and tab name carry no `!`
+ *  (askPromptEnvValue, sessionNameEnvValue). Not known: no. */
+export function startsAsExe(program: string | undefined): boolean {
+  return program !== undefined && /\.exe[. ]*$/i.test(program)
 }
 
 /** The longest command line cmd.exe reads, in characters. */
 export const CMD_EXE_LINE_LIMIT = 8_191
+
+/** An opening text that does not fit is sent cut where at least this many characters of it can go, and not at all below that. */
+export const OPENING_TEXT_MIN = 200
+/** How far back a cut looks for the end of a word; a longer run with no space in it is cut itself. */
+const OPENING_TEXT_WORD_MAX = 100
+
+/**
+ * An opening text as the variable holds it (askPromptEnvValue), cut to `room`
+ * characters: whole when it fits, else at a word's end where there is one near,
+ * with an ellipsis and the space the value always ends with; null where it does
+ * not fit and under OPENING_TEXT_MIN are left. The room on a line cmd.exe reads:
+ * openingTextRoom (spawn-claude-command.ts).
+ */
+export function fitOpeningText(value: string, room: number): string | null {
+  if (value.length <= room) return value
+  if (room < OPENING_TEXT_MIN) return null
+  let cut = room - 2 // the ellipsis and the space
+  const space = value.lastIndexOf(' ', cut)
+  if (space >= cut - OPENING_TEXT_WORD_MAX) cut = space
+  else if (/[\ud800-\udbff]/.test(value[cut - 1])) cut-- // never between the two halves of a pair
+  return `${value.slice(0, cut).trimEnd()}\u2026 `
+}
 
 /** The longest command line Windows lets `program`, the program a launch line
  *  starts, be handed, in characters: 32766 for an `.exe` started directly

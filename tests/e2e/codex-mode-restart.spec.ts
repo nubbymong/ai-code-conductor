@@ -12,9 +12,10 @@
  * pid) beside itself and stays up, so the spec counts starts and compares
  * them. It is first on the instance's PATH with every real Codex taken off
  * it, and the "sign-in already on this computer" the app checks is an empty
- * folder of the spec's own: nothing reads the VM user's ~/.codex.
+ * folder of the spec's own: nothing reads the user's own ~/.codex.
  *
- * VM ONLY: this launches the Electron app (never on the owner's workstation).
+ * It launches the Electron app; .github/workflows/screen-tests.yml runs it on
+ * Windows, macOS and Linux runners.
  * The data dir outlives the first launch (the relaunch reads it), so it is
  * removed here, not by closeIsolatedApp.
  */
@@ -102,11 +103,11 @@ test('after a crash, a relaunch offers the Codex tab back, and the restored tab 
   app = undefined
   ;({ app, page } = await relaunchAt(dataDir, 'relaunch-1', env(dataDir)))
 
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 20000 })
   await expect(prompt.getByText(LABEL, { exact: false })).toBeVisible()
   // Codex is on: the tab is not tagged as one that will not start.
-  await expect(prompt.getByTestId('resume-session-launch-blocked')).toHaveCount(0)
+  await expect(prompt.getByTestId('resume-chip-state')).toHaveCount(0)
   await prompt.getByRole('button', { name: 'Resume', exact: true }).click()
 
   await openSession(page, LABEL)

@@ -1,6 +1,6 @@
 // The GitHub CLI, started the same way wherever the app starts it: the GitHub
-// panel's sign-in through gh (gh-cli-delegate.ts) and the update check's
-// fallbacks (github-update.ts).
+// panel's sign-in through gh (gh-cli-delegate.ts). The update check no longer
+// starts it (2.1.3-beta.40).
 //
 // On Windows gh.exe is found in the folders PATH names in full
 // (findOnWindowsPathAsync) and started by the full path found, never by name,

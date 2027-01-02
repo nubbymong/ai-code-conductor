@@ -1,20 +1,39 @@
-import type { TkConfigDim, TkPricing, TkSessionsRoot, TkAccountReread, TkAccountKey } from './tk-types'
+import type { TkConfigDim, TkPricing, TkSessionsRoot, TkAccountReread, TkAccountKey, TkWalkStats } from './tk-types'
 
 export type ToTkWorker =
   /** `codexSessionsDir` is the user's own Codex home's (this computer's
    *  sign-in, `codex:external`); `codexRealmSessionsDirs` (WP2, plan A13)
    *  are those of the app's Codex accounts, each in its own realm, with the
    *  account's key (usage track MP9). Indexed together. `codexRealmDirsKnown`
-   *  (MP9 round 1, Q-4): whether the app has named those folders yet. */
-  | { type: 'open'; dbPath: string; pricing: Record<string, TkPricing>; configs: TkConfigDim[]; claudeProjectsDir: string; codexSessionsDir: string; codexRealmSessionsDirs?: TkSessionsRoot[]; codexRealmDirsKnown?: boolean }
+   *  (MP9 round 1, Q-4): whether the app has named those folders yet.
+   *  `watch` (TK1): false opens the database, says `ready` and does nothing
+   *  else (no pass, no folder watcher, no timer) until `watch` is sent.
+   *  Absent means true, as `open` always was. `onScreen` (TKST43): the page
+   *  is on screen, as `page` says later. Absent means false. */
+  | { type: 'open'; dbPath: string; pricing: Record<string, TkPricing>; configs: TkConfigDim[]; claudeProjectsDir: string; codexSessionsDir: string; codexRealmSessionsDirs?: TkSessionsRoot[]; codexRealmDirsKnown?: boolean; watch?: boolean; onScreen?: boolean }
+  /** TKST43: the page came on screen, or went. A step during which the worker
+   *  cannot answer waits until it has gone. */
+  | { type: 'page'; onScreen: boolean }
+  /** TK1: start watching, once (asked again it changes nothing): one pass
+   *  from each file's saved place, then the folder watchers and the 5 s
+   *  check. There is no turning it off: the process is stopped instead. */
+  | { type: 'watch' }
   | { type: 'set-pricing'; pricing: Record<string, TkPricing> }
   /** The Codex accounts' transcript folders changed (an account added, removed or signed out). */
   | { type: 'set-codex-realm-dirs'; dirs: TkSessionsRoot[] }
   | { type: 'set-configs'; configs: TkConfigDim[] }
   /** Usage track MP10: a Claude session id and the account it runs under
-   *  now; another account than before applies from then on. */
-  | { type: 'set-session-account'; sessionId: string; accountKey: TkAccountKey }
+   *  now; another account than before applies from then on. `transcriptPath`
+   *  (TK1) is the transcript the session reported: when the session already
+   *  has another account, what was written to it is read to its end first, so
+   *  it keeps that account. It is a session's own report and is read only
+   *  inside the worker's projects folder (the worker checks). */
+  | { type: 'set-session-account'; sessionId: string; accountKey: TkAccountKey; transcriptPath?: string }
   | { type: 'reindex' }
+  /** The page's Rescan (2.1.3-beta.4): every file's stored progress is put
+   *  back to its start and each is read again from its first byte. Rows
+   *  already stored are kept. */
+  | { type: 'rescan' }
   | { type: 'query'; id: number; kind: string; args: Record<string, unknown> }
   | { type: 'shutdown' }
 
@@ -24,6 +43,11 @@ export type FromTkWorker =
    *  "Indexing" until a whole sweep finished - or forever, if it did not. */
   | { type: 'ready'; firstIndexComplete: boolean; eventsTotal: number }
   | { type: 'health'; eventsTotal: number; filesTracked: number; dbBytes: number }
+  /** TKST43: the worker cannot answer for a while (`away`, said before it
+   *  starts), and can again (`back`). `again` on a `back`: another such step
+   *  follows at once, so whoever waits to stop the worker goes on waiting. */
+  | { type: 'away' }
+  | { type: 'back'; again?: boolean }
   /** `accountReread` (MP9): the one-off account attribution, while it runs. */
   | { type: 'index-progress'; filesDone: number; filesTotal: number; eventsIngested: number; phase: 'initial' | 'incremental'; accountReread?: TkAccountReread | null }
   /** `drained` = every file this sweep visited that COULD be read was read to
@@ -35,8 +59,10 @@ export type FromTkWorker =
    *  can finish with most of the user's spend still unread. Anything deciding
    *  whether to stop saying "Indexing" must gate on this, not on the message
    *  merely arriving — which is what left the page showing a confidently wrong
-   *  total after the very first sweep. */
-  | { type: 'index-complete'; firstIndex: boolean; drained: boolean; filesFailed: number; eventsTotal: number }
+   *  total after the very first sweep. `walk` (2.1.3-beta.4): what a full
+   *  pass over the transcript roots touched; absent from a pass that read
+   *  only the transcripts the watcher reported. */
+  | { type: 'index-complete'; firstIndex: boolean; drained: boolean; filesFailed: number; eventsTotal: number; walk?: TkWalkStats }
   | { type: 'log'; entry: { level: 'info' | 'warn' | 'error'; message: string } }
   | { type: 'query-result'; id: number; rows: unknown[] }
   | { type: 'error'; id?: number; message: string }

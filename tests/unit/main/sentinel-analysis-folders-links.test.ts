@@ -1,4 +1,5 @@
 // HOST QUARANTINE: plants junctions (directory links). [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * P3.9 round 1 and 2: the folders Sentinel's analyses run in, through the REAL
  * Sentinel service, where the runs folder is (or becomes) a link: a runs folder
@@ -31,7 +32,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] },
   app: { getPath: () => os.tmpdir() },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const svc = vi.hoisted(() => ({
   pref: { claude: 'on', codex: 'on' } as Record<string, 'on' | 'off' | 'undecided'>,

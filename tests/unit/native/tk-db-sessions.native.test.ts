@@ -1,12 +1,12 @@
-import { describe, it, expect } from 'vitest'
-import { openTkDb } from '../../../src/main/tokenomics/tk-db'
+import { it, expect } from 'vitest'
+import { describeBothShapes, openShaped as openTkDb } from './tk-store-shapes'
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 function mk(db: any, sessionId: string, ts: string, configId: string | null) {
   db.insertEvents([{ dedupKey: `c:${sessionId}:1`, sessionId, provider: 'claude', model: 'claude-opus-4-8', priceModel: 'claude-opus-4-8',
     ts: Date.parse(ts), cwd: configId ? 'F:\\proj' : '', inTok: 1_000_000, outTok: 0, cacheReadTok: 0, cacheCreateTok: 0, configId }])
 }
 
-describe('tk-db querySessions', () => {
+describeBothShapes('tk-db querySessions', () => {
   it('keyset-paginates newest-first with stable cursor', () => {
     const db = openTkDb(':memory:')
     db.upsertConfigs([{ configId: 'a', label: 'App', workingDirectory: 'F:\\proj' }])

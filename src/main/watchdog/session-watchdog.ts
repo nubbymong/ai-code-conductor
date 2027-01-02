@@ -15,7 +15,7 @@ import { calculateWaitMs } from './time-parser'
 import { resolveWatchdogConfig } from './config'
 import type { WatchdogConfig } from './config'
 import type { ScreenLine } from '../../shared/codex-screen'
-// P3.10 (row 43): each CLI's own detectors (aicc_planning#72); Claude Code's by default.
+// P3.10 (row 43): each CLI's own detectors; Claude Code's by default.
 import { CLAUDE_DETECTORS } from './detectors'
 import type { WatchdogDetectors } from './detectors'
 export { CLAUDE_DETECTORS, CODEX_DETECTORS } from './detectors'
@@ -84,15 +84,21 @@ export interface WatchdogAdapter {
   isSessionAlive(): boolean
   /** SSH session: the pane is drawn by a REMOTE host and can be anything (a
    *  shell, a pager, a `[sudo] password:` prompt, a REPL), so the send gate is
-   *  hardened — it requires positive Claude input chrome AND reads raw (the
-   *  dim/non-dim companion is remote-controlled, so it is dropped, failing
-   *  closed on any caret text). Absent/false for a LOCAL session, whose pane is
-   *  always Claude's own renderer. */
-  requireClaudeChrome?: boolean
+   *  hardened — it requires positive input chrome of the session's own CLI
+   *  (its detectors' hasInputChrome: Claude Code's, or Codex's ready composer
+   *  and footer) AND reads raw (the dim/non-dim companion is remote-controlled,
+   *  so it is dropped, failing closed on any caret text). Absent/false for a
+   *  LOCAL session, whose pane is always the CLI's own renderer.
+   *  (2.1.3-beta.25 plan phase 3 fix round 1: named for any CLI, as a Codex
+   *  tab through the session helper takes it too.) */
+  requireCliChrome?: boolean
   send(text: string): void
   /** P3.10: the pane's live screen as rows (text, and with dim cells blanked),
    *  for a CLI whose send gate reads its screen's structure (Codex). */
   getScreen?(): ScreenLine[] | null
+  /** 2.1.3-beta.13 B2: the pane's window title, read with
+   *  its screen by a CLI whose send gate reads it too (Codex). */
+  getTitle?(): string | null
   /** P3.10: the CLI's own detectors; Claude Code's when absent. */
   detectors?: WatchdogDetectors
   now(): number
@@ -221,7 +227,7 @@ export class SessionWatchdog {
   private readonly rand: () => number
   private readonly sessionId: string
   private readonly adapter: WatchdogAdapter
-  /** P3.10: the pane's CLI's own detectors (aicc_planning#72). */
+  /** P3.10: the pane's CLI's own detectors. */
   private readonly d: WatchdogDetectors
 
   constructor(sessionId: string, adapter: WatchdogAdapter, config?: Partial<WatchdogConfig>, rand: () => number = Math.random) {
@@ -254,6 +260,23 @@ export class SessionWatchdog {
       lastAction: this.lastAction,
       updatedAt: this.updatedAt,
     }
+  }
+
+  /**
+   * The retry messages saved in Settings since this watchdog started (PR 763
+   * fix round 9): the manager hands the saved config on each save, and the
+   * next retry of each kind types its message, resolved and sanitized exactly
+   * as at the start (resolveWatchdogConfig: a block's own message wins for its
+   * kind, an empty one falls back). Until then the message was read only when
+   * the tab's watchdog started, so a tab already open kept typing the old one.
+   * Nothing else in the config or the state moves.
+   */
+  setRetryMessages(config?: unknown): void {
+    if (this.disposed) return
+    const next = resolveWatchdogConfig(config)
+    this.config.retryMessage = next.retryMessage
+    this.config.overload.retryMessage = next.overload.retryMessage
+    this.config.safeguard.retryMessage = next.safeguard.retryMessage
   }
 
   /**
@@ -788,21 +811,22 @@ export class SessionWatchdog {
    *  and no attempt consumed. */
   private sendGate(tail: string, now: number, deferMs: number): boolean {
     // SSH: the pane is drawn by the remote and may be a shell, pager, REPL, or
-    // auth/confirm prompt — none of which canSendNow (a denylist of CLAUDE
-    // chrome) knows to refuse. Require positive Claude input chrome first, so a
-    // retry can never be typed into a non-Claude pane (a bare shell, `[sudo]
-    // password:`, `[y/N]`), including the case where claude has exited to the
-    // shell mid-session. And read the gate RAW: the dim/non-dim companion is
+    // auth/confirm prompt — none of which canSendNow (a denylist of the CLI's
+    // chrome) knows to refuse. Require positive input chrome of the session's
+    // own CLI first (its detectors'), so a retry can never be typed into a pane
+    // that is not that CLI (a bare shell, `[sudo] password:`, `[y/N]`),
+    // including the case where the CLI has exited to the shell mid-session.
+    // And read the gate RAW: the dim/non-dim companion is
     // remote-controlled over SSH, and its one lever — "this row is dim" — would
     // flip a real draft to sendable, so it is dropped (fail closed on any caret
     // text). A LOCAL session keeps the exact prior behaviour.
-    if (this.adapter.requireClaudeChrome) {
-      if (!this.d.hasInputChrome(tail, this.adapter.getScreen?.())) {
+    if (this.adapter.requireCliChrome) {
+      if (!this.d.hasInputChrome(tail, this.adapter.getScreen?.(), this.adapter.getTitle?.())) {
         this.waitUntil = now + deferMs
-        this.adapter.log('info', 'Retry deferred: the remote pane is not showing Claude — no automated line will be typed into it.')
+        this.adapter.log('info', "Retry deferred: the remote pane is not showing the session's CLI — no automated line will be typed into it.")
         return false
       }
-      const sshGate = this.d.canSendNow(tail, undefined, this.adapter.getScreen?.())
+      const sshGate = this.d.canSendNow(tail, undefined, this.adapter.getScreen?.(), this.adapter.getTitle?.())
       if (sshGate.ok) return true
       this.waitUntil = now + deferMs
       this.adapter.log(
@@ -813,7 +837,7 @@ export class SessionWatchdog {
       )
       return false
     }
-    const gate = this.d.canSendNow(tail, this.adapter.getTailNonDim?.(), this.adapter.getScreen?.())
+    const gate = this.d.canSendNow(tail, this.adapter.getTailNonDim?.(), this.adapter.getScreen?.(), this.adapter.getTitle?.())
     if (gate.ok) return true
     this.waitUntil = now + deferMs
     this.adapter.log(

@@ -26,9 +26,6 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn((ch: string, fn: (e: unknown, ...a: unknown[]) => Promise<unknown>) => { handlers.set(ch, fn) }) },
   shell: { openPath: (p: string) => shellOpen(p), showItemInFolder: (p: string) => shellReveal(p) },
 }))
-vi.mock('../../../src/main/debug-capture', () => ({
-  enableDebugMode: vi.fn(), disableDebugMode: vi.fn(), isDebugModeEnabled: vi.fn(() => false), getDebugDir: vi.fn(() => ''),
-}))
 
 const { registerAccountLogFolderHandlers } = await import('../../../src/main/ipc/debug-handlers')
 const { parseLogDirSetting, listAccountLogFolders, openAccountLogFolder, hasShellObjectName } = await import('../../../src/main/account-folders')
@@ -211,20 +208,56 @@ describe('debug:openAccountLogFolder -- what a folder must be', () => {
     for (const p of ['C:\\a\\x.{g}', 'C:\\x.{g}\\a', 'C:\\a\\x.{g}.', 'C:\\a\\x.{g} . \\b', 'C:/a/x.{}/b', 'x.{g}']) expect(hasShellObjectName(p), p).toBe(true)
     for (const p of ['C:\\a\\x{g}', 'C:\\a\\{g}', 'C:\\a\\x.{g}y', 'C:\\a\\x.g}', 'C:\\a\\logs', 'C:\\a.{b\\c}']) expect(hasShellObjectName(p), p).toBe(false)
     // One pass: four times the path takes under eight times as long (growth,
-    // not wall-clock time, so a loaded machine does not fail it).
+    // not wall-clock time, above the floor below). The two sizes
+    // are timed in turn, after one warm-up run of each, and each keeps its best
+    // of seven, so a slow spell on the runner lands on both sizes, not on one.
+    // Under NOISE_FLOOR_MS the smaller time is mostly timer and scheduler
+    // noise, so no ratio is judged there: the larger time is held to eight
+    // times the floor instead. The check makes no string per name: when it
+    // split the path, each larger-size call paid garbage collections the
+    // smaller one did not (CI run 45338578450: 7.45 ms, then 59.93 ms).
+    const NOISE_FLOOR_MS = 5
     const longPath = (n: number) => `C:\\${'{x}\\'.repeat(n)}${'.{'.repeat(n)}y${' .'.repeat(n)}`
-    const time = (p: string): number => {
-      let best = Infinity
-      for (let i = 0; i < 3; i++) {
-        const t0 = performance.now()
-        expect(hasShellObjectName(p)).toBe(false)
-        best = Math.min(best, performance.now() - t0)
-      }
-      return best
+    const once = (p: string): number => {
+      const t0 = performance.now()
+      expect(hasShellObjectName(p)).toBe(false)
+      return performance.now() - t0
     }
-    const t1 = time(longPath(50_000))
-    const t4 = time(longPath(200_000))
-    expect(t4 / Math.max(t1, 1), `${t1.toFixed(2)} ms, then ${t4.toFixed(2)} ms`).toBeLessThan(8)
+    const small = longPath(100_000)
+    const large = longPath(400_000)
+    once(small)
+    once(large)
+    let t1 = Infinity
+    let t4 = Infinity
+    for (let i = 0; i < 7; i++) {
+      t1 = Math.min(t1, once(small))
+      t4 = Math.min(t4, once(large))
+    }
+    expect(t4 / Math.max(t1, NOISE_FLOOR_MS), `${t1.toFixed(2)} ms, then ${t4.toFixed(2)} ms (floor ${NOISE_FLOOR_MS} ms)`).toBeLessThan(8)
+  })
+
+  it('the name rule in one pass answers as the rule read name by name, for every path of up to 6 characters from its alphabet', () => {
+    // The rule as it was written before the one-pass check: split into names,
+    // trailing dots and spaces set aside, then `}` at the end and `.{` inside.
+    const byName = (p: string): boolean => p.split(/[\\/]/).some((name) => {
+      const s = name.replace(/[. ]+$/, '')
+      return s.endsWith('}') && s.includes('.{')
+    })
+    const alphabet = ['.', '{', '}', ' ', '\\', '/', 'x']
+    let paths = ['']
+    let checked = 0
+    let shaped = 0
+    for (let len = 0; len <= 6; len++) {
+      for (const p of paths) {
+        const want = byName(p)
+        if (hasShellObjectName(p) !== want) expect(hasShellObjectName(p), JSON.stringify(p)).toBe(want)
+        checked++
+        if (want) shaped++
+      }
+      if (len < 6) paths = paths.flatMap((p) => alphabet.map((c) => p + c))
+    }
+    expect(checked).toBe(137_257)   // 7^0 + 7^1 + ... + 7^6
+    expect(shaped).toBeGreaterThan(1000)
   })
 
   it('a log_dir with no way to reveal it, or whose reveal throws, is refused and never opened', async () => {
@@ -451,6 +484,12 @@ describe("config.toml's log_dir, read as TOML reads it", () => {
       'x = [1, 2\nlog_dir = "/a"\n', // an array never closed
     ]) {
       expect(parseLogDirSetting(bad), JSON.stringify(bad)).toEqual({ kind: 'invalid' })
+    }
+  })
+
+  it('a file broken below its first table sets no log_dir: nothing of it can be loaded', () => {
+    for (const below of ['[tui]\nx = \n', '[tui]\nx = 1\nx = 2\n', '[t]\n[t]\n', '[features]\ny = "\n']) {
+      expect(parseLogDirSetting(`log_dir = "/a"\n${below}`), JSON.stringify(below)).toEqual({ kind: 'invalid' })
     }
   })
 

@@ -8,8 +8,8 @@ import { reauthTabLabel } from '../../src/renderer/hooks/useReauthAccount'
 
 describe('reauthTabLabel', () => {
   it('falls back to the email when the profile name is empty — the real case', () => {
-    expect(reauthTabLabel('', { name: '', accountEmail: 'aai-se03@broadnet.com' }, undefined)).toBe(
-      'Sign in: aai-se03@broadnet.com'
+    expect(reauthTabLabel('', { name: '', accountEmail: 'acct-03@example.com' }, undefined)).toBe(
+      'Sign in: acct-03@example.com'
     )
   })
 
@@ -38,14 +38,14 @@ describe('reauthTabLabel', () => {
   })
 
   it("honours the caller's hint when it has one", () => {
-    expect(reauthTabLabel('SE03', { name: '', accountEmail: 'aai-se03@broadnet.com' }, undefined)).toBe(
-      'Sign in: SE03'
+    expect(reauthTabLabel('ACCT03', { name: '', accountEmail: 'acct-03@example.com' }, undefined)).toBe(
+      'Sign in: ACCT03'
     )
   })
 
   it('still names the account when the profile is missing from the store', () => {
-    expect(reauthTabLabel('severson@broadnet.com', undefined, undefined)).toBe(
-      'Sign in: severson@broadnet.com'
+    expect(reauthTabLabel('ops@example.com', undefined, undefined)).toBe(
+      'Sign in: ops@example.com'
     )
   })
 

@@ -2,16 +2,13 @@
 //
 // #242 tier 5. isSshPersistenceFailureReason/formatPersistenceUnavailableMessage
 // back the SshFlowOverlay rendering (tested separately, renderer-side, via
-// typecheck + the existing renderer suite per this item's acceptance);
-// resolveRunningClaudeInfo backs pty-manager's writeClaudeCmd default. All
-// three are pure, so covered directly here without pty-manager's dependency
-// graph.
+// typecheck + the existing renderer suite per this item's acceptance). Both
+// are pure, so covered directly here. (resolveRunningClaudeInfo, which backed
+// the old SSH path's writeClaudeCmd default, is deleted with it.)
 import { describe, it, expect } from 'vitest'
 import {
   isSshPersistenceFailureReason,
   formatPersistenceUnavailableMessage,
-  resolveRunningClaudeInfo,
-  SSH_PERSISTENCE_PROBE_NONE,
 } from '../../../src/shared/ssh-tmux-persistence'
 
 describe('isSshPersistenceFailureReason', () => {
@@ -64,24 +61,3 @@ describe('formatPersistenceUnavailableMessage', () => {
   })
 })
 
-describe('resolveRunningClaudeInfo (#242 tier 5)', () => {
-  it('passes an explicit reason through verbatim regardless of tmuxInPlay', () => {
-    expect(resolveRunningClaudeInfo('tmux-stage-fail:terminfo', false)).toBe('tmux-stage-fail:terminfo')
-    expect(resolveRunningClaudeInfo('tmux-push-fail:timeout', true)).toBe('tmux-push-fail:timeout')
-  })
-
-  // Mutation this catches: defaulting unconditionally to probe=none
-  // (dropping the `tmuxInPlay` check) would make this fail -- a successful
-  // tmux wrap has nothing to report.
-  it('resolves to undefined with no explicit reason when tmux IS in play', () => {
-    expect(resolveRunningClaudeInfo(undefined, true)).toBeUndefined()
-  })
-
-  // Mutation this catches: returning `explicitReason` unconditionally
-  // (dropping the default entirely) would make this fail -- the whole
-  // point of this function is to never emit 'running-claude' with no info
-  // at all when persistence is unavailable.
-  it('defaults to probe=none with no explicit reason when tmux is NOT in play', () => {
-    expect(resolveRunningClaudeInfo(undefined, false)).toBe(SSH_PERSISTENCE_PROBE_NONE)
-  })
-})

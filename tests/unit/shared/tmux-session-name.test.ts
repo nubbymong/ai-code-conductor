@@ -1,15 +1,16 @@
 // The renderer names a CCC session's remote tmux session (the Resume card's
 // kill-session hint) with the shared tmuxSessionName / tmuxExactTarget. They
-// must name exactly the session main creates: main's safeSid (ssh-tmux.ts) is
-// the rule, so the two are compared here on ids that need sanitising.
+// must name exactly the session an older build created: the frozen safeSid
+// (main/upgrade/end-left-tmux.ts, the old rule) is the rule, so the two are
+// compared here on ids that need sanitising.
 import { describe, it, expect } from 'vitest'
 import { tmuxSessionName, tmuxExactTarget } from '../../../src/shared/ssh-tmux-persistence'
-import { safeSid } from '../../../src/main/ssh-tmux'
+import { safeSid } from '../../../src/main/upgrade/end-left-tmux'
 
 const IDS = ['det-1', 'abc_DEF-123', 'det 1;x$y', "it's", 'a/b\\c', '=ccc-evil', 'tab\there', `uni${String.fromCharCode(0xe9)}code`, '']
 
 describe('tmuxSessionName / tmuxExactTarget', () => {
-  it('names the same tmux session main creates (ccc-<safeSid>)', () => {
+  it('names the same tmux session an older build created (ccc-<safeSid>)', () => {
     for (const id of IDS) expect(tmuxSessionName(id), JSON.stringify(id)).toBe(`ccc-${safeSid(id)}`)
   })
 

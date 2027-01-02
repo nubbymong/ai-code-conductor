@@ -1,7 +1,7 @@
 // README staging: the ONE throwaway staging root every staging script works in
 // (WP2 PR 4, P4.11 review C-1, C-2, C-6). Plain CommonJS with no dependencies:
-// seed.js, launch.js and shoot.js require it, and the unit suite reads it
-// directly (tests/unit/scripts/readme-stage.test.ts).
+// seed.js, launch.js, scripts/guide-walks and scripts/perf require it, and the
+// unit suite reads it directly (tests/unit/scripts/readme-stage.test.ts).
 //
 // The rules, all checked before anything is written, renamed or deleted, and
 // failing closed (a StageRefusal; the scripts exit 2):
@@ -282,7 +282,7 @@ function removeNoFollow(p) {
   try { fs.unlinkSync(p) } catch { fs.chmodSync(p, 0o666); fs.unlinkSync(p) }
 }
 
-/** The launch record launch.js writes and shoot.js attaches by. */
+/** The launch record launch.js writes, by which a tool attaches to the app (scripts/perf). */
 function launchRecordPath(stage) { return path.join(stage.RUNNER, 'launch.json') }
 function readLaunchRecord(stage) {
   let rec
@@ -292,45 +292,47 @@ function readLaunchRecord(stage) {
   return rec
 }
 
-/** Where shoot.js writes its images and log: <root>/out and <root>/shoot.log,
- *  or CCC_SHOOT_OUT / CCC_SHOOT_LOG, which must be inside the root too. */
-function shootPaths(stage, env = process.env) {
-  const pick = (name, fallback) => {
-    const v = env[name]
-    if (!v) return fallback
-    if (!path.isAbsolute(v)) refuse(`${name} must be an absolute path`)
-    const p = path.resolve(v)
-    if (!inside(p, stage.ROOT)) refuse(`${name} (${p}) is not inside the staging root ${stage.ROOT}`)
-    if (!noLinkBelow(stage.ROOT, p)) refuse(`${name} (${p}) has a link on its path`)
-    if (!inside(canonicalPath(p), stage.ROOT)) refuse(`${name} (${p}) is not inside the staging root ${stage.ROOT} by its real path`)
-    return p
-  }
-  return { OUT: pick('CCC_SHOOT_OUT', path.join(stage.ROOT, 'out')), LOG: pick('CCC_SHOOT_LOG', path.join(stage.ROOT, 'shoot.log')) }
-}
+/** ps writes the start time in one form, whatever region the computer is set to
+ *  (LC_TIME), and a path in its own letters: the character set stays the
+ *  computer's (LC_CTYPE). LC_ALL would go before both, so it is emptied. */
+const psLocale = (env) => ({ LC_ALL: '', LC_CTYPE: env.LC_ALL || env.LC_CTYPE || env.LANG || '', LC_TIME: 'C' })
+const runCmd = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 20000, env: { ...process.env, ...psLocale(process.env) } })
 
-const runCmd = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 20000 })
+/** Nothing has `pid`: told without starting a program for it. */
+const nothingHas = (pid) => { try { process.kill(pid, 0); return false } catch (e) { return e.code === 'ESRCH' } }
 
 /** What process `pid` is now: its executable (Windows) or command line
- *  (ps on macOS and Linux) and its start time; null when it is gone. */
+ *  (ps on macOS and Linux) and its start time; null when it is gone;
+ *  undefined when it could not be told (the look failed or timed out, its
+ *  answer could not be read, or the process does not say its program), which a
+ *  caller that ends the app must never take as gone. On Windows the process
+ *  itself is asked, not the management service, which can take longer than the
+ *  look may on a busy computer; only "no such process" (ObjectNotFound) prints
+ *  nothing and exits 0. It answers in UTF-8, so a path keeps its letters. A
+ *  look starts a program, which can take long on a busy computer: a process
+ *  that is gone is told first, without one (not where a caller gives its own
+ *  runner: its pids are made up). */
 function processIdentity(pid, platform = process.platform, exec = runCmd) {
   const n = Number(pid)
   if (!Number.isInteger(n) || n <= 0) return null
+  if (exec === runCmd && nothingHas(n)) return null
   try {
     if (isWin(platform)) {
-      const row = String(exec('powershell.exe', ['-NoProfile', '-Command', `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${n}"; if ($p) { $p.ExecutablePath + '|' + $p.CreationDate.ToUniversalTime().ToString('o') }`])).trim()
+      const row = String(exec('powershell.exe', ['-NoProfile', '-Command', `[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; try { $p = Get-Process -Id ${n} -ErrorAction Stop; if ($p.Path) { $p.Path + '|' + $p.StartTime.ToUniversalTime().ToString('o') } else { exit 1 } } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { exit 1 } }; exit 0`])).trim()
+      if (!row) return null
       const i = row.lastIndexOf('|')
-      if (i <= 0) return null
       const startedAt = Date.parse(row.slice(i + 1))
-      return Number.isFinite(startedAt) ? { command: row.slice(0, i), startedAt } : null
+      return i > 0 && Number.isFinite(startedAt) ? { command: row.slice(0, i), startedAt } : undefined
     }
     // ps -o lstart: "Sat Oct  3 11:00:03 2026" (local time, whole seconds), then the command line.
     const row = String(exec('ps', ['-p', String(n), '-o', 'lstart=', '-o', 'command='])).trim()
+    if (!row) return null
     const m = row.match(/^(\w{3}\s+\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.+)$/)
-    if (!m) return null
-    const startedAt = Date.parse(m[1].replace(/\s+/g, ' '))
-    return Number.isFinite(startedAt) ? { command: m[2], startedAt } : null
-  } catch {
-    return null
+    const startedAt = m ? Date.parse(m[1].replace(/\s+/g, ' ')) : NaN
+    return Number.isFinite(startedAt) ? { command: m[2], startedAt } : undefined
+  } catch (e) {
+    // ps ends with 1 and says nothing where there is no such process.
+    return !isWin(platform) && e && e.status === 1 ? null : undefined
   }
 }
 
@@ -344,32 +346,44 @@ function isRecordedProcess(rec, ident, platform = process.platform) {
   return isWin(platform) ? same(ident.command, rec.exe, platform) : ident.command === rec.exe || ident.command.startsWith(rec.exe + ' ')
 }
 
-/** The pid listening on `port` on the loopback, or null. */
+/** The pid listening on `port` on the loopback; null when nothing listens;
+ *  undefined when it could not be told (the check failed or timed out),
+ *  which a caller must treat as busy, never as free. On Windows only the
+ *  query's own "no match" (ObjectNotFound) prints nothing and exits 0; any
+ *  other error of it (a CIM or WMI failure, the cmdlet missing) exits 1.
+ *  The closing `exit 0` is needed: `powershell -Command` exits 1 after a
+ *  caught error unless the script says otherwise. */
 function portOwnerPid(port, platform = process.platform, exec = runCmd) {
   const n = Number(port)
+  let out
   try {
-    const out = isWin(platform)
-      ? String(exec('powershell.exe', ['-NoProfile', '-Command', `(Get-NetTCPConnection -State Listen -LocalPort ${n} -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess`]))
+    out = isWin(platform)
+      ? String(exec('powershell.exe', ['-NoProfile', '-Command', `try { (Get-NetTCPConnection -State Listen -LocalPort ${n} -ErrorAction Stop | Select-Object -First 1).OwningProcess } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound' -or $_.Exception -is [System.Management.Automation.CommandNotFoundException]) { exit 1 } }; exit 0`]))
       : String(exec('lsof', ['-nP', `-iTCP:${n}`, '-sTCP:LISTEN', '-t']))
-    const pid = Number(out.trim().split(/\s+/)[0])
-    return Number.isInteger(pid) && pid > 0 ? pid : null
-  } catch {
-    return null
+  } catch (e) {
+    // lsof exits 1, printing nothing, when nothing listens.
+    if (!isWin(platform) && e && e.status === 1 && !String(e.stdout || '').trim()) return null
+    return undefined
   }
+  const pid = Number(out.trim().split(/\s+/)[0])
+  return Number.isInteger(pid) && pid > 0 ? pid : null
 }
 
-/** Before shoot.js attaches: the recorded app is still the process launch.js
+/** Before a tool attaches: the recorded app is still the process launch.js
  *  started, and it is what holds the recorded debug port. */
 function checkLaunchedApp(rec, deps = {}) {
   const platform = deps.platform || process.platform
   const exec = deps.exec || runCmd
-  if (!isRecordedProcess(rec, processIdentity(rec.pid, platform, exec), platform)) refuse(`the recorded app (pid ${rec.pid}) is not running any more: start it with launch.js`)
+  const ident = processIdentity(rec.pid, platform, exec)
+  if (ident === undefined) refuse(`it could not be told whether the recorded app (pid ${rec.pid}) is running: the look for it failed`)
+  if (!isRecordedProcess(rec, ident, platform)) refuse(`the recorded app (pid ${rec.pid}) is not running any more: start it with launch.js`)
   const owner = portOwnerPid(rec.port, platform, exec)
-  if (owner !== rec.pid) refuse(`port ${rec.port} is not held by the recorded app (pid ${rec.pid}; held by ${owner === null ? 'nothing' : 'pid ' + owner})`)
+  if (owner !== rec.pid) refuse(`port ${rec.port} is not held by the recorded app (pid ${rec.pid}; held by ${owner === null ? 'nothing' : owner === undefined ? 'an unknown process: the port check failed' : 'pid ' + owner})`)
 }
 
 module.exports = {
-  canonicalPath, shootPaths, processIdentity, isRecordedProcess, portOwnerPid, checkLaunchedApp,
+  psLocale, nothingHas,
+  canonicalPath, processIdentity, isRecordedProcess, portOwnerPid, checkLaunchedApp,
   MARKER, MARKER_TEXT, DEV_MARKER, DEV_TOPS, REAL_DEV, StageRefusal,
   inside, same, sameOrInside, isLink, noLinkBelow, protectedFolders, registryFolders,
   resolveStage, ensureMarker, checkDevTargets, validDevEntry, removeNoFollow, launchRecordPath, readLaunchRecord,

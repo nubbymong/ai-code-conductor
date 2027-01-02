@@ -20,48 +20,45 @@ const MIN = 60000
 const ACCOUNTS = [
   { key: 'alex', id: 'profile-alex-7f3a1c', name: '', email: 'alex@example.dev', colourKey: 'indigo', primary: true,
     buckets: { session: 41, weekly: 63, model: 22 }, sessionResetsInMin: 143, weeklyResetsInDays: 4.6 },
-  { key: 'sam', id: 'profile-sam-2b9e4d', name: '', email: 'sam.rivera@example.io', colourKey: 'rose', primary: false,
-    buckets: { session: 12, weekly: 20, model: 34 }, sessionResetsInMin: 221, weeklyResetsInDays: 4.6 },
+  { key: 'sam', id: 'profile-sam-2b9e4d', name: '', email: 'sam.rivera@example.com', colourKey: 'rose', primary: false,
+    buckets: { session: 12, weekly: 20, model: 34 }, sessionResetsInMin: 221, weeklyResetsInDays: 2.3 },
   { key: 'jordan', id: 'profile-jordan-c51e08', name: '', email: 'jordan@example.co', colourKey: 'orchid', primary: false,
-    buckets: { session: 4, weekly: 55, model: 91 }, sessionResetsInMin: 288, weeklyResetsInDays: 4.6 },
+    buckets: { session: 4, weekly: 55, model: 91 }, sessionResetsInMin: 288, weeklyResetsInDays: 6.1 },
 ]
 
-// ── Workspace: sections → groups → configs ─────────────────────────────────
-// Sections and groups are separate files (config-sections.json / config-groups.json).
-const SECTIONS = [
-  { id: 'sec-platform', name: 'Platform' },
-  { id: 'sec-web', name: 'Website' },
-  { id: 'sec-data', name: 'Data' },
-]
+// ── Workspace: groups → configs ────────────────────────────────────────────
 const GROUPS = [
-  { id: 'grp-core', name: 'Core services', collapsed: false, sectionId: 'sec-platform' },
+  { id: 'grp-core', name: 'Core services', collapsed: false },
+  { id: 'grp-platform', name: 'Platform', collapsed: false },
+  { id: 'grp-web', name: 'Website', collapsed: false },
+  { id: 'grp-data', name: 'Data', collapsed: false },
 ]
 
 // Colours are Catppuccin Mocha; identityColorKey is the app's own key set.
 const CONFIGS = [
   { id: 'cfg-api', label: 'api-gateway', workingDirectory: 'C:\\dev\\platform\\api-gateway', color: '#89b4fa', identityColorKey: 'slate-blue',
-    sessionType: 'local', provider: 'claude', groupId: 'grp-core', profileKey: 'sam',
+    sessionType: 'local', provider: 'claude', groupId: 'grp-platform', profileKey: 'sam',
     claudeOptions: { model: 'fable', effortLevel: 'high', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
   { id: 'cfg-auth', label: 'auth-service', workingDirectory: 'C:\\dev\\platform\\auth-service', color: '#b4befe', identityColorKey: 'lavender',
     sessionType: 'local', provider: 'claude', groupId: 'grp-core', profileKey: 'sam',
     claudeOptions: { model: 'opus', effortLevel: 'high', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
   { id: 'cfg-infra', label: 'infra', workingDirectory: 'C:\\dev\\platform\\infra', color: '#94e2d5', identityColorKey: 'periwinkle',
-    sessionType: 'local', provider: 'claude', shellOnly: true, sectionId: 'sec-platform',
+    sessionType: 'local', provider: 'claude', shellOnly: true, groupId: 'grp-platform',
     terminalOptions: { command: '', args: '', elevated: false } },
   { id: 'cfg-store', label: 'storefront', workingDirectory: 'C:\\dev\\web\\storefront', color: '#cba6f7', identityColorKey: 'mauve',
-    sessionType: 'local', provider: 'claude', pinned: true, sectionId: 'sec-web', profileKey: 'alex',
+    sessionType: 'local', provider: 'claude', pinned: true, groupId: 'grp-platform', profileKey: 'alex',
     claudeOptions: { model: 'fable', effortLevel: 'max', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
   { id: 'cfg-docs', label: 'docs-site', workingDirectory: 'C:\\dev\\web\\docs-site', color: '#f5c2e7', identityColorKey: 'pink',
-    sessionType: 'local', provider: 'codex', sectionId: 'sec-web', codexAccountKey: 'website',
+    sessionType: 'local', provider: 'codex', groupId: 'grp-web', codexAccountKey: 'website',
     codexOptions: { model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'standard' } },
   { id: 'cfg-pipe', label: 'pipeline', workingDirectory: 'C:\\dev\\data\\pipeline', color: '#a6e3a1', identityColorKey: 'violet',
-    sessionType: 'local', provider: 'claude', sectionId: 'sec-data', profileKey: 'jordan',
+    sessionType: 'local', provider: 'claude', groupId: 'grp-data', profileKey: 'jordan',
     claudeOptions: { model: 'opus', effortLevel: 'max', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
   { id: 'cfg-wh', label: 'warehouse', workingDirectory: '/home/deploy/warehouse', color: '#fab387', identityColorKey: 'plum',
-    sessionType: 'ssh', provider: 'claude', sectionId: 'sec-data', profileKey: 'jordan',
-    sshConfig: { host: 'build-box.internal', port: 22, username: 'deploy', remotePath: '/home/deploy/warehouse', hasPassword: false, detachable: true, remoteOs: 'auto', postCommand: '', dockerContainer: '' },
+    sessionType: 'ssh', provider: 'claude', groupId: 'grp-data', profileKey: 'jordan',
+    sshConfig: { host: 'build-box', port: 22, username: 'deploy', remotePath: '/home/deploy/warehouse', hasPassword: false, detachable: true, remoteOs: 'auto', postCommand: '', dockerContainer: '' },
     claudeOptions: { model: 'opus', effortLevel: 'high', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
-  // loose (no section, no group) — the divider row sits above these
+  // loose (no group) — the divider row sits above these
   { id: 'cfg-notes', label: 'notes', workingDirectory: 'C:\\dev\\notes', color: '#f9e2af', identityColorKey: 'indigo',
     sessionType: 'local', provider: 'claude', profileKey: 'alex',
     claudeOptions: { model: 'sonnet', effortLevel: 'medium', permissionMode: 'acceptEdits', loggingEnabled: true, agentIds: [] } },
@@ -73,20 +70,22 @@ const CONFIGS = [
 // ── Live sessions restored at boot (session-state.json) ────────────────────
 // Ids are the app's 24-hex shape; the fake CLI keys its scenario off resumeUuid.
 const SESSIONS = [
-  { id: 'a4f0c2d19e7b6358a1c0d2e4', configKey: 'cfg-store', label: 'storefront', customName: 'promo codes', accountKey: 'alex',
-    provider: 'claude', model: 'fable', effort: 'max', scenario: 'promo', resumeUuid: '6d3f2a41-8c9e-4b17-9f52-0a1b2c3d4e5f',
-    status: { model: 'Fable 5.1', modelId: 'claude-fable-5-1', ctxPct: 61, ctxWindow: 1000000, inTok: 608412, outTok: 41219, cost: 14.82, durMs: 2 * HOUR + 7 * MIN, added: 412, removed: 96 } },
   { id: 'b7e1d3f40a8c2957b3d1e5f6', configKey: 'cfg-api', label: 'api-gateway', accountKey: 'sam',
     provider: 'claude', model: 'fable', effort: 'high', scenario: 'ratelimit', resumeUuid: '2b8e4c17-5f3a-4d92-a6c1-7e0d9f2b3a45',
     status: { model: 'Fable 5.1', modelId: 'claude-fable-5-1', ctxPct: 34, ctxWindow: 1000000, inTok: 338905, outTok: 22876, cost: 8.11, durMs: 1 * HOUR + 22 * MIN, added: 188, removed: 41 } },
+  { id: 'e2c4a6b73f1d5c80e6a4b8c9', configKey: 'cfg-infra', label: 'infra', accountKey: 'alex', shellOnly: true },
+  { id: 'a4f0c2d19e7b6358a1c0d2e4', configKey: 'cfg-store', label: 'storefront', customName: 'promo codes', accountKey: 'alex',
+    provider: 'claude', model: 'fable', effort: 'max', scenario: 'promo', resumeUuid: '6d3f2a41-8c9e-4b17-9f52-0a1b2c3d4e5f',
+    status: { model: 'Fable 5.1', modelId: 'claude-fable-5-1', ctxPct: 61, ctxWindow: 1000000, inTok: 608412, outTok: 41219, cost: 14.82, durMs: 2 * HOUR + 7 * MIN, added: 412, removed: 96 } },
+  { id: 'd1b3f5a62e0c4b79d5f3a7b8', configKey: 'cfg-docs', label: 'docs-site', codexAccountKey: 'website',
+    provider: 'codex', model: 'gpt-5.5', scenario: 'codex' },
   { id: 'c9a2e4b51f0d3a68c4e2f6a7', configKey: 'cfg-pipe', label: 'pipeline', accountKey: 'jordan',
     provider: 'claude', model: 'opus', effort: 'max', scenario: 'dedupe', resumeUuid: '9f1c7e23-0a4b-4c58-b2d7-3e6f8a1c9d02',
     status: { model: 'Opus 5.5', modelId: 'claude-opus-5-5', ctxPct: 78, ctxWindow: 1000000, inTok: 156311, outTok: 18402, cost: 5.63, durMs: 3 * HOUR + 41 * MIN, added: 731, removed: 264 } },
-  { id: 'd1b3f5a62e0c4b79d5f3a7b8', configKey: 'cfg-docs', label: 'docs-site', codexAccountKey: 'website',
-    provider: 'codex', model: 'gpt-5.5', scenario: 'codex' },
-  { id: 'e2c4a6b73f1d5c80e6a4b8c9', configKey: 'cfg-infra', label: 'infra', accountKey: 'alex', shellOnly: true },
 ]
-const ACTIVE_SESSION_ID = SESSIONS[0].id
+/** The session on the promo codes: the one in front at a start, and the canvas is its. */
+const PROMO = SESSIONS.find((s) => s.scenario === 'promo')
+const ACTIVE_SESSION_ID = PROMO.id
 
 // ── Scripted conversations ─────────────────────────────────────────────────
 // One scenario per project. `turns` drive BOTH the fake terminal (in order,
@@ -271,9 +270,12 @@ function histUuid(n) {
 // second is the reviewer. Example domains only.
 const CODEX_ACCOUNTS = [
   { key: 'website', identityId: 'idn-5ea51de0000000000000c0d1', accountId: 'acct-5ea51de0000000000000c0d1', realmId: 'realm-5ea51de0000000000000c0d1',
-    name: 'Website', colourKey: 'rose', label: 'sam.rivera@example.io', plan: 'Plus', reviewer: false, memories: true },
+    name: 'Website', colourKey: 'rose', label: 'sam.rivera@example.com', plan: 'Plus', reviewer: false, memories: true,
+    limits: { planType: 'plus', fiveHourUsed: 9, weeklyUsed: 71, weeklyResetsInDays: 3 } },
   { key: 'reviews', identityId: 'idn-5ea51de0000000000000c0d2', accountId: 'acct-5ea51de0000000000000c0d2', realmId: 'realm-5ea51de0000000000000c0d2',
-    name: 'Reviews', colourKey: 'orchid', label: 'jordan@example.co', plan: 'Pro', reviewer: true, memories: false },
+    name: 'Reviews', colourKey: 'orchid', label: 'jordan@example.co', plan: 'Pro', reviewer: true, memories: false,
+    // What its history says it has used. No sample session runs on it, so this is where its figure comes from.
+    limits: { planType: 'pro', fiveHourUsed: 3, weeklyUsed: 7, weeklyResetsInDays: 5 } },
 ]
 // Codex's own memory files (a heading, not frontmatter), for the first account.
 const CODEX_MEMORIES = {
@@ -284,7 +286,7 @@ const CODEX_MEMORIES = {
 
 // ── Codex rollouts (tokenomics only) ───────────────────────────────────────
 const CODEX_HISTORY = [
-  { account: 'website', daysAgo: 0.6, turns: 14, model: 'gpt-5.5', cwd: 'C:\\dev\\web\\docs-site' },
+  { account: 'website', daysAgo: 0.15, turns: 14, model: 'gpt-5.5', cwd: 'C:\\dev\\web\\docs-site' },
   { account: 'website', daysAgo: 3.8, turns: 9, model: 'gpt-5.5', cwd: 'C:\\dev\\web\\docs-site' },
   { account: 'website', daysAgo: 7.4, turns: 22, model: 'gpt-5.3-codex', cwd: 'C:\\dev\\web\\docs-site' },
   { account: 'website', daysAgo: 12.9, turns: 11, model: 'gpt-5.5', cwd: 'C:\\dev\\web\\docs-site' },
@@ -296,6 +298,46 @@ const CODEX_HISTORY = [
   { account: 'reviews', daysAgo: 9.1, turns: 6, model: 'gpt-5.5', cwd: 'C:\\dev\\web\\storefront' },
   { account: 'reviews', daysAgo: 16.5, turns: 4, model: 'gpt-5.3-codex', cwd: 'C:\\dev\\data\\pipeline' },
 ]
+
+/** A rollout's file below its sessions folder, by its start, as the Codex CLI lays them out. */
+function rolloutFile(startMs, id) {
+  const d = new Date(startMs)
+  const two = (n) => String(n).padStart(2, '0')
+  return `${d.getUTCFullYear()}/${two(d.getUTCMonth() + 1)}/${two(d.getUTCDate())}/rollout-${d.toISOString().replace(/[:.]/g, '-')}-${id}.jsonl`
+}
+
+/** The allowance the CLI writes beside each token count, of an account that says its `limits`: the 5 hour window
+ *  and the week that hold the count's time. The current week ends `weeklyResetsInDays` from `now`. */
+function codexAllowance(limits, { now, start, at }) {
+  let weekEnd = now + limits.weeklyResetsInDays * DAY
+  while (weekEnd - 7 * DAY > at) weekEnd -= 7 * DAY
+  return {
+    limit_id: 'codex', limit_name: null,
+    primary: { used_percent: limits.fiveHourUsed, window_minutes: 300, resets_at: Math.floor((start + 5 * HOUR) / 1000) },
+    secondary: { used_percent: limits.weeklyUsed, window_minutes: 10080, resets_at: Math.floor(weekEnd / 1000) },
+    credits: null, plan_type: limits.planType,
+  }
+}
+
+/** One entry of CODEX_HISTORY as the CLI writes it: its file below the account's sessions folder, its lines and when
+ *  it ended. `id` and `rint` are the seed's own, so a run is the same each time. */
+function codexRollout(r, { now, id, rint }) {
+  const start = now - r.daysAgo * DAY
+  const limits = (CODEX_ACCOUNTS.find((a) => a.key === r.account) || {}).limits
+  const lines = [JSON.stringify({ timestamp: new Date(start).toISOString(), type: 'session_meta', payload: { id, timestamp: new Date(start).toISOString(), cwd: r.cwd, originator: 'codex_cli_rs', cli_version: '0.155.1', model: r.model } })]
+  let ts = start
+  const total = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0 }
+  for (let i = 0; i < r.turns; i++) {
+    ts += rint(15, 120) * 1000
+    const last = { input_tokens: rint(9000, 42000), cached_input_tokens: rint(6000, 30000), output_tokens: rint(300, 2600), reasoning_output_tokens: rint(100, 900) }
+    last.total_tokens = last.input_tokens + last.output_tokens
+    for (const k of Object.keys(total)) total[k] += last[k]
+    lines.push(JSON.stringify({ timestamp: new Date(ts).toISOString(), type: 'turn_context', payload: { cwd: r.cwd, model: r.model, approval_policy: 'on-request' } }))
+    const allowance = limits ? { rate_limits: codexAllowance(limits, { now, start, at: ts + 900 }) } : {}
+    lines.push(JSON.stringify({ timestamp: new Date(ts + 900).toISOString(), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { ...total }, last_token_usage: last, model_context_window: 400000 }, ...allowance } }))
+  }
+  return { file: rolloutFile(start, id), lines, endedAt: ts }
+}
 
 // -- Codex conversations for the Logs page (provider 'codex' runs, Website account) --
 // Rows as the app's Codex rollout parser files them: a prompt, the agent's messages, its shell and
@@ -535,7 +577,7 @@ const CODEX_INSIGHTS = {
 // ── Canvas: the promo-field placement mock + a submitted review ────────────
 const CANVAS = {
   canvasId: '9f1c4a2b7d3e5068a1b2c3d4',
-  sessionKey: SESSIONS[0].id,
+  sessionKey: PROMO.id,
   title: 'Promo field placement',
   reviews: {
     // R1 was submitted against v2; the agent addressed a1 (rendered v3), a2 and a3 remain open.
@@ -646,8 +688,13 @@ function statusFor(session, nowMs, homeDir, drift) {
   }
 }
 
+/** The update channel the sample install is on: the one its version comes from,
+ *  so a stable version's pictures carry no Beta mark. */
+const channelOf = (version) => (version.includes('-') ? 'beta' : 'stable')
+
 module.exports = {
+  channelOf,
   DAY, HOUR, MIN,
-  ACCOUNTS, SECTIONS, GROUPS, CONFIGS, SESSIONS, ACTIVE_SESSION_ID,
-  SCENARIOS, CODEX, CODEX_ACCOUNTS, CODEX_MEMORIES, history, CODEX_HISTORY, CODEX_LOG_RUNS, MEMORY, PAD_TITLES, INSIGHTS, CODEX_INSIGHTS, CANVAS, canvasHtml, statusFor,
+  ACCOUNTS, GROUPS, CONFIGS, SESSIONS, ACTIVE_SESSION_ID,
+  SCENARIOS, CODEX, CODEX_ACCOUNTS, CODEX_MEMORIES, history, CODEX_HISTORY, rolloutFile, codexRollout, CODEX_LOG_RUNS, MEMORY, PAD_TITLES, INSIGHTS, CODEX_INSIGHTS, CANVAS, canvasHtml, statusFor,
 }

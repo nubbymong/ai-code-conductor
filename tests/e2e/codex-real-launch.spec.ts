@@ -1,22 +1,30 @@
 /**
  * The Codex mode matrix, a real launch (P4.9, row 67; WP1.60's minimum real
  * launch smoke): the app starts a REAL Codex CLI in a Codex tab, on a managed
- * account's folder, with no sign-in (a fake API key), against the loopback
- * fake model, and the session answers a prompt. One run per installed Codex
- * given (the VM has 0.153.4 and 0.155.1).
+ * account's folder, with no sign-in (a fake API key), against a loopback
+ * stand-in model, and the session answers a prompt. One run per installed
+ * Codex given: 0.153.4 and 0.155.1.
  *
- * VM ONLY, and skipped unless the VM run gives both:
+ * It launches the app and a real CLI, and it is skipped unless the run gives
+ * both of the below. .github/workflows/screen-tests.yml gives them on its
+ * Windows runner (its stand-in: tests/integration/codex-plain-stand-in.mjs):
  *   CCC_E2E_REAL_CODEX       the installs, `<version>=<absolute path>` joined
  *                            by `;`: an npm install's `codex.cmd` shim or the
  *                            `codex.exe` it ships; given, it must name both
  *                            0.153.4 and 0.155.1, each an existing file;
- *   CCC_E2E_FAKE_MODEL_URL   the loopback fake model's base URL (for example
+ *   CCC_E2E_FAKE_MODEL_URL   the loopback stand-in model's base URL (for example
  *                            http://127.0.0.1:18893/v1), already running.
  *
- * The rules of the 2026-10-02 VM incident hold here (completion plan 9.2):
- *   - Codex's sandbox menu is answered only by moving the selection to "2"
- *     and pressing Enter once "2." is the selected row; never option 1 (the
- *     administrator setup is the owner's), never a digit and Enter at once;
+ * On Windows the app gives Codex its sandbox at every launch (session-flags.ts
+ * codexWindowsSandboxChoice), so Codex's sandbox menu does not come up: the
+ * spec holds that the running Codex was given the non-admin sandbox and that
+ * config.toml gains no `[windows]` entry.
+ *
+ * The first-screen rules of completion plan 9.2 hold here:
+ *   - should Codex's sandbox menu come up all the same, it is answered only by
+ *     moving the selection to "2" and pressing Enter once "2." is the selected
+ *     row; never option 1 (it starts the administrator setup), never a digit
+ *     and Enter at once;
  *   - Enter goes only on a verified row of the LIVE menu, each screen is
  *     answered once, and never while the screen is unchanged since the last
  *     answer (helpers/codex-first-screens.ts: an answered menu can stay on
@@ -26,7 +34,7 @@
  *     composer above it shows its placeholder, on two reads 300 ms apart;
  *   - the account's config.toml is hashed before and after: the app's launch
  *     writes nothing there, and Codex writes only what the answers record;
- *   - nothing starts Codex on, or writes into, the VM user's own ~/.codex:
+ *   - nothing starts Codex on, or writes into, the user's own ~/.codex:
  *     the account's folder, the instance's home and the "sign-in already on
  *     this computer" folder are all inside the spec's data dir, and a
  *     read-only listing of the user's own folder (path, size, modified time)
@@ -34,9 +42,9 @@
  * Hooks given at launch need Codex's review once per account folder; the
  * spec answers "Continue without trusting" the same way (the selection
  * moved, Enter only on that row), so config.toml records no hook trust.
- * Every request stays on the VM: a dead proxy for everything but loopback.
+ * Every request stays on the machine: a dead proxy for everything but loopback.
  */
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
@@ -46,20 +54,20 @@ import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers
 import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import {
-  seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSessionId, terminalRows, ptyWrite,
+  seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSessionId, terminalRows, ptyWrite, answerFirstScreen,
 } from './helpers/codex-mode'
-import { FIRST_SCREENS, nextFirstScreen, confirmable, composerReady, type FirstScreen, type FirstScreenAnswer } from './helpers/codex-first-screens'
+import { nextFirstScreen, composerReady, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { classifyCodexVersion, CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../src/main/providers/codex/cli-contract'
 
 const IS_WIN = process.platform === 'win32'
 const FAKE_MODEL_URL = (process.env.CCC_E2E_FAKE_MODEL_URL ?? '').trim()
 const FAKE_KEY = 'sk-e2e-fake-key-not-real'
 const DEAD_PROXY = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' }
-/** The prompt the fake model answers with "Done: PLAIN 67 (...)" (row 67). */
+/** The prompt the stand-in model answers with "Done: PLAIN 67 (...)" (row 67). */
 const PROMPT = 'P310-PLAIN-67'
 const REPLY = 'Done: PLAIN 67'
 
-/** What the VM run gives: `<version>=<path>;...`. */
+/** What the run gives: `<version>=<path>;...`. */
 const GIVEN = (process.env.CCC_E2E_REAL_CODEX ?? '').trim()
 /** The installs given, each an absolute path to an existing file. */
 function realInstalls(): Array<{ version: string; bin: string }> {
@@ -80,7 +88,7 @@ const sha = (p: string): string => {
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-/** The VM user's own Codex folders, which nothing here may touch: the real
+/** The user's own Codex folders, which nothing here may touch: the real
  *  profile's .codex (os.userInfo() reads the account's profile, not the
  *  HOME/USERPROFILE a run sets), and any CODEX_HOME the runner was given. */
 function ownCodexFolders(): string[] {
@@ -127,6 +135,17 @@ function fakeModelToml(url: string): string {
   ].join('\n')
 }
 
+/** The command lines of the running native Codex processes of one install (Windows):
+ *  behind an npm shim, those under its prefix; else those of the program itself. */
+function codexCommandLines(bin: string): string[] {
+  const list = "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'codex.exe' } | ForEach-Object { $_.ExecutablePath + '|' + $_.CommandLine }"
+  const shell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const out = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', list], { encoding: 'utf8', timeout: 60000, windowsHide: true })
+  if (out.status !== 0) throw new Error(`the process list could not be read: ${out.stderr}`)
+  const at = (/\.(cmd|bat)$/i.test(bin) ? `${path.dirname(bin)}${path.sep}` : `${bin}|`).toLowerCase()
+  return out.stdout.split(/\r?\n/).filter((l) => l.toLowerCase().startsWith(at)).map((l) => l.slice(l.indexOf('|') + 1))
+}
+
 /** Run the real CLI once outside the app (the fake-key sign-in, its check),
  *  in the account's folder, behind the dead proxy, with a home of the spec's. */
 function runCli(bin: string, args: string[], env: Record<string, string>, input?: string) {
@@ -151,30 +170,7 @@ function cliEnv(dataDir: string, extra: Record<string, string>): Record<string, 
   return { ...env, USERPROFILE: home, HOME: home, ...DEAD_PROXY, ...extra }
 }
 
-/** Answer one first screen by the 9.2 rules (helpers/codex-first-screens.ts):
- *  move the selection with that screen's own keys, then press Enter only once
- *  the LIVE menu's selected row is the option the spec answers, read again
- *  for a bounded time; otherwise stop with nothing confirmed. Returns the
- *  screen Enter confirmed. */
-async function answerFirstScreen(page: Page, sid: string, kind: FirstScreen): Promise<string> {
-  await sleep(400)
-  for (const key of FIRST_SCREENS[kind].keys) { await ptyWrite(page, sid, key); await sleep(300) }
-  let check: ReturnType<typeof confirmable> = { ok: false, row: '' }
-  let rows: string[] = []
-  const until = Date.now() + 3000
-  while (Date.now() < until) {
-    await sleep(400)
-    rows = await terminalRows(page)
-    check = confirmable(rows, kind)
-    if (check.ok) break
-  }
-  if (!check.ok) throw new Error(`${kind} screen: ${check.why ?? 'not confirmable'} (the row read: ${JSON.stringify(check.row.trim())}); nothing was confirmed`)
-  await ptyWrite(page, sid, '\r')
-  await sleep(1500)
-  return rows.join('\n')
-}
-
-test.skip(!GIVEN || !FAKE_MODEL_URL, 'VM only: needs CCC_E2E_REAL_CODEX (the installed Codex CLIs) and CCC_E2E_FAKE_MODEL_URL (the loopback fake model)')
+test.skip(!GIVEN || !FAKE_MODEL_URL, 'needs CCC_E2E_REAL_CODEX (the installed Codex CLIs) and CCC_E2E_FAKE_MODEL_URL (the loopback stand-in model)')
 
 // With no install given, one case stands for the run, so the report shows it
 // skipped rather than nothing at all.
@@ -199,13 +195,13 @@ for (const { version, bin } of INSTALLS) {
       await closeIsolatedApp(ctx)
     })
 
-    test('starts in a Codex tab on the account folder, through its first screens by the VM rules, and answers a prompt', async () => {
+    test('starts in a Codex tab on the account folder, through its first screens, and answers a prompt', async () => {
       test.setTimeout(300000)
       let configToml = ''
       let projectDir = ''
       let cfgSeeded = ''
       let seededText = ''
-      // The VM user's own Codex folders, before anything starts.
+      // The user's own Codex folders, before anything starts.
       const own = ownCodexFolders().map((dir) => ({ dir, before: snapshot(dir) }))
       ctx = await launchIsolatedApp({
         seedExtra: (dataDir) => {
@@ -217,7 +213,7 @@ for (const { version, bin } of INSTALLS) {
           const login = runCli(bin, ['login', '--with-api-key'], env, `${FAKE_KEY}\n`)
           if (login.status !== 0) throw new Error(`the fake-key sign-in failed (exit ${login.status}): ${login.stderr}`)
           const status = runCli(bin, ['login', 'status'], env)
-          if (!/Logged in using an API key/.test(`${status.stdout}${status.stderr}`)) throw new Error(`the account folder is not signed in with the fake key: ${status.stdout}${status.stderr}`)
+          if (!/Logged in using an API key|API key configured/.test(`${status.stdout}${status.stderr}`)) throw new Error(`the account folder is not signed in with the fake key: ${status.stdout}${status.stderr}`)
           // The baseline: the seeded file and the fake-key sign-in, before the app starts.
           cfgSeeded = sha(configToml)
           seededText = fs.readFileSync(configToml, 'utf8')
@@ -246,7 +242,7 @@ for (const { version, bin } of INSTALLS) {
       await openSession(page, `Real Codex ${version}`)
       const sid = await activeSessionId(page)
 
-      // The first screens, answered only as the VM rules allow: the live
+      // The first screens, answered only as the rules above allow: the live
       // screen (the lowest title on screen), each once, Enter only on the
       // verified row of its own menu. Never option 1 of the sandbox menu.
       const answered: FirstScreenAnswer[] = []
@@ -270,10 +266,16 @@ for (const { version, bin } of INSTALLS) {
       const screens = answered.map((a) => a.kind)
       test.info().annotations.push({ type: 'screens', description: screens.join(', ') || 'none' })
       expect(ready, `no ready composer within the bound; the screen:\n${(await terminalRows(page)).filter((l) => l.trim()).join('\n')}`).toBe(true)
-      // A new account folder in a new project shows the folder trust first,
-      // and on Windows Codex's sandbox menu (PB4).
+      // A new account folder in a new project shows the folder trust. No
+      // sandbox menu: the launch carries the app's choice, on Windows the
+      // non-admin sandbox for an account folder with no administrator setup.
       expect(screens).toContain('trust')
-      if (IS_WIN) expect(screens).toContain('sandbox')
+      expect(screens).not.toContain('sandbox')
+      if (IS_WIN) {
+        const lines = codexCommandLines(bin)
+        expect(lines.filter((l) => l.includes('windows.sandbox=unelevated')).length, `no running Codex of this install was given the non-admin sandbox:\n${lines.join('\n')}`).toBeGreaterThan(0)
+        for (const l of lines) expect(l).not.toMatch(/windows\.sandbox=(elevated|mxc)/)
+      }
       // The app's launch wrote nothing into the account's config.toml: what
       // changed there changed on the answers.
       expect(cfgAtFirstScreen ?? sha(configToml), 'config.toml changed before Codex asked anything').toBe(cfgSeeded)
@@ -287,8 +289,8 @@ for (const { version, bin } of INSTALLS) {
       await expect.poll(async () => (await terminalRows(page)).some((l) => l.includes(REPLY)), { timeout: 60000, message: 'no reply from the fake model' }).toBe(true)
 
       // config.toml after: everything seeded is still there; what Codex added
-      // is the folder trust and the Windows sandbox, never the administrator
-      // setup and never a hook's trust.
+      // is the folder trust: no Windows sandbox entry (the app gives it at the
+      // launch) and never a hook's trust.
       const after = fs.readFileSync(configToml, 'utf8')
       test.info().annotations.push({ type: 'config.toml', description: `seeded ${cfgSeeded.slice(0, 16)}; after the answers ${sha(configToml).slice(0, 16)}` })
       const afterLines = after.split(/\r?\n/)
@@ -298,13 +300,13 @@ for (const { version, bin } of INSTALLS) {
       for (const line of afterLines) {
         if (/^\s*\[/.test(line)) section = line.trim()
         if (!line.trim() || seeded.has(line)) continue
-        expect(section, `config.toml gained ${JSON.stringify(line)} under ${section || 'the top level'}`).toMatch(/^\[(projects\.|windows\])/)
+        expect(section, `config.toml gained ${JSON.stringify(line)} under ${section || 'the top level'}`).toMatch(/^\[projects\./)
       }
       expect(after).not.toMatch(/sandbox\s*=\s*"elevated"/)
       expect(after).not.toMatch(/trusted_hash/)
       expect(after).toMatch(/trust_level\s*=\s*"trusted"/)
-      if (IS_WIN) expect(after).toMatch(/^\[windows\]/m)
-      // Nothing of this run reached the VM user's own Codex folders.
+      expect(after).not.toMatch(/^\[windows\]/m)
+      // Nothing of this run reached the user's own Codex folders.
       for (const o of own) expect(snapshot(o.dir), `${o.dir} changed during the run`).toBe(o.before)
       test.info().annotations.push({ type: 'own Codex folders', description: own.map((o) => `${o.dir}: ${o.before}`).join('; ') || 'none' })
     })

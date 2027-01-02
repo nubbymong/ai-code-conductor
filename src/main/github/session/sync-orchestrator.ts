@@ -8,10 +8,6 @@ import type {
 } from '../../../shared/github-types'
 import type { CacheStore } from '../cache/cache-store'
 import { scanPrBodyRefs } from './pr-body-scanner'
-import { emitCiFailed } from '../../channel-emitters'
-
-// keyed by sessionId (bounded by live session count); detects ok->failure transitions
-const lastCiConclusion = new Map<string, string>()
 
 type FetchResult<T> =
   | { status: 'unchanged' }
@@ -53,6 +49,14 @@ export interface SyncOrchestratorDeps {
    * on transient git failure).
    */
   getBranch?: (sessionId: string) => Promise<string | null>
+  /**
+   * Optional: whether the session runs on another machine NOW. A session is
+   * registered while it runs here, and its tab may be started on a machine
+   * afterwards. Asked at the start of each sync: when it does, the session is
+   * dropped there and then, and nothing is read, fetched or emitted for it again.
+   * An answer that raises is read as "still here".
+   */
+  isElsewhere?: (sessionId: string) => boolean | Promise<boolean>
 }
 
 export interface RegisterSessionInput {
@@ -92,10 +96,13 @@ function isRateLimitError(err: unknown): err is RateLimitErrorLike {
 export class SyncOrchestrator {
   private sessions = new Map<string, SessionState>()
   private paused = false
+  /** The app is leaving (stop()): nothing is armed and nothing is started. */
+  private stopped = false
 
   constructor(private deps: SyncOrchestratorDeps) {}
 
   registerSession(input: RegisterSessionInput): void {
+    if (this.stopped) return
     // Clear any existing timer for this id — re-registering an already-
     // registered session (e.g. after the user edits the slug) must not leak
     // the previous timer, which still holds a closure on the old state.
@@ -161,6 +168,20 @@ export class SyncOrchestrator {
     })
   }
 
+  /** The app is leaving (the quit teardown, the update install and SIGTERM
+   *  exits): every timer is cleared and none is armed again, so none fires
+   *  into a window that is going. Unlike pause() it is for good, and it
+   *  drops the sessions. A sync already out ends on its own, and what it
+   *  sends goes through the guarded send (sync-lifecycle.ts). Safe twice. */
+  stop(): void {
+    this.stopped = true
+    this.sessions.forEach((s) => {
+      if (s.timer) clearTimeout(s.timer)
+      s.timer = undefined
+    })
+    this.sessions.clear()
+  }
+
   resume(): void {
     this.paused = false
     this.sessions.forEach((_, id) => void this.scheduleNext(id))
@@ -175,7 +196,7 @@ export class SyncOrchestrator {
   }
 
   private async scheduleNext(id: string): Promise<void> {
-    if (this.paused) return
+    if (this.paused || this.stopped) return
     const s = this.sessions.get(id)
     if (!s) return
     if (s.timer) clearTimeout(s.timer)
@@ -194,7 +215,7 @@ export class SyncOrchestrator {
       // would fire against a stale SessionState and the orchestrator would
       // keep doing background work for a session that no longer exists.
       const current = this.sessions.get(id)
-      if (!current || current !== s) return
+      if (!current || current !== s || this.stopped) return
       const intervalSec = s.focused
         ? cfg?.syncIntervals.activeSessionSec ?? 60
         : cfg?.syncIntervals.backgroundSec ?? 300
@@ -209,6 +230,22 @@ export class SyncOrchestrator {
   private async doSync(sessionId: string): Promise<void> {
     const s = this.sessions.get(sessionId)
     if (!s) return
+
+    // A session whose tab has been started on another machine since it was
+    // registered keeps no tick: its branch is read where it runs, or not at all.
+    if (this.deps.isElsewhere) {
+      let away = false
+      try {
+        away = await this.deps.isElsewhere(sessionId)
+      } catch {
+        /* the host's record cannot be read: the session is read as before */
+      }
+      if (this.sessions.get(sessionId) !== s) return
+      if (away) {
+        this.unregisterSession(sessionId)
+        return
+      }
+    }
 
     this.deps.emitSyncState({ slug: s.slug, state: 'syncing', at: Date.now() })
 
@@ -283,27 +320,6 @@ export class SyncOrchestrator {
 
         if (runsR.status === 'ok') {
           existing.actions = mapRuns(runsR.data)
-          // Emit ci:failed on transition into failure (once per run, not every poll).
-          try {
-            const anyFailure = existing.actions.some((run) => run.conclusion === 'failure')
-            const anyNonFailure = existing.actions.some(
-              (run) => run.conclusion != null && run.conclusion !== 'failure',
-            )
-            if (anyFailure) {
-              if (lastCiConclusion.get(s.sessionId) !== 'failure') {
-                lastCiConclusion.set(s.sessionId, 'failure')
-                const failedRun = existing.actions.find((run) => run.conclusion === 'failure')!
-                emitCiFailed({
-                  sessionId: s.sessionId,
-                  prBranch: s.branch,
-                  logTail: `CI failed: ${failedRun.workflowName}`,
-                })
-              }
-            } else if (anyNonFailure) {
-              // Clear the failure marker so a re-run that later fails emits again.
-              if (lastCiConclusion.has(s.sessionId)) lastCiConclusion.delete(s.sessionId)
-            }
-          } catch { /* best-effort -- never break sync */ }
         }
 
         if (revR && revR.status === 'ok') {

@@ -33,7 +33,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   return { DEFAULT_STATUS_LINE: STATUS_LINE, useSettingsStore }
 })
 vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({ useCodexReviewUsage: () => null }))
-vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: vi.fn(), recover: vi.fn() }) }))
+vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: vi.fn() }) }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 ;(globalThis as any).window.electronAPI = { pty: { write: vi.fn() } }
 
@@ -41,7 +41,9 @@ const { default: SessionStatusStrip } = await import('../../../src/renderer/comp
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 const { useProviderAccountsStore, accountDisplayName } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { resolveIdentityColor } = await import('../../../src/shared/identity-colors')
+const { middleTruncateEmail } = await import('../../../src/shared/account-chip-color')
 const { snapshot, work, personal, local, parked, claudeMain } = await import('./accounts-snapshot-harness')
+const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 // One Codex account: the read-only chip, as a single-account Claude session
 // shows (two or more make it the Switch account pill, below).
 const only = (a: typeof work) => snapshot({ accounts: [a, claudeMain] })
@@ -73,8 +75,9 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
     expect(chip()).not.toBeNull()
     expect(chip()!.textContent).toBe('Personal')
     expect(chipDot()).toBe(css('pink'))
-    // The first item of the strip, as Claude's.
-    expect(container.firstElementChild!.firstElementChild).toBe(chip())
+    // The first item of the strip, as Claude's. The strip is the last child:
+    // the tab toast's anchor of no height comes before it.
+    expect(container.lastElementChild!.firstElementChild).toBe(chip())
     expect(chip()!.title).toBe('alex@home.example')
   })
 
@@ -83,6 +86,65 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
     await strip({ id: 'x2', provider: 'codex', status: 'idle' })
     expect(chip()!.textContent).toBe('Work')
     expect(chipDot()).toBe(css('indigo'))
+  })
+
+  // 2.1.3-beta.25 plan phase 2: a Codex session on
+  // another machine whose record names no account runs on that machine's own
+  // sign-in, so its strip never names this computer's default account.
+  it('a Codex session on another machine never names this computer\'s default account', async () => {
+    useProviderAccountsStore.setState({ snapshot: only(work), loaded: true })
+    await strip({ id: 'x2s', provider: 'codex', status: 'idle', sessionType: 'ssh' })
+    expect(chip()).toBeNull()
+    expect(container.textContent).not.toContain('Work')
+    // The same session on this computer still shows the default's.
+    await strip({ id: 'x2u', provider: 'codex', status: 'idle', sessionType: 'local' })
+    expect(chip()!.textContent).toBe('Work')
+  })
+
+  // Plan phase 5 fix round 1 (review MAJOR 1, the phase 4 leftover): since
+  // phase 4 a Codex session on another machine runs on the account its record
+  // names, in that account's folder there, and its start reads the email Codex
+  // there is signed in as (session.accountEmail). Its strip names it as
+  // Claude Code's remote tab does; before, it showed no account at all.
+  it('a Codex session on another machine on one of your Codex accounts: that account\'s name and colour, the email Codex there is signed in as in its title', async () => {
+    useProviderAccountsStore.setState({ snapshot: only(work), loaded: true })
+    await strip({ id: 'x2t', provider: 'codex', status: 'idle', sessionType: 'ssh', providerAccountId: work.id, accountEmail: 'alex.w@work.example' })
+    expect(chip()!.textContent).toBe('Work')
+    expect(chipDot()).toBe(css('indigo'))
+    expect(chip()!.title).toBe('alex.w@work.example')
+    // Before its start's read on the machine lands: the account's own label.
+    await strip({ id: 'x2t2', provider: 'codex', status: 'idle', sessionType: 'ssh', providerAccountId: work.id })
+    expect(chip()!.textContent).toBe('Work')
+    expect(chip()!.title).toBe('alex@work.example')
+  })
+
+  it('a Codex session on another machine on its own sign-in: named by the email its start read there, cut in the middle when long; nothing before that read', async () => {
+    useProviderAccountsStore.setState({ snapshot: only(work), loaded: true })
+    await strip({ id: 'x2m', provider: 'codex', status: 'idle', sessionType: 'ssh', accountEmail: 'own@machine.example' })
+    expect(chip()!.textContent).toBe('own@machine.example')
+    expect(chip()!.title).toBe('own@machine.example')
+    expect(container.textContent).not.toContain('Work')
+    const long = 'a.very.long.local.part.indeed@machine.example'
+    await strip({ id: 'x2n', provider: 'codex', status: 'idle', sessionType: 'ssh', accountEmail: long })
+    expect(chip()!.textContent).toBe(middleTruncateEmail(long))
+    expect(chip()!.textContent).not.toBe(long)
+    expect(chip()!.title).toBe(long)
+    // A record naming this computer's own sign-in, which no machine signs in, is named by the machine's email too.
+    useProviderAccountsStore.setState({ snapshot: only(local), loaded: true })
+    await strip({ id: 'x2o', provider: 'codex', status: 'idle', sessionType: 'ssh', providerAccountId: local.id, accountEmail: 'own@machine.example' })
+    expect(chip()!.textContent).toBe('own@machine.example')
+    await strip({ id: 'x2p', provider: 'codex', status: 'idle', sessionType: 'ssh' })
+    expect(chip()).toBeNull()
+  })
+
+  it('a Codex session on another machine is not billed as this computer\'s default API-key account', async () => {
+    const keyed = { ...work, authMethod: 'apiKey' as const }
+    useProviderAccountsStore.setState({ snapshot: only(keyed), loaded: true })
+    const costTitle = () => Array.from(container.querySelectorAll('span')).find((s) => s.textContent?.startsWith('API eq'))!.title
+    await strip({ id: 'x2v', provider: 'codex', status: 'idle', sessionType: 'local', costUsd: 0.5 })
+    expect(costTitle()).toBe('Estimate at API list prices')
+    await strip({ id: 'x2w', provider: 'codex', status: 'idle', sessionType: 'ssh', costUsd: 0.5 })
+    expect(costTitle()).toBe('API-equivalent estimate')
   })
 
   it('this computer\'s own sign-in is named for what it is', async () => {
@@ -117,17 +179,23 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
   })
 
   it('P3.6 (row 22): with two or more Codex accounts it is the Switch account pill, and it stays with the master switch off', async () => {
-    const pill = () => container.querySelector('button[title="Switch account (respawns + resumes this session)"]') as HTMLButtonElement | null
+    const pill = () => container.querySelector('[data-testid="strip-account-pill"]') as HTMLButtonElement | null
     await strip({ id: 'x4d', provider: 'codex', status: 'idle', providerAccountId: personal.id })
     expect(chip()).toBeNull()
     expect(pill()!.textContent).toBe('Personal')
     expect((pill()!.querySelector('span span') as HTMLElement).style.backgroundColor).toBe(css('pink'))
+    // 2.1.3-beta.44: it opens the one Switch account list for its tab
+    // (switch-account/SwitchMenu.tsx, its own rows and their rules), and draws
+    // no list of its own.
+    // It hovers with the account's address, then what a press does.
+    expect(pill()!.title).toBe(`${personal.providerLabel}\nSwitch account`)
+    useSwitchMenuStore.setState({ open: null })
+    const buttons = container.querySelectorAll('button').length
     await act(async () => { pill()!.click() })
-    const row = (label: string) => Array.from(container.querySelectorAll('button')).filter((b) => b !== pill()).find((b) => b.textContent?.startsWith(label))!
-    // Greyed, as ToolbarPopup greys a disabled row (muted, no pick number).
-    expect(row('Parked').style.color).toBe('var(--text-muted)')
-    expect(row('Personal').style.color).toBe('var(--text-primary)')
-    expect(row(accountDisplayName(snapshot(), local)).textContent).toContain('confirm at launch')
+    expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 'x4d', from: 'strip' })
+    expect(container.querySelectorAll('button')).toHaveLength(buttons)
+    expect(container.textContent).not.toContain(accountDisplayName(snapshot(), local))
+    useSwitchMenuStore.setState({ open: null })
     settingsState.settings = { ...settingsState.settings, statusLineEnabled: false, statusLine: { ...STATUS_LINE, showAccount: false } }
     await strip({ id: 'x4e', provider: 'codex', status: 'idle', providerAccountId: parked.id })
     expect(pill()!.textContent).toBe('Parked')
@@ -157,6 +225,15 @@ describe('the sidebar card shows it too (P3.6, row 20)', () => {
     useProviderAccountsStore.setState({ snapshot: null, loaded: false })
     card({ id: 'x8', provider: 'codex', status: 'idle', providerAccountId: personal.id })
     expect(container.querySelector('[data-testid="card-line3"]')).toBeNull()
+  })
+
+  it('a Codex session on another machine never carries this computer\'s default account (2.1.3-beta.25 phase 2), and carries the one its record names there (phase 5 fix round 1)', () => {
+    card({ id: 'x8s', provider: 'codex', status: 'idle', sessionType: 'ssh' })
+    expect(container.querySelector('[data-testid="card-line3"]')).toBeNull()
+    // As the strip names it: the account it runs on there, in that account's own folder.
+    card({ id: 'x8t', provider: 'codex', status: 'idle', sessionType: 'ssh', providerAccountId: personal.id, accountEmail: 'alex.p@home.example' })
+    expect(container.querySelector('[data-testid="account-name"]')!.textContent).toBe('Personal')
+    expect((container.querySelector('[data-testid="account-dot"]') as HTMLElement).style.backgroundColor).toBe(css('pink'))
   })
 
   it('a terminal-only tab carries no account line', () => {

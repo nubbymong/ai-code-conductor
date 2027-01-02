@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// rc.14 review F9 (aicc_planning#53): the left-running registry (Remote
+// rc.14 review F9: the left-running registry (Remote
 // Resumable) must outlive the attached session set.
 //
 // Leaving the last SSH session running gives `sessions: []` with a non-empty
@@ -23,7 +23,7 @@ const { persistDetachedOnlyOrClear, hydrateDetachedFromSavedState } = await impo
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
 
 const entry: DetachedRemote = {
-  sessionId: 'ssh-1', configId: 'cfg-9', host: 'pi.local', username: 'mong', remotePath: '~/work',
+  sessionId: 'ssh-1', configId: 'cfg-9', host: 'pi.local', username: 'dev', remotePath: '~/work',
   mux: 'tmux', label: 'pi', detachedAt: 1_700_000_000_000,
 }
 

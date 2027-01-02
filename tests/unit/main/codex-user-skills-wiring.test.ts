@@ -32,7 +32,7 @@ describe('the copies in this computer\'s Codex folder follow the switches (quest
   it('[host] main\'s start-up wires the start pass: the saved settings as read, Codex\'s switch, and the accounts service\'s changes', () => {
     const body = callBody(indexSource, 'startCodexUserSkills({')
     expect(body).not.toBe('')
-    expect(body).toMatch(/settings: \(\) => \{[\s\S]*readConfigChecked<Record<string, unknown>>\('settings', \{ quarantineUnparseable: false \}\)[\s\S]*r\.outcome === 'ok'[\s\S]*: null/)
+    expect(body).toMatch(/settings: \(\) => \{[\s\S]*readConfigChecked<Record<string, unknown>>\('settings', \{ quarantineUnparseable: false, kept: true \}\)[\s\S]*r\.outcome === 'ok'[\s\S]*: null/)
     expect(body).toMatch(/codexOn: \(\) => providerOnNow\('codex'\)/)
     expect(body).toMatch(/subscribe: \(listener\) => getAccountsService\(\)\?\.subscribe\(listener\)/)
     // Imported from the module that does the work, not a stand-in.

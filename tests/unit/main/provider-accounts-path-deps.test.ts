@@ -43,11 +43,13 @@ vi.mock('../../../src/main/provider-account-registry', async () => {
     sameDirectory: () => false,
   }
 })
+vi.mock('../../../src/main/account-settings', () => ({ bringSettingsAtStart: vi.fn((o: unknown) => { calls.push(`bringSettings ${JSON.stringify(o)}`) }) }))
 vi.mock('../../../src/main/node-tools-probe', () => ({ nodeToolsFound: vi.fn(async () => { calls.push('nodeToolsFound'); return false }) }))
 vi.mock('../../../src/main/windows-path-refresh', () => ({ refreshWindowsPath: vi.fn(async () => { calls.push('refreshPath'); return [] }) }))
+let unannounced = false
 vi.mock('../../../src/main/install-folder-path', () => ({
   pathHintFor: vi.fn(async (id: string) => { calls.push(`pathHint ${id}`); return { kind: 'add-to-path', folder: '%USERPROFILE%\\.local\\bin' } }),
-  addToolFolderToPath: vi.fn(async (id: string) => { calls.push(`addToPath ${id}`); return { outcome: 'added' } }),
+  addToolFolderToPath: vi.fn(async (id: string) => { calls.push(`addToPath ${id}`); return { outcome: 'added', ...(unannounced ? { unannounced: true } : {}) } }),
 }))
 
 const { initProviderAccounts, _resetProviderAccountsForTest } = await import('../../../src/main/provider-accounts')
@@ -55,6 +57,7 @@ const { initProviderAccounts, _resetProviderAccountsForTest } = await import('..
 beforeEach(() => {
   _resetProviderAccountsForTest()
   calls.length = 0
+  unannounced = false
 })
 
 describe('the accounts service is built with the install helpers', () => {
@@ -70,9 +73,24 @@ describe('the accounts service is built with the install helpers', () => {
     expect(recipes[0]).toMatchObject({ id: 'claude-npm-install', needsNode: true })
   })
 
+  it('a change Windows did not announce is answered with the restart hint, and no check takes its place', async () => {
+    unannounced = true
+    const r = await initProviderAccounts().addToPath('claude')
+    expect(calls).toEqual(['addToPath claude'])
+    expect(r).toMatchObject({ ok: true, added: 'added', pathHint: { kind: 'restart' } })
+  })
+
   it('Add it to PATH for me reaches main\'s own folder rule with the provider id alone, then checks again', async () => {
     const r = await initProviderAccounts().addToPath('claude')
     expect(calls).toEqual(['addToPath claude', 'refreshPath', 'pathHint claude'])
     expect(r).toMatchObject({ ok: true, added: 'added' })
+  })
+})
+
+describe('the accounts service is built with the settings writer', () => {
+  it('a launch\'s settings go through main\'s one reader and writer, with the user\'s home, the account\'s and the choices', () => {
+    const deps = (initProviderAccounts() as unknown as { deps: { bringSettings: (o: Record<string, unknown>) => void } }).deps
+    deps.bringSettings({ part: { file: 'f' }, userHome: 'U', home: 'H', providerAccountId: 'a', displayName: 'N', leftOut: ['tools'] })
+    expect(calls).toEqual(['bringSettings {"part":{"file":"f"},"userHome":"U","home":"H","providerAccountId":"a","displayName":"N","leftOut":["tools"]}'])
   })
 })

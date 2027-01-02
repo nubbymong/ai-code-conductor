@@ -1,4 +1,4 @@
-// rc.14 review F3 (aicc_planning#47): the process-global ipcMain listeners must
+// rc.14 review F3: the process-global ipcMain listeners must
 // be registered once per process, never once per window.
 //
 // On macOS the app outlives its last window; the dock click calls
@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { escapeRegExp } from '../../helpers/escape-regexp'
 
 const src = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
 const lines = src.split('\n')
@@ -77,7 +78,7 @@ describe('window IPC is registered once per process', () => {
     // CLI + clipboard handlers are delegated to their own register functions
     // called from within this once-guarded block.
     expect(body).toContain('registerCliHandlers()')
-    expect(body).toContain('registerClipboardHandlers()')
+    expect(body).toContain('registerClipboardHandlers(() => mainWindow)')
   })
 
   it("app.on('activate') / app.on('second-instance') only re-create or refocus the window: no registration on a re-entry path", () => {
@@ -154,7 +155,13 @@ describe('index.ts wiring pinned by shape', () => {
   })
 
   it('the statusline usage sink feeds the open-account figure the usage page reuses (plan P2)', () => {
-    expect(src).toContain('setStatuslineUsageSink(recordLiveUsageForSession)')
+    // #509: with the email the status line reports, for an SSH tab's figure.
+    expect(src).toContain('setStatuslineUsageSink((sid, buckets, hasCredits, transcriptPath, accountEmail) => recordLiveUsageForSession(sid, buckets, hasCredits, transcriptPath, Date.now(), accountEmail))')
+  })
+
+  it('main starts the background usage checker, and stops it on quit', () => {
+    expect(src).toContain('startAccountUsageChecker()')
+    expect(src).toContain('try { stopAccountUsageChecker() } catch')
   })
 
   it('the logs-wipe registration keeps its slot right after registerResumeHandlers, ahead of initLogging (F2)', () => {
@@ -174,7 +181,7 @@ describe('index.ts wiring pinned by shape', () => {
       expect(src.slice(i, src.indexOf('\n', i)).trim()).toMatch(/^(registerResumeHandlers\(\)|registerLogsWipeHandlers\(getWindow\))$/)
     }
     expect(wipe).toBeGreaterThan(resume)
-    expect(wipe).toBeLessThan(at('    registerDebugHandlers()'))
+    expect(wipe).toBeLessThan(at('    registerDebugHandlers(getWindow)'))
     expect(wipe).toBeLessThan(at('    registerLogs2Handlers(getWindow, '))
     expect(wipe).toBeLessThan(at('initLogging({'))
     // ...and nothing that can throw may be inserted into the gap.
@@ -221,7 +228,7 @@ describe('index.ts boot wiring -- mutants of the once-flag and the wipe slot', (
     // spaces, a whole line each), and the line before the first is not a try
     // opener.
     for (const call of ['registerResumeHandlers()', 'registerLogsWipeHandlers(getWindow)']) {
-      expect(src, call).toMatch(new RegExp(`\\n    ${call.replace(/[()]/g, '\\$&')}\\n`))
+      expect(src, call).toMatch(new RegExp(`\\n    ${escapeRegExp(call)}\\n`))
     }
     const resume = src.indexOf('\n    registerResumeHandlers()\n')
     const prevLine = src.slice(src.lastIndexOf('\n', resume - 1) + 1, resume)

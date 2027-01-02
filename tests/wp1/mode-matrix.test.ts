@@ -3,13 +3,14 @@
 // only, Codex only or both; an upgrade; a restart; an enable and disable
 // round trip -- is checked here against the accounts service's own rules.
 // The minimum real launch has no accounts-service case: its contract half is
-// its e2e spec (tests/e2e/codex-real-launch.spec.ts, VM) and P4.8's
+// its e2e spec (tests/e2e/codex-real-launch.spec.ts, on GitHub) and P4.8's
 // codex-conformance job (CI); what of it is host-checkable is the spec's
 // first-screen reader, checked below on screen text rendered from the 9.2
 // probe captures. Every cell names the e2e spec that drives it in the real
-// app (VM), and the evidence record's matrix table must say the same cells,
-// items and specs. The real-CLI half of WP1.2 is also
-// docs/wp1/evidence/real-cli-matrix.md (P4.10).
+// app on GitHub, and the current record's matrix table (the record WP1.60 names in
+// traceability.json) must say the same cells, items and specs once that item
+// no longer reads planned. The real-CLI half of WP1.2 is in the record WP1.2
+// names (P4.10).
 //
 // PURE: the real Codex and Claude packages on the shared harness (a fake CLI,
 // an in-memory registry and folder tree). No file is written and no process
@@ -175,16 +176,19 @@ describe('an enable and disable round trip (WP1.60)', () => {
   })
 })
 
-// Every cell of the matrix is driven in the real app by its e2e spec (VM),
-// and the evidence record's matrix table says the same cell, items and specs:
+// Every cell of the matrix is driven in the real app by its e2e spec (on GitHub),
+// and the CURRENT record's matrix table says the same cell, items and specs:
 // a cell with no spec, a spec that does not exist, or a table row that
-// differs from this list (or is missing, or extra) fails here.
+// differs from this list (or is missing, extra or said twice) fails here.
+// The current record is the one WP1.60 names in traceability.json. While that
+// item reads planned the record is not written yet and no table is compared.
+// A record of an earlier release stays as it was taken, and is not compared.
 type Cell = { cell: string; items: string[]; specs: string[] }
 const CELLS: Cell[] = [
-  { cell: 'Fresh install, Claude Code only, no Codex installed', items: ['WP1.1'], specs: ['tests/e2e/onboarding-provider-select.spec.ts'] },
-  { cell: 'Fresh install, Codex only', items: ['WP1.2'], specs: ['tests/e2e/onboarding-provider-select.spec.ts', 'tests/e2e/codex-session-creation.spec.ts'] },
-  { cell: 'Fresh install, both', items: ['WP1.3'], specs: ['tests/e2e/onboarding-provider-select.spec.ts'] },
-  { cell: 'Upgrade', items: ['WP1.60'], specs: ['tests/e2e/codex-reconfirm-upgrade.spec.ts'] },
+  { cell: 'Fresh install, Claude Code only, no Codex installed', items: ['WP1.1'], specs: ['tests/e2e/first-start.spec.ts'] },
+  { cell: 'Fresh install, Codex only', items: ['WP1.2'], specs: ['tests/e2e/first-start.spec.ts', 'tests/e2e/codex-session-creation.spec.ts'] },
+  { cell: 'Fresh install, both', items: ['WP1.3'], specs: ['tests/e2e/first-start.spec.ts'] },
+  { cell: 'Upgrade', items: ['WP1.60'], specs: ['tests/e2e/update-flow.spec.ts'] },
   { cell: 'Restart: a tab, an app relaunch', items: ['WP1.60'], specs: ['tests/e2e/codex-mode-restart.spec.ts'] },
   { cell: 'Enable and disable round trips', items: ['WP1.60'], specs: ['tests/e2e/codex-mode-enable-disable.spec.ts'] },
   { cell: 'Minimum real launch', items: ['WP1.60', 'WP1.2'], specs: ['tests/e2e/codex-real-launch.spec.ts'] },
@@ -222,12 +226,27 @@ function tableDiff(rows: Cell[], cells: Cell[]): string[] {
     if (r.items.join(', ') !== c.items.join(', ')) out.push(`${c.cell}: the table has items ${r.items.join(', ')}, the cell ${c.items.join(', ')}`)
     if (r.specs.join(', ') !== c.specs.join(', ')) out.push(`${c.cell}: the table names ${r.specs.join(', ')}, the cell ${c.specs.join(', ')}`)
   }
-  for (const r of rows) if (!cells.some((c) => c.cell === r.cell)) out.push(`${r.cell}: a table row that is no cell of the matrix`)
+  for (const [i, r] of rows.entries()) {
+    if (!cells.some((c) => c.cell === r.cell)) out.push(`${r.cell}: a table row that is no cell of the matrix`)
+    else if (rows.findIndex((x) => x.cell === r.cell) !== i) out.push(`${r.cell}: a second row of the same cell`)
+  }
   return out
 }
 
+/** What the current record says otherwise than the cells: nothing is compared
+ *  while its item reads planned, and every other status is compared. */
+function recordProblems(item: { status?: string; evidence: string[] }, text: (path: string) => string | null): string[] {
+  if (item.status === 'planned') return []
+  const records = item.evidence.filter((p) => p.startsWith('docs/wp1/evidence/'))
+  if (records.length !== 1) return [`WP1.60 names ${records.length} records under docs/wp1/evidence, not one`]
+  const record = text(records[0])
+  return record === null ? [`${records[0]} does not exist`] : tableDiff(matrixTable(record), CELLS)
+}
+
 describe('the matrix and its evidence (WP1.60)', () => {
-  const record = readFileSync(resolve(ROOT, 'docs/wp1/evidence/mode-matrix.md'), 'utf8')
+  const manifest = JSON.parse(readFileSync(resolve(ROOT, 'tests/wp1/traceability.json'), 'utf8')) as { items: Array<{ id: string; status?: string; evidence: string[] }> }
+  const item = manifest.items.find((i) => i.id === 'WP1.60')!
+  const text = (p: string) => (existsSync(resolve(ROOT, p)) ? readFileSync(resolve(ROOT, p), 'utf8') : null)
   const missing = (cells: Cell[]) => cells.flatMap((c) => c.specs.flatMap((s) => (existsSync(resolve(ROOT, s)) ? [] : [`${c.cell}: ${s} does not exist`])))
 
   it('every cell has its e2e spec', () => {
@@ -236,28 +255,46 @@ describe('the matrix and its evidence (WP1.60)', () => {
     expect(missing([{ cell: 'x', items: ['WP1.60'], specs: ['tests/e2e/no-such-mode.spec.ts'] }])).toEqual(['x: tests/e2e/no-such-mode.spec.ts does not exist'])
   })
 
-  it("the record's matrix table says every cell, with the same items and specs, and nothing else", () => {
-    const rows = matrixTable(record)
-    expect(rows.length).toBe(CELLS.length)
-    expect(tableDiff(rows, CELLS), tableDiff(rows, CELLS).join('\n')).toEqual([])
-    // Verify the verifier on the record itself, changed in memory: a row gone,
-    // an item dropped, two cells' specs swapped (every path is still named in
-    // the record, which is all a check for each path somewhere in it saw), and
-    // a row that is no cell.
-    const without = record.split(/\r?\n/).filter((l) => !l.startsWith('| Upgrade |')).join('\n')
-    expect(tableDiff(matrixTable(without), CELLS)).toEqual(["Upgrade: no row in the record's matrix table"])
-    const itemDropped = record.replace('| Minimum real launch | WP1.60, WP1.2 |', '| Minimum real launch | WP1.60 |')
-    expect(tableDiff(matrixTable(itemDropped), CELLS)).toEqual(['Minimum real launch: the table has items WP1.60, the cell WP1.60, WP1.2'])
+  it("the current record's matrix table says every cell, with the same items and specs, and nothing else", () => {
+    const problems = recordProblems(item, text)
+    expect(problems, problems.join('\n')).toEqual([])
+  })
+
+  // [host] The same comparison on a made-up record, so it is proven whether or
+  // not the current record is written.
+  it('[host] a made-up record with a missing, an extra, a repeated or a different row fails, once its item no longer reads planned', () => {
+    const row = (c: Cell) => `| ${c.cell} | ${c.items.join(', ')} | ${c.specs.map((s) => `\`${s}\``).join(', ')} | what it drives |`
+    const PATH = 'docs/wp1/evidence/made-up/mode-matrix.md'
+    const made = (rows: string[]) => [
+      '# A made-up record', '', '## The mode matrix (made up)', '', 'What the cells are.', '',
+      '| Cell | Items | E2e spec | What it drives |', '|---|---|---|---|', ...rows, '',
+      '## After the table', '', '| Not a cell | WP1.60 | `tests/e2e/navigation.spec.ts` | x |', '',
+    ].join('\r\n')
+    const rows = CELLS.map(row)
+    const problems = (table: string[], status = 'evidenced') => recordProblems({ status, evidence: [PATH] }, (p) => (p === PATH ? made(table) : null))
+    const at = (cell: string) => CELLS.findIndex((c) => c.cell === cell)
+    const changed = (cell: string, over: Partial<Cell>) => rows.map((r, i) => (i === at(cell) ? row({ ...CELLS[i], ...over }) : r))
+
+    expect(problems(rows)).toEqual([])
+    expect(problems(rows.filter((_, i) => i !== at('Upgrade')))).toEqual(["Upgrade: no row in the record's matrix table"])
+    expect(problems([])).toEqual(CELLS.map((c) => `${c.cell}: no row in the record's matrix table`))
+    expect(problems([...rows, row({ cell: 'Downgrade', items: ['WP1.60'], specs: ['tests/e2e/navigation.spec.ts'] })])).toEqual(['Downgrade: a table row that is no cell of the matrix'])
+    expect(problems([...rows, rows[at('Upgrade')]])).toEqual(['Upgrade: a second row of the same cell'])
+    expect(problems(changed('Minimum real launch', { items: ['WP1.60'] }))).toEqual(['Minimum real launch: the table has items WP1.60, the cell WP1.60, WP1.2'])
     const RESTART = 'tests/e2e/codex-mode-restart.spec.ts'
     const ROUND_TRIP = 'tests/e2e/codex-mode-enable-disable.spec.ts'
-    const swapped = record.split(/\r?\n/).map((l) => (l.startsWith('| Restart') ? l.replace(RESTART, ROUND_TRIP) : l.startsWith('| Enable and disable') ? l.replace(ROUND_TRIP, RESTART) : l)).join('\n')
-    expect(swapped.includes(RESTART) && swapped.includes(ROUND_TRIP)).toBe(true)
-    expect(tableDiff(matrixTable(swapped), CELLS)).toEqual([
+    // Two cells' specs swapped: every path is still named in the record.
+    const swapped = rows.map((r, i) => (i === at('Restart: a tab, an app relaunch') ? row({ ...CELLS[i], specs: [ROUND_TRIP] }) : i === at('Enable and disable round trips') ? row({ ...CELLS[i], specs: [RESTART] }) : r))
+    expect(problems(swapped)).toEqual([
       `Restart: a tab, an app relaunch: the table names ${ROUND_TRIP}, the cell ${RESTART}`,
       `Enable and disable round trips: the table names ${RESTART}, the cell ${ROUND_TRIP}`,
     ])
-    const extra = record.replace('| Upgrade |', '| Downgrade | WP1.60 | `tests/e2e/navigation.spec.ts` | x |\n| Upgrade |')
-    expect(tableDiff(matrixTable(extra), CELLS)).toEqual(['Downgrade: a table row that is no cell of the matrix'])
+
+    // Compared whatever the status says but planned; while planned, not at all.
+    expect(problems([], 'unavailable')).toHaveLength(CELLS.length)
+    expect(problems([], 'planned')).toEqual([])
+    expect(recordProblems({ status: 'evidenced', evidence: [PATH] }, () => null)).toEqual([`${PATH} does not exist`])
+    expect(recordProblems({ status: 'evidenced', evidence: ['docs/wp1/notes.md'] }, () => '')).toEqual(['WP1.60 names 0 records under docs/wp1/evidence, not one'])
   })
 
   it('every matrix item is a cell of it', () => {
@@ -309,16 +346,32 @@ describe('the minimum real launch: its first-screen reader (WP1.60, WP1.2; 9.2 r
   ]
   const SANDBOX = (sel: 0 | 1 | 2) => [...HEADER, '', '', '  Tip: New Build faster with Codex.', '', '', ...sandboxMenu(sel)]
   /** Codex's hooks review (P3.10 VM probe rows), option `sel` selected. */
-  const HOOKS = (sel: 1 | 3) => [
+  const HOOKS = (sel: 1 | 2 | 3) => [
     '  Hooks need review',
     '  6 hooks are new or changed.',
     '  Hooks can run outside the sandbox after you trust them.',
     '',
     `${sel === 1 ? M : ' '} 1. Review hooks`,
-    '  2. Trust all and continue',
+    `${sel === 2 ? M : ' '} 2. Trust all and continue`,
     `${sel === 3 ? M : ' '} 3. Continue without trusting (hooks won't run)`,
     '',
     '  Press enter to confirm or esc to go back',
+  ]
+  /** Codex 0.157.1's offer of a newer model, option `sel` selected: the rows of
+   *  the remote paste check's CI run (its holder's screen; blank rows under it
+   *  left out). Option 1 is selected when it opens; the mark moves with Down,
+   *  as the hooks review's does in the same run. */
+  const MODEL = (sel: 1 | 2) => [
+    '',
+    '  Meet GPT-6 Sol',
+    '',
+    '  Our latest Sol is more intelligent and more efficient so your usage limits go further. This model is a great daily',
+    '  driver for complex tasks, especially coding.',
+    '',
+    `${sel === 1 ? M : ' '} 1. Try new model`,
+    `${sel === 2 ? M : ' '} 2. Use existing model`,
+    '',
+    '  enter/esc confirm \u00b7 ctrl+c quit',
   ]
   const SETTING_UP = [...HEADER, '', '', '  Tip: New Build faster with Codex.', '', '\u2022 Setting up sandbox... (0s)', '  \u2514 Hang tight, this may take a few minutes', '', '', `${M} Input disabled until setup completes.`, '', FOOTER]
   const READY = [...HEADER, '', '', '  Tip: New Build faster with Codex.', '', '\u2022 Sandbox ready', '  Codex can now safely edit files and execute commands in your computer', '', '', `${M} Ask Codex to do anything`, '', FOOTER]
@@ -364,6 +417,48 @@ describe('the minimum real launch: its first-screen reader (WP1.60, WP1.2; 9.2 r
     expect(confirmable([...TRUST, ...SANDBOX(1)], 'trust').ok).toBe(false)
   })
 
+  it('the offer of a newer model: found by its title, confirmed only on "Use existing model", reached by one Down', () => {
+    expect(liveFirstScreen(MODEL(1))).toMatchObject({ kind: 'model', at: 1 })
+    expect(selectedRow(MODEL(1)).trim()).toBe(`${M} 1. Try new model`)
+    expect(selectedRow(MODEL(2)).trim()).toBe(`${M} 2. Use existing model`)
+    // "Try new model" is selected when the offer opens: Enter must not go there.
+    expect(confirmable(MODEL(1), 'model')).toMatchObject({ ok: false })
+    expect(confirmable(MODEL(2), 'model')).toMatchObject({ ok: true })
+    // A screen is confirmed only as itself.
+    expect(confirmable(MODEL(2), 'hooks').ok).toBe(false)
+    expect(confirmable(HOOKS(2), 'model').ok).toBe(false)
+    // One Down moves the mark from option 1 to option 2; Enter is never one of its keys.
+    expect(FIRST_SCREENS.model.keys).toEqual(['\x1b[B'])
+    expect(FIRST_SCREENS.model.option).toBe('2. Use existing model')
+    // Answered once, and waited on while it is still the live screen.
+    expect(nextFirstScreen(MODEL(1), [])).toEqual({ act: 'answer', kind: 'model' })
+    expect(nextFirstScreen(MODEL(2), [{ kind: 'model', screen: MODEL(2).join('\n') }])).toMatchObject({ act: 'wait' })
+    // Words that only start with "Meet" at a row's start under a bullet, or deep in a row, are no title.
+    expect(liveFirstScreen(['\u2022 Meet me at the door', '        Meet again later', ...READY])).toBeNull()
+  })
+
+  it('the hooks review answered, its last frame still above the live offer: the live screen and its LAST selected row are the offer\'s', () => {
+    // The answered hooks review (option 2, "Trust all and continue", selected
+    // when Enter went) still on screen, the offer live under it with option 1
+    // selected: a reader that took the topmost title or the topmost marked row
+    // would see "2." there and confirm "Try new model".
+    const stale = [...HOOKS(2), '', ...MODEL(1)]
+    expect(liveFirstScreen(stale)).toMatchObject({ kind: 'model', at: HOOKS(2).length + 2 })
+    expect(selectedRow(stale).trim()).toBe(`${M} 1. Try new model`)
+    expect(selectedRow(liveFirstScreen(stale)!.menu).trim()).toBe(`${M} 1. Try new model`)
+    expect(confirmable(stale, 'model')).toMatchObject({ ok: false })
+    expect(confirmable(stale, 'hooks').ok).toBe(false)
+    expect(nextFirstScreen(stale, [{ kind: 'hooks', screen: HOOKS(2).join('\n') }])).toEqual({ act: 'answer', kind: 'model' })
+    // The offer's mark moved to "Use existing model": now it is confirmable.
+    const moved = [...HOOKS(2), '', ...MODEL(2)]
+    expect(selectedRow(moved).trim()).toBe(`${M} 2. Use existing model`)
+    expect(confirmable(moved, 'model')).toMatchObject({ ok: true })
+    // The live menu drawn but its rows not yet: the stale "2." above the live title is never the live selection.
+    const drawing = [...HOOKS(2), '', ...MODEL(1).slice(0, 4)]
+    expect(liveFirstScreen(drawing)?.kind).toBe('model')
+    expect(confirmable(drawing, 'model')).toMatchObject({ ok: false, row: '' })
+  })
+
   it('answers each screen once, never on a screen unchanged since the last answer', () => {
     expect(nextFirstScreen(TRUST, [])).toEqual({ act: 'answer', kind: 'trust' })
     expect(nextFirstScreen(SANDBOX(1), [{ kind: 'trust', screen: TRUST.join('\n') }])).toEqual({ act: 'answer', kind: 'sandbox' })
@@ -393,5 +488,7 @@ describe('the minimum real launch: its first-screen reader (WP1.60, WP1.2; 9.2 r
     expect(composerReady(READY.map((l) => l.replace('Ask Codex to do anything', 'P310-PLAIN-67')))).toBe(false)
     // Any prompt still on screen holds it (9.2: no prompt on screen at all).
     expect(composerReady([...SANDBOX(2), ...READY])).toBe(false)
+    expect(composerReady([...MODEL(2), '', ...READY])).toBe(false)
+    expect(composerReady(MODEL(1))).toBe(false)
   })
 })

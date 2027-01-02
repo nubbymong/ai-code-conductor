@@ -1,4 +1,5 @@
 // HOST QUARANTINE: plants junctions and symbolic links; changes ACLs on temp folders. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, existsSync } from 'fs'
 import { tmpdir } from 'os'
@@ -73,8 +74,8 @@ describe('the one-time Claude config snapshot', () => {
     expect(dest).toBe(join(resourcesDir, 'claude-config-backups', 'initial'))
 
     const root = join(resourcesDir, 'claude-config-backups')
-    // the root, the staging dir, the dir that RECEIVES .credentials.json, and the
-    // published name after the rename
+    // the root, the staging dir, the dir that receives the Claude Code settings
+    // files, and the published name after the rename
     expect(h.hardened).toContain(root)
     expect(h.hardened).toContain(join(root, 'initial.tmp'))
     expect(h.hardened).toContain(join(root, 'initial.tmp', '.claude'))

@@ -1,23 +1,23 @@
 /**
- * E2E: a Codex saved config, created in the REAL packaged app and bound to a
+ * E2E: a Codex saved config, created in the real built app and bound to a
  * Codex account (WP2).
  *
  * The first cut of this spec (P1.4) opened a "New Terminal Config" entry that
  * no longer exists, and skipped itself when it could not find it: both tests
  * skipped on every run and proved nothing (mode-matrix evidence, 2026-09-25).
  * It now drives the current UI, the sidebar's Saved tab and its "+ New",
- * Config, which opens "New saved config", and it never skips: a missing
- * precondition fails with a message saying which.
+ * Config, which opens the config editor (New config), and it never skips: a
+ * missing precondition fails with a message saying which.
  *
  * Verifies:
- *   1. the Provider cards: Codex is offered on Local and refused over SSH in
- *      both directions (SSH first greys the Codex card with the reason;
- *      Codex first greys the SSH cards and says Codex runs locally);
- *   2. with Codex on and one Codex account, the Codex card shows the Codex
- *      fields and the "Codex account" picker with that account preselected
- *      (the provider default); Create config persists a config with provider
- *      codex, on this computer, bound to that account by its opaque id, and
- *      it is listed in the Saved tab.
+ *   1. the harness tabs: Claude Code, Codex and Terminal, Codex on and
+ *      chosen, and the Machine picker offering This computer (a machine is
+ *      picked from the added ones; none is added in this app);
+ *   2. with Codex on and one Codex account, the Codex tab shows the Codex
+ *      rows and the Account row with that account preselected (the provider
+ *      default); Create persists a config with provider codex, on this
+ *      computer, bound to that account by its opaque id, and it is listed in
+ *      the Saved tab.
  *
  * The account is seeded, not signed in: a managed Codex account written to
  * the isolated data dir's account registry with the app's own registry
@@ -39,6 +39,7 @@ import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { editorOf, editorSave, fillEditorFolder, fillEditorName, openEditorGroup, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
 import { installFakeCodex, signInFakeRealm, fakeCodexEnv, FAKE_CODEX_VERSION } from './helpers/fake-codex'
 import {
   emptyRegistry, createIdentity, beginAccountSetup, commitAccountSetup, checkRegistryInvariants, parseRegistryDoc,
@@ -61,8 +62,7 @@ function ok(r: RegistryResult, step: string): ProviderRegistryDoc {
   return r.doc
 }
 
-/** Codex on, one managed Codex account in the registry, and Hello Codex
- *  already seen (its one-time takeover would otherwise cover the window).
+/** Codex on, and one managed Codex account in the registry.
  *  Codex is on only when it is on AND answered (owner decision 2026-09-26: a
  *  saved on/off without the answer is ignored), so both are saved here rather
  *  than left to the clean seed. */
@@ -73,10 +73,6 @@ function seedCodexAccount(dataDir: string): void {
   const settingsFile = path.join(config, 'settings.json')
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
   fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, codexEnabled: true, codexAnswered: true }, null, 2))
-
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'))
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, helloCodexSeenVersion: meta.setupVersion ?? 'seen' }, null, 2))
 
   let doc = emptyRegistry()
   doc = ok(createIdentity(doc, { id: IDENTITY_ID, friendlyName: ACCOUNT_NAME, colourKey: 'indigo' }, 1), 'createIdentity')
@@ -117,55 +113,21 @@ test.afterAll(async () => {
   await closeIsolatedApp(ctx)
 })
 
-const dialog = () => page.locator('[data-testid="session-dialog"]')
-const provider = (v: string) => page.locator(`[role="radiogroup"][aria-label="Provider"] input[value="${v}"]`)
-const providerCard = (v: string) => page.locator(`[role="radiogroup"][aria-label="Provider"] label:has(input[value="${v}"])`)
-const transport = (v: string) => page.locator(`[role="radiogroup"][aria-label="Connection"] input[value="${v}"]`)
-const transportCard = (v: string) => page.locator(`[role="radiogroup"][aria-label="Connection"] label:has(input[value="${v}"])`)
-
-/** Open New saved config the way a user does: the sidebar's Saved tab, then
- *  "+ New", Config. A dialog left open by the test before is cancelled first. */
-async function openNewConfig() {
-  const cancel = page.locator('[data-testid="session-dialog-cancel"]')
-  if (await cancel.isVisible().catch(() => false)) {
-    await cancel.click()
-    await expect(dialog()).toHaveCount(0)
-  }
-  const savedTab = page.locator('[data-testid="panel-tab-saved"]')
-  await expect(savedTab, 'the sidebar\'s Saved tab (panel-tab-saved) is not there: the sidebar did not render').toBeVisible({ timeout: 10000 })
-  await savedTab.click()
-  const newButton = page.locator('[data-testid="new-button"]')
-  await expect(newButton, 'the Saved tab has no "+ New" button (new-button)').toBeVisible({ timeout: 5000 })
-  await newButton.click()
-  const configItem = page.locator('[data-testid="new-menu-config"]')
-  await expect(configItem, '"+ New" has no Config entry (new-menu-config)').toBeVisible({ timeout: 5000 })
-  await configItem.click()
-  await expect(dialog(), 'New saved config did not open').toBeVisible({ timeout: 10000 })
-  await expect(dialog().getByText('New saved config', { exact: true })).toBeVisible()
-}
+const tab = (v: string) => page.locator(`[data-testid="config-editor-tab-${v}"]`)
 
 test.describe('Codex saved config (WP2 account binding)', () => {
-  test('the Provider cards: Codex on Local, refused over SSH in both directions', async () => {
-    await openNewConfig()
-    await expect(providerCard('claude')).toBeVisible()
-    await expect(providerCard('codex')).toBeVisible()
-    await expect(providerCard('terminal')).toBeVisible()
-    await expect(provider('codex'), 'Codex is off in this app: the seed turns it on (codexEnabled with codexAnswered)').toBeEnabled()
+  test('the harness tabs: Codex is offered beside Claude Code and Terminal, and chosen on This computer', async () => {
+    await openNewConfigEditor(page)
+    await expect(tab('claude')).toBeVisible()
+    await expect(tab('codex')).toBeVisible()
+    await expect(tab('terminal')).toBeVisible()
+    await expect(tab('codex'), 'Codex is off in this app: the seed turns it on (codexEnabled with codexAnswered)').toBeEnabled()
 
-    // SSH first: the Codex card is greyed, and says why.
-    await providerCard('claude').click()
-    await transportCard('ssh').click()
-    await expect(provider('codex')).toBeDisabled()
-    await expect(page.locator('[data-testid="codex-ssh-note"]')).toHaveText("Codex can't run over SSH in this release. Choose Claude Code or Terminal only.")
-
-    // Codex first: SSH and SSH Persistent are greyed, and it says Codex is local.
-    await transportCard('local').click()
-    await expect(provider('codex')).toBeEnabled()
-    await providerCard('codex').click()
-    await expect(provider('codex')).toBeChecked()
-    await expect(transport('ssh')).toBeDisabled()
-    await expect(transport('ssh-persistent')).toBeDisabled()
-    await expect(page.locator('[data-testid="codex-local-note"]')).toHaveText('Codex runs on this computer only in this release.')
+    // The Machine picker lists This computer; no machine is added in this app, so it lists no other.
+    await pickEditorHarness(page, 'codex')
+    await expect(tab('codex')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.locator('[data-ux-id="machine-this"]')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.locator('[data-ux-id="field-machine"] [role="radio"]')).toHaveCount(1)
   })
 
   test('a Codex config is created bound to the Codex account, and listed in the Saved tab', async () => {
@@ -184,36 +146,29 @@ test.describe('Codex saved config (WP2 account binding)', () => {
       `the app did not find the spec's fake Codex ${FAKE_CODEX_VERSION} first on its PATH: ${JSON.stringify(discovered.installation)}`,
     ).toMatchObject({ discoveryState: 'found', version: FAKE_CODEX_VERSION, compatibility: 'supported' })
 
-    await openNewConfig()
-    await providerCard('codex').click()
-    await transportCard('local').click()
-    // Nothing in the dialog about the CLI: found, and a version it launches.
-    await expect(page.locator('[data-testid="codex-cli-missing"]')).toHaveCount(0)
-    await expect(page.locator('[data-testid="codex-too-old"]')).toHaveCount(0)
+    await openNewConfigEditor(page)
+    await pickEditorHarness(page, 'codex')
+    // Nothing said about the CLI under the Account row: found, and a version it launches.
+    await expect(page.locator('[data-ux-id="state-field-account"]')).toHaveCount(0)
 
-    // The Codex fields, and no Claude-only ones.
-    await expect(dialog().getByText('Reasoning effort').first()).toBeVisible()
-    await expect(dialog().getByText('Permissions').first()).toBeVisible()
-    await expect(dialog().getByText('Starting model')).toHaveCount(0)
+    // The Codex rows: the Effort field and the Permissions group, and the Model field.
+    await expect(page.locator('[data-ux-id="field-effort"]')).toBeVisible()
+    await expect(page.locator('[data-ux-id="field-model"]')).toBeVisible()
+    await openEditorGroup(page, 'permissions')
+    await expect(page.locator('[data-ux-id="permissions-mode"]')).toBeVisible()
 
-    // The account picker, with the seeded account preselected (the default).
-    const noAccount = page.locator('[data-testid="codex-no-account"]')
-    await expect(noAccount, 'the dialog says there is no Codex account: the seeded registry was not loaded').toHaveCount(0)
-    const picker = page.locator('[data-testid="codex-account-select"]')
-    await expect(picker, 'no "Codex account" picker: the Accounts snapshot has not reached the dialog').toBeVisible({ timeout: 15000 })
-    await expect(picker).toHaveValue(ACCOUNT_ID)
-    await expect(picker.locator(`option[value="${ACCOUNT_ID}"]`)).toHaveText(`${ACCOUNT_NAME} (Default)`)
-    await picker.selectOption(ACCOUNT_ID)
+    // The Account row, with the seeded account preselected (the default).
+    const picker = page.locator('[data-testid="account-launch-control"]')
+    await expect(picker, 'the Account row shows no account: the Accounts snapshot has not reached the editor').toContainText(ACCOUNT_NAME, { timeout: 15000 })
 
-    await page.locator('input[placeholder*="path"]').first().fill(ctx.dataDir)
-    await page.locator('input[placeholder="e.g. App Dev"]').fill(CONFIG_LABEL)
+    await fillEditorFolder(page, ctx.dataDir)
+    await fillEditorName(page, CONFIG_LABEL)
 
-    // Nothing holds the button back (a Codex too old to launch, an account
+    // Nothing holds Create back (a Codex too old to launch, an account
     // needing attention): say what did, rather than time out on a click.
-    const validation = page.locator('[data-testid="session-dialog-validation"]')
-    await expect(validation, 'Create config is held back').toHaveText('')
-    await page.locator('[data-testid="session-dialog-submit"]').click()
-    await expect(dialog()).toHaveCount(0, { timeout: 15000 })
+    await expect(editorSave(page), 'Create is held back').toBeEnabled()
+    await editorSave(page).click()
+    await expect(editorOf(page)).toHaveCount(0, { timeout: 15000 })
 
     // Persisted: provider codex, on this computer, bound to the account.
     const configsPath = path.join(ctx.dataDir, 'resources', 'CONFIG', 'configs.json')

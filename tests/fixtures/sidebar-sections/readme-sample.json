@@ -1,0 +1,144 @@
+{
+  "about": "The sample workspace of the README pictures as it was with sections: one group in a section, three sections with loose configs, two loose configs.",
+  "input": {
+    "configs": [
+      {
+        "id": "cfg-api",
+        "label": "api-gateway",
+        "groupId": "grp-core"
+      },
+      {
+        "id": "cfg-auth",
+        "label": "auth-service",
+        "groupId": "grp-core"
+      },
+      {
+        "id": "cfg-infra",
+        "label": "infra",
+        "sectionId": "sec-platform"
+      },
+      {
+        "id": "cfg-store",
+        "label": "storefront",
+        "sectionId": "sec-web"
+      },
+      {
+        "id": "cfg-docs",
+        "label": "docs-site",
+        "sectionId": "sec-web"
+      },
+      {
+        "id": "cfg-pipe",
+        "label": "pipeline",
+        "sectionId": "sec-data"
+      },
+      {
+        "id": "cfg-wh",
+        "label": "warehouse",
+        "sectionId": "sec-data"
+      },
+      {
+        "id": "cfg-notes",
+        "label": "notes"
+      },
+      {
+        "id": "cfg-scratch",
+        "label": "scratch"
+      }
+    ],
+    "groups": [
+      {
+        "id": "grp-core",
+        "name": "Core services",
+        "collapsed": false,
+        "sectionId": "sec-platform"
+      }
+    ],
+    "sections": [
+      {
+        "id": "sec-platform",
+        "name": "Platform"
+      },
+      {
+        "id": "sec-web",
+        "name": "Website"
+      },
+      {
+        "id": "sec-data",
+        "name": "Data"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "cfg-api",
+        "label": "api-gateway",
+        "groupId": "grp-core"
+      },
+      {
+        "id": "cfg-auth",
+        "label": "auth-service",
+        "groupId": "grp-core"
+      },
+      {
+        "id": "cfg-infra",
+        "label": "infra",
+        "sectionId": "sec-platform",
+        "groupId": "section-sec-platform"
+      },
+      {
+        "id": "cfg-store",
+        "label": "storefront",
+        "sectionId": "sec-web",
+        "groupId": "section-sec-web"
+      },
+      {
+        "id": "cfg-docs",
+        "label": "docs-site",
+        "sectionId": "sec-web",
+        "groupId": "section-sec-web"
+      },
+      {
+        "id": "cfg-pipe",
+        "label": "pipeline",
+        "sectionId": "sec-data",
+        "groupId": "section-sec-data"
+      },
+      {
+        "id": "cfg-wh",
+        "label": "warehouse",
+        "sectionId": "sec-data",
+        "groupId": "section-sec-data"
+      },
+      {
+        "id": "cfg-notes",
+        "label": "notes"
+      },
+      {
+        "id": "cfg-scratch",
+        "label": "scratch"
+      }
+    ],
+    "groups": [
+      {
+        "id": "grp-core",
+        "name": "Core services",
+        "collapsed": false,
+        "sectionId": "sec-platform"
+      },
+      {
+        "id": "section-sec-platform",
+        "name": "Platform"
+      },
+      {
+        "id": "section-sec-web",
+        "name": "Website"
+      },
+      {
+        "id": "section-sec-data",
+        "name": "Data"
+      }
+    ]
+  }
+}

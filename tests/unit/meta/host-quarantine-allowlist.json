@@ -2,8 +2,36 @@
   "$comment": "Exceptions for host-quarantine-headers.test.ts. hostSafe: suites the rules flag that are safe on the owner's machine by design. headerRequired: suites the rules cannot see that stay off the host anyway, most of them because they reach icacls, a real CLI or reg.exe through app code (each reason says what a run on the test VM recorded). Every entry needs a reason. A path may use * for part of one path segment, and must then match exactly one file.",
   "hostSafe": [
     {
-      "path": "tests/unit/account-usage-folder-verdict.test.ts",
-      "reason": "Names icacls only in its fake child_process, whose execFile and execFileSync answer the only program starts the code it drives makes (the account store's rights tool and the owner-only rule); the network is faked and the account folders are its own temp ones. No process starts, no ACL is changed and no link is made."
+      "path": "tests/unit/scripts/verify-native-unpack.test.ts",
+      "reason": "Its one process is node on scripts/verify-native-unpack.mjs, run on a dist folder the test made in a temp folder of its own, to read what the packaging check says when the release asks for the guide's pictures. It reads that folder only, makes no link, changes no access list and connects to nothing."
+    },
+    {
+      "path": "tests/unit/scripts/fake-guide-account.test.ts",
+      "reason": "Its processes are node on the guide's Claude Code stand-in, copied with its sample data into a temp folder of the test's own, with a home, app data and data folder of the test's own and no settings file, so it runs no hook, opens no connection and writes only there. Each is ended before the folders are removed."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-ask.test.ts",
+      "reason": "Its processes are node on the guide's Claude Code stand-in, copied with its sample data into a temp folder of the test's own, with a home, app data and data folder of the test's own and no settings file, so it runs no hook, opens no connection and writes only there. Each ends by itself before the folders are removed."
+    },
+    {
+      "path": "tests/unit/scripts/guide-stand-in-screen.test.ts",
+      "reason": "Its processes are node on the guide's Claude Code stand-in, copied with its sample data into a temp folder of the test's own, over pipes, with a home, app data and data folder of the test's own and no settings file, so it runs no hook, opens no connection and writes only there. Each is ended before the folders are removed."
+    },
+    {
+      "path": "tests/unit/scripts/guide-fits.test.ts",
+      "reason": "Its processes are read-only git against this checkout (ls-tree, cat-file) and node on scripts/guide-walks/used-by.mjs, which reads the walk files and bundles the feature map in a temp folder it removes, and on a copy of it in a temp folder with no packages, where it stops at loading. It writes only in temp folders of its own, makes no link, changes no access list and connects to nothing."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-compare.test.ts",
+      "reason": "Starts only Python, to ask whether it has Pillow and numpy and to run compare.py --self-test, which packs made-up pictures in a temp folder of its own and removes it. No link, no access list, no other program, no connection."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-other-machine.test.ts",
+      "reason": "Starts only Python, to ask whether it has sqlite3, to build a transcripts database from made-up rows with the stage's own builder and to read two columns back, all in a temp folder of its own that it removes. No link, no access list, no other program, no connection."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-linux.test.ts",
+      "reason": "Its one process is bash on the walk's Linux script, on Linux and macOS only (those cases are skipped on Windows). Run, the script refuses at its first lines anywhere but a hosted runner's own Linux inside Windows; read by the test's bash, it gives its functions and stops before any step, and the one that ends processes is called with stand-ins for the programs it runs, the one that checks files on a temp folder. One case runs node on a copy of the status line loader with a stand-in in place of the program it would start. The rest reads files and calls the module with stand-ins for the download and the commands, in temp folders of its own."
     },
     {
       "path": "tests/unit/cloud-agent-start-steps-wait.test.ts",
@@ -15,7 +43,39 @@
     },
     {
       "path": "tests/unit/main/harden-dir-acl-fallback.test.ts",
-      "reason": "Names icacls only as the program its fake execFileSync answers from an in-memory access list (the folder path is a fixture string, never a real folder); every other child_process call refuses. No process starts, no folder is made, no ACL is read or changed and no link is made."
+      "reason": "Names icacls only as the program its fake execFileSync answers from an in-memory access list (the folder path is a fixture string, never a real folder), writing each read's list as text to the save file the step names in the temp folder; whoami is a fake answer too, and every other child_process call refuses. No process starts, no folder is made, no ACL is read or changed and no link is made."
+    },
+    {
+      "path": "tests/unit/architecture/access-list-starts.test.ts",
+      "reason": "Names icacls only in the messages and comments of a check that READS source files (it walks src/main with readdirSync and reads each .ts file's text) and counts the places that name hardenCredentialDir and hardenDirAclWindows. It runs no program, reads or changes no access list, makes no link and writes nothing."
+    },
+    {
+      "path": "tests/unit/architecture/one-name.test.ts",
+      "reason": "Its one process is read-only git (ls-files) against this checkout, to list the files whose text it reads. It writes nothing, makes no link, changes no access list and connects to nothing."
+    },
+    {
+      "path": "tests/unit/architecture/preview-word.test.ts",
+      "reason": "Its one process is read-only git (ls-files) against this checkout, to list the source files whose text it reads. It writes nothing, makes no link, changes no access list and connects to nothing."
+    },
+    {
+      "path": "tests/unit/architecture/git-off-main-thread.test.ts",
+      "reason": "Reads and parses source files only (it walks src/main with readdirSync and reads each .ts file's text): the process calls the rules see are text inside its mutant strings, handed to a parser and never run. No process starts."
+    },
+    {
+      "path": "tests/unit/claude-account-rotation-hardening.test.ts",
+      "reason": "Names icacls only as the program its fake node:child_process answers from an in-memory list of folders (whoami is a fake answer too, and every other program start throws); its folders are plain temp folders of its own under a temp resources root, and nothing is linked. No process starts, no access list on this machine is read or changed and no link is made. The real-list twin is tests/unit/main/claude-account-rotation-r2.test.ts (VM and CI only)."
+    },
+    {
+      "path": "tests/unit/main/harden-dir-acl-proven-memo.test.ts",
+      "reason": "Names icacls only as the program its fake execFileSync answers from an in-memory access list, writing each read's list as text to the save file the step names in the temp folder; whoami is a fake answer too, and every other child_process call refuses. Its folders are plain temp folders of its own, made so the step can read their file identity, and its writer cases write config files into one of them; a link is simulated by what lstat is made to report. No process starts, no ACL is read or changed and no link is made."
+    },
+    {
+      "path": "tests/unit/main/harden-dir-acl-read-back-proof.test.ts",
+      "reason": "Names icacls only as the program its fake node:child_process answers from an in-memory access list (execFileSync, and execFile on a later turn), writing each read's list as text to the save file the step names in the temp folder; whoami is a fake answer too, and every other program start throws. Its folders, and the resources folder the canvas plugin's rebuild writes into, are plain temp folders of its own, made so the steps can read their file identity. No process starts, no access list on this machine is read or changed and no link is made. The real-list twin is tests/unit/main/harden-dir-acl-real-names.test.ts (CI and VM only)."
+    },
+    {
+      "path": "tests/unit/main/acl-readback-any-name.test.ts",
+      "reason": "Names icacls only as the program its fake child_process answers from an in-memory access list (execFileSync, and execFile on the next turn), writing each read's list as text to the save file the step names in the temp folder; whoami is a fake answer too, and every other program start throws. Its folders are plain temp folders of its own whose names hold non-ASCII characters, made so the step can read their file identity. No process starts, no ACL is read or changed and no link is made."
     },
     {
       "path": "tests/unit/main/owner-only-folders-read.test.ts",
@@ -30,6 +90,14 @@
       "reason": "Names icacls only in its in-memory Windows (the programs, the file system and PowerShell are all fakes) and in prose; every child_process call refuses. No process starts and no real folder is touched."
     },
     {
+      "path": "tests/unit/main/session-input-ownership.test.ts",
+      "reason": "Reads and parses source files only: the node-pty require and import the rules see are text inside its self-test strings, which it parses and never runs, and it reads the folder itself with no git process. No process starts."
+    },
+    {
+      "path": "tests/unit/main/main-thread-ops.test.ts",
+      "reason": "Names icacls only as the text of a program path handed to timedStart, whose start is a test function that moves a fake clock; the one CLI runner start goes through an injected fake spawn. The clocks and the log are faked. No process starts, no ACL is read or changed and no link is made."
+    },
+    {
       "path": "tests/unit/main/sentinel-start-steps-wait.test.ts",
       "reason": "Names icacls only in its fake child_process, which answers or refuses every program start the code it drives makes; the headless runner is a recording fake, the owner-only rule is a test rule and the account resolver links nothing. No process starts, no ACL is changed and no link is made."
     },
@@ -38,16 +106,48 @@
       "reason": "Its only real process starts are in its last block, the macOS/Linux launch line in real POSIX shells: that block is skipped on Windows (its list of shells is empty there), and elsewhere it starts only /bin/sh-family shells on stub programs it writes into its own temp folder, with PATH naming only that folder and a 10 s limit, never a real node or Claude Code. Every Windows case mocks the program lookup and starts nothing."
     },
     {
+      "path": "tests/unit/main/spawn-folders-off-main-thread.test.ts",
+      "reason": "Names icacls only as the program its fake child_process answers from an in-memory access list: execFileSync and execFile answer from memory (execFile's callback only when the test answers it), writing each read's list as text to the save file the step names in the temp folder; whoami is a fake answer too, and every other program start (spawn, spawnSync, exec, execSync, fork) throws. Its folders, its home and its resources folder are plain temp folders of its own, made so the steps can read their file identity, and the session writers and the canvas plugin write their files into them. No process starts, no ACL is read or changed and no link is made."
+    },
+    {
       "path": "tests/unit/main/spawn-site-inventory.test.ts",
       "reason": "Reads and parses source files only: the process calls the rules see are text inside its self-test strings, never run. No process starts."
+    },
+    {
+      "path": "tests/unit/scripts/fake-codex-sign-in.test.ts",
+      "reason": "Starts only this Node, on the end to end specs' Codex stand-in written into a temp folder of its own, with CODEX_HOME, HOME, USERPROFILE, APPDATA and LOCALAPPDATA inside it. No link, no access list, no other program, no connection; each child is ended and the folder removed."
+    },
+    {
+      "path": "tests/unit/scripts/fake-guide-codex.test.ts",
+      "reason": "Starts only this Node, on copies of the stand-in scripts in a temp folder of its own, with HOME, USERPROFILE, APPDATA, LOCALAPPDATA and the home of the sessions it starts inside it; the hooks it runs write one log file there. No link, no access list, no other program, no connection; each child is ended and the folder removed."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-kept-turns.test.ts",
+      "reason": "Starts only this Node, on copies of the stand-in scripts in a temp folder of its own, with HOME, USERPROFILE, APPDATA and LOCALAPPDATA inside it; no hooks are given to it and it writes its status file and the typed turns there. No link, no access list, no other program, no connection; each child is ended and the folder removed."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-pack.test.ts",
+      "reason": "Starts only Python: to ask whether it has Pillow, and to run sheets.py --self-test, pack.py --self-test and readme-cut.py --self-test, which make made-up pictures in temp folders of their own and remove them; the packer's also packs made-up walks in up to three Python processes that end with it. No link, no access list, no other program, no connection."
+    },
+    {
+      "path": "tests/unit/scripts/helper-ci-job.test.ts",
+      "reason": "Starts one program, bash (Git bash on Windows, never the WSL one), to run the text of the ci.yml No networking step over copies of the helper source in a temp folder of its own: the step is grep, sed and echo, its output is captured and not printed, and nothing outside that folder is written. It reads the workflow as text; no app code runs."
+    },
+    {
+      "path": "tests/unit/scripts/helper-packaging.test.ts",
+      "reason": "Runs read-only git (check-ignore) against this checkout to see which helper files a rule ignores, and reads package.json and the release workflow; changes nothing, makes no link and no folder."
     },
     {
       "path": "tests/unit/scripts/mjs-eol.test.ts",
       "reason": "Runs read-only git (ls-files, check-attr) against this checkout; changes nothing."
     },
     {
-      "path": "tests/unit/shared/app-knowledge.test.ts",
-      "reason": "Names icacls only inside the Feature Guide words it pins (what to let run when the sign-in folder check gets no answer); it only reads the app's text, its documents and recorded fixtures. No process starts, no ACL is changed and no link is made."
+      "path": "tests/unit/scripts/planning-references.test.ts",
+      "reason": "Runs one read-only git grep against this checkout, which reads tracked files only; changes nothing."
+    },
+    {
+      "path": "tests/unit/scripts/remote-helper-e2e-job.test.ts",
+      "reason": "Names icacls only inside the ci.yml step text it pins (the Windows job's step that puts the fake CLI in a folder every account can read). It reads the workflow, the live files, the spec and the sources as text (walking the live password check's import statements, never loading them), parses YAML, and imports only constants and pure functions (scripts that run nothing unless started directly, and src/main/credential-key.ts); one case puts an Electron stand-in into Node's require cache, and sets process.platform and process.type, for the length of the case to load the test-only helper tests/e2e/helpers/keep-store-choice.cjs as on Linux and on macOS, and its other mock swaps the helper manifest's rows in memory. No process starts, no ACL is changed and no link is made."
     },
     {
       "path": "tests/unit/test-isolation/home-guard.test.ts",
@@ -60,6 +160,18 @@
     {
       "path": "tests/wp1/traceability.test.ts",
       "reason": "Runs read-only git (merge-base, rev-parse, diff) against this checkout; the cases that would fetch are given a fake git."
+    },
+    {
+      "path": "tests/unit/e2e-launch-evidence.test.ts",
+      "reason": "Names icacls.exe only inside a sample [jank] log line, an in-memory string the launch-evidence filter keeps and the test reads back. The suite touches no file, starts no process and changes no ACL: every value is made in memory."
+    },
+    {
+      "path": "tests/unit/scripts/perf-report.test.ts",
+      "reason": "Starts only this Node on scripts/perf/report.cjs, on folders it makes in the temp folder and removes: no link, no access list, no other program."
+    },
+    {
+      "path": "tests/unit/remote-helper/scripts-csh-history.test.ts",
+      "reason": "Its processes are the system's own shells (csh, tcsh, sh, dash, bash, ksh, zsh, busybox), found by their fixed paths, so none on Windows. Each prints the text it is given, or says which of a few characters a pattern takes: no script is run, no file is written and nothing is connected to."
     }
   ],
   "headerRequired": [
@@ -324,6 +436,22 @@
       "reason": "Through app code it writes the session hooks file; on Windows that runs icacls on folders under the test's temp root. One run on the test VM started: icacls.exe (2)."
     },
     {
+      "path": "tests/unit/main/spawn-claude-launcher-lookup-powershell-2.test.ts",
+      "reason": "Part 2 of the launcher lookup checks: through spawn-claude-launcher-lookup-powershell-harness.ts (which carries the header itself) it starts Windows PowerShell 5.1, PowerShell 7 when present, and cmd.exe stand-ins, on Windows. The file holds no child_process import of its own, so the rules cannot see it."
+    },
+    {
+      "path": "tests/unit/main/spawn-claude-launcher-lookup-powershell-3.test.ts",
+      "reason": "Part 3 of the launcher lookup checks: through spawn-claude-launcher-lookup-powershell-harness.ts (which carries the header itself) it starts Windows PowerShell 5.1, PowerShell 7 when present, and cmd.exe stand-ins, on Windows. The file holds no child_process import of its own, so the rules cannot see it."
+    },
+    {
+      "path": "tests/unit/main/spawn-claude-launcher-lookup-powershell-4.test.ts",
+      "reason": "Part 4 of the launcher lookup checks: through spawn-claude-launcher-lookup-powershell-harness.ts (which carries the header itself) it starts Windows PowerShell 5.1, PowerShell 7 when present, and cmd.exe stand-ins, on Windows. The file holds no child_process import of its own, so the rules cannot see it."
+    },
+    {
+      "path": "tests/unit/main/spawn-claude-launcher-lookup-powershell.test.ts",
+      "reason": "Part 1 of the launcher lookup checks: through spawn-claude-launcher-lookup-powershell-harness.ts (which carries the header itself) it starts Windows PowerShell 5.1, PowerShell 7 when present, and cmd.exe stand-ins, on Windows. The file holds no child_process import of its own, so the rules cannot see it."
+    },
+    {
       "path": "tests/unit/pr600-r10-force-ui.test.tsx",
       "reason": "Through app code it makes the app's install secret on its first canvas or record write, which saves the app's config; on Windows that runs icacls on folders under the test's temp root. One run on the test VM started: icacls.exe (2)."
     },
@@ -360,8 +488,8 @@
       "reason": "Through app code it saves the app's config; on Windows that runs icacls on folders under the test's temp root. One run on the test VM started: icacls.exe (9)."
     },
     {
-      "path": "tests/unit/ssh-spawn-records-mcp-credential.test.ts",
-      "reason": "Through app code it makes the app's install secret on its first canvas or record write, which saves the app's config; on Windows that runs icacls on folders under the test's temp root. One run on the test VM started: icacls.exe (2)."
+      "path": "tests/integration/codex-fast-failures.test.ts",
+      "reason": "Runs the real Codex CLI through the app's runner and lists the machine's processes, which the rules cannot see from the source; it runs only in CI's codex-conformance job."
     }
   ]
 }

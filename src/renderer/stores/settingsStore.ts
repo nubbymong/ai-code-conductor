@@ -3,7 +3,18 @@ import { saveConfigNow } from '../utils/config-saver'
 import { DEFAULT_SHORTCUTS } from '../utils/shortcuts'
 import { migrateTypography } from './migrateTypography'
 import { parseFooterHiddenEntry } from '../../shared/usage-labels'
+import { isProviderId } from '../../shared/providers/ids'
+import type { AccountContext, AccountView } from '../../shared/account-views'
 import type { AskConductorProvider } from '../../shared/ask-conductor-provider'
+import { effectiveUpdateChannel } from '../../shared/build-identity'
+import { pinsOfChoice, type PinsChoice } from '../lib/titleStatus'
+
+// Baked at build time by electron-vite's `define`; absent under vitest unless a
+// test sets it, hence the typeof guard.
+declare const __APP_VERSION__: string
+function runningAppVersion(): string {
+  return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''
+}
 
 export type StatusLineFont = 'sans' | 'mono'
 
@@ -78,7 +89,7 @@ export const DEFAULT_WATCHDOG_SETTINGS: WatchdogSettings = {
 // CSS zoom on that group's outer wrapper, compounding on global so it stays
 // relative (e.g. Status bars set below 1.0 stay smaller than the rest as the
 // whole UI scales up). Terminal font is NOT governed here (see TerminalSettings).
-export type UiFontFamily = 'system' | 'inter' | 'serif' | 'mono'
+export type UiFontFamily = 'system' | 'inter' | 'mono'
 export type TypographyRegionKey = 'status' | 'sidebar' | 'header' | 'panels'
 
 export interface RegionTypography {
@@ -100,24 +111,24 @@ export const DEFAULT_TYPOGRAPHY: TypographySettings = {
   regions: { status: {}, sidebar: {}, header: {}, panels: {} },
 }
 
-/** Conductor MCP built-in tool toggles (onboarding p6 / Settings). Each key
- *  filters a tool group on the conductor MCP server's tool list. */
+/** Conductor MCP built-in tool toggles (onboarding / the Agent tools page). Each
+ *  key filters a tool group on the conductor MCP server's tool list.
+ *  2.1.3-beta.39: Agent Canvas has no switch (always on under the master);
+ *  migrateCanvasAlwaysOn drops one saved before. 2.1.3-beta.40: Host
+ *  screenshots (hostTransfer) is gone with its tool; a value saved for it is
+ *  left in the file and read by nothing. */
 export interface ConductorToolsSettings {
   vision: boolean
   /** Claude sessions may ask Codex for a review (codex_review). */
   codexReview: boolean
   /** Codex sessions may ask Claude for a review (claude_review). */
   claudeReview: boolean
-  hostTransfer: boolean
-  canvas: boolean
 }
 
 export const DEFAULT_CONDUCTOR_TOOLS: ConductorToolsSettings = {
   vision: true,
   codexReview: true,
   claudeReview: true,
-  hostTransfer: true,
-  canvas: true,
 }
 
 export type UpdateChannel = 'stable' | 'beta'
@@ -192,11 +203,11 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
 }
 
 export interface AppSettings {
-  defaultModel: string
+  /** 2.1.3-beta.44: the person went on after being told this computer has no key store (NoKeyStoreAsk). */
+  noKeyStoreAccepted?: boolean
   defaultWorkingDirectory: string
   terminalFontSize: number
   terminal: TerminalSettings
-  debugMode: boolean
   keyboardShortcuts: Record<string, string>
   inputBarMaxHeight: number
   /** @deprecated The fly-out it pinned open retired with the two-mode
@@ -213,7 +224,7 @@ export interface AppSettings {
    *  tool groups the server registers. Absent = on (pre-upgrade configs). */
   conductorToolsEnabled?: boolean
   conductorTools?: ConductorToolsSettings
-  /** Codex on/off (onboarding's assistants page, the one-time "Do you use
+  /** Codex on/off (the setup's assistants page, the one-time "Do you use
    *  Codex?" page after an update, the Providers card in Settings, Accounts,
    *  or adding a Codex account). Counts only together with `codexAnswered`
    *  (main ignores it otherwise, and hydrate drops it: migrateCodexAnswer).
@@ -224,8 +235,8 @@ export interface AppSettings {
   /** The user has answered whether they use Codex, in this model (owner
    *  decision 2026-09-26): written with `codexEnabled` by every way of
    *  answering. Absent on every install that updated from a build before
-   *  it: those users are asked again, once (onboarding/codex-reconfirm-gate.ts),
-   *  and nothing carries over from the earlier setting. */
+   *  it: the earlier setting does not carry over. What uses Codex switches it on
+   *  again after the update (setup/UpdateFlow.tsx). */
   codexAnswered?: boolean
   /** Claude Code on/off, saved (main reads it as the Claude package's
    *  enablement key). Absent = on: Claude-only users change nothing. */
@@ -259,11 +270,12 @@ export interface AppSettings {
    *  profiles — there is nothing to pick. */
   resumeAccountMode?: 'ask' | 'auto-last'
   updateChannel: UpdateChannel
-  /** True once the user has explicitly picked an update channel (onboarding
-   *  Transparency recap, or Settings -> General). Absent/false means
-   *  `updateChannel` is still just the default, which lets onboarding
-   *  pre-select the channel matching the running build WITHOUT ever
-   *  overriding a real choice. */
+  /** True once the user has explicitly picked an update channel (Settings ->
+   *  General). A real choice, kept
+   *  either way. Without it the channel follows the build: a saved 'beta'
+   *  stays beta, otherwise the running build's own channel
+   *  (effectiveUpdateChannel, applied in hydrate and by main's updater).
+   */
   updateChannelChosen?: boolean
   showTips: boolean
   /** Ask Conductor's entry point in the sidebar dock. Hidden from the dock's own
@@ -276,10 +288,11 @@ export interface AppSettings {
   /** Which assistant Ask Conductor runs on while Claude Code and Codex are
    *  both on (owner decision 2026-09-27, OD27 M4, option B; row 53, WP2 PR 4
    *  P4.3): the Settings, General row "Ask Conductor runs on", shown only
-   *  while both are on; Sentinel's analysis follows it (P3.9). Claude Code by
-   *  default; turning a provider off never rewrites it. Read it only through
-   *  `askConductorProviderChoice` (shared/ask-conductor-provider.ts), which
-   *  reads anything but 'codex' as Claude Code. */
+   *  while both are on (Sentinel does not follow it: each assistant is checked
+   *  on its own account). Claude Code by default; turning a provider off never
+   *  rewrites it. Read it only through `askConductorProviderChoice`
+   *  (shared/ask-conductor-provider.ts), which reads anything but 'codex' as
+   *  Claude Code. */
   askConductorProvider?: AskConductorProvider
   /** #362: how the sidebar's Saved Configs panel lays configs out. 'list' is
    *  the sections-and-groups list that shipped first; 'cards' and 'find' are
@@ -298,7 +311,7 @@ export interface AppSettings {
   /** Sessions panel: the Quick Start section on the Running tab is collapsed.
    *  Absent = expanded. Persisted so the choice survives restarts. */
   quickStartCollapsed?: boolean
-  /** Sessions panel: the Remote Resumable section docked at the bottom of the
+  /** Sessions panel: the Left running section (it was Remote Resumable; the key keeps its name) docked at the bottom of the
    *  Running tab is collapsed. Absent = expanded. Persisted like Quick Start's,
    *  and read via resolveRemoteResumableCollapsed — never by comparing the
    *  field, so an older settings file with no value opens expanded. */
@@ -307,6 +320,12 @@ export interface AppSettings {
    *  right edge. Absent = the built-in default. Read via resolveSidebarWidth,
    *  which clamps — never trust the raw number. */
   sidebarWidth?: number
+  /** 2.1.3-beta.33 lane SB: the sidebar's compact view (the approved "Sidebar
+   *  and title bar" mockup v8): its own half-height card layout and smaller
+   *  text, for every part of the sidebar. One setting, turned on from the
+   *  sidebar's right-click menu ("Compact view") or from Settings ("Compact
+   *  sidebar"). Absent = the normal view. */
+  sidebarCompact?: boolean
   /** Where "Open artifacts" (the command-bar Artifacts tool AND the session
    *  menu's action) goes: the dedicated hardened window (today's behaviour) or
    *  the session's in-app browser pane on the account's own partition (#475's
@@ -336,6 +355,40 @@ export interface AppSettings {
   hooksPort: number
   theme: ThemeMode
   tokenomicsAccountFilter?: string  // 'all' | '__mixed__' | '__unknown__' | <email>
+  /** 2.1.3-beta.20: the Account usage page's
+   *  sort, '5h' | 'weekly' | 'name' | 'reset' (Resets soonest), kept per user
+   *  like the other page choices here. Absent = 5h left. Read through resolveUsageSort
+   *  (utils/accountUsageGrid.ts), never directly.
+   *  @deprecated 2.1.3-beta.31 (#534): replaced by `accountViews` and
+   *  `accountContext`; migrateAccountViews drops it at hydrate. Kept in the
+   *  type only until the page that reads it moves to the new keys. */
+  accountUsageSort?: string
+  /** The Account usage page's provider filter: 'all' or a provider id.
+   *  Absent = All. Read through resolveUsageProviderFilter, which reads a
+   *  provider that is off now as All and leaves this value as it is.
+   *  @deprecated 2.1.3-beta.31 (#534): replaced by `accountContext`'s pressed
+   *  overview tile; migrateAccountViews carries a chosen provider over and
+   *  drops this at hydrate. */
+  accountUsageProvider?: string
+  /** 2.1.3-beta.31 (#534): the Accounts page's saved views, each a name and
+   *  rules that must all hold (shared/account-views.ts). Read through
+   *  accountViewsOf. Absent = none saved. */
+  accountViews?: AccountView[]
+  /** 2.1.3-beta.31 (#534): the context the Accounts page shows (Availability,
+   *  All or a saved view), its "Hide in use" switch and the pressed overview
+   *  tile. Read through accountContextOf. Absent = Availability. */
+  accountContext?: AccountContext
+  /** 2.1.3-beta.32 (#552): the view the Services overlay opens in, the one the
+   *  user chose last (its Simple / Advanced switch). Read through
+   *  servicesViewOf: absent (a file from before this field, beta.31 or stable)
+   *  and any other value read Simple. */
+  servicesView?: 'simple' | 'advanced'
+  /** 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): which title bar groups sit on the bar (are
+   *  pinned), per group, with `'*'` for every group that has no pin of its own. A group that is not pinned shows a part on
+   *  the bar only while it is news. Read through isPinned (lib/titleStatus.ts): the group's own key, else `'*'`, else
+   *  hidden. migrateStatusPins writes it once at the first start of a build that has it: `{'*': true}` for someone who
+   *  already had the bar (the bar they know), `{'*': false}` for a new install. */
+  statusPins?: Record<string, boolean>
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
   identityColorMigratedV2?: boolean      // one-time guard: saved-config colours migrated to identity keys
@@ -371,6 +424,25 @@ export interface AppSettings {
    *  capture. The main process capture gate reads this key from the shared
    *  settings config (readConfig('settings').loggingEnabled). */
   loggingEnabled?: boolean
+  /** LOGS40 PR 4: the assistants whose conversations are NOT indexed (provider ids), set by the Index rows of the
+   *  Settings Logs group. Absent or empty = every assistant is indexed. Main reads this key from the saved settings
+   *  (readConfig('settings').loggingOffProviders); an id it does not know is kept and does nothing. */
+  loggingOffProviders?: string[]
+  /** 2.1.3-beta.44: the machines (their device ids) left out of Transcripts and Tokenomics, set by the Machines page. Main reads it
+   *  from the saved settings (logging/machine-conversations.ts leftOutMachines): nothing is copied from one, and what was goes. */
+  transcriptsMachinesOff?: string[]
+  /** LOGS40 PR 4: index a conversation's subagents (the sidechain messages). Absent = on; false applies to
+   *  sessions started after the change (a run already going keeps what it started with, even if a new tab resumes
+   *  its conversation). */
+  loggingSubagents?: boolean
+  /** LOGS40 PR 4: Keep for. The conversations older than this many days (365, 90 or 30) are deleted from the index,
+   *  in steps, when the app starts and when this is changed; null or absent = Forever. Only the app's own index rows
+   *  go; the assistant's own transcript files stay. Never applied to a conversation that is live. */
+  loggingKeepDays?: number | null
+  /** LOGS40: how the Logs page and a tab's conversation pane draw a conversation's
+   *  messages: Chat (raised prompts, folds between messages) or Plain (one line a
+   *  row, as text). Chosen with the page's view switch and kept; Chat when unset. */
+  logsView?: 'chat' | 'plain'
   /** v1.5.31: one-time first-run consent notice has been shown. Falsy = show
    *  the notice on the next boot so the user can opt out before any data is
    *  written. Set true (with or without disabling logging) to suppress the
@@ -397,18 +469,42 @@ export interface AppSettings {
    *  (wheel scroll unaffected) -- the clickable layer misfires inside xterm.
    *  Set true to restore CC's clickable prompts. New sessions only. */
   clickableQuestions?: boolean
+  /** 2.1.3-beta.32 (Windows): a local Claude Code tab starts
+   *  inside Windows PowerShell, which types its launch line and stays under
+   *  it, as before beta.32. OFF by default (absent/false): a native
+   *  claude.exe starts directly, with no PowerShell under the tab. Main reads
+   *  it at each local Claude Code spawn (pty-manager.ts claudeStartWay). */
+  startClaudeInPowerShell?: boolean
+  // 2.1.3-beta.38 (the remote cutover, ADR-046): remoteSessionsThroughHelper,
+  // the remote sessions switch, is gone; a value an earlier build saved is
+  // never read (shared/remote-machines.ts REMOTE_SESSIONS_SETTING).
+  /** 2.1.3-beta.10 (#333): what a command bar prompt button does, in every
+   *  session, on this computer and over SSH: 'send' types the prompt and sends
+   *  it (the default, and anything not saved as exactly 'type'); 'type' types
+   *  it only. Main reads it from the saved settings at each press. Shell line
+   *  buttons always run. Settings, Custom Commands. */
+  commandPromptButtons?: 'send' | 'type'
   /** v2.0.0-beta.3: disable Claude Code's background tasks/agents so a stray
    *  Ctrl+B (or /bg) can't detach and strand a session. Default-on (absent/true
    *  = disabled); set false to allow background agents. New sessions only. */
   disableBackgroundTasks?: boolean
+  /** Tokenomics as an optional service (2.1.3-beta.4). DEFAULT-TRUE: absent
+   *  or true = on, so existing users see no change; only an explicit false
+   *  switches it off. Off, its worker is not started and nothing is read;
+   *  what was recorded before is kept, and switching it on again reads what
+   *  was written since. Main reads this key from the shared settings config
+   *  and applies it at once when the settings are saved. */
+  tokenomicsEnabled?: boolean
+  /** Accounts whose usage the Tokenomics figures leave out (2.1.3-beta.4):
+   *  account keys, `<provider>:<account id>`. It only filters what the page
+   *  shows; their transcripts are still read and recorded, so it saves no
+   *  disk work, and an account put back is complete. */
+  tokenomicsExcludedAccounts?: string[]
   /** Sentinel service (spec 2026-06-11): when not enabled, the service is not
    *  initialised at all — no startup check, no dot, zero overhead.
    *  OPT-IN (default-off): absent or false = disabled; only an explicit `true`
    *  enables it, because it spends Claude tokens on a Claude Code version change. */
   sentinelEnabled?: boolean
-  /** When true (default), the Sentinel panel auto-opens once when a completed
-   *  analysis finds open findings. Set false to suppress all automatic opens. */
-  sentinelAutoOpen?: boolean
   /** v2: when true, the GitHub AI-credits (Copilot) usage meter polls the
    *  billed-usage endpoint every 60 min and surfaces the result. Default off —
    *  it requires extra token scope ('user' for classic PATs / 'Plan: read' for
@@ -427,15 +523,16 @@ export interface AppSettings {
   /** v2: optional Copilot plan label for display ("Max" / "Pro" / "Plus"). Not
    *  exposed by any API, so it's a user-entered label shown next to the meter. */
   copilotPlanName?: string | null
-  /** Account profile Sentinel's headless analysis runs under. null/absent =
-   *  the captured primary (never the bare global login when profiles exist —
-   *  the frozen global hangs at auth or carries stale usage limits). Switchable
-   *  in Settings when the chosen account hits its usage limit. */
+  /** 2.1.3-beta.36 (lane SVS): the account profile Sentinel checks Claude
+   *  Code on, set in Settings, Sentinel (Account). null/absent = Auto: the
+   *  usable account with the most weekly room (shared/sentinel-account-pick.ts),
+   *  tried once more on the next one after an account failure. A set account
+   *  is never swapped; a row that could not run on it offers another. (Before
+   *  beta.36 unset meant the primary; the 2.1.3-beta.36 notes say so.) The
+   *  "Auto-open findings panel" setting is gone: a stored value is ignored. */
   sentinelAccountProfileId?: string | null
-  /** P3.9: the Codex account Sentinel's analysis runs under when it runs on
-   *  Codex (the provider in use, or the one Ask Conductor runs on with both
-   *  on). null/absent = the account Codex reviews run on; one that can no
-   *  longer run falls back to it, and the failure message says so. */
+  /** The Codex account Sentinel checks Codex on (P3.9; 2.1.3-beta.36: each
+   *  assistant on its own account). null/absent = Auto, as above. */
   sentinelCodexAccountId?: string | null
   /** Session Watchdog (#235). Opt-in, default off — see WatchdogSettings. */
   watchdog?: WatchdogSettings
@@ -444,16 +541,16 @@ export interface AppSettings {
 interface SettingsState {
   settings: AppSettings
   isLoaded: boolean
-  hydrate: (settings: AppSettings) => void
+  /** `options.upgrader`: whether this install is one that has run a build before (appMeta.lastSeenVersion is text), told by
+   *  the config hydration (2.1.3-beta.40, the title bar's pins). Not told: nothing is migrated that needs to know. */
+  hydrate: (settings: AppSettings, options?: { upgrader?: boolean }) => void
   updateSettings: (updates: Partial<AppSettings>) => Promise<unknown>
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  defaultModel: 'sonnet',
   defaultWorkingDirectory: '',
   terminalFontSize: 13,
   terminal: { ...DEFAULT_TERMINAL_SETTINGS },
-  debugMode: false,
   keyboardShortcuts: { ...DEFAULT_SHORTCUTS },
   inputBarMaxHeight: 400,
   configPanelPinned: false,
@@ -475,10 +572,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hooksPort: 19334,
   theme: 'dark',
   loggingEnabled: true,
+  logsView: 'chat',
+  tokenomicsEnabled: true,
   classicTerminalCopyPaste: true,
   clickableQuestions: false,
+  startClaudeInPowerShell: false,
+  commandPromptButtons: 'send',
   sentinelEnabled: false,
-  sentinelAutoOpen: true,
   githubAiUsageEnabled: false,
   watchdog: { ...DEFAULT_WATCHDOG_SETTINGS },
 }
@@ -522,6 +622,29 @@ export function migrateGpuDefaultOn(settings: AppSettings): { settings: AppSetti
   return { settings: { ...settings, terminal, gpuDefaultOnMigrated: true }, changed: true }
 }
 
+// 2.1.3-beta.39 (Agent tools): Agent Canvas is always on while the master is
+// on, so its saved switch is deleted, whatever its value, once. An absent key
+// is its own guard, so no flag is added and a second start changes nothing.
+// Main never reads the key (the canvas tools follow the master alone), so the
+// first start after the update is already on before this save lands (the
+// pattern migrateAgentHelperDefaultOn records).
+export function migrateCanvasAlwaysOn(settings: AppSettings): { settings: AppSettings; changed: boolean } {
+  const tools = settings.conductorTools as Record<string, unknown> | undefined
+  if (!tools || !Object.hasOwn(tools, 'canvas')) return { settings, changed: false }
+  const { canvas: _dropped, ...rest } = tools
+  return { settings: { ...settings, conductorTools: rest as unknown as ConductorToolsSettings }, changed: true }
+}
+
+// 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): the pins an install starts with, decided once.
+// Someone who updates already had the bar (every group on it), so their pins are {'*': true}, the bar they know; a new
+// install gets {'*': false}, the fold. A saved pin is kept, whatever kind of install this is, and a saved value that is not
+// a map of pins reads as absent. The key itself is its own guard (no flag): the second start finds it and changes nothing.
+export function migrateStatusPins(settings: AppSettings, install: { upgrader: boolean }): { settings: AppSettings; changed: boolean } {
+  const saved: unknown = settings.statusPins
+  if (typeof saved === 'object' && saved !== null && !Array.isArray(saved)) return { settings, changed: false }
+  return { settings: { ...settings, statusPins: { '*': install.upgrader } }, changed: true }
+}
+
 // Owner decision 2026-09-26: every user who updates chooses again whether they
 // use Codex; nothing carries over from the earlier Codex setting. A saved
 // `codexEnabled` without `codexAnswered` was written by a build before that
@@ -556,14 +679,69 @@ export function migrateFooterHiddenBuckets(settings: AppSettings): { settings: A
   return changed ? { settings: { ...settings, footerHiddenUsageBuckets: out }, changed } : { settings, changed: false }
 }
 
+/**
+ * 2.1.3-beta.31 (plan section 3.1): the Accounts
+ * page's saved views and context (`accountViews`, `accountContext`) replace
+ * its sort and provider filter (`accountUsageSort`, `accountUsageProvider`).
+ * The two old keys are dropped. The old sort has nothing like it in the new
+ * design; the old provider filter is the new context's pressed overview tile
+ * (`providerId`), so a provider that was chosen carries over as
+ * `{ kind: 'availability', providerId }`, unless a context was already saved
+ * ('all', or a value that names no provider, was no filter).
+ *
+ * `accountViews` and `accountContext` are never rewritten here: they are read
+ * through accountViewsOf and accountContextOf where they are used, so a rule
+ * a newer build saved is not lost for good by this build opening the file.
+ * Idempotent: settings with no old key are left untouched, and nothing is
+ * added that was not saved.
+ */
+export function migrateAccountViews(settings: AppSettings): { settings: AppSettings; changed: boolean } {
+  if (!Object.hasOwn(settings, 'accountUsageSort') && !Object.hasOwn(settings, 'accountUsageProvider')) return { settings, changed: false }
+  const { accountUsageSort: _sort, accountUsageProvider: provider, ...rest } = settings
+  const carried: Partial<AppSettings> =
+    !Object.hasOwn(settings, 'accountContext') && isProviderId(provider) ? { accountContext: { kind: 'availability', providerId: provider } } : {}
+  return { settings: { ...rest, ...carried }, changed: true }
+}
+
+/** An account's id in an account key, as main's rule has it. */
+const TK_ACCOUNT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
+/** Most accounts the Tokenomics figures leave out, as main's rule has it. */
+const TK_EXCLUDED_ACCOUNTS_MAX = 64
+/** The accounts the Tokenomics figures leave out, read from a saved value
+ *  as main reads it (src/main/tokenomics/tk-types.ts, tkExcludedAccounts,
+ *  and a test holds the two to the same answer): each a well-formed account
+ *  key, `<provider>:<account id>`, never "not recorded", each once, within
+ *  the bound. Anything else in the list, and a value that is not a list, is
+ *  dropped, so a hand-edited or damaged value cannot break the Tokenomics
+ *  page or Settings (2.1.3-beta.4). */
+export function tokenomicsExcludedAccountsOf(list: unknown): string[] {
+  if (!Array.isArray(list)) return []
+  const out: string[] = []
+  for (const key of list) {
+    if (typeof key !== 'string' || out.includes(key)) continue
+    const at = key.indexOf(':')
+    if (at <= 0 || !isProviderId(key.slice(0, at)) || !TK_ACCOUNT_ID_RE.test(key.slice(at + 1))) continue
+    out.push(key)
+    if (out.length >= TK_EXCLUDED_ACCOUNTS_MAX) break
+  }
+  return out
+}
+
 export const useSettingsStore = create<SettingsState>((set) => ({
   settings: { ...DEFAULT_SETTINGS },
   isLoaded: false,
 
-  hydrate: (settings) => {
+  hydrate: (settings, options) => {
+    // The Verbose switch is gone: what a settings file saved for it is left out here, so the next save writes none.
+    const { debugMode: _gone, ...saved } = settings as AppSettings & { debugMode?: unknown }
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
-      ...settings,
+      ...saved,
+      // The channel main's updater uses (the saved choice, or
+      // else this build's own channel), so the title bar chip, the footer pill
+      // and Settings show it from the first screen. It never
+      // sets updateChannelChosen: only the user's own pick does.
+      updateChannel: effectiveUpdateChannel(settings, runningAppVersion()),
       // Deep-merge nested objects so users with older saved configs still pick up
       // newly added fields (e.g. statusLine.font/fontSize) instead of getting undefined.
       statusLine: { ...DEFAULT_STATUS_LINE, ...(settings.statusLine || {}) },
@@ -576,13 +754,23 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       // (the Sidebar #124 renameSession patch was this same bug).
       keyboardShortcuts: { ...DEFAULT_SHORTCUTS, ...(settings.keyboardShortcuts || {}) },
       typography: migrateTypography(settings),
+      // 2.1.3-beta.4: read as main reads it, so the page and Settings only
+      // ever see a list of account keys. Left absent when it was not saved.
+      ...(Object.hasOwn(settings, 'tokenomicsExcludedAccounts')
+        ? { tokenomicsExcludedAccounts: tokenomicsExcludedAccountsOf(settings.tokenomicsExcludedAccounts) }
+        : {}),
     }
     const font = migrateV2Font(merged)
     const gpu = migrateGpuDefaultOn(font.settings)
     const codex = migrateCodexAnswer(gpu.settings)
     const footer = migrateFooterHiddenBuckets(codex.settings)
-    const migrated = footer.settings
-    if (font.changed || gpu.changed || codex.changed || footer.changed) {
+    const views = migrateAccountViews(footer.settings)
+    const canvas = migrateCanvasAlwaysOn(views.settings)
+    // Told which kind of install this is (the config hydration does), or it is left as it is: a caller from before the fold, or
+    // a test, does not decide a user's pins.
+    const pins = options?.upgrader === undefined ? { settings: canvas.settings, changed: false } : migrateStatusPins(canvas.settings, { upgrader: options.upgrader })
+    const migrated = pins.settings
+    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || canvas.changed || pins.changed) {
       // Persist the one-time migrations (including their guard flags) so they run once.
       saveConfigNow('settings', migrated).catch(() => {})
     }
@@ -599,3 +787,19 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     return savePromise
   }
 }))
+
+/** The title bar statuses choice (2.1.3-beta.40, PR 3): the setup page and the Settings row both write it through this one
+ *  call, the default alone, so the pin of every group is replaced and none is left over (lib/titleStatus.ts pinsOfChoice). */
+export function writePinsChoice(choice: PinsChoice): Promise<unknown> {
+  return useSettingsStore.getState().updateSettings({ statusPins: pinsOfChoice(choice) })
+}
+
+/** One built-in tool's switch, written over the defaults from the store's
+ *  settings as they are now, never as a page last drew them (2.1.3-beta.38):
+ *  the Agent tools page writes each of the four keys through this one call
+ *  (onboarding's step writes the same shape itself; Agent Canvas has none,
+ *  2.1.3-beta.39). */
+export function writeConductorToolSwitch(key: keyof ConductorToolsSettings, on: boolean): Promise<unknown> {
+  const s = useSettingsStore.getState()
+  return s.updateSettings({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, ...(s.settings.conductorTools || {}), [key]: on } })
+}

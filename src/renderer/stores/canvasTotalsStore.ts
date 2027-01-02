@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { CanvasLibraryEntry, ResumableRow } from '../../shared/canvas'
+import type { CanvasSessionTotals, CanvasTotalsAnswer, CanvasTotalsEntry, ResumableRow } from '../../shared/canvas'
 import { useSessionStore } from './sessionStore'
 
 /**
@@ -11,18 +11,20 @@ import { useSessionStore } from './sessionStore'
  * and deferred the total ("worth doing, not worth doing first"). This is the
  * total: every canvas this session owns, what is still owed on each, summed.
  *
- * Source: `canvas:listAll`, which already joins per-canvas review counts onto
- * every entry the asking session owns (the sweep is bounded only for OTHER
- * sessions' canvases). No new channel; one read per refresh.
+ * Source: `canvas:totals`: the canvases each session owns with what is owed on
+ * each, and the ownerless ones it may resume. Main answers the tabs asked about,
+ * with every open tab named as on screen; the refreshes asked for in one turn go
+ * out as one call.
  *
- * Refreshed lazily the first time a session's Canvas button mounts, and on
- * every `canvas:changed` / `canvas:reviewChanged` push for that session —
- * which is every moment the answer can change. Debounced: a review submit
- * fires both pushes within a millisecond.
+ * Refreshed lazily the first time a session's Canvas button mounts, and on every
+ * `canvas:changed` / `canvas:reviewChanged` push for that session. A push that
+ * names a closed tab's session asks about every open tab. The pushes of one
+ * 150 ms go out together (a review submit fires two within a millisecond), and a
+ * call made sooner takes those still waiting.
  *
- * `unknown` is the count of owned canvases whose review store could not be
- * read. main leaves `openReviewCount` UNDEFINED rather than 0 for those, and
- * the UI must not present "could not tell" as "nothing owed".
+ * `unknown` is the count of owned canvases whose rounds file is there and could
+ * not be read. main leaves `openReviewCount` UNDEFINED rather than 0 for those,
+ * and the UI must not present "could not tell" as "nothing owed".
  */
 export interface CanvasTotals {
   loaded: boolean
@@ -91,15 +93,10 @@ const defaultTotals = (): CanvasTotals => ({
 })
 
 /** Fold a library listing into the session's totals. Exported for tests. */
-export function totalsFromEntries(entries: CanvasLibraryEntry[]): CanvasTotals {
+export function totalsFromEntries(entries: CanvasTotalsEntry[]): CanvasTotals {
   const t: CanvasTotals = { ...defaultTotals(), loaded: true }
   for (const e of entries) {
     if (!e.ownedByThisSession && !e.isActiveForThisSession) continue
-    // A signed-off canvas (#476) is terminal history: it owes nothing and is
-    // not part of the working count or the queue. By invariant it carries no
-    // awaitingReview/verdictRounds, but skip it outright so a stale count can
-    // never surface a completed canvas in the pill.
-    if (e.completed) continue
     t.canvases++
     // ONE canvas is at most ONE owed item (#470, owner: "a count above 1 is
     // legitimate across different canvases, never for the same item") — one
@@ -138,90 +135,87 @@ export function totalsFromEntries(entries: CanvasLibraryEntry[]): CanvasTotals {
   return t
 }
 
-/**
- * The ownerless work on this project, or the last known answer.
- *
- * `openTileSessionIds` rides along for the same reason the old reclaim list
- * carried it: main cannot tell that a session whose PTY exited still has a
- * tile on screen, and the renderer is the only party that knows. The hint can
- * only EXTEND liveness (a live owner keeps its canvas private), never shorten
- * another session's.
- */
-async function readResumables(
-  sessionId: string,
-  openTileSessionIds: string[],
-  prev: CanvasTotals | undefined,
-): Promise<Pick<CanvasTotals, 'resumables' | 'resumableRows'>> {
-  try {
-    const rows = await window.electronAPI.canvas.listResumables({ sessionId, openTileSessionIds })
-    const list = Array.isArray(rows) ? rows : []
-    return { resumables: list.length, resumableRows: list }
-  } catch {
-    return { resumables: prev?.resumables ?? 0, resumableRows: prev?.resumableRows ?? [] }
+/** One session's share of the answer, folded. A list that is not one reads as empty. */
+function totalsOfSession(answer: CanvasSessionTotals): CanvasTotals {
+  const rows = Array.isArray(answer.resumables) ? answer.resumables : []
+  return {
+    ...totalsFromEntries(Array.isArray(answer.entries) ? answer.entries : []),
+    resumables: rows.length,
+    resumableRows: rows,
   }
 }
 
-/** The library listing, or `null` when it could not be read. `null` and `[]`
- *  are different answers and the caller must be able to tell them apart —
- *  "could not tell" is never rendered as "nothing owed". */
-async function readEntries(
-  sessionId: string,
-  openTileSessionIds: string[],
-): Promise<CanvasLibraryEntry[] | null> {
-  try {
-    const list = await window.electronAPI.canvas.listAll({ openTileSessionIds, sessionId })
-    return Array.isArray(list) ? list : []
-  } catch {
-    return null
-  }
+/** Sessions asked about since the last call went out, and that call. */
+let wanted = new Set<string>()
+let flight: Promise<void> | null = null
+
+/** One timer for the pushes, and the sessions they named. */
+const pending = new Set<string>()
+let timer: ReturnType<typeof setTimeout> | null = null
+
+const openTabIds = (): string[] => useSessionStore.getState().sessions.map((s) => s.id)
+
+/** What the pushes named goes into the call about to be made. A push can name a closed tab's session
+ *  (one of its canvases was deleted): it has no button, so every open tab is asked about instead. */
+function takePushes(): void {
+  if (timer) clearTimeout(timer)
+  timer = null
+  const open = openTabIds()
+  const closed = [...pending].some((id) => !open.includes(id))
+  for (const id of closed ? open : pending) wanted.add(id)
+  pending.clear()
 }
 
-const timers = new Map<string, ReturnType<typeof setTimeout>>()
-
-export const useCanvasTotalsStore = create<State & Actions>((set, get) => ({
-  bySessionId: {},
-
-  refresh: async (sessionId) => {
-    const openTileSessionIds = useSessionStore.getState().sessions.map((s) => s.id)
-    // The two reads answer different questions (what this session OWES vs what
-    // is going spare on this project), so they go out TOGETHER — one round trip
-    // of latency, not two, on a path that runs behind a 150ms debounce on every
-    // canvas push.
-    //
-    // Each swallows its own failure before Promise.all ever sees it, so this is
-    // an `allSettled` in effect: neither read can reject the pair, and a broken
-    // resumables read cannot blank the queue (or the reverse). Both then follow
-    // the store's standing rule — a read that fails keeps the last known
-    // answer rather than presenting "could not tell" as "nothing".
-    const prev = get().bySessionId[sessionId]
-    const [resumables, entries] = await Promise.all([
-      readResumables(sessionId, openTileSessionIds, prev),
-      readEntries(sessionId, openTileSessionIds),
-    ])
-
-    if (entries === null) {
-      // Could not read the listing. Keep whatever was known; never zero it.
-      const base = get().bySessionId[sessionId] ?? { ...defaultTotals(), loaded: true }
-      set((s) => ({ bySessionId: { ...s.bySessionId, [sessionId]: { ...base, ...resumables } } }))
-      return
+export const useCanvasTotalsStore = create<State & Actions>((set) => {
+  const read = async (): Promise<void> => {
+    // At a start every tab mark's ask is still on the timer: it goes with this call.
+    takePushes()
+    const asked = [...wanted].slice(0, 256)
+    wanted = new Set()
+    flight = null
+    let answer: CanvasTotalsAnswer | null = null
+    try {
+      // The open tabs are what main takes to be on screen: a canvas of one of them is not offered to resume.
+      answer = await window.electronAPI.canvas.totals({ sessionIds: asked, openTileSessionIds: openTabIds().slice(0, 256) })
+    } catch {
+      answer = null
     }
-    set((s) => ({
-      bySessionId: { ...s.bySessionId, [sessionId]: { ...totalsFromEntries(entries), ...resumables } },
-    }))
-  },
+    const told = answer?.bySessionId ?? {}
+    set((s) => {
+      const bySessionId = { ...s.bySessionId }
+      for (const id of asked) {
+        if (told[id]) bySessionId[id] = totalsOfSession(told[id])
+        // Could not be read: keep what was known, never zero it. Marked loaded, so its button stops asking.
+        else bySessionId[id] ??= { ...defaultTotals(), loaded: true }
+      }
+      return { bySessionId }
+    })
+  }
 
-  scheduleRefresh: (sessionId) => {
-    const prev = timers.get(sessionId)
-    if (prev) clearTimeout(prev)
-    timers.set(sessionId, setTimeout(() => {
-      timers.delete(sessionId)
-      void get().refresh(sessionId)
-    }, 150))
-  },
+  // The refreshes asked for in one turn go out as one call.
+  const soon = (): Promise<void> => (flight ??= Promise.resolve().then(read))
 
-  reset: () => {
-    for (const t of timers.values()) clearTimeout(t)
-    timers.clear()
-    set({ bySessionId: {} })
-  },
-}))
+  const refresh = (sessionId: string): Promise<void> => {
+    wanted.add(sessionId)
+    return soon()
+  }
+
+  return {
+    bySessionId: {},
+    refresh,
+
+    scheduleRefresh: (sessionId) => {
+      pending.add(sessionId)
+      timer ??= setTimeout(() => void soon(), 150)
+    },
+
+    reset: () => {
+      if (timer) clearTimeout(timer)
+      timer = null
+      pending.clear()
+      wanted = new Set()
+      flight = null
+      set({ bySessionId: {} })
+    },
+  }
+})

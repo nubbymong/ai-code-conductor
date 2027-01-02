@@ -22,11 +22,11 @@ describe('detectCodexUi', () => {
   })
 
   it('does not match a plain cmd.exe prompt', () => {
-    expect(detectCodexUi('C:\\Users\\nicho>')).toBe(false)
+    expect(detectCodexUi('C:\\Users\\dev>')).toBe(false)
   })
 
   it('does not match a plain powershell prompt', () => {
-    expect(detectCodexUi('PS C:\\Users\\nicho> ')).toBe(false)
+    expect(detectCodexUi('PS C:\\Users\\dev> ')).toBe(false)
   })
 
   it('matches synchronized-output mode in isolation', () => {

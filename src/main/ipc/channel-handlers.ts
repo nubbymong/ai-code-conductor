@@ -9,9 +9,11 @@ import { getCapabilityDiagnostics, forceTier } from '../channel-capability'
 import type { LedgerRecord } from '../../shared/channel-types'
 
 // main -> renderer push helpers (broadcast to all windows)
-export function pushAttention(sessionId: string, needsAttention: boolean): void {
+// `question` (#861): what waits is a question, which looking at the tab does not
+// answer; left out for a finished turn waiting for the next prompt.
+export function pushAttention(sessionId: string, needsAttention: boolean, question?: boolean): void {
   for (const w of BrowserWindow.getAllWindows()) {
-    try { w.webContents.send(IPC.CHANNELS_ATTENTION, { sessionId, needsAttention }) } catch { /* destroyed */ }
+    try { w.webContents.send(IPC.CHANNELS_ATTENTION, { sessionId, needsAttention, ...(needsAttention && question ? { question: true } : {}) }) } catch { /* destroyed */ }
   }
 }
 export function pushLedgerEvent(record: LedgerRecord): void {
@@ -49,9 +51,10 @@ export function registerChannelHandlers(): void {
   ipcMain.handle(IPC.CHANNELS_KILL_SWITCH, (_e, p) => { setKillSwitch(!!p.disabled); return getFeatureState() })
   ipcMain.handle(IPC.CHANNELS_RENDERER_READY, () => {
     // Genuine-only (v1.5.17): the renderer mounts its pending-permissions +
-    // attention listeners here, but CCC no longer gates permissions, so we do
-    // NOT activate the hold-open path. Kept as a handshake the renderer still
-    // calls; returning ok keeps the contract stable.
+    // attention listeners here, but CCC no longer gates permissions, and the
+    // gateway's hold-open path was deleted in 2.1.3-beta.14.
+    // Kept as a handshake the renderer still calls;
+    // returning ok keeps the contract stable.
     return { ok: true }
   })
 }

@@ -21,13 +21,17 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { createRequire } from 'module'
+import { flatLaunch } from '../../../helpers/flat-launch'
+import { buildPlainLines } from '../../../../src/shared/logs-plain'
+import { START_FROM_MAX, startFromText } from '../../../../src/shared/logs-export'
+import { submitTextRefusal } from '../../../../src/main/providers/codex/composer-submit'
 
 // The resources folder: none, except where a case stages the picker script.
 vi.mock('../../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => (globalThis as any).__askResDir ?? '', getDataDirectory: () => '' }))
 // The picker's node lookup, answered without starting anything.
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
-  return { ...actual, execSync: vi.fn(() => (process.platform === 'win32' ? 'C:\\node\\node.exe\r\n' : '/usr/local/bin/node\n')) }
+  return { ...actual, execFile: vi.fn((_f: unknown, a: string[], _o: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => { cb(null, String(a[2]).startsWith('which ') ? '/usr/local/bin/node\n' : '__CCC_LOGIN_PATH_BEGIN__/usr/local/bin/node__CCC_LOGIN_PATH_NEXT__/usr/local/bin__CCC_LOGIN_PATH_END__', ''); return { stdin: { end: () => {} } } }), spawn: vi.fn(() => { throw new Error('no real process in this test') }) }
 })
 // The disk, for the picker route's node lookup on Windows: one fixed node.exe
 // (named in the picker launches' PATH below) answers as a file; every other
@@ -50,7 +54,11 @@ vi.mock('../../../../src/main/conductor-mcp-server', () => ({
 vi.mock('../../../../src/main/config-manager', () => ({ readConfig: () => ({}), readConfigChecked: () => ({ outcome: 'absent', value: null }), getConfigDir: () => '/cfg' }))
 vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-const { buildCodexSpawn, ASK_PROJECT_DOC_MAX_BYTES_CEILING, nodePtyWindowsCommandLine, splitWindowsCommandLine } = await import('../../../../src/main/providers/codex/spawn')
+const { buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART, ASK_PROJECT_DOC_MAX_BYTES_CEILING, nodePtyWindowsCommandLine, splitWindowsCommandLine, warmNodeExeOnPosix } = await import('../../../../src/main/providers/codex/spawn')
+const buildCodexSpawn = flatLaunch(CODEX_SPAWN_PART, buildCodexParts)
+// macOS and Linux (2.1.3-beta.5): the picker's node comes from the answer kept by
+// the one login-shell question asked off the main thread; the fake answers it.
+await warmNodeExeOnPosix({ platform: 'linux' })
 // node-pty's own Windows quoting (pure JS; nothing native is loaded by it).
 const { argsToCommandLine } = createRequire(path.join(process.cwd(), 'package.json'))('node-pty/lib/windowsPtyAgent.js') as { argsToCommandLine: (file: string, args: string[]) => string }
 const { askConductorProjectDocMaxBytes } = await import('../../../../src/main/help-workspace')
@@ -400,5 +408,34 @@ describe('the question and the Windows command line (ADR-009 round 1)', () => {
       expect(splitWindowsCommandLine(line), JSON.stringify(q)).toEqual(splitLikeCodex(line))
     }
     expect(splitWindowsCommandLine(`codex.exe ${Q}a${Q}${Q}b${Q}`)).toBeNull()
+  })
+})
+
+// LOGS40 PR 3: the opening text of "Start from this" is built by main from a conversation whose harness file is gone,
+// and rides the question's route. The real text (many lines, tabs, a lone half of an emoji in a prompt, the summary on
+// several lines) must be a question this route takes: on argv, whole, as ONE argument; and where it is typed instead (the
+// npm .cmd route, an exact resume), through the composer's own rule, which refuses a line break at the first one.
+describe('the opening text of Start from this (LOGS40)', () => {
+  const at = (m: number): number => new Date(2026, 11, 14, 9, m, 0).getTime()
+  const row = (i: number, role: string, content: string) => ({ runId: 1, idx: i, ts: at(i), role, kind: 'message', content, toolName: null, toolMeta: null, provider: 'x' })
+  const lines = buildPlainLines(
+    Array.from({ length: 30 }, (_, i) => row(i, i % 2 === 0 ? 'user' : 'assistant', `message ${i}\n\n\tindented line\n\`\`\`ts\nconst a = ${i}\n\`\`\`\u2028end ${String.fromCharCode(0xd83d)}`)),
+    { harnessName: () => 'Codex' },
+  )
+  const texts = {
+    'a summary on several lines': startFromText({ summary: 'We did A.\n\n- one\n- two\n\nThen B.', firstPrompt: 'x', lines: [] }),
+    'the first prompt and the last messages': startFromText({ summary: null, firstPrompt: 'Please add a form\nwith a field\tand a button', lines }),
+  }
+
+  it.each(Object.entries(texts))('[host] %s: one line, and it rides argv whole as ONE argument', (_name, text) => {
+    expect(text).not.toBe('')
+    expect(text.length).toBeLessThanOrEqual(START_FROM_MAX)
+    const out = buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: STANDARD, askPrompt: text })
+    expect(out.askPromptOnArgv).toBe(true)
+    expect(out.args.slice(-2)).toEqual(['--', text])
+  })
+
+  it.each(Object.entries(texts))('[host] %s: where it is typed instead, the composer takes it (no refusal at a line break)', (_name, text) => {
+    expect(submitTextRefusal(text)).toBeNull()
   })
 })

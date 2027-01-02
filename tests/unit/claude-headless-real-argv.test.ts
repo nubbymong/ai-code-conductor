@@ -1,6 +1,6 @@
 // P3.9 round 2: Sentinel's Claude Code analysis argv through the REAL
-// headless spawner (on Windows Claude Code by the full path found in PATH's
-// folders, an npm-style .cmd shim through the system cmd.exe; sh elsewhere)
+// headless spawner (Claude Code by its full path: on Windows the one found in
+// PATH's folders, an npm-style .cmd shim through the system cmd.exe)
 // into a FAKE `claude` on PATH (an npm-style .cmd shim on Windows). The empty tool list
 // and the empty settings-source list are written `--tools=` and
 // `--setting-sources=`: each must arrive as ONE argument, and the run must
@@ -9,12 +9,13 @@
 // HOST QUARANTINE: this suite writes a temp directory and starts processes. It
 // runs in CI and on the VM, never on the owner's workstation. It starts no
 // real Claude Code.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../src/main/pty-manager', () => ({ withProfileHome: (env: Record<string, string>) => env }))
 vi.mock('../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
 vi.mock('../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null }))

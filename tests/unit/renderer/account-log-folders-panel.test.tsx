@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // [host] WP2 PR 4, P4.4 (row 56): each Codex account's own log folders beside
-// "Open log folder" in Settings, General, Debug Logging. The panel asks main
+// "Open log folder" in Settings, General, App log. The panel asks main
 // for the folders by account and KIND and opens one by the same key: no path
 // passes through the renderer. Hidden while Codex is not in use, or with no
 // account to show.

@@ -1,0 +1,105 @@
+{
+  "about": "Both: the groups first, then the group of the loose configs, as Saved, Running and the tabs draw them.",
+  "input": {
+    "configs": [
+      {
+        "id": "l1",
+        "label": "Config l1",
+        "sectionId": "s1"
+      },
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g2"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "g1"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      },
+      {
+        "id": "l2",
+        "label": "Config l2",
+        "sectionId": "s1"
+      }
+    ],
+    "groups": [
+      {
+        "id": "gx",
+        "name": "Other"
+      },
+      {
+        "id": "g1",
+        "name": "Api",
+        "sectionId": "s1"
+      },
+      {
+        "id": "g2",
+        "name": "Web",
+        "sectionId": "s1"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Platform"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "l1",
+        "label": "Config l1",
+        "sectionId": "s1",
+        "groupId": "section-s1"
+      },
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g2"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "g1"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      },
+      {
+        "id": "l2",
+        "label": "Config l2",
+        "sectionId": "s1",
+        "groupId": "section-s1"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Api",
+        "sectionId": "s1"
+      },
+      {
+        "id": "g2",
+        "name": "Web",
+        "sectionId": "s1"
+      },
+      {
+        "id": "section-s1",
+        "name": "Platform"
+      },
+      {
+        "id": "gx",
+        "name": "Other"
+      }
+    ]
+  }
+}

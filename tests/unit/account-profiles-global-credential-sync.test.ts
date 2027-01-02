@@ -1,4 +1,5 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * syncPrimaryCredentialsWithGlobal keeps the user's REAL global Claude login
  * (~/.claude/.credentials.json) in lockstep with the PRIMARY account's profile
@@ -6,7 +7,7 @@
  * `claude -p` on a dead refresh token (and an external /login is picked up by
  * the next session). Token-file only, freshest-wins, email-guarded, primary-only.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import {
   _setRootsForTest, createProfile, setPrimaryProfile, upsertProfile, listProfiles,
@@ -68,16 +69,14 @@ describe('syncPrimaryCredentialsWithGlobal', () => {
     expect(readGlobalCredExp()).toBe(5000) // external claude -p now has the live token
   })
 
-  it('pulls a fresher GLOBAL token (external /login) into the profile + canonical', () => {
+  it('pulls a fresher GLOBAL token (external /login) into the profile, and into no second place', () => {
     const id = makePrimary(EMAIL)
     writeProfileHome(id, EMAIL, 1000)
     writeGlobal(EMAIL, 9000) // user re-logged outside CCC
 
     expect(syncPrimaryCredentialsWithGlobal()).toBe('global->profile')
     expect(readProfileCredExp(id)).toBe(9000)
-    // canonical kept in lockstep
-    const canon = JSON.parse(fs.readFileSync(path.join(getAccountIdentityDir(id), '.credentials.json'), 'utf8'))
-    expect(canon.claudeAiOauth.expiresAt).toBe(9000)
+    expect(fs.existsSync(path.join(getAccountIdentityDir(id), '.credentials.json'))).toBe(false)
   })
 
   it('is a no-op when both tokens are equally fresh', () => {

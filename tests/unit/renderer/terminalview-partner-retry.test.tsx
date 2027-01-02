@@ -50,7 +50,7 @@ const H = vi.hoisted(() => {
   const sessionState = {
     sessions: [
       { id: 's-1', label: 'one', workingDirectory: '/', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: 'sonnet' },
-      { id: 's-2', label: 'two', workingDirectory: '~', color: '#89b4fa', sessionType: 'ssh', provider: 'claude', model: 'sonnet', sshConfig: { host: 'build-box', port: 22, username: 'nick', remotePath: '~' } },
+      { id: 's-2', label: 'two', workingDirectory: '~', color: '#89b4fa', sessionType: 'ssh', provider: 'claude', model: 'sonnet', sshConfig: { host: 'build-box', port: 22, username: 'dev', remotePath: '~' } },
     ],
     activeSessionId: 's-1',
     updateSession: () => {},
@@ -96,7 +96,7 @@ vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
   useRestartSession: (session: any, isShowingPartner?: unknown) => {
     const restart = () => true
     restartCalls.push({ session, isShowingPartner, restart })
-    return { restart, recover: () => {} }
+    return { restart }
   },
 }))
 vi.mock('../../../src/renderer/session-persistence', () => ({ persistLastUsedAccount: () => {} }))
@@ -112,6 +112,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: () => true,
   markSpawned: () => {},
+  markTakenOver: () => {},
   clearSpawned: () => {},
   killSessionPty: () => {},
 }))
@@ -129,17 +130,15 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   }
 })
 vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
-  const st = { show: () => {} }
+  const st = { show: () => {}, resolve: () => {} }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useWatchdogSubscription', () => ({ useWatchdogSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useAccountIdentitySubscription', () => ({ useAccountIdentitySubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabEffect: () => {} }))
-vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
 
 type DataCb = (data: string) => void
 const dataCbs: DataCb[] = []
@@ -156,7 +155,6 @@ const report = vi.fn()
     onExit: vi.fn(() => () => {}),
   },
   ptyIntegrity: { report },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }
@@ -168,8 +166,12 @@ Element.prototype.getBoundingClientRect = function () {
 class RO { observe() {} unobserve() {} disconnect() {} }
 ;(globalThis as any).ResizeObserver = RO
 ;(window as any).ResizeObserver = RO
+// The terminal font is already loaded (check() true), as it is for every
+// terminal after the first, so the view starts on its first frame (#313: only
+// a terminal built before its font has loaded waits for it; that wait is
+// covered in terminalview-font-wait.test.tsx).
 if (!(document as any).fonts) {
-  Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve(), load: () => Promise.resolve([]) }, configurable: true })
+  Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve(), load: () => Promise.resolve([]), check: () => true }, configurable: true })
 }
 
 let rafQueue: FrameRequestCallback[] = []
@@ -186,7 +188,7 @@ const flushRaf = () => { const q = rafQueue; rafQueue = []; q.forEach((cb) => cb
 
 const { default: TerminalView } = await import('../../../src/renderer/components/TerminalView')
 
-const SSH = { host: 'build-box', port: 22, username: 'nick', remotePath: '~', detachable: false }
+const SSH = { host: 'build-box', port: 22, username: 'dev', remotePath: '~', detachable: false }
 let container: HTMLDivElement
 let root: Root
 

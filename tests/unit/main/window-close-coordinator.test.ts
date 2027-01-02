@@ -1,4 +1,4 @@
-// rc.14 review F2 (aicc_planning#46): Quit then Cancel must leave the app whole.
+// rc.14 review F2: Quit then Cancel must leave the app whole.
 //
 // On macOS `before-quit` fires BEFORE the window's `close` event, so the old
 // before-quit handler tore everything down (PTYs, MCP, logging, watchdog) and
@@ -238,5 +238,34 @@ describe('a renderer that cannot answer', () => {
     c.onRendererGone()
     expect(deps.closeWindow).toHaveBeenCalledTimes(1)
     expect(deps.quit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('closeRequest: the close the renderer was asked about and has not cancelled (the window is hidden for it only)', () => {
+  it('is none until a close or a quit asks, the same while the dialog is up, and none once cancelled; the next one is another', () => {
+    const c = make()
+    expect(c.closeRequest()).toBeNull()
+    c.onWindowClose(preventDefault)
+    const first = c.closeRequest()
+    expect(first).not.toBeNull()
+    c.onBeforeQuit(preventDefault) // joins the dialog that is up
+    expect(c.closeRequest()).toBe(first)
+    c.onCancelClose()
+    expect(c.closeRequest()).toBeNull()
+    c.onBeforeQuit(preventDefault)
+    expect(c.closeRequest()).not.toBeNull()
+    expect(c.closeRequest()).not.toBe(first)
+  })
+
+  it('a window made afterwards starts with none, and its own close is another one', () => {
+    const c = make()
+    c.onWindowClose(preventDefault)
+    const first = c.closeRequest()
+    c.onAllowClose()
+    windowAlive = true
+    c.onWindowCreated()
+    expect(c.closeRequest()).toBeNull()
+    c.onWindowClose(preventDefault)
+    expect(c.closeRequest()).not.toBe(first)
   })
 })

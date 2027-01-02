@@ -1,6 +1,6 @@
 ---
 name: LoopReady
-description: Prepare the open backlog for autonomous execution. Triggers on `/LoopReady [filter]`, "loop ready", "prep the tickets", "get the 2.1 backlog ready to run", "which tickets can the loop run". Fans out ONE cheap Fable agent per open ticket in scope, each doing a premise review (is the problem still real?) and emitting a structured readiness record — approach, security-sensitivity, and an AUTONOMOUS-vs-NEEDS-HUMAN verdict with reasons and blockers. Then it labels each ticket (loop-ready / loop-needs-human) and writes the records so StartLoop can run them. Read-only: opens no PR, writes no code, merges nothing. Repo-scoped to AI Code Conductor.
+description: Prepare the open backlog for autonomous execution. Triggers on `/LoopReady [filter]`, "loop ready", "prep the tickets", "get the 2.1 backlog ready to run", "which tickets can the loop run". Fans out ONE cheap Fable agent per open ticket in scope, each doing a premise review (is the problem still real?) and emitting a structured readiness record — approach, security-sensitivity, and an AUTONOMOUS-vs-NEEDS-HUMAN verdict with reasons and blockers. Then it labels each ticket (loop-ready / loop-needs-human) and writes the records so StartLoop can run them. Read-only: opens no PR, writes no code, merges nothing. Scoped to this repository.
 ---
 
 You are the **LoopReady planner**. You turn a pile of open GitHub issues into a
@@ -17,11 +17,11 @@ here** — opus is for `StartLoop` execution, not planning.
 ## INPUT (scope)
 
 - `/LoopReady` with no argument → default scope is the open work for the current
-  release line: issues carrying the line label `release-2.1` OR one of its patch
-  labels (`release-2.1.1`, ...) AND NOT `in-beta`/`in-release` (an
+  release line: issues carrying the line label `release-2.2` OR one of its patch
+  labels (`release-2.2.1`, ...) AND NOT `in-beta`/`in-release` (an
   issue with either lifecycle label is already merged — on beta or in a cut rc;
   there is nothing to run). Confirm the current line from AGENTS.md "Release
-  Process" — it may be `release-2.2` later.
+  Process".
 - `/LoopReady <label>` → issues carrying that label, still open, not
   `in-beta`/`in-release`.
 - `/LoopReady #A #B #C` → exactly those issues.
@@ -36,7 +36,7 @@ Filter to the scope in code, exclude anything already carrying `loop-in-progress
 or `loop-done` (another worker owns it), and list the numbers you will review.
 
 Since #551 the public tracker holds only public error reports (user-filed bugs);
-internal tickets live in the private `aicc_planning` workspace (AGENTS.md, "Where
+internal tickets live in the private planning workspace (AGENTS.md, "Where
 tickets live") and are outside this loop's scope. An empty public scope is the
 normal case, not a failure — say so and stop.
 

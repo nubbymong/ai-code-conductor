@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 // release.js is plain Node.js (CommonJS) and guards main() behind
 // `require.main === module`, so require()-ing it here imports only the pure
@@ -364,5 +366,22 @@ export const changelog: ChangelogEntry[] = [
     expect(res.prevDate).toBeNull()
     expect(res.dateChanged).toBe(false)
     expect(res.content).toContain("version: '2.2.0'")
+  })
+})
+
+// #844: the list the gate holds the registry to is a copy of the Model status table on the model deprecations page.
+describe('release checklist and header, on the model list', () => {
+  const source = readFileSync(join(__dirname, '..', '..', '..', 'scripts', 'release.js'), 'utf8')
+
+  it('the checklist sends the releaser to the page the list is copied from', () => {
+    const box = source.split('\n').filter((line) => line.includes(String.fromCharCode(0x2502))).join('\n')
+    expect(box).toContain("Anthropic's Model deprecations")
+    expect(box).toContain('status table moved')
+    expect(box).not.toContain('model config')
+  })
+
+  it('the header says the registry must cover that copy', () => {
+    expect(source).not.toContain("match Anthropic's article")
+    expect(source).toContain("cover the copy of Anthropic's model list")
   })
 })

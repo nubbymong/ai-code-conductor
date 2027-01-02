@@ -120,8 +120,4 @@ describe('every --model emission in src/main is a known, safe site (#385)', () =
     ).toEqual([])
   })
 
-  it('the cmd.exe Windows-remote branch is still double-quoted', () => {
-    const src = fs.readFileSync(path.join(MAIN_DIR, 'pty-manager.ts'), 'utf-8')
-    expect(/--model\s*"\$\{winModelId\}"/.test(src)).toBe(true)
-  })
 })

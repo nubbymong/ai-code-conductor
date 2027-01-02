@@ -1,4 +1,4 @@
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { defineConfig } from 'electron-vite'
 import tailwindcss from '@tailwindcss/vite'
 import { resolve } from 'path'
 import { readFileSync } from 'fs'
@@ -15,21 +15,27 @@ const buildSha = resolveBuildSha({ cwd: __dirname })
 const buildTime = resolveBuildTime()
 
 export default defineConfig({
+  // Main and preload keep package.json's dependencies external: that is
+  // electron-vite's own build.externalizeDeps, on by default since electron-vite
+  // 5, which replaced the deprecated externalizeDepsPlugin(). Vite 8 builds with
+  // Rolldown, so the entries sit under build.rolldownOptions (rollupOptions is
+  // its deprecated name).
   main: {
     // canvasBridgePlugin resolves virtual:canvas-bridge / virtual:canvas-analysis
     // to the esbuild-bundled in-page scripts ccc-ux:// serves.
-    plugins: [externalizeDepsPlugin(), canvasBridgePlugin()],
+    plugins: [canvasBridgePlugin()],
     // Bake the full package version (incl. any -beta.N suffix) into the main
     // process so the updater knows its exact prerelease build (numbered-beta
     // detection). Mirrors the renderer define below.
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
+      __APP_NAME__: JSON.stringify(pkg.build.productName),
       __BUILD_SHA__: JSON.stringify(buildSha),
       __BUILD_TIME__: JSON.stringify(buildTime),
     },
     build: {
       outDir: 'out/main',
-      rollupOptions: {
+      rolldownOptions: {
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
           'hooks-host': resolve(__dirname, 'src/main/services/hooks-host.ts'),
@@ -42,12 +48,18 @@ export default defineConfig({
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
+    define: {
+      __APP_NAME__: JSON.stringify(pkg.build.productName)
+    },
     build: {
       outDir: 'out/preload',
-      rollupOptions: {
+      rolldownOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
+          // Snap's own overlay (src/main/snap/overlay.ts). Sandboxed, so it must
+          // build to one file: it imports nothing from src/ that index.ts also
+          // imports, or the shared code would become a chunk it cannot load.
+          'snap-overlay': resolve(__dirname, 'src/preload/snap-overlay.ts'),
         }
       }
     }
@@ -58,13 +70,16 @@ export default defineConfig({
     define: {
       __BUILD_TIME__: JSON.stringify(buildTime),
       __BUILD_SHA__: JSON.stringify(buildSha),
-      __APP_VERSION__: JSON.stringify(pkg.version)
+      __APP_VERSION__: JSON.stringify(pkg.version),
+      __APP_NAME__: JSON.stringify(pkg.build.productName)
     },
     build: {
       outDir: resolve(__dirname, 'out/renderer'),
-      rollupOptions: {
+      rolldownOptions: {
         input: {
-          index: resolve(__dirname, 'src/renderer/index.html')
+          index: resolve(__dirname, 'src/renderer/index.html'),
+          // Snap's own overlay page, one window per display (src/main/snap/overlay.ts).
+          'snap-overlay': resolve(__dirname, 'src/renderer/snap-overlay.html')
         }
       }
     }

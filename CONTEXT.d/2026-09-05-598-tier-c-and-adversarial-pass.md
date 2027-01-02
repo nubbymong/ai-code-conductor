@@ -7,7 +7,7 @@ v2) that folds that work into PR #598 for rc.15, and it shipped there in three p
 each double-reviewed (spec + quality) and mutation-checked before the next began.
 That fragment's "Tier C ... is 2.2 work" line is superseded by this entry.
 
-**P1 -- correctness, no UI (aicc_planning#48 #49 #54).** Every profile consumer now
+**P1 -- correctness, no UI.** Every profile consumer now
 registers for its life: headless runs (`claude-headless.ts`, the profile recovered
 from HOME by `profile-id.ts`), Insights, cloud agents, and profile-pinned shell-only
 sessions (`pty-manager.ts`), each with a per-ref leak bound. The delete guard, the

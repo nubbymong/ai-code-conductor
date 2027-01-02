@@ -10,7 +10,20 @@
 // applied" and "how the app-owned settings copy is sanitised" all arrive here
 // from the registered package rather than being restated at each call site.
 export { registerProvider, getProvider, tryGetProvider } from './core'
+// Each registered provider's member, for a step any provider may offer (the
+// start's script deploys and its sweep), so the caller names no provider.
+export { providerMembers } from './core'
+// The files a provider's program leaves in a home folder, for the home builder and the clean-up of leftovers.
+export { homeLeftoverNames } from './core'
+// What a registered provider declares it can do, for a launch path that asks
+// before it starts one (a local session: `session.launch`).
+export { providerCapability } from './core'
+// A launch's harness part: the door's check of a request's own fields and the
+// variables a terminal tab carries. (The one adapter from today's flat fields,
+// foldFlatSpawn, is ./spawn-part: it reads no registry, so its callers import it
+// directly.)
+export { requestPartProblems, terminalTabEnvOf } from './core'
 export {
   realmEnvForProvider, ambientAuthVariablesForProvider,
-  sanitizeManagedSettingsFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
+  settingsPartFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
 } from './core'

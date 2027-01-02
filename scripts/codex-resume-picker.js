@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Command Center -- Codex Resume Picker
+// Codex Resume Picker
 // Mirrors scripts/resume-picker.js for Codex sessions.
 // Walks <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl, lists the
 // conversations of every git worktree of the project (P3.5: the non-main ones
@@ -68,10 +68,16 @@ async function main() {
   // Every git worktree of the project, as Claude's picker lists them (P3.5).
   const worktrees = lib.listWorktrees(cwd)
   const hasWorktrees = worktrees.some((w) => !w.isMain)
-  const conversations = lib.walkRollouts(home, 30, worktrees)
+  // 2.1.3-beta.6: a conversation recorded under the real folder of a
+  // symlinked (or junctioned) folder is listed too; the real paths are asked
+  // of the disk off this loop, bounded, and a folder that cannot be resolved
+  // is compared by its spelling. The walk does not reject on that, so there is
+  // no second walk to fall back to: anything else it throws is what main()'s
+  // catch below already turns into a fresh launch.
+  const conversations = await lib.walkRolloutsAsync(home, 30, worktrees)
 
   if (conversations.length === 0) {
-    launchCodex(null)
+    await launchCodex(null)
     return
   }
 
@@ -125,7 +131,7 @@ async function main() {
     if (idx >= 1 && idx <= conversations.length) {
       const conv = conversations[idx - 1]
       const id = lib.isResumeId(conv.id) ? conv.id : null
-      launchCodex(id, conv.sourceCwd)
+      launchCodex(id, conv.sourceCwd, conv.file)
       return
     }
     launchCodex(null)
@@ -146,21 +152,29 @@ function noteUnrecorded(notice) {
 // for the chosen conversation. A conversation from another worktree starts
 // there, as Claude's picker does, and so does its fresh fallback; a new
 // conversation starts here.
-function launchCodex(resumeUuid, sourceCwd) {
+async function launchCodex(resumeUuid, sourceCwd, rollout) {
   const forwarded = getForwardedArgs()
   const cmd = resolveCodexCmd()
   if (!cmd) {
     console.error('\n  Failed to launch codex: the app did not pass the Codex executable for this session.\n')
     process.exit(1)
   }
-  noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID))
+  // A resumed conversation that may have had full access last also gets the
+  // app's resume words (lib.resumeWords), where this start has any; `rollout`
+  // is its file. The pick's mark says it may have had it, words or not, so the
+  // tab keeps that.
+  const full = !!resumeUuid && (await lib.mayHaveFullAccess(rollout))
+  const words = full ? lib.resumeWords(process.env) : []
+  noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))
   const retarget = lib.resolveRetargetCwd(resumeUuid, sourceCwd, process.cwd(), lib.isDirectory)
   // Codex itself never gets the pick file's name.
   const env = lib.childEnv(process.env)
+  // What goes before every argument of that executable (node's script, #876).
+  const lead = lib.envWords(process.env, 'CCC_CODEX_EXECUTABLE_ARGS')
   // The folder Codex starts in: the pick's own worktree, else this one.
   const where = retarget.cwd || process.cwd()
   const run = (args) => {
-    const target = lib.launchTarget(cmd, args, os.platform(), process.env, where)
+    const target = lib.launchTarget(cmd, [...lead, ...args], os.platform(), process.env, where)
     if (!target) {
       console.error(`\n  ${lib.launchRefusal(cmd, os.platform(), where)}\n`)
       process.exit(1)
@@ -170,7 +184,7 @@ function launchCodex(resumeUuid, sourceCwd) {
   // Every Codex the picker starts gets the app's flags as they came: the
   // app passes no launch-time guidance (its canvas skills are in the
   // account's own skills folder), so nothing depends on the folder.
-  const result = run(lib.buildResumeArgs(resumeUuid, forwarded))
+  const result = run(lib.buildResumeArgs(resumeUuid, forwarded, words))
 
   // spawnSync failed to launch (ENOENT, EACCES, etc.). status is null when
   // this happens; result.error carries the cause. Surface and exit non-zero
@@ -186,7 +200,7 @@ function launchCodex(resumeUuid, sourceCwd) {
     // one tab at a time write a conversation), or one that was not resumed.
     console.log(`\n  ${lib.fallbackNotice(resumeUuid, lib.openElsewhereIds(process.env))}\n`)
     // The session now runs a new conversation: the app follows that one.
-    noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID))
+    noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))
     const fresh = run(forwarded)
     if (fresh.error) {
       console.error(`\n  Failed to launch codex: ${fresh.error.message}\n`)

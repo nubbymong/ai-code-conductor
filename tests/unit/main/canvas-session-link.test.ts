@@ -26,6 +26,7 @@
 // Everything here drives the real module against a real temp resources dir;
 // only the ambient lookups it makes (PTY registry, transcript binder, account
 // profiles) are stubbed, because those ARE the ambient state.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
@@ -466,7 +467,7 @@ describe('dismiss and the shared mutation guard', () => {
 
 describe('the audit labels the spawn record carries', () => {
   it('stamps the tile label and the ACCOUNT display name onto the canvas it renders', () => {
-    h.profiles = [{ id: 'profile-work', name: 'Work \u00b7 nick' }]
+    h.profiles = [{ id: 'profile-work', name: 'Work \u00b7 dev' }]
     link.noteSessionSpawnForCanvas(OWNER, {
       cwd: PROJECT,
       resumeUuid: CONV,
@@ -478,8 +479,8 @@ describe('the audit labels the spawn record carries', () => {
 
     const state = store.getCanvasStateById(canvasId)!
     expect(state.configId).toBe('cfg-checkout')
-    expect(state.createdBy).toMatchObject({ sessionId: OWNER, sessionLabel: 'Checkout tile', account: 'Work \u00b7 nick' })
-    expect(state.versions[0].renderedBy).toMatchObject({ sessionId: OWNER, account: 'Work \u00b7 nick' })
+    expect(state.createdBy).toMatchObject({ sessionId: OWNER, sessionLabel: 'Checkout tile', account: 'Work \u00b7 dev' })
+    expect(state.versions[0].renderedBy).toMatchObject({ sessionId: OWNER, account: 'Work \u00b7 dev' })
   })
 
   it('stamps NO account for a single-account session — there is no per-session display name', () => {

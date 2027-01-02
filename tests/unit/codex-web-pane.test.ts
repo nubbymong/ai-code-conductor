@@ -7,7 +7,7 @@
 // session cookie name is guessed wrong, a signed-in view reads as signed out,
 // and "any https" would then let a session-bearing chatgpt.com view roam.
 // With the list, a wrong guess widens navigation at most to those hosts.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import vm from 'node:vm'
 
 const createdViews: { opts: any; view: any }[] = []
@@ -41,12 +41,16 @@ function fakeSession(partition: string) {
   return ses
 }
 
+/** Each view's webContents has its own id, as Electron's do. */
+let nextWebContentsId = 7000
+
 class FakeWebContentsView {
   webContents: any
   bounds: any = null
   constructor(public opts: any) {
     const handlers: Record<string, Function> = {}
     this.webContents = {
+      id: nextWebContentsId++,
       handlers,
       destroyed: false,
       on: (ev: string, fn: Function) => { handlers[ev] = fn },
@@ -92,6 +96,8 @@ vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: (...
 const disk: Record<string, unknown> = {}
 const cleared = vi.hoisted(() => [] as string[])
 const writeFails = vi.hoisted(() => ({ on: false }))
+/** The name of a set-aside copy beside a record file, when a test puts one there. */
+const setAside = vi.hoisted(() => ({ name: null as string | null }))
 vi.mock('../../src/main/account-web/codex-web-session', () => ({
   clearCodexWebSession: async (id: string) => { cleared.push(id) },
 }))
@@ -99,7 +105,7 @@ vi.mock('../../src/main/channel-storage', () => ({
   readJsonFile: (n: string, seed: () => unknown) => (disk[n] ?? seed()),
   writeJsonFile: (n: string, v: unknown) => { if (writeFails.on) return false; disk[n] = JSON.parse(JSON.stringify(v)); return true },
   peekJsonFile: (n: string) => (disk[n] !== undefined ? { kind: 'ok', value: disk[n] } : { kind: 'absent' }),
-  quarantinedCopyOf: () => null,
+  quarantinedCopyOf: () => setAside.name,
 }))
 
 const {
@@ -108,6 +114,7 @@ const {
 } = await import('../../src/main/account-web/account-pane')
 const { webPartitionForCodexAccount, webPartitionForProfile, CODEX_WEB_SERVICE } = await import('../../src/shared/account-web-session')
 const { getCodexWebSession, saveCodexWebSession, removeCodexWebSession, codexWebViewFor } = await import('../../src/main/account-web/codex-web-store')
+const { onWebSignedIn } = await import('../../src/main/account-web/signed-in')
 
 const ACCT = 'acct-0123456789abcdef'
 const ACCT2 = 'acct-fedcba9876543210'
@@ -210,6 +217,29 @@ describe('[host] the Codex account view', () => {
     expect(getAccountPaneState('sess-a')).toEqual({ sessionId: 'sess-a', service: 'codex', accountId: ACCT, authed: null, email: null })
   })
 
+  // Plan 2.1.3-beta.33 V4: only a claude.ai view is granted the clipboard
+  // write (from exactly https://claude.ai); a chatgpt.com view is granted no
+  // permission at all, that one included.
+  it('its view is granted no permission, a clipboard write from https://claude.ai included; a claude.ai view is', () => {
+    const win = new FakeParentWindow()
+    openCodexAccountPane(win as never, 'sess-perm', ACCT, BOUNDS)
+    openAccountPane(win as never, 'sess-perm-c', 'profile-p1a', BOUNDS)
+    const ask = (partition: string, wc: unknown, permission: string, requestingUrl: string): boolean => {
+      const handlers = partitions[partition].permissionRequestHandlers
+      const cb = vi.fn()
+      handlers[handlers.length - 1](wc, permission, cb, { requestingUrl, isMainFrame: true })
+      return cb.mock.calls[0][0]
+    }
+    const own = createdViews[0].view.webContents
+    for (const url of ['https://claude.ai/', 'https://chatgpt.com/', 'https://chatgpt.com/c/1']) {
+      expect(ask(webPartitionForCodexAccount(ACCT), own, 'clipboard-sanitized-write', url), url).toBe(false)
+    }
+    expect(ask(webPartitionForCodexAccount(ACCT), own, 'clipboard-read', 'https://chatgpt.com/')).toBe(false)
+    expect(ask(webPartitionForProfile('profile-p1a'), createdViews[1].view.webContents, 'clipboard-sanitized-write', 'https://claude.ai/')).toBe(true)
+    closeAccountPane('sess-perm')
+    closeAccountPane('sess-perm-c')
+  })
+
   it('refuses a malformed account id or a Claude profile id, creating nothing', () => {
     const win = new FakeParentWindow()
     for (const bad of ['profile-p1a', 'acct-0123', '../x', '']) {
@@ -268,6 +298,20 @@ describe('[host] the Codex account view', () => {
     closeAccountPane('sess-pop')
   })
 
+  it('a view that has committed no page yet is not sent to its start page again by the cookies that page brings (#817)', async () => {
+    const win = new FakeParentWindow()
+    fakeSession(webPartitionForCodexAccount(ACCT)).cookies.get.mockResolvedValue(TOKEN_COOKIE)
+    openCodexAccountPane(win as never, 'sess-blank', ACCT, BOUNDS)
+    const ses = partitions[webPartitionForCodexAccount(ACCT)]
+    const view = createdViews[0].view
+    view.webContents.currentUrl = ''
+    await flush(); await flush()
+    ses.cookies.listeners[0](null, { name: '__Secure-next-auth.session-token' })
+    await flush(); await flush()
+    expect(view.webContents.loadURL.mock.calls.map((c: unknown[]) => c[0])).toEqual(['https://chatgpt.com/'])
+    closeAccountPane('sess-blank')
+  })
+
   it('recalls a signed-in view parked off chatgpt.com to the start page', async () => {
     const win = new FakeParentWindow()
     openCodexAccountPane(win as never, 'sess-recall', ACCT, BOUNDS)
@@ -312,7 +356,7 @@ describe('[host] recording a sign-in made in the Codex pane', () => {
     expect(disk['account-web-sessions.json']).toBeUndefined()
     // The strip is told, as the Codex account.
     const states = (win.webContents.send as any).mock.calls.filter((c: any[]) => c[0] === 'accountWeb:paneState').map((c: any[]) => c[1])
-    expect(states.at(-1)).toEqual({ sessionId: 'sess-rec', service: 'codex', accountId: ACCT, authed: true, email: 'me@example.com' })
+    expect(states.at(-1)).toEqual({ sessionId: 'sess-rec', service: 'codex', accountId: ACCT, authed: true, email: 'me@example.com', signInDone: true })
     closeAccountPane('sess-rec')
   })
 
@@ -465,6 +509,282 @@ describe('[host] the account view logs hosts only, and holds sub-frames to https
   })
 })
 
+describe('[host] a sign-in in the Codex pane reaches the registry account (#910)', () => {
+  const told: unknown[] = []
+  beforeEach(() => {
+    told.length = 0
+    onWebSignedIn((owner, email) => { told.push({ owner, email }); return 'own' })
+  })
+  afterEach(() => { onWebSignedIn(null); setAside.name = null })
+
+  it('a session found while a set-aside copy of the record list is there is not read as a sign-in made here', async () => {
+    setAside.name = 'codex-web-sessions.json.corrupt-1'
+    const win = new FakeParentWindow()
+    const ses = fakeSession(webPartitionForCodexAccount(ACCT))
+    ses.cookies.get.mockResolvedValue(TOKEN_COOKIE)
+    openCodexAccountPane(win as never, 'sess-aside', ACCT, BOUNDS)
+    createdViews.at(-1)!.view.webContents.executeJavaScriptInIsolatedWorld.mockResolvedValue('me@example.com')
+    for (let i = 0; i < 4; i++) await flush()
+    expect(getCodexWebSession(ACCT)).toMatchObject({ accountEmail: 'me@example.com' })
+    expect(told).toEqual([])
+    closeAccountPane('sess-aside')
+  })
+
+  /** A view that opened signed out, and then has a session; `written` is one more write of its cookie, and
+   *  `read` sets what the identity reads answer. */
+  const signsIn = async (sessionId: string, read: (wc: any, written: () => void) => void) => {
+    const win = new FakeParentWindow()
+    openCodexAccountPane(win as never, sessionId, ACCT, BOUNDS)
+    const ses = partitions[webPartitionForCodexAccount(ACCT)]
+    const written = () => ses.cookies.listeners[0](null, { name: '__Secure-next-auth.session-token', domain: 'chatgpt.com' }, 'explicit', false)
+    read(createdViews.at(-1)!.view.webContents, written)
+    await flush()
+    ses.cookies.get.mockResolvedValue(TOKEN_COOKIE)
+    written()
+    await flush()
+    return { written, settle: async () => { for (let i = 0; i < 40; i++) await flush() } }
+  }
+
+  it('one session put straight in the place of another while its email is read: the read after it decides', async () => {
+    let answerEmail: (v: string) => void = () => {}
+    const p = await signsIn('sess-swap', (wc) => {
+      wc.executeJavaScriptInIsolatedWorld.mockResolvedValue('me@example.com').mockImplementationOnce(() => new Promise((r) => { answerEmail = r }))
+    })
+    // The other session, with no sign-out between.
+    p.written()
+    await flush()
+    answerEmail('was@example.com')
+    await p.settle()
+    expect(told).toEqual([{ owner: { accountId: ACCT }, email: 'me@example.com' }])
+    closeAccountPane('sess-swap')
+  })
+
+  it('a session put in the place of another: the record says when the new one ends', async () => {
+    let answerEmail: (v: string) => void = () => {}
+    const p = await signsIn('sess-end', (wc) => {
+      wc.executeJavaScriptInIsolatedWorld.mockResolvedValue('me@example.com').mockImplementationOnce(() => new Promise((r) => { answerEmail = r }))
+    })
+    partitions[webPartitionForCodexAccount(ACCT)].cookies.get.mockResolvedValue([{ ...TOKEN_COOKIE[0], expirationDate: 4102444900 }])
+    p.written()
+    await flush()
+    answerEmail('was@example.com')
+    await p.settle()
+    expect(getCodexWebSession(ACCT)).toMatchObject({ accountEmail: 'me@example.com', expiresAt: 4102444900_000 })
+    closeAccountPane('sess-end')
+  })
+
+  it('a session put in the place of another counts anew after each sign-in, and after a sign-out', async () => {
+    const answers: Array<(v: string) => void> = []
+    const p = await signsIn('sess-anew', (wc) => {
+      wc.executeJavaScriptInIsolatedWorld.mockImplementation(() => new Promise((r) => { answers.push(r) }))
+    })
+    const ses = partitions[webPartitionForCodexAccount(ACCT)]
+    const signedOutAndIn = async () => {
+      ses.cookies.get.mockResolvedValue([])
+      p.written()
+      await p.settle()
+      ses.cookies.get.mockResolvedValue(TOKEN_COOKIE)
+      p.written()
+      await p.settle()
+    }
+    const swapped = async (n: number) => {
+      p.written()
+      await flush()
+      answers[n - 1]('was@example.com')
+      await p.settle()
+      expect(answers).toHaveLength(n + 1)
+    }
+    // Swapped, then signed in as the account: said once.
+    await swapped(1)
+    answers[1]('me@example.com')
+    await p.settle()
+    expect(told.map((t) => t.email)).toEqual(['me@example.com'])
+    // The next sign-in, swapped too; and signed out while the read after the swap is out.
+    await signedOutAndIn()
+    await swapped(3)
+    ses.cookies.get.mockResolvedValue([])
+    p.written()
+    await flush()
+    answers[3]('was@example.com')
+    await p.settle()
+    ses.cookies.get.mockResolvedValue(TOKEN_COOKIE)
+    p.written()
+    await p.settle()
+    await swapped(5)
+    answers[5]('me@example.com')
+    await p.settle()
+    expect(told.map((t) => t.email)).toEqual(['me@example.com', 'me@example.com'])
+    closeAccountPane('sess-anew')
+  })
+
+  it('a cookie written again as it was while the email is read brings no second read', async () => {
+    let answerEmail: (v: string) => void = () => {}
+    let reads = 0
+    const p = await signsIn('sess-same', (wc) => {
+      wc.executeJavaScriptInIsolatedWorld.mockImplementation(() => { reads++; return new Promise((r) => { answerEmail = r }) })
+    })
+    partitions[webPartitionForCodexAccount(ACCT)].cookies.listeners[0](null, { name: '__Secure-next-auth.session-token', domain: 'chatgpt.com' }, 'inserted-no-value-change-overwrite', false)
+    await flush()
+    answerEmail('me@example.com')
+    await p.settle()
+    expect(reads).toBe(1)
+    expect(told).toHaveLength(1)
+    closeAccountPane('sess-same')
+  })
+
+  it('an identity read that writes the cookie itself and gives no email stops within the bound', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const win = new FakeParentWindow()
+      openCodexAccountPane(win as never, 'sess-mute', ACCT, BOUNDS)
+      const ses = partitions[webPartitionForCodexAccount(ACCT)]
+      const written = () => ses.cookies.listeners[0](null, { name: '__Secure-next-auth.session-token', domain: 'chatgpt.com' }, 'explicit', false)
+      const read = createdViews.at(-1)!.view.webContents.executeJavaScriptInIsolatedWorld
+      read.mockImplementation(async () => { written(); return null })
+      await vi.advanceTimersByTimeAsync(1)
+      ses.cookies.get.mockResolvedValue(TOKEN_COOKIE)
+      written()
+      await vi.advanceTimersByTimeAsync(60_000)
+      const reads = read.mock.calls.length
+      expect(reads).toBeGreaterThan(0)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(read.mock.calls.length).toBe(reads)
+      closeAccountPane('sess-mute')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('where the read after an overtaken one gives no email, the next goes by itself', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const win = new FakeParentWindow()
+      openCodexAccountPane(win as never, 'sess-gap', ACCT, BOUNDS)
+      const ses = partitions[webPartitionForCodexAccount(ACCT)]
+      const written = () => ses.cookies.listeners[0](null, { name: '__Secure-next-auth.session-token', domain: 'chatgpt.com' }, 'explicit', false)
+      const read = createdViews.at(-1)!.view.webContents.executeJavaScriptInIsolatedWorld
+      let answers = false
+      read.mockImplementation(async () => (answers ? 'me@example.com' : null)).mockImplementationOnce(async () => { written(); return 'me@example.com' })
+      await vi.advanceTimersByTimeAsync(1)
+      ses.cookies.get.mockResolvedValue(TOKEN_COOKIE)
+      written()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(told).toEqual([])
+      // The second run is over by now; no page and no cookie change comes.
+      await vi.advanceTimersByTimeAsync(3000)
+      answers = true
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(told).toEqual([{ owner: { accountId: ACCT }, email: 'me@example.com' }])
+      closeAccountPane('sess-gap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('after an overtaken read and a long wait with no email, the reads stop and the next page still finds it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const win = new FakeParentWindow()
+      openCodexAccountPane(win as never, 'sess-late', ACCT, BOUNDS)
+      const ses = partitions[webPartitionForCodexAccount(ACCT)]
+      const written = () => ses.cookies.listeners[0](null, { name: '__Secure-next-auth.session-token', domain: 'chatgpt.com' }, 'explicit', false)
+      const wc = createdViews.at(-1)!.view.webContents
+      const read = wc.executeJavaScriptInIsolatedWorld
+      let answers = false
+      read.mockImplementation(async () => (answers ? 'me@example.com' : null)).mockImplementationOnce(async () => { written(); return 'me@example.com' })
+      await vi.advanceTimersByTimeAsync(1)
+      ses.cookies.get.mockResolvedValue(TOKEN_COOKIE)
+      written()
+      await vi.advanceTimersByTimeAsync(60_000)
+      const reads = read.mock.calls.length
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(read.mock.calls.length).toBe(reads)
+      expect(told).toEqual([])
+      answers = true
+      wc.handlers['did-navigate']()
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(told).toEqual([{ owner: { accountId: ACCT }, email: 'me@example.com' }])
+      closeAccountPane('sess-late')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a sign-out gives the next sign-in all its tries, also after a sign-in whose email never answered', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const win = new FakeParentWindow()
+      openCodexAccountPane(win as never, 'sess-again', ACCT, BOUNDS)
+      const ses = partitions[webPartitionForCodexAccount(ACCT)]
+      const written = () => ses.cookies.listeners[0](null, { name: '__Secure-next-auth.session-token', domain: 'chatgpt.com' }, 'explicit', false)
+      const wc = createdViews.at(-1)!.view.webContents
+      await vi.advanceTimersByTimeAsync(1)
+      const signsInHere = async () => {
+        ses.cookies.get.mockResolvedValue(TOKEN_COOKIE)
+        written()
+        await vi.advanceTimersByTimeAsync(6000)
+      }
+      const page = async () => { wc.handlers['did-navigate'](); await vi.advanceTimersByTimeAsync(6000) }
+      await signsInHere()
+      for (let i = 0; i < 6; i++) await page()
+      ses.cookies.get.mockResolvedValue([])
+      written()
+      await vi.advanceTimersByTimeAsync(1000)
+      await signsInHere()
+      expect(told).toEqual([])
+      wc.executeJavaScriptInIsolatedWorld.mockResolvedValue('me@example.com')
+      await page()
+      expect(told).toEqual([{ owner: { accountId: ACCT }, email: 'me@example.com' }])
+      closeAccountPane('sess-again')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an identity read that writes the cookie itself brings one more read, not one after another', async () => {
+    let reads = 0
+    const p = await signsIn('sess-roll', (wc, written) => {
+      wc.executeJavaScriptInIsolatedWorld.mockImplementation(async () => {
+        if (++reads < 20) {
+          written()
+          await new Promise((r) => setTimeout(r, 0))
+        }
+        return 'me@example.com'
+      })
+    })
+    await p.settle()
+    expect(told).toHaveLength(1)
+    expect(reads).toBe(2)
+    closeAccountPane('sess-roll')
+  })
+
+  it('said with that account as its owner, also over an older record, once the email answers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      saveCodexWebSession({ accountId: ACCT, accountEmail: 'me@example.com', acquiredAt: 1, expiresAt: null, origin: 'in-app' })
+      const win = new FakeParentWindow()
+      openCodexAccountPane(win as never, 'sess-older', ACCT, BOUNDS)
+      const ses = partitions[webPartitionForCodexAccount(ACCT)]
+      const wc = createdViews[0].view.webContents
+      await vi.advanceTimersByTimeAsync(1)
+      // Signed in, on the service, and the email does not answer at first.
+      ses.cookies.get.mockResolvedValue(TOKEN_COOKIE)
+      ses.cookies.listeners[0](null, { name: '__Secure-next-auth.session-token' })
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(told).toEqual([])
+      wc.executeJavaScriptInIsolatedWorld.mockResolvedValue('me@example.com')
+      wc.handlers['did-navigate']()
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(told).toEqual([{ owner: { accountId: ACCT }, email: 'me@example.com' }])
+      const states = (win.webContents.send as any).mock.calls.filter((c: any[]) => c[0] === 'accountWeb:paneState').map((c: any[]) => c[1])
+      expect(states.at(-1)).toMatchObject({ service: 'codex', accountId: ACCT, signInDone: true })
+      closeAccountPane('sess-older')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('[host] an email that arrives after the grace is still recorded, a bounded number of times', () => {
   it('a later refresh records the session once the email answers', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -516,7 +836,8 @@ describe('[host] an email that arrives after the grace is still recorded, a boun
 })
 
 describe('[host] a page load that fails is logged by host and code, and never rejects unhandled', () => {
-  const failure = () => Object.assign(new Error("ERR_ABORTED (-3) loading 'https://chatgpt.com/?code=OAUTH-SECRET#state=SECRET'"), { code: 'ERR_ABORTED', errno: -3 })
+  // A refused connection: a replaced load (ERR_ABORTED, -3) is not logged at all since 2.1.3-beta.40 (account-web-pane-view.test.ts).
+  const failure = () => Object.assign(new Error("ERR_CONNECTION_REFUSED (-102) loading 'https://chatgpt.com/?code=OAUTH-SECRET#state=SECRET'"), { code: 'ERR_CONNECTION_REFUSED', errno: -102 })
   const unhandled: unknown[] = []
   const onUnhandled = (r: unknown) => { unhandled.push(r) }
 
@@ -543,7 +864,7 @@ describe('[host] a page load that fails is logged by host and code, and never re
       expect(lines.length).toBeGreaterThanOrEqual(3)
       for (const l of lines) {
         expect(l).toContain('chatgpt.com')
-        expect(l).toContain('ERR_ABORTED -3')
+        expect(l).toContain('ERR_CONNECTION_REFUSED -102')
         expect(l).not.toMatch(/SECRET|\?|#|loading '/)
       }
       expect(unhandled).toEqual([])

@@ -20,7 +20,7 @@ import {
   constants as fsConstants,
   type BigIntStats,
 } from 'fs'
-import * as pty from 'node-pty'
+import type { IPty } from 'node-pty'
 import { guardPtyIo } from './pty-input-guard'
 import { stripSpoofableText } from '../shared/safe-text'
 import { BrowserWindow } from 'electron'
@@ -29,9 +29,10 @@ import { resolveClaudeForPty, withProfileHome } from './pty-manager'
 import { gateManagedLaunch } from './managed-launch-diagnostics'
 import { spawnClaudeHeadless } from './claude-headless'
 import { acquireProfileConsumer, waitForProfileRefresh } from './profile-consumers'
+import { noteRunEnded } from './usage/run-ended'
 import { providerLaunchRefusal, providerProbeRefusal } from './provider-launch-gate'
 import type { ProviderLaunchRefused } from '../shared/providers'
-import { getProfileConfigDir, getPrimaryProfileId, setupProfileLinks, listProfiles, isValidProfileId, startProfileStepsPending, startProfileStepsSettled, profileCredentialFoldersChecked, checkProfileCredentialFolders } from './account-profiles'
+import { getProfileConfigDir, getPrimaryProfileId, setupProfileLinks, listProfiles, isValidProfileId, startProfileStepsPending, startProfileStepsSettled, profileCredentialFoldersChecked, checkProfileCredentialFolders, inactiveAccountRefusal, launchRefusalText } from './account-profiles'
 import { claudeSettingsTransportEnv } from './sentinel/sentinel-analysis'
 import { getProjectRootPath, getInstallPath } from './update-watcher'
 import { getResourcesDirectory } from './ipc/setup-handlers'
@@ -44,6 +45,11 @@ import { getAccountsService } from './provider-accounts'
 import { ownerOnlyThroughHandle, sweepStaleFolders } from './stale-folder-sweep'
 import { withFullyQualifiedProgramLookup } from './windows-programs'
 import { warmFirstStart } from './first-start-warmup'
+import { HELPER_SENTENCES, spawnRunPty } from './session-helper/manager'
+import { HelperPty, LOST_EXIT_CODE } from './session-helper/helper-pty'
+import { quitHold } from './quit-hold'
+import { noteKilledOutside } from './sessions/process-gone'
+import { awaitClaudeLaunchWalk } from './claude-launch-walk'
 import { timedStart } from './main-thread-ops'
 import { claudeVersionRunEnv, redactFailure, redactHead, redactTail } from './providers/review-support'
 import { createLineRedactor } from './log-line-redact'
@@ -67,6 +73,7 @@ import {
   readCodexSessions,
 } from './insights-codex'
 import { CODEX_REPORT_MAX_BYTES, type CodexStoredReport } from '../shared/insights-codex-report'
+import { cleanLogTail, cleanLogHead } from './log-clean'
 import {
   CROSS_ACCOUNT_MAX_PARALLEL,
   CROSS_ACCOUNT_MIN_ACCOUNTS,
@@ -481,11 +488,64 @@ export function insightsTerminalEnv(env: Record<string, string>, platform: NodeJ
   return platform === 'win32' ? withFullyQualifiedProgramLookup(env) : env
 }
 
+/** The /insights terminals running now (one per account whose report is at
+ *  step 1), each with what ends it at quit. They are main's own, outside
+ *  pty-manager, so killAllPty never reaches them (#317). Each runs through the
+ *  session helper where it can (spawnRunPty), and its kill then ends its
+ *  holder. */
+const insightsPtys = new Map<IPty, () => void>()
+
+/** The id an account's report terminal runs under (spawnRunPty): the same
+ *  for every report of the account, so a report started while an earlier
+ *  one's holder is still being ended (the app's start ends every holder a
+ *  crash or a quit left) waits for that end, and a holder of the same id
+ *  still running is ended before the new one starts. Never another
+ *  account's, since two accounts' reports may run at once (accountKey), and
+ *  neither waits for or ends the other's. The global sign-in's is
+ *  `insights--default`: a profile id starts with a letter or digit
+ *  (isValidProfileId), so no profile's id makes it, a profile named
+ *  `default` included. */
+export function insightsRunId(profileId: string | undefined): string {
+  return profileId ? `insights-${profileId}` : 'insights--default'
+}
+
+/** #317: sends a kill to every /insights terminal still running. The app's
+ *  quit teardown calls it (index.ts): a report in
+ *  progress at a normal quit used to leave Claude Code and its console host
+ *  running after the app had gone. On Windows, node-pty holds the kill of a
+ *  terminal that has shown no output yet until its first output.
+ *
+ *  The run of a terminal ended here is never answered, as a start the quit
+ *  hold stops is not (quit-hold.ts): nothing of it is archived or carried on
+ *  to the KPI step, whatever exit code the killed terminal reports, and it
+ *  stays running in the catalogue, which the next start records as
+ *  interrupted (cleanupStuckRuns). Safe with none running, and safe twice. */
+export function killInsightsPty(): void {
+  if (insightsPtys.size === 0) return
+  const ending = [...insightsPtys]
+  insightsPtys.clear()
+  for (const [proc, end] of ending) { noteKilledOutside(proc); end() } // the quit waits for their ends too (QSTALL40)
+  logInfo(`[insights] kill sent to ${ending.length} /insights terminal(s) at quit`)
+}
+
 /**
- * Spawn Claude interactively via node-pty, type /insights, wait for report.html to update, then /exit.
+ * Spawn Claude interactively in a terminal (spawnRunPty: the session helper, or node-pty where
+ * it cannot), type /insights, wait for report.html to update, then /exit.
  * This is needed because /insights is a TUI slash command, not a CLI argument.
  */
-async function spawnClaudeInsights(home: string | null, timeoutMs = 600000): Promise<{ code: number; output: string }> {
+async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs = 600000): Promise<{ code: number; output: string }> {
+  // Windows, when no Claude Code is known for this PATH right now: PATH is
+  // walked first, off the event loop, the walk a session's launch waits for
+  // and for as long (claude-launch-walk.ts), and the resolution below reads
+  // its answer instead of walking PATH in place. At once when an answer is
+  // kept, and off Windows.
+  await awaitClaudeLaunchWalk(false)
+  // That wait can take seconds (a PATH folder that does not answer). Claude
+  // Code switched off meanwhile: nothing of it runs, not the warm-up below
+  // either, which starts it once. The run fails with the reason, as one
+  // switched off before this step does.
+  const offAfterWalk = providerLaunchRefusal('claude')
+  if (offAfterWalk) throw new Error(offAfterWalk.message)
   const { cmd } = resolveClaudeForPty()
   const cwd = findTrustedCwd()
   // The project gate, before the PTY exists: the run happens in `cwd`, whose
@@ -502,12 +562,20 @@ async function spawnClaudeInsights(home: string | null, timeoutMs = 600000): Pro
   // as one switched off before this step does.
   const offNow = providerLaunchRefusal('claude')
   if (offNow) throw new Error(offNow.message)
+  // #317: once the before-quit teardown has run, no /insights terminal
+  // starts (quit-hold.ts): the run is never answered. The warm-up above holds
+  // it too; this is read in the same step as the start, as the four other
+  // starts that read it do.
+  const held = quitHold<{ code: number; output: string }>('an Insights report terminal')
+  if (held) return held
   return new Promise((resolve) => {
     const reportPath = claudeReportPath(home)
     logInfo(`[insights] Spawning Claude PTY for /insights: ${cmd} in ${cwd} (home=${home ?? 'default'})`)
 
     // The start holds the main thread: timed, a slow one logged by name only.
-    const proc = timedStart(cmd, () => pty.spawn(cmd, [], {
+    // Through the session helper (2.1.3-beta.9, plan section B1; always on
+    // from 2.1.3-beta.44), or node-pty's spawn where it cannot hold it.
+    const proc = timedStart(cmd, () => spawnRunPty({ runId, kind: 'claude' }, cmd, [], {
       name: 'xterm-256color',
       cols: 120,
       rows: 30,
@@ -536,11 +604,22 @@ async function spawnClaudeInsights(home: string | null, timeoutMs = 600000): Pro
     } catch { /* ignore */ }
     logInfo(`[insights] Initial report.html mtime: ${initialMtime}`)
 
+    // Every way the run settles (its exit, its time limit, the kill after
+    // /exit) passes here, so the quit teardown never kills it after that.
     const cleanup = () => {
+      insightsPtys.delete(proc)
       clearTimeout(timeout)
       clearTimeout(startupFallback)
       clearInterval(pollInterval)
     }
+    // Until the run settles, the quit teardown can reach its terminal (#317).
+    // Ended there, the run is never answered (killInsightsPty): `resolved`
+    // stops every path from settling it, its exit included.
+    insightsPtys.set(proc, () => {
+      resolved = true
+      cleanup()
+      try { proc.kill() } catch { /* already gone */ }
+    })
 
     const sendInsights = () => {
       if (commandSent || resolved) return
@@ -567,25 +646,44 @@ async function spawnClaudeInsights(home: string | null, timeoutMs = 600000): Pro
       }
     }
 
-    const timeout = setTimeout(() => {
+    // The report's time limit. node-pty's terminal starts Claude Code at
+    // once: the limit counts from now, as before. Through the session helper
+    // (a HelperPty) it counts from Claude Code's first output (below), so a
+    // long wait for an earlier holder never shortens the report's own time;
+    // a start that never shows output ends at the limit counted from now.
+    const onLimit = () => {
       if (!resolved) {
         resolved = true
         cleanup()
         const reason = describeInsightsTimeout(commandSent, timeoutMs / 1000)
         logError(`[insights] PTY timed out: ${reason}`)
-        logError(`[insights] Last output: ${redactTail(stripAnsiCodes(output), redactFailure).slice(-500)}`)
+        logError(`[insights] Last output: ${cleanLogTail(redactTail(stripAnsiCodes(output), redactFailure), 500)}`)
+        noteKilledOutside(proc) // cleanup() took it out of the running ones: a quit just after still waits for its end (QSTALL40)
         try { proc.kill() } catch { /* ignore */ }
         resolve({ code: 1, output: output + '\n' + reason })
       }
-    }, timeoutMs)
+    }
+    let timeout = setTimeout(onLimit, timeoutMs)
 
-    // Fallback: if prompt not detected within 20 seconds, send /insights anyway
-    const startupFallback = setTimeout(() => {
-      if (!commandSent && !resolved) {
-        logInfo(`[insights] Startup fallback (20s), sending /insights regardless (got ${dataChunks} data chunks, trustHandled=${trustHandled})`)
-        sendInsights()
-      }
-    }, 20000)
+    // Fallback: if prompt not detected within 20 seconds, send /insights anyway.
+    // node-pty's terminal starts Claude Code at once: the 20 s count from now,
+    // as before. Through the session helper (a HelperPty) Claude Code can
+    // start much later (the start first waits for an earlier holder of the
+    // run to end, then for the hold), and what is typed meanwhile waits and
+    // reaches it the moment it starts: there the 20 s count from the
+    // terminal's first output, so nothing is typed before Claude Code is up.
+    const fallbackFromOutput = proc instanceof HelperPty
+    let claudeStarted = false
+    let startupFallback: ReturnType<typeof setTimeout> | undefined
+    const armStartupFallback = () => {
+      startupFallback = setTimeout(() => {
+        if (!commandSent && !resolved) {
+          logInfo(`[insights] Startup fallback (20s), sending /insights regardless (got ${dataChunks} data chunks, trustHandled=${trustHandled})`)
+          sendInsights()
+        }
+      }, 20000)
+    }
+    if (!fallbackFromOutput) armStartupFallback()
 
     // Poll for report.html changes (every 3 seconds, starting 5s after command sent)
     let pollStartTime = 0
@@ -611,6 +709,7 @@ async function spawnClaudeInsights(home: string | null, timeoutMs = 600000): Pro
                   logInfo('[insights] Force killing PTY after /exit timeout')
                   resolved = true
                   cleanup()
+                  noteKilledOutside(proc) // as at the time limit above (QSTALL40)
                   try { proc.kill() } catch { /* ignore */ }
                   resolve({ code: 0, output })
                 }
@@ -632,6 +731,14 @@ async function spawnClaudeInsights(home: string | null, timeoutMs = 600000): Pro
     const chunkLines = createLineRedactor((text) => shownClaudeFailure(text.replace(/\s+/g, ' ').trim()))
 
     proc.onData((data) => {
+      if (fallbackFromOutput && !claudeStarted && !resolved) {
+        // Claude Code is up (through the helper): its 20 s start-up fallback
+        // and its 10-minute limit both count from here.
+        claudeStarted = true
+        clearTimeout(timeout)
+        timeout = setTimeout(onLimit, timeoutMs)
+        if (!commandSent) armStartupFallback()
+      }
       output += data
       dataChunks++
       const clean = stripAnsiCodes(data)
@@ -641,7 +748,7 @@ async function spawnClaudeInsights(home: string | null, timeoutMs = 600000): Pro
       // Log first 20 chunks and then every 50th for diagnostics.
       if (dataChunks <= 20 || dataChunks % 50 === 0) {
         if (shown.length > 0) {
-          logInfo(`[insights] PTY chunk #${dataChunks}: "${shown.slice(0, 200)}"`)
+          logInfo(`[insights] PTY chunk #${dataChunks}: "${cleanLogHead(shown, 200)}"`)
         }
       }
 
@@ -683,7 +790,11 @@ async function spawnClaudeInsights(home: string | null, timeoutMs = 600000): Pro
         resolved = true
         cleanup()
         logInfo(`[insights] PTY exited with code ${exitCode}`)
-        resolve({ code: exitCode, output })
+        // Through the session helper, a holder that could no longer be
+        // reached ends the terminal with no exit code of Claude Code's: the
+        // run's failure says so, not only the log.
+        const lost = proc instanceof HelperPty && proc.throughHelper && exitCode === LOST_EXIT_CODE
+        resolve({ code: exitCode, output: lost ? output + '\n' + HELPER_SENTENCES.runLost : output })
       }
     })
   })
@@ -1104,7 +1215,7 @@ async function extractKpis(
     // as the CLI gave it.
     const reason = describeClaudeError(result.stdout, shownClaudeFailure)
     logError(
-      `[insights] KPI extraction failed (code ${result.code}): ${reason ?? (shownClaudeFailure(result.stderr).slice(0, 400) || 'no reason reported')}`
+      `[insights] KPI extraction failed (code ${result.code}): ${reason ?? (cleanLogHead(shownClaudeFailure(result.stderr), 400) || 'no reason reported')}`
     )
     saveExtractionFailure(archiveDir, spawnArgs, result, reason)
     return {
@@ -1246,7 +1357,7 @@ export async function runInsights(getWindow: () => BrowserWindow | null, opts?: 
     makeArchiveDir(archiveDir)
     upsertRun(run)
     notifyRenderer(getWindow, run)
-    logInfo(`[insights] Run ${id} account=${account.accountEmail ?? '(default)'} home=${account.home ?? 'global'}`)
+    logInfo(`[insights] Run ${id} account=${account.profileId ?? '(default)'} home=${account.home ?? 'global'}`)
 
     // #48/#49: the whole run -- the interactive /insights PTY and the headless
     // KPI extraction -- reads this account's credential home. Hold the profile
@@ -1273,11 +1384,22 @@ export async function runInsights(getWindow: () => BrowserWindow | null, opts?: 
       notifyRenderer(getWindow, run)
       return id
     }
+    // An account switched off never runs, however its id arrived (the page's
+    // list hides it, but a direct request, or the primary fallback, may name
+    // one): the run fails with the sentence, which the page shows.
+    const switchedOff = account.profileId ? inactiveAccountRefusal(account.profileId, listProfiles) : null
+    if (switchedOff) {
+      run.status = 'failed'
+      run.error = switchedOff
+      upsertRun(run)
+      notifyRenderer(getWindow, run)
+      return id
+    }
     run.statusMessage = 'Step 1/3: Generating report...'
     upsertRun(run)
     notifyRenderer(getWindow, run)
     logInfo('[insights] Running /insights via PTY...')
-    const result = await spawnClaudeInsights(account.home)
+    const result = await spawnClaudeInsights(account.home, insightsRunId(account.profileId))
 
     if (result.code !== 0) {
       run.status = 'failed'
@@ -1323,7 +1445,7 @@ export async function runInsights(getWindow: () => BrowserWindow | null, opts?: 
         if (account.profileId) {
           run.authFailedRefreshExpiry = readProfileAuthInfo(account.profileId).refreshTokenExpiresAt
         }
-        logError(`[insights] ${account.accountEmail ?? 'this account'} needs to sign in again`)
+        logError(`[insights] ${account.profileId ?? 'this account'} needs to sign in again`)
       }
     }
 
@@ -1332,11 +1454,13 @@ export async function runInsights(getWindow: () => BrowserWindow | null, opts?: 
     notifyRenderer(getWindow, run)
   } catch (err: any) {
     run.status = 'failed'
-    run.error = err.message || 'Unknown error'
+    run.error = launchRefusalText(err.message || 'Unknown error')
     upsertRun(run)
     notifyRenderer(getWindow, run)
   } finally {
     releaseAccount?.()
+    // The report's run used the account's allowance, however it ended (#904).
+    if (releaseAccount) noteRunEnded({ profileId: account.profileId })
     inFlight.delete(key)
   }
 
@@ -1637,7 +1761,7 @@ export async function runCodexInsights(
     }
     const { port, parent } = ready
     const launched = await withCodexLaunch(accountId, `insights:${id}`, opts.acknowledgeRealmOnly === true, () => { codexUnleased.delete(accountId) }, async (launch): Promise<{ failed: string } | { stored: CodexStoredReport; kpis: InsightsData }> => {
-      const read = await readCodexSessions(launch.sessionsDir, { runsParent: parent, timeLimitMs: CODEX_INSIGHTS_READ_TIME_LIMIT_MS })
+      const read = await readCodexSessions(launch.sessionsDir, { runsParent: parent, turnSandbox: port.turnSandbox, timeLimitMs: CODEX_INSIGHTS_READ_TIME_LIMIT_MS })
       if (read.timedOut) return { failed: CODEX_SESSIONS_READ_TOO_SLOW }
       if (read.sessions.length === 0) {
         // A link is never followed (a moved sessions folder): say so, rather
@@ -1730,7 +1854,7 @@ export const CODEX_NEEDS_OWN_CONFIRMATION = 'needs its own confirmation: run it 
  *  in Settings, Accounts reads "Needs attention", and nothing runs on it
  *  until it is confirmed there): it is named with this reason, never run, as
  *  a Claude Code account whose sign-in fails is named with its reason. */
-export const CODEX_NEEDS_ATTENTION = 'needs attention: signed in a different way than before; confirm it in Settings, Accounts'
+export const CODEX_NEEDS_ATTENTION = 'needs attention: signed in a different way or as another account; confirm it on the Accounts page'
 
 /**
  * P4.7 (mockup C1 A): the Codex accounts a roll-up names, from the accounts
@@ -1890,7 +2014,7 @@ export async function runCrossAccountInsights(
       } catch (err: any) {
         // The per-account lock rejecting (that account is already running) lands
         // here, as does anything thrown before a run entry existed.
-        patchMember(target.id, { status: 'failed', error: err?.message || 'Run could not be started' })
+        patchMember(target.id, { status: 'failed', error: launchRefusalText(err?.message || 'Run could not be started') })
       } finally {
         done++
         run.statusMessage = describeCrossAccountFanout(done, targets.length)
@@ -1949,7 +2073,7 @@ export async function runCrossAccountInsights(
     // equal it, so with Claude Code off the first member is a Codex account.
     const synthesisMember = members.find(m => m.profileId === primaryId) ?? members[0]
     logInfo(
-      `[insights] Cross-account synthesis running under ${synthesisMember.label}` +
+      `[insights] Cross-account synthesis running under ${synthesisMember.profileId ?? synthesisMember.label}` +
       `${synthesisMember.profileId === primaryId ? ' (primary)' : ' (primary unavailable or did not produce KPIs)'}`
     )
     // Compute the roll-up ONCE and build the prompt from it, so the model reasons
@@ -2074,7 +2198,7 @@ export async function runCrossAccountInsights(
         `[insights] Cross-account synthesis unusable (code ${result.code}): ` +
         `${synthesisReason ?? 'no reason reported'}; falling back to a numbers-only roll-up`
       )
-      logError('[insights] Raw synthesis output:', stripSpoofableText(shownClaudeFailure(result.stdout).slice(0, 500), 500))
+      logError('[insights] Raw synthesis output:', stripSpoofableText(cleanLogHead(shownClaudeFailure(result.stdout), 500), 500))
       run.error = authFailed
         ? `No written analysis: ${synthesisMember.label} needs to sign in again (${synthesisReason ?? 'authentication failed'})`
         : `No written analysis: ${synthesisReason ?? 'the synthesis pass did not return usable output'}`
@@ -2096,7 +2220,7 @@ export async function runCrossAccountInsights(
   } catch (err: any) {
     run.status = 'failed'
     run.statusMessage = undefined
-    run.error = err?.message || 'Unknown error'
+    run.error = launchRefusalText(err?.message || 'Unknown error')
     publish()
   } finally {
     inFlight.delete(CROSS_ACCOUNT_KEY)

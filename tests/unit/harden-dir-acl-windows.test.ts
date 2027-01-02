@@ -24,8 +24,9 @@
 // look for the `(I)` inherited marker (a fixed icacls flag), and — where a
 // specific principal has to be named — use the spelling icacls itself printed
 // for a SID, never an English account name.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
-import { describe, it, expect, afterEach, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, afterEach, beforeAll, afterAll, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -34,6 +35,7 @@ import {
   _icaclsCallsForTest,
   _resetAclStateForTest,
   aclRemovalProvesUnnameable,
+  forgetHardenedDir,
   hardenCredentialDir,
   hardenDirAclWindows,
   windowsAclEntries,
@@ -56,9 +58,10 @@ function icacls(args: string[]): boolean {
   } catch { return false }
 }
 
-/** The DACL entries icacls reports for `target`, one `principal:(flags)` each.
- *  Deliberately a second implementation of the parse in the module under test:
- *  if the two ever disagree the assertions here stop meaning anything. */
+/** The DACL entries icacls prints for `target`, one `principal:(flags)` each.
+ *  Used only for this file's own checks of its fixtures, independent of the
+ *  module under test, which reads the list as SDDL by SID
+ *  (aclEntriesFromSddl). */
 function aces(target: string): string[] {
   const out = execFileSync(ICACLS, [target], { encoding: 'utf8', windowsHide: true })
   return out
@@ -198,7 +201,7 @@ function dirWithBroadGrant(broad: BroadGrant): { dir: string; broadPrincipal: st
 
 describe('windowsAclPrincipals (runs on every leg of the matrix)', () => {
   it('prefers DOMAIN\\user and keeps the bare name as a fallback', () => {
-    expect(windowsAclPrincipals('nicho', 'NICK_DESKTOP')).toEqual(['NICK_DESKTOP\\nicho', 'nicho'])
+    expect(windowsAclPrincipals('dev', 'DEV_DESKTOP')).toEqual(['DEV_DESKTOP\\dev', 'dev'])
   })
 
   it('accepts a non-ASCII account name — rejecting those would silently disable hardening for whole locales', () => {
@@ -230,7 +233,7 @@ describe('windowsAclPrincipals (runs on every leg of the matrix)', () => {
   })
 
   it('falls back to the bare name when there is no domain at all', () => {
-    expect(windowsAclPrincipals('nicho', '')).toEqual(['nicho'])
+    expect(windowsAclPrincipals('dev', '')).toEqual(['dev'])
   })
 })
 
@@ -239,11 +242,11 @@ describe('windowsAclRemovalArgs (runs on every leg of the matrix)', () => {
     expect(windowsAclRemovalArgs([
       'NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)',
       'BUILTIN\\Administrators:(I)(OI)(CI)(F)',
-      'NICK_DESKTOP\\nicho:(F)',
+      'DEV_DESKTOP\\dev:(F)',
     ])).toEqual([
       '/remove', 'NT AUTHORITY\\SYSTEM',
       '/remove', 'BUILTIN\\Administrators',
-      '/remove', 'NICK_DESKTOP\\nicho',
+      '/remove', 'DEV_DESKTOP\\dev',
     ])
   })
 
@@ -287,9 +290,9 @@ describe('windowsAclRemovalArgs (runs on every leg of the matrix)', () => {
 })
 
 describe('windowsAclIsOwnerOnly (runs on every leg of the matrix)', () => {
-  const OURS = ['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'NICK_DESKTOP\\nicho:(OI)(CI)(F)']
+  const OURS = ['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'DEV_DESKTOP\\dev:(OI)(CI)(F)']
   /** What a read-back of a successful write taught the module on this machine. */
-  const PAIR = new Set(['NT AUTHORITY\\SYSTEM', 'NICK_DESKTOP\\nicho'])
+  const PAIR = new Set(['NT AUTHORITY\\SYSTEM', 'DEV_DESKTOP\\dev'])
 
   it('recognises exactly the DACL this module writes', () => {
     expect(windowsAclIsOwnerOnly(OURS, PAIR)).toBe(true)
@@ -308,24 +311,24 @@ describe('windowsAclIsOwnerOnly (runs on every leg of the matrix)', () => {
   // Full Control where the whole branch exists to remove it.
   it('does NOT accept a broad grant sitting where SYSTEM should be', () => {
     for (const broad of ['Everyone', 'NT AUTHORITY\\Authenticated Users', 'BUILTIN\\Users']) {
-      expect(windowsAclIsOwnerOnly([`${broad}:(OI)(CI)(F)`, 'NICK_DESKTOP\\nicho:(OI)(CI)(F)'], PAIR), broad).toBe(false)
+      expect(windowsAclIsOwnerOnly([`${broad}:(OI)(CI)(F)`, 'DEV_DESKTOP\\dev:(OI)(CI)(F)'], PAIR), broad).toBe(false)
     }
   })
 
   it('does NOT accept a same-named principal from another machine', () => {
-    // The resources directory may be a network share, where `EVILPC\nicho` is a
+    // The resources directory may be a network share, where `EVILPC\dev` is a
     // different person with the same account name.
     //
     // Each line answers a different mutation, which the first two did not: a
     // comparison that strips the domain and matches on the ACCOUNT half — the
-    // exact bug this block exists for — survives `EVILPC\nicho + EVILPC\bob`
+    // exact bug this block exists for — survives `EVILPC\dev + EVILPC\bob`
     // (bob matches nothing), so the case that catches it has to have BOTH
     // account halves matching the pair's.
-    expect(windowsAclIsOwnerOnly(['EVILPC\\nicho:(OI)(CI)(F)', 'EVILPC\\SYSTEM:(OI)(CI)(F)'], PAIR)).toBe(false)
-    expect(windowsAclIsOwnerOnly(['EVILPC\\nicho:(OI)(CI)(F)', 'EVILPC\\bob:(OI)(CI)(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['EVILPC\\dev:(OI)(CI)(F)', 'EVILPC\\SYSTEM:(OI)(CI)(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['EVILPC\\dev:(OI)(CI)(F)', 'EVILPC\\bob:(OI)(CI)(F)'], PAIR)).toBe(false)
     // ...and this one catches `every` weakened to `some`: the second entry IS
     // one of the pair, so a check that accepts any overlap accepts this DACL.
-    expect(windowsAclIsOwnerOnly(['EVILPC\\nicho:(OI)(CI)(F)', 'NT AUTHORITY\\SYSTEM:(OI)(CI)(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['EVILPC\\dev:(OI)(CI)(F)', 'NT AUTHORITY\\SYSTEM:(OI)(CI)(F)'], PAIR)).toBe(false)
   })
 
   it('recognises a settled DACL of ONE entry, which is what running as SYSTEM produces', () => {
@@ -340,7 +343,7 @@ describe('windowsAclIsOwnerOnly (runs on every leg of the matrix)', () => {
     expect(windowsAclIsOwnerOnly(
       ['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'NT AUTHORITY\\Authenticated Users:(OI)(CI)(F)'], SELF,
     )).toBe(false)
-    expect(windowsAclIsOwnerOnly(['NICK_DESKTOP\\nicho:(OI)(CI)(F)'], SELF)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['DEV_DESKTOP\\dev:(OI)(CI)(F)'], SELF)).toBe(false)
     expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)'], SELF)).toBe(false)
     expect(windowsAclIsOwnerOnly([], SELF)).toBe(false)
     // ...and a single entry is not accepted against a pair that has two.
@@ -348,7 +351,7 @@ describe('windowsAclIsOwnerOnly (runs on every leg of the matrix)', () => {
   })
 
   it('does NOT accept one principal listed twice in place of two', () => {
-    expect(windowsAclIsOwnerOnly(['NICK_DESKTOP\\nicho:(OI)(CI)(F)', 'NICK_DESKTOP\\nicho:(OI)(CI)(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['DEV_DESKTOP\\dev:(OI)(CI)(F)', 'DEV_DESKTOP\\dev:(OI)(CI)(F)'], PAIR)).toBe(false)
   })
 
   it('does NOT recognise a DACL that merely contains ours', () => {
@@ -356,9 +359,9 @@ describe('windowsAclIsOwnerOnly (runs on every leg of the matrix)', () => {
   })
 
   it('does NOT recognise an inherited or weaker entry', () => {
-    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)', 'NICK_DESKTOP\\nicho:(OI)(CI)(F)'], PAIR)).toBe(false)
-    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'NICK_DESKTOP\\nicho:(OI)(CI)(M)'], PAIR)).toBe(false)
-    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'NICK_DESKTOP\\nicho:(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)', 'DEV_DESKTOP\\dev:(OI)(CI)(F)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'DEV_DESKTOP\\dev:(OI)(CI)(M)'], PAIR)).toBe(false)
+    expect(windowsAclIsOwnerOnly(['NT AUTHORITY\\SYSTEM:(OI)(CI)(F)', 'DEV_DESKTOP\\dev:(F)'], PAIR)).toBe(false)
   })
 
   it('discounts a principal proven un-nameable, in the spelling icacls PRINTS', () => {
@@ -381,7 +384,9 @@ describe('aclRemovalProvesUnnameable (runs on every leg of the matrix)', () => {
   // the process AND is discounted by the skip check. Getting into it on
   // anything other than proof is how a broad grant becomes permanent while the
   // directory reports itself hardened.
-  const ORPHAN = 'S-1-5-21-1-2-3-1001'
+  /** This computer's own account domain, as whoami shows it for one of its accounts. */
+  const LOCAL = 'S-1-5-21-1-2-3'
+  const ORPHAN = `${LOCAL}-1001`
   const UNNAMEABLE = 'NT AUTHORITY\\LogonSessionId_0_411756'
   /** `ERROR_NONE_MAPPED` — "no mapping between account names and security IDs". */
   const NONE_MAPPED = 1332
@@ -390,15 +395,15 @@ describe('aclRemovalProvesUnnameable (runs on every leg of the matrix)', () => {
     // Measured on Windows 11: an un-nameable principal exits 1332 every time, a
     // directory that has gone away exits 2, and a nameable principal that is
     // simply absent from the DACL exits 0 (a success, so it never gets here).
-    expect(aclRemovalProvesUnnameable(UNNAMEABLE, NONE_MAPPED)).toBe(true)
-    expect(aclRemovalProvesUnnameable(ORPHAN, NONE_MAPPED)).toBe(true)
+    expect(aclRemovalProvesUnnameable(UNNAMEABLE, NONE_MAPPED, LOCAL)).toBe(true)
+    expect(aclRemovalProvesUnnameable(ORPHAN, NONE_MAPPED, LOCAL)).toBe(true)
     // The transient failures, which used to memoise exactly like the above:
-    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 2), 'directory vanished mid-loop').toBe(false)
-    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 5), 'access denied').toBe(false)
-    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 1), 'generic failure').toBe(false)
+    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 2, LOCAL), 'directory vanished mid-loop').toBe(false)
+    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 5, LOCAL), 'access denied').toBe(false)
+    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 1, LOCAL), 'generic failure').toBe(false)
     // …and a timeout kill, which leaves no exit status at all. The resources
     // dir may be a network share and the call is capped at 5s.
-    expect(aclRemovalProvesUnnameable(UNNAMEABLE, null), 'killed on the timeout').toBe(false)
+    expect(aclRemovalProvesUnnameable(UNNAMEABLE, null, LOCAL), 'killed on the timeout').toBe(false)
   })
 
   it('NEVER trusts it for a principal too broad to give up on', () => {
@@ -412,15 +417,29 @@ describe('aclRemovalProvesUnnameable (runs on every leg of the matrix)', () => {
       'S-1-5-7',            // Anonymous Logon
       'S-1-5-32-544',       // BUILTIN\Administrators
       'S-1-5-32-545',       // BUILTIN\Users
-      'S-1-5-21-1-2-3-512', // Domain Admins — a DC it cannot reach prints these bare
-      'S-1-5-21-1-2-3-513', // Domain Users
-      'S-1-5-21-1-2-3-515', // Domain Computers
+      `${LOCAL}-512`,       // Domain Admins — a DC it cannot reach prints these bare
+      `${LOCAL}-513`,       // Domain Users
+      `${LOCAL}-515`,       // Domain Computers
     ]) {
-      expect(aclRemovalProvesUnnameable(broad, NONE_MAPPED), broad).toBe(false)
+      expect(aclRemovalProvesUnnameable(broad, NONE_MAPPED, LOCAL), broad).toBe(false)
     }
-    // A domain SID that is NOT one of those RIDs is an ordinary orphaned
-    // account, which is the case the memo exists for.
-    expect(aclRemovalProvesUnnameable('S-1-5-21-1-2-3-1105', NONE_MAPPED)).toBe(true)
+    // Any other relative id of this computer's own domain is set aside.
+    expect(aclRemovalProvesUnnameable(`${LOCAL}-1105`, NONE_MAPPED, LOCAL)).toBe(true)
+  })
+
+  it('does not set aside an account of another domain, of Entra ID or of Microsoft, or an abbreviation', () => {
+    // An account of another domain, of Entra ID or of Microsoft, and an
+    // abbreviation: never set aside.
+    expect(aclRemovalProvesUnnameable('S-1-5-21-7-8-9-1105', NONE_MAPPED, LOCAL), 'another domain').toBe(false)
+    expect(aclRemovalProvesUnnameable('S-1-5-21-1-2-33-1105', NONE_MAPPED, LOCAL), 'a domain that only begins like this one').toBe(false)
+    expect(aclRemovalProvesUnnameable(ORPHAN, NONE_MAPPED, null), 'this computer\'s domain not known').toBe(false)
+    expect(aclRemovalProvesUnnameable('S-1-12-1-1111-2222-3333-4444', NONE_MAPPED, LOCAL), 'an Entra ID account').toBe(false)
+    expect(aclRemovalProvesUnnameable('S-1-11-96-3623454863-58364-1-2-3', NONE_MAPPED, LOCAL), 'a Microsoft account').toBe(false)
+    for (const abbreviation of ['DU', 'DA', 'RO', 'AP', 'LA']) {
+      expect(aclRemovalProvesUnnameable(abbreviation, NONE_MAPPED, LOCAL), abbreviation).toBe(false)
+    }
+    // A logon session's SID is no account a person signs in as.
+    expect(aclRemovalProvesUnnameable('S-1-5-5-0-411756', NONE_MAPPED, null)).toBe(true)
   })
 })
 
@@ -439,6 +458,21 @@ describe('windowsAclRemovalArgs honours the memo in the printed spelling', () =>
 // ── the real thing, on Windows ──────────────────────────────────────────────
 
 describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL', () => {
+  // The app is warmed up first, on a folder of its own, so it knows this
+  // machine's pair before a case asks: at most three tries, as one icacls run
+  // can end at its time limit on a busy runner, and it fails if none learns.
+  beforeAll(() => {
+    const dir = fs.mkdtempSync(path.join(testRoot, 'warm-up-'))
+    let cost = 0
+    for (let attempt = 0; attempt < 3 && cost !== 1; attempt++) {
+      forgetHardenedDir(dir)
+      const before = _icaclsCallsForTest()
+      const ok = hardenCredentialDir(dir)
+      cost = ok ? _icaclsCallsForTest() - before : 0
+    }
+    expect(cost, 'warm-up: a folder that is right already costs one read').toBe(1)
+  }, 120_000)
+
   it.each<BroadGrant>(['inherited', 'explicit'])(
     'replaces a %s broad grant with exactly the current user and SYSTEM',
     (broad) => {
@@ -469,7 +503,7 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
     expect(fs.readFileSync(file, 'utf8')).toBe('{"secret":"x"}')
   })
 
-  it('takes a deny entry of the user\'s own off, alone, and the user keeps full control (aicc_planning#103)', () => {
+  it('takes a deny entry of the user\'s own off, alone, and the user keeps full control', () => {
     // A deny entry of a principal the step grants goes with `/remove:d`, in
     // the same invocation as the other removals and the grants (its allow
     // entry is replaced by `/grant:r`). This is that option on a real list.
@@ -523,17 +557,15 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
       // nothing inheritable from the parent (`explicit`) the child gets the
       // creator token's default DACL, which on THIS box carries an un-nameable
       // `NT AUTHORITY\LogonSessionId_0_<n>` (measured: `/remove` exits 1332
-      // every time) — so a fully hardened directory reads back as THREE entries
-      // and the learning gate has to discount it to recognise anything. On a
+      // every time) — so a fully hardened directory read back as THREE entries
+      // when reads gave printed names (measured before the SID read, when
+      // the module still read icacls' printed list), and the learning gate had
+      // to discount it to recognise anything. On a
       // machine whose default DACL has no such principal (GitHub's windows
       // runner) the two shapes coincide and this still asserts the invariant.
       // The message on the count assertion names which shape actually ran.
       _resetAclStateForTest()
       const { dir } = dirWithBroadGrant(broad)
-
-      expect(hardenCredentialDir(dir)).toBe(true)
-      const settled = aces(dir)
-      const stuck = unnameable(settled.map(principalOf))
 
       // Bounded warm-up before the measurement. Hardening is a subprocess call
       // and the full suite runs 500+ files in parallel, so ANY single icacls
@@ -543,40 +575,79 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
       // attempts rather than requiring the first to win the race. A module that
       // never learns — the bug this exists for — never settles, whatever the
       // budget, so this does not soften the assertion.
+      //
+      // The read-first skip is what this measures, so what the step remembers
+      // about the folder (a folder proven owner-only is not read again for ten
+      // minutes) is dropped before each attempt. The first call is one of the
+      // attempts, and only the one that settles is judged.
+      let ok = false
       let cost = 0
-      for (let attempt = 0; attempt < 3 && cost !== 1; attempt++) {
+      let asFound: string[] = []
+      for (let attempt = 0; attempt < 4 && !(ok && cost === 1); attempt++) {
+        forgetHardenedDir(dir)
+        asFound = aces(dir)
         const before = _icaclsCallsForTest()
-        expect(hardenCredentialDir(dir)).toBe(true)
+        ok = hardenCredentialDir(dir)
         cost = _icaclsCallsForTest() - before
       }
+      const settled = aces(dir)
+      const stuck = unnameable(settled.map(principalOf))
+      expect(ok, 'a settled directory is answered yes').toBe(true)
       expect(
         cost,
         `a settled directory should cost ONE read and no writes; it carries ${stuck.length} un-nameable principal(s): ${stuck.join(', ') || 'none'}`,
       ).toBe(1)
-      expect(aces(dir), 'and a settled call must not change the DACL').toEqual(settled)
+      expect(settled, 'and a settled call must not change the DACL').toEqual(asFound)
+
+      // That one read proved the folder owner-only, so the calls after it start
+      // no icacls at all, by the same folder under another letter case and a
+      // trailing separator too. This is the cost ensureConfigDir pays on a
+      // config write now: none.
+      const beforeRemembered = _icaclsCallsForTest()
+      expect(hardenCredentialDir(dir)).toBe(true)
+      expect(hardenCredentialDir(dir.toUpperCase() + path.sep)).toBe(true)
+      expect(_icaclsCallsForTest() - beforeRemembered, 'a folder proven owner-only starts no icacls').toBe(0)
+      expect(aces(dir), 'and a remembered call must not change the DACL').toEqual(settled)
 
       // A negative control on the same real entries: the settled DACL is NOT
       // recognised against another machine's pair, so the skip is an equality
       // against what THIS machine observed and not a shape.
-      expect(windowsAclIsOwnerOnly(windowsAclEntries(dir), new Set(['OTHER\\a', 'OTHER\\b']), new Set(stuck))).toBe(false)
+      expect(windowsAclIsOwnerOnly(windowsAclEntries(dir) ?? [], new Set(['OTHER\\a', 'OTHER\\b']), new Set(stuck))).toBe(false)
     },
   )
 
   it('re-hardens a directory that was recreated under a permissive parent', () => {
     // `ensureCanvasPlugin` deletes and recreates its tree, which puts the new
-    // directory back on its parent's ACL. The skip asks the filesystem rather
-    // than remembering, so this is repaired rather than reported done.
+    // directory back on its parent's ACL. What the step remembers about a
+    // folder is tied to the folder's file identity, not to its path alone, so
+    // the recreated one is read again and repaired rather than reported done.
     const { dir, broadPrincipal } = dirWithBroadGrant('inherited')
-    hardenCredentialDir(dir)
+
+    // The folder has to BE remembered before it is recreated, or a memo keyed
+    // by the path alone would pass this too. A write is never remembered, only
+    // the read after it, so harden until a call starts no icacls. Bounded, as
+    // the warm-up above is: any single icacls call can be lost to the time cap
+    // under load.
+    let cost = -1
+    for (let attempt = 0; attempt < 4 && cost !== 0; attempt++) {
+      expect(hardenCredentialDir(dir)).toBe(true)
+      const before = _icaclsCallsForTest()
+      expect(hardenCredentialDir(dir)).toBe(true)
+      cost = _icaclsCallsForTest() - before
+    }
+    expect(cost, 'the folder is remembered before it is recreated: a call for it starts no icacls').toBe(0)
+
     fs.rmdirSync(dir)
     fs.mkdirSync(dir)
     expect(aces(dir).map(principalOf)).toContain(broadPrincipal)
 
+    const before = _icaclsCallsForTest()
     expect(hardenCredentialDir(dir)).toBe(true)
+    expect(_icaclsCallsForTest() - before, 'the recreated folder is read again, not answered from memory').toBeGreaterThan(0)
     expect(aces(dir).map(principalOf)).not.toContain(broadPrincipal)
   })
 
-  it('falls back to the bare account name when the domain half will not resolve', () => {
+  it('grants by SID, so a domain name that does not resolve changes nothing', () => {
     process.env.USERDOMAIN = 'NOSUCHDOMAIN12345'
     const { dir, broadPrincipal } = dirWithBroadGrant('inherited')
 
@@ -591,7 +662,8 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
     const missing = path.join(testRoot, 'not-created')
     expect(() => hardenDirAclWindows(missing)).not.toThrow()
     expect(hardenDirAclWindows(missing)).toBe(false)
-    expect(windowsAclEntries(missing)).toEqual([])
+    // A read that failed is null, never an empty list (2.1.3-beta.40).
+    expect(windowsAclEntries(missing)).toBeNull()
   })
 })
 
@@ -606,12 +678,16 @@ function sddlOf(target: string): string {
 }
 
 /**
- * aicc_planning#103 (2.1.1-beta.3), the real-ACL case: whoever owns the folder, the step
+ * 2.1.1-beta.3: the real-ACL case: whoever owns the folder, the step
  * keeps the user's full control and never writes an empty list. The folder
  * here is the Administrators group's (as a folder an elevated process made),
  * all of its entries inherited, one of them for a logon session's SID, whose
- * printed name icacls cannot resolve back -- so the single replace fails
- * (1332) and the one-at-a-time fallback runs.
+ * printed name icacls cannot resolve back. While reads gave printed names,
+ * that sent the single replace to 1332 and the one-at-a-time fallback ran;
+ * a read now names every entry by SID, and icacls takes
+ * a logon session's SID back (measured with /findsid on a VM), so the single
+ * replace may land instead. Either way the case holds the step to the same
+ * end: the user's and SYSTEM's full control at every write.
  *
  * A process that is not elevated cannot make such a folder, so an elevated
  * helper makes it first, once per run, and names it here
@@ -629,7 +705,7 @@ function sddlOf(target: string): string {
  * Afterwards remove C:\acl-103 from the elevated PowerShell (icacls /reset /t,
  * then delete).
  */
-describe.runIf(IS_WINDOWS)('hardenDirAclWindows on a folder this user does not own (aicc_planning#103, VM)', () => {
+describe.runIf(IS_WINDOWS)('hardenDirAclWindows on a folder this user does not own (VM)', () => {
   it('leaves the user and SYSTEM full control and never an empty list, on the first call and the next', (ctx) => {
     const dir = process.env.CCC_ACL_FOREIGN_OWNED_DIR
     if (!dir) return ctx.skip('needs CCC_ACL_FOREIGN_OWNED_DIR, a folder an elevated helper made (see the comment above)')
@@ -638,7 +714,12 @@ describe.runIf(IS_WINDOWS)('hardenDirAclWindows on a folder this user does not o
     expect(before.every((a) => a.includes('(I)')), 'fixture: every entry inherited').toBe(true)
 
     for (const round of ['first', 'next']) {
+      // Each round is to run icacls, so nothing remembered about the folder
+      // may answer for it.
+      forgetHardenedDir(dir)
+      const runsBefore = _icaclsCallsForTest()
       expect(hardenDirAclWindows(dir), `${round} call`).toBe(true)
+      expect(_icaclsCallsForTest() - runsBefore, `${round} call: icacls ran`).toBeGreaterThan(0)
 
       // Still readable and writable by the user who ran it, and SYSTEM keeps
       // its full control (SY in SDDL, whatever the display language).
@@ -654,7 +735,7 @@ describe.runIf(IS_WINDOWS)('hardenDirAclWindows on a folder this user does not o
     }
   })
 
-  it('the same with no domain to spell the user by: the bare spelling\'s read-back is recognised', (ctx) => {
+  it('the same with no domain name in the environment: the read-back is recognised', (ctx) => {
     const dir = process.env.CCC_ACL_FOREIGN_OWNED_DIR
     if (!dir) return ctx.skip('needs CCC_ACL_FOREIGN_OWNED_DIR, a folder an elevated helper made (see the comment above)')
     // The case above left the folder the user's and SYSTEM's alone; through
@@ -710,7 +791,7 @@ function ownerSid(target: string): string {
  * grant's form, so both writes name the user with `/remove:g` ahead of the
  * grant that writes it again. If icacls applied those options as separate
  * writes, the user would lose the right to change the entries after the first
- * one and be left with no entry at all. The aicc_planning#103 case above
+ * one and be left with no entry at all. The real-ACL case above
  * cannot measure this: its entries are all inherited, which are never named
  * with `/remove:g`.
  *
@@ -752,7 +833,12 @@ describe.runIf(IS_WINDOWS)('hardenDirAclWindows where the user\'s only write rig
 
     _resetAclStateForTest()
     for (const round of ['first', 'next']) {
+      // Each round is to run icacls, so nothing remembered about the folder
+      // may answer for it.
+      forgetHardenedDir(dir)
+      const runsBefore = _icaclsCallsForTest()
       expect(hardenDirAclWindows(dir), `${round} call`).toBe(true)
+      expect(_icaclsCallsForTest() - runsBefore, `${round} call: icacls ran`).toBeGreaterThan(0)
 
       const after = aces(dir)
       expect(after.length, `${round} call: the folder has an empty access list`).toBeGreaterThan(0)

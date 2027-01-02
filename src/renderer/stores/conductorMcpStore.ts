@@ -28,7 +28,9 @@ interface ConductorMcpState {
   // Actions
   loadConfig: () => Promise<void>
   saveConfig: (config: GlobalVisionConfig) => Promise<{ ok: boolean; error?: string }>
-  launchBrowser: () => Promise<void>
+  /** Resolves whether the browser started (a failure's words go to `error`). */
+  launchBrowser: () => Promise<boolean>
+  /** Rejects when main could not stop it. */
   stopBrowser: () => Promise<void>
   fetchStatus: () => Promise<void>
   handleStatusChanged: (data: { connected: boolean; browser: string; mcpPort: number }) => void
@@ -97,7 +99,7 @@ export const useConductorMcpStore = create<ConductorMcpState>((set, get) => ({
     const { visionConfig } = get()
     // P7.7.12: debugPort is value-ignored main-side -- the IPC handler resolves
     // it via resolveCdpPort(isPackagedApp()) so a stale saved config can't
-    // defeat the dev/prod CDP-port split. The argument stays in the call to
+    // defeat the dev/prod split of the lane number. The argument stays in the call to
     // preserve the IPC signature; do not add UI controls for visionConfig.debugPort
     // without re-enabling the handler-side use too.
     const result = await window.electronAPI.vision.launch(
@@ -111,6 +113,7 @@ export const useConductorMcpStore = create<ConductorMcpState>((set, get) => ({
     } else {
       set({ error: result.error || 'Failed to launch browser' })
     }
+    return result.ok
   },
 
   stopBrowser: async () => {

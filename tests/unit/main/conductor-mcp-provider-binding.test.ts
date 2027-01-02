@@ -6,6 +6,7 @@
 // own SSE client -- the way a Claude CLI connects.
 
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import * as http from 'http'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
@@ -49,7 +50,11 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
 })
 
 const server = await import('../../../src/main/conductor-mcp-server')
-const { CODEX_CONDUCTOR_TOOLS, CANVAS_TOOL_NAMES, VISION_TOOL_NAMES } = await import('../../../src/main/providers/codex/conductor-tools')
+const { AGENT_TOOL_ROWS } = await import('../../../src/main/conductor-tools-groups')
+const CANVAS_TOOL_NAMES = AGENT_TOOL_ROWS.canvas
+const VISION_TOOL_NAMES = AGENT_TOOL_ROWS.vision
+
+const nextPort = mcpTestPorts('conductor-mcp-provider-binding')
 
 /** The browser the vision tools reach: none, except in the cases that drive a
  *  tool call (a fake that answers when the case says). */
@@ -57,9 +62,8 @@ let heldVision: unknown = null
 
 let port = 0
 beforeAll(async () => {
-  // Its own range, so it cannot draw the port of another MCP test running beside it.
-  port = 30000 + Math.floor(Math.random() * 1000)
-  await server.startMcpServer(port, () => heldVision as never)
+  // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => heldVision as never))
 })
 afterAll(() => {
   server.stopMcpServer()
@@ -94,7 +98,7 @@ function sseStatus(sessionId: string, token: string): Promise<number> {
 // no longer Claude's alone.
 const CLAUDE_ONLY = ['codex_review']
 const CODEX_ONLY = ['claude_review']
-const SHARED = 'fetch_host_screenshot'
+const SHARED = 'canvas_render'
 const NOW_BOTH = ['vision_status', 'vision_text', 'vision_screenshot', 'open_in_app_browser', 'canvas_render']
 
 describe('issueMcpSessionToken', () => {
@@ -189,7 +193,7 @@ describe('token issue sites', () => {
   it('no source outside the server names the direct minting function', () => {
     const files = Object.keys(SOURCES)
     expect(files.length).toBeGreaterThan(200)
-    expect(files.some((f) => f.endsWith('/src/main/providers/claude/ssh-shim.ts'))).toBe(true)
+    expect(files.some((f) => f.endsWith('/src/main/providers/claude/statusline.ts'))).toBe(true)
     const offenders = files.filter((f) => !f.endsWith('/src/main/conductor-mcp-server.ts') && /\bmcpSessionToken\b/.test(SOURCES[f]))
     expect(offenders).toEqual([])
   })
@@ -246,17 +250,13 @@ describe('SSE route: the tool set follows the issued provider', () => {
     for (const name of CANVAS_TOOL_NAMES) expect(tools).toContain(name)
   })
 
-  // The table a Codex launch's per-preset approvals read
-  // (providers/codex/conductor-tools.ts) is held to what a Codex connection
-  // really lists: no tool is offered that it does not name.
-  it('every tool a Codex connection is offered is in the launch\'s tool table', async () => {
+  // What a Codex connection lists with every switch on and a Claude review
+  // ready: the canvas tools, the vision tools, the in-app browser push and the
+  // Claude review, and nothing else.
+  it('a Codex connection is offered exactly its own tools', async () => {
     const token = server.issueMcpSessionToken('pb-codex-table', 'codex')
     const tools = await toolsOffered('pb-codex-table', token)
-    const table = CODEX_CONDUCTOR_TOOLS.map((t) => t.name)
-    expect(tools.filter((t) => !table.includes(t))).toEqual([])
-    // ...and, with every switch on and a Claude review ready, it names
-    // nothing the connection lacks.
-    expect(table.filter((t) => !tools.includes(t))).toEqual([])
+    expect([...tools].sort()).toEqual(['claude_review', 'open_in_app_browser', ...CANVAS_TOOL_NAMES, ...VISION_TOOL_NAMES].sort())
   })
 
   // WP2 PR 4, P4.2 (row 52): the vision tools and the push to the user's

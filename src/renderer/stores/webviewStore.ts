@@ -4,7 +4,8 @@ import type { AccountPaneStateView } from '../../shared/account-web-session'
 // A deliberate import cycle (altPane reads this store too): the one-surface
 // rule is enforced HERE, at the two writes that open the pane, so no caller can
 // bypass it. Only ever called inside actions, never at module evaluation.
-import { closeOtherAltPanes } from './altPane'
+import { closeOtherAltPanes, openAltPane, openSurfaceBesidesBrowser } from './altPane'
+import { refuseOwnAddressOfAnotherMachine } from '../utils/ownAddress'
 
 /**
  * Per-session state for the browser pane (the "webview").
@@ -33,9 +34,20 @@ export type WebviewStatus = 'idle' | 'pending' | 'available' | 'failed'
 
 /** The pane's account surface: a Claude profile's claude.ai view, or (WP2 PR 4,
  *  P4.6, row 58) a Codex account's chatgpt.com view, keyed by its registry id. */
-export type AccountPaneMode =
+export type AccountPaneMode = {
+  /** The surface was opened for a sign-in started elsewhere (#910): it ends
+   *  with that sign-in, and the session is left as it was before it: the pane
+   *  open or closed, and `back`, the canvas or logs surface it put away, open
+   *  again. A surface the user opened themselves has none, and one they open
+   *  again becomes theirs. A page asked for meanwhile keeps the pane open. */
+  forSignIn?: { paneWasOpen: boolean; back?: 'canvas' | 'logs' }
+  /** A sign-in was asked for and main has not been told yet: the next open of
+   *  the view tells it, once, whoever is to close the surface (#910). */
+  signInAsked?: true
+} & (
   | { service?: undefined; profileId: string; accountId?: undefined; authed: boolean | null; email: string | null }
   | { service: 'codex'; accountId: string; profileId?: undefined; authed: boolean | null; email: string | null }
+)
 
 export interface WebviewPageState {
   url: string
@@ -158,12 +170,21 @@ interface Actions {
    *  the page report, keeps the pane open. The caller closes the native view. */
   clearPage: (sessionId: string) => void
   /** Show the account surface (#439/#475). Opens the pane; the WebviewPane
-   *  component closes the ordinary view and opens the account view via IPC. */
-  openAccountPane: (sessionId: string, profileId: string) => void
+   *  component closes the ordinary view and opens the account view via IPC.
+   *  `forSignIn`: a sign-in is asked for, each time, and a surface this opens
+   *  ends with it (#910); one already showing as the user's own stays theirs.
+   *  Without it, the surface is the user's own. */
+  openAccountPane: (sessionId: string, profileId: string, opts?: { forSignIn?: boolean }) => void
+  /** Use up a sign-in asked of the surface: true once for each ask not yet told. */
+  takeSignInAsk: (sessionId: string) => boolean
   /** The same for a Codex account's chatgpt.com surface (P4.6, row 58). */
   openCodexAccountPane: (sessionId: string, accountId: string) => void
   /** Back to the ordinary browser. The component closes the account view. */
   closeAccountPane: (sessionId: string) => void
+  /** The account surface is over by itself (its sign-in is done, or the
+   *  session runs on another account now): it closes, and a pane it had opened
+   *  closes with it (#910). */
+  endAccountPane: (sessionId: string) => void
   /** Main's push of the account surface's auth state. */
   setAccountPaneState: (state: AccountPaneStateView) => void
   /** Main's report of where the view actually is. */
@@ -303,6 +324,9 @@ export const useWebviewStore = create<State & Actions>((set, get) => ({
     }))
   },
   navigate: (sessionId, url) => {
+    // D11 (PARI42 PR 7): an address of this computer's own is not the page of a tab on another machine; the tab's toast says so and the
+    // pane is not asked for it (main's doors refuse it too). Before anything is evicted or opened.
+    if (refuseOwnAddressOfAnotherMachine(sessionId, url)) return
     // One session surface at a time: opening the pane evicts the canvas and
     // logs. Done at the source so the agent-push open, a "page" command and any
     // future caller honour it without having to remember to. Before the read
@@ -310,10 +334,12 @@ export const useWebviewStore = create<State & Actions>((set, get) => ({
     // eviction cleared.
     closeOtherAltPanes(sessionId, 'browser')
     const cur = get().bySessionId[sessionId] || defaultState()
+    // A page asked for while a sign-in has the pane: it stays open after it, on that page.
+    const pane = cur.accountPane?.forSignIn ? { ...cur.accountPane, forSignIn: { paneWasOpen: true } } : cur.accountPane
     set((s) => ({
       bySessionId: {
         ...s.bySessionId,
-        [sessionId]: { ...cur, currentUrl: url, navSeq: cur.navSeq + 1, isOpen: true, atStartPage: false },
+        [sessionId]: { ...cur, currentUrl: url, navSeq: cur.navSeq + 1, isOpen: true, atStartPage: false, accountPane: pane },
       },
     }))
   },
@@ -355,13 +381,21 @@ export const useWebviewStore = create<State & Actions>((set, get) => ({
       },
     }))
   },
-  openAccountPane: (sessionId, profileId) => {
+  openAccountPane: (sessionId, profileId, opts) => {
+    const before = openSurfaceBesidesBrowser(sessionId)
     // Opens the pane too (the Artifacts buttons, Settings' internal-browser
     // sign-in), so it evicts the canvas and logs exactly as `navigate` does —
     // this was the third path that left two surfaces flagged open. Before the
     // read of `cur`, for the same reason as there.
     closeOtherAltPanes(sessionId, 'browser')
     const cur = get().bySessionId[sessionId] || defaultState()
+    // Asked for again for a sign-in, this account's surface keeps what it is there
+    // for; another sign-in's surface hands on what it has to restore.
+    const showing = cur.accountPane?.profileId === profileId ? cur.accountPane : null
+    const forSignIn = !opts?.forSignIn ? undefined
+      : showing ? showing.forSignIn
+        : cur.accountPane?.forSignIn ?? { paneWasOpen: cur.isOpen, ...(before ? { back: before } : {}) }
+    const signInAsked = opts?.forSignIn || showing?.signInAsked
     set((s) => ({
       bySessionId: {
         ...s.bySessionId,
@@ -369,20 +403,29 @@ export const useWebviewStore = create<State & Actions>((set, get) => ({
         // `atStartPage` is deliberately KEPT — a Cleared start page must still
         // be there on "Back to browser" (and clearing it here would fire the
         // auto-home navigate underneath the account view); setPage instead
-        // lets account-mode nav reports through explicitly.
-        [sessionId]: { ...cur, isOpen: true, page: null, accountPane: { profileId, authed: null, email: null } },
+        // lets account-mode nav reports through explicitly. A surface that is
+        // showing keeps what is known of it: main says only what changes.
+        [sessionId]: { ...cur, isOpen: true, page: null, accountPane: { profileId, authed: showing?.authed ?? null, email: showing?.email ?? null, ...(forSignIn ? { forSignIn } : {}), ...(signInAsked ? { signInAsked: true } : {}) } },
       },
     }))
+  },
+  takeSignInAsk: (sessionId) => {
+    const cur = get().bySessionId[sessionId]
+    if (!cur?.accountPane?.signInAsked) return false
+    const { signInAsked: _told, ...accountPane } = cur.accountPane
+    set((s) => ({ bySessionId: { ...s.bySessionId, [sessionId]: { ...cur, accountPane } } }))
+    return true
   },
   openCodexAccountPane: (sessionId, accountId) => {
     // Exactly as openAccountPane (one surface at a time, `page` dropped,
     // `atStartPage` kept), for a Codex account's chatgpt.com view.
     closeOtherAltPanes(sessionId, 'browser')
     const cur = get().bySessionId[sessionId] || defaultState()
+    const showing = cur.accountPane?.accountId === accountId ? cur.accountPane : null
     set((s) => ({
       bySessionId: {
         ...s.bySessionId,
-        [sessionId]: { ...cur, isOpen: true, page: null, accountPane: { service: 'codex', accountId, authed: null, email: null } },
+        [sessionId]: { ...cur, isOpen: true, page: null, accountPane: { service: 'codex', accountId, authed: showing?.authed ?? null, email: showing?.email ?? null } },
       },
     }))
   },
@@ -395,6 +438,20 @@ export const useWebviewStore = create<State & Actions>((set, get) => ({
         [sessionId]: { ...cur, accountPane: null, page: null },
       },
     }))
+  },
+  endAccountPane: (sessionId) => {
+    const cur = get().bySessionId[sessionId]
+    if (!cur?.accountPane) return
+    const isOpen = cur.accountPane.forSignIn ? cur.isOpen && cur.accountPane.forSignIn.paneWasOpen : cur.isOpen
+    set((s) => ({
+      bySessionId: {
+        ...s.bySessionId,
+        [sessionId]: { ...cur, isOpen, accountPane: null, page: null },
+      },
+    }))
+    // What the sign-in put away comes back, unless something else is open now.
+    const back = cur.accountPane.forSignIn?.back
+    if (back && !isOpen && !openSurfaceBesidesBrowser(sessionId)) openAltPane(sessionId, back)
   },
   setAccountPaneState: (state) => {
     const cur = get().bySessionId[state.sessionId]
@@ -411,6 +468,12 @@ export const useWebviewStore = create<State & Actions>((set, get) => ({
           ? { profileId: pane.profileId, authed: state.authed, email: state.email }
           : null)
     if (!next) return
+    if (state.signInDone && pane.forSignIn) {
+      get().endAccountPane(state.sessionId)
+      return
+    }
+    if (pane.forSignIn) next.forSignIn = pane.forSignIn
+    if (pane.signInAsked) next.signInAsked = true
     set((s) => ({
       bySessionId: {
         ...s.bySessionId,

@@ -12,6 +12,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -31,6 +33,59 @@ function renderComponent(ui: React.ReactElement): { container: HTMLElement; unmo
 
 // Import component AFTER environment is set up
 const { default: NewAccountPrompt } = await import('../../../src/renderer/components/NewAccountPrompt')
+
+describe('NewAccountPrompt, a second new account while it is open (#979)', () => {
+  it('a name typed for the first account is not there for the second', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root: Root = createRoot(container)
+    const second = vi.fn().mockResolvedValue(undefined)
+    const draw = (email: string, onAdd: (name: string) => Promise<void>) => act(() => { root.render(<NewAccountPrompt email={email} onAdd={onAdd} onDismiss={vi.fn()} />) })
+    const field = () => container.querySelector('input') as HTMLInputElement
+    draw('first@example.com', vi.fn())
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set?.call(field(), 'Work')
+      field().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(field().value).toBe('Work')
+    draw('second@example.com', second)
+    expect(container.textContent).toContain('second@example.com')
+    expect(field().value).toBe('')
+    await act(async () => { Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Add account')!.click() })
+    expect(second).toHaveBeenCalledWith('')
+    act(() => root.unmount())
+    container.remove()
+  })
+})
+
+describe('App clears only the account that was answered (#979)', () => {
+  // A second account can be found while the first is being added or is closing:
+  // its offer comes once, so the end of the first must not take it away.
+  const APP = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8')
+  it('the prompt of the account that was answered goes, the one of an account found meanwhile stays', () => {
+    const body = /const newAccountAnswered = (\(.*\) => .*)$/m.exec(APP.replace(/\r/g, ''))?.[1]
+    expect(body, 'App.tsx names what ends an offer').toBeTruthy()
+    let now: object | null = null
+    const first = { email: 'first@example.com' }
+    const second = { email: 'second@example.com' }
+    const done = new Function('setNewAccountDetected', `return ${body!.replace(/: NonNullable<typeof newAccountDetected>/, '')}`)((next: (x: object | null) => object | null) => { now = next(now) }) as (x: object) => void
+    now = first
+    done(first)
+    expect(now).toBeNull()
+    now = second
+    done(first)
+    expect(now).toBe(second)
+    // The prompt is keyed by the address: the same address found again meanwhile goes with it,
+    // or a prompt that is already closing would stay, unseen, over the window.
+    now = { ...first }
+    done(first)
+    expect(now).toBeNull()
+  })
+  it('nothing in App clears an offer any other way', () => {
+    expect(APP).not.toContain('setNewAccountDetected(null)')
+    expect(APP.match(/newAccountAnswered\(newAccountDetected\)/g)).toHaveLength(2)
+  })
+})
 
 describe('NewAccountPrompt', () => {
   let unmount: () => void

@@ -141,4 +141,4 @@ found beside it: `where`'s code page mangling non-ASCII paths, and a legacy
 pin checked against the installed CLI's version. Re-checked on the VM: the
 probe reports 2.1.280 and the finding is gone. Details and scope limits (the
 VM account is signed out; one account, so no switch) in the evidence doc,
-"VM gates on WINDOWS_1"; follow-ups aicc_planning#101, #102.
+"VM gates on WINDOWS_1".

@@ -22,6 +22,7 @@ import { useCanvasReviewStore } from '../../../src/renderer/stores/canvasReviewS
 import { useCanvasTotalsStore } from '../../../src/renderer/stores/canvasTotalsStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import type { CanvasLibraryRow, ResumableRow } from '../../../src/shared/canvas'
+import { totalsFrom } from '../../helpers/canvas-totals-stand-in'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -69,11 +70,10 @@ const completeReopenMock = vi.fn(async () => ({ ok: true }))
   canvas: {
     ...((globalThis as any).window?.electronAPI?.canvas ?? {}),
     libraryList: libraryListMock,
-    listResumables: listResumablesMock,
     resume: resumeMock,
     dismiss: dismissMock,
     reclaim: reclaimMock,
-    listAll: listAllMock,
+    totals: totalsFrom(listAllMock, listResumablesMock),
     getState: getStateMock,
     completeReopen: completeReopenMock,
   },
@@ -247,8 +247,12 @@ describe('the masthead', () => {
     document.head.appendChild(style)
     const el = document.createElement('h2')
     el.className = 'cfp-mast-word'
+    el.style.fontSize = '20px'
     document.body.appendChild(el)
-    expect(getComputedStyle(el).lineHeight).toBe('1.18')
+    // jsdom 31, as a browser does, reads a unitless line-height back in pixels
+    // at the element's font size: 1.18 at 20px is 23.6px.
+    expect(getComputedStyle(el).lineHeight).toMatch(/^[\d.]+px$/)
+    expect(parseFloat(getComputedStyle(el).lineHeight)).toBeCloseTo(1.18 * 20, 3)
     style.remove()
     el.remove()
   })

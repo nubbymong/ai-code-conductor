@@ -25,6 +25,9 @@ import { paneSketchProps } from './canvas-panel-harness'
 const CanvasNotesPanel = (await import('../../../src/renderer/components/CanvasNotesPanel')).default
 const { planApproveBlock, decisionLabels, deliverAgentMarker } = await import('../../../src/renderer/components/CanvasNotesPanel')
 const { useCanvasReviewStore } = await import('../../../src/renderer/stores/canvasReviewStore')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+const { setupCodexMarkerNoticeListener, _resetCodexMarkerNoticesForTest } = await import('../../../src/renderer/stores/codexMarkerNoticeStore')
 
 const SID = 'session-1'
 const CID = 'canvas-a'
@@ -305,7 +308,10 @@ describe('the actionable button is unmistakable', () => {
     expect(approve().dataset.blocked).toBe('true')
     expect(approve().style.borderStyle).toBe('dashed')
     expect(approve().style.color).toContain('--text-muted')
-    expect(approve().style.background).toBe('transparent')
+    // background: transparent, read as its parts (jsdom 31 writes that
+    // shorthand back as `none`): no colour, no image.
+    expect(approve().style.backgroundColor).toBe('transparent')
+    expect(approve().style.backgroundImage).toBe('none')
   })
 
   it('the reason a blocked Approve is dead is REACHABLE — on the wrapper, which can be hovered', async () => {
@@ -344,8 +350,9 @@ describe('the actionable button is unmistakable', () => {
     expect(submit().dataset.blocked).toBe('true')
     expect(submit().style.borderStyle).toBe('dashed')
     // Never a dimmed green/red: a disabled control must not borrow the colour
-    // that means "this one".
-    expect(submit().style.background).toBe('transparent')
+    // that means "this one". background: transparent, read as its parts.
+    expect(submit().style.backgroundColor).toBe('transparent')
+    expect(submit().style.backgroundImage).toBe('none')
     expect(submitWrap().getAttribute('title')).toBe('Choose Approve or Submit Revisions first')
     expect(q('canvas-submit-blocked')!.textContent).toContain('Choose Approve or Submit Revisions first')
   })
@@ -404,10 +411,13 @@ describe('the agent marker leaves through the queue', () => {
     // a marker whose session does not own the named canvas, and it can only ask
     // that question if the payload names one. Mutation to prove this can fail:
     // drop `canvasId` from the deliverAgentMarker call in CanvasNotesPanel.
+    // 2.1.3-beta.31: the line names its version and its
+    // canvas, and the decision rides along for the app's record.
     expect(agentMarker).toHaveBeenCalledWith({
       sessionId: SID,
       canvasId: CID,
-      line: 'Approved v3 on the canvas · canvas_version_verdict recorded',
+      line: `Approved v3 · canvas ${CID}`,
+      ref: { versionId: 'v3', verdict: 'approved' },
     })
     // No CR: what travels is a LINE. Main appends the submit key, so the queue
     // holds messages rather than keystrokes.
@@ -435,8 +445,59 @@ describe('the agent marker leaves through the queue', () => {
         await new Promise((r) => setTimeout(r, 0))
       })
       expect(reviewSubmit).toHaveBeenCalledTimes(1)
-      expect(agentMarker).toHaveBeenCalledWith({ sessionId: SID, canvasId: CID, line: 'Review #1 — 1 note · canvas_review R1' })
+      expect(agentMarker).toHaveBeenCalledWith({ sessionId: SID, canvasId: CID, line: `Review R1 · 1 note · canvas ${CID}`, ref: { reviewId: 'R1' } })
     } finally {
+      delete api.canvas.agentMarker
+    }
+  })
+
+  // #880: a note held until the session's turn ends says so at once, not after a wait is up.
+  it.each([['queued', { text: 'Waiting for Codex', tone: 'info', untilSeen: true }], ['sent', undefined]] as const)('a marker answered "%s": what its tab says', async (delivery, says) => {
+    const api = (globalThis as any).window.electronAPI
+    api.canvas.agentMarker = vi.fn(async () => ({ delivery }))
+    const before = useSessionStore.getState().sessions
+    useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider: 'codex', sessionType: 'local', createdAt: 1 } as never] })
+    usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+    try {
+      deliverAgentMarker(SID, CID, `Review R1 · 1 note · canvas ${CID}`)
+      await new Promise((r) => setTimeout(r, 0))
+      const notice = usePasteHintStore.getState().notices[SID]
+      if (says) expect(notice).toMatchObject(says)
+      else expect(notice).toBeUndefined()
+    } finally {
+      useSessionStore.setState({ sessions: before })
+      usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+      delete api.canvas.agentMarker
+    }
+  })
+
+  // #880: the window's own word for a queued note and main's later "over" must have one key (the line and the canvas),
+  // or nothing takes the word away. Mutant: the panel leaves the canvas out of its own word.
+  it('a queued note\'s word goes when main says that note is over', async () => {
+    const api = (globalThis as any).window.electronAPI
+    const kept = { undelivered: api.canvas.onAgentMarkerUndelivered, waiting: api.canvas.onAgentMarkerWaiting }
+    let mainSays: (word: unknown) => void = () => {}
+    api.canvas.agentMarker = vi.fn(async () => ({ delivery: 'queued' }))
+    api.canvas.onAgentMarkerUndelivered = () => () => {}
+    api.canvas.onAgentMarkerWaiting = (cb: (word: unknown) => void) => { mainSays = cb; return () => {} }
+    _resetCodexMarkerNoticesForTest()
+    setupCodexMarkerNoticeListener()
+    const before = useSessionStore.getState().sessions
+    useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider: 'codex', sessionType: 'local', createdAt: 1 } as never] })
+    usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+    try {
+      const line = `Review R1 · 1 note · canvas ${CID}`
+      deliverAgentMarker(SID, CID, line)
+      await new Promise((r) => setTimeout(r, 0))
+      expect(usePasteHintStore.getState().notices[SID]).toMatchObject({ text: 'Waiting for Codex' })
+      mainSays({ sessionId: SID, line, canvasId: CID, over: true })
+      expect(usePasteHintStore.getState().notices[SID]).toBeUndefined()
+    } finally {
+      useSessionStore.setState({ sessions: before })
+      usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+      _resetCodexMarkerNoticesForTest()
+      api.canvas.onAgentMarkerUndelivered = kept.undelivered
+      api.canvas.onAgentMarkerWaiting = kept.waiting
       delete api.canvas.agentMarker
     }
   })

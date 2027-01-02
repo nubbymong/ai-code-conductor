@@ -1,0 +1,23 @@
+{
+  "mode": "claude",
+  "runs": [
+    {
+      "name": "f15-claude-80",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "f15-claude-120",
+      "reached": true,
+      "why": null
+    },
+    {
+      "name": "f13-claude-120",
+      "reached": true,
+      "why": null
+    }
+  ],
+  "version": "2.1.332",
+  "hookLines": 21,
+  "statusLines": 6
+}

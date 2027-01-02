@@ -20,6 +20,7 @@
 // folder is refused, the session starts without the scripts) and taken over
 // by an elevated run; a resources folder on a FAT drive or a network share is
 // refused, with one warning, and the sessions still start.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -89,7 +90,11 @@ describe.runIf(IS_WIN)('Windows, for real: the scripts folders made this user\'s
     execFileSync(ICACLS, [picker, '/grant', '*S-1-1-0:(M)'], { stdio: 'ignore', windowsHide: true, timeout: 30_000 })
     const out = await secureScriptFoldersRule([scripts, path.join(scripts, 'lib')])
     expect(out.map((r) => [r.ok, r.detail])).toEqual([[true, 'owner-only'], [true, 'owner-only']])
-    const sddl = (await runWindowsPowerShell('(Get-Acl -LiteralPath $env:CCC_T_FILE).Sddl', { CCC_T_FILE: picker })).trim()
+    // The file's own rights read with .NET, not Get-Acl: a cmdlet named by its bare name, which Windows PowerShell has
+    // to look up, and on the windows-11-arm CI runner that made this one read run past the 30 s bound (from
+    // 2.1.3-beta.30, plan step L10.7, run 47524548245).
+    const sddl = (await runWindowsPowerShell("[IO.File]::GetAccessControl($env:CCC_T_FILE).GetSecurityDescriptorSddlForm('All')", { CCC_T_FILE: picker })).trim()
+    expect(sddl).toMatch(/D:[A-Z]*\(/)
     expect(sddl).not.toMatch(/S-1-1-0|;WD\)/)
   }, 120_000)
 

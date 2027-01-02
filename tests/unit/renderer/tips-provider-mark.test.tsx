@@ -5,8 +5,9 @@
  * app's own Claude Code / Codex mark, ProviderMark), and a tip that applies to
  * both assistants, or to the app itself, carries none.
  *
- * The classification below was made against the code as it is (PR 4): Codex
- * runs on this computer only (no SSH, no SSH Persistent, no container
+ * The classification below was made against the code as it was at PR 4 and
+ * kept up since: Codex runs on this computer, and, since 2.1.3-beta.25, on a
+ * Linux machine through the session helper (no usual SSH path, no container
  * runtime), the Artifacts button is Claude Code's (Insights is both since P4.7), the Multiple
  * Accounts card is Claude's in the Feature Guide (needsClaude), and the tips
  * named for Codex are about Codex alone. Tips that need both assistants (Ask
@@ -27,15 +28,41 @@ const { useTipsStore, countUnseenTips } = await import('../../../src/renderer/st
 const { TIPS_LIBRARY, TIP_PROVIDER_NAMES } = await import('../../../src/renderer/tips-library')
 
 const CLAUDE_ONLY = [
-  'tip.effort-level', 'tip.ssh-config', 'tip.ssh-account-tools', 'tip.artifacts-button',
-  'tip.transparency.statusline-injection', 'tip.dynamic-workflows', 'tip.ssh-persistence', 'tip.remote-resumable',
-  'tip.container-runtime', 'tip.multi-account', 'tip.config-edit-guard',
+  'tip.ssh-account-tools', 'tip.artifacts-button',
+  'tip.transparency.statusline-injection', 'tip.dynamic-workflows',
   // 2.1.1-beta.3: Claude Code found through the PowerShell profile; SSH (Claude only) attention.
   'tip.claude-powershell-profile', 'tip.remote-attention',
+  // Since 2.1.3-beta.25 plan phase 4 Codex accounts sign in on a machine,
+  // and Switch Account works on a Codex session through the helper, so
+  // tip.remote-account-sign-in and tip.switch-account-helper-tab are about
+  // both and carry no mark.
+  // Channels are Claude Code's own.
+  'tip.claude-channels',
+  // 2.1.3-beta.31: the options a Claude Code
+  // config's extra CLI arguments take are Claude Code's own.
+  'tip.claude-extra-args',
+  // 2.1.3-beta.31: the question Claude Code asks of a
+  // conversation resumed on another account is Claude Code's own.
+  'tip.switch-account-carry',
+  // 2.1.3-beta.32 (lane L10): the direct start is for a
+  // Claude Code tab on Windows.
+  'tip.claude-direct-start',
+  // 2.1.3-beta.34: the session name Claude Code takes and gives back (lane NS),
+  // and Ask Conductor's band and panes, on Claude Code only (lane AC).
+  'tip.session-name', 'tip.ask-conductor-band',
+  // 2.1.3-beta.44: a setup token is Claude Code's own.
+  'tip.setup-token',
 ]
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',
-  'tip.codex-switch-account', 'tip.codex-plan-compact', 'tip.codex-windows-sandbox', 'tip.hello-codex-replay',
+  'tip.codex-switch-account', 'tip.codex-plan-compact', 'tip.codex-windows-sandbox',
+  // 2.1.3-beta.25: a Codex session on a Linux machine through the helper.
+  'tip.codex-on-machine',
+  'tip.codex-own-settings',
+  // 2.1.3-beta.38 release sweep: a Codex session's credits and the header refresh.
+  'tip.codex-credits',
+  // 2.1.3-beta.43: Persistent in the Effort menu is Codex's own.
+  'tip.codex-persistent',
 ]
 
 describe('which tips carry a mark', () => {

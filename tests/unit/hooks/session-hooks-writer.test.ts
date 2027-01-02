@@ -1,5 +1,6 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -7,7 +8,9 @@ import {
   injectHooks,
   removeHooks,
   buildHooksBlock,
+  buildHelperHooksBlock,
   resolveInheritedHooks,
+  switchHooksToHelper,
   MVP_EVENTS,
 } from '../../../src/main/hooks/session-hooks-writer'
 
@@ -57,7 +60,7 @@ describe('session-hooks-writer', () => {
   })
 
   it('injects hooks for all MVP events', () => {
-    injectHooks(base())
+    injectHooks(base({ claudeVersion: '2.1.335' }))
     const settings = JSON.parse(fs.readFileSync(file, 'utf-8'))
     for (const kind of MVP_EVENTS) {
       expect(Array.isArray(settings.hooks[kind])).toBe(true)
@@ -169,5 +172,24 @@ describe('session-hooks-writer', () => {
     injectHooks(base())
     const settings = JSON.parse(fs.readFileSync(file, 'utf-8'))
     expect(settings.hooks.PreToolUse.length).toBe(1)
+  })
+
+  // 2.1.3-beta.8, plan section A4: a session held by the session helper. The
+  // quoting and the cases that leave the file alone are in
+  // session-hooks-helper-block.test.ts; this is the real secure write.
+  it('switches a spawned file to the helper hook mode in place: the app\'s command hooks, PreToolUse included (2.1.3-beta.14), inherited hooks kept, no gateway URL or token left', () => {
+    writeSettings(path.join(home, '.claude'), { Stop: [cmdHook('user.sh')] })
+    injectHooks(base())
+    const target = { helperPath: '/opt/aicc/helper/aicc-helper', store: '/opt/aicc/helper/store', sid: 'ag0123456789abcdef0123456789abcd', launcher: 'sh' as const }
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: 'sid-a', target })).toBe('switched')
+    const text = fs.readFileSync(file, 'utf-8')
+    const settings = JSON.parse(text)
+    const block = buildHelperHooksBlock(target)!
+    expect(settings.hooks.Stop).toEqual([cmdHook('user.sh'), ...block.Stop])
+    expect(settings.hooks.PreToolUse).toEqual(block.PreToolUse)
+    expect(settings.hooks.PreToolUse).not.toEqual(buildHooksBlock('sid-a', 19334, 'abc123').PreToolUse)
+    for (const kind of MVP_EVENTS) if (kind !== 'Stop') expect(settings.hooks[kind], kind).toEqual(block[kind])
+    expect(text).not.toContain('/hook/')
+    expect(text).not.toContain('abc123')
   })
 })

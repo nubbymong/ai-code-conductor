@@ -1,7 +1,6 @@
 import { describe, it, expectTypeOf } from 'vitest'
 import type {
   SessionProvider,
-  SshCapableProvider,
   SpawnOptions,
   TelemetrySource,
   HistorySession,
@@ -14,16 +13,11 @@ describe('provider types', () => {
     expectTypeOf<SessionProvider>().toHaveProperty('resolveBinary')
     expectTypeOf<SessionProvider>().toHaveProperty('buildSpawnCommand')
     expectTypeOf<SessionProvider>().toHaveProperty('detectUiRunning')
+    expectTypeOf<SessionProvider>().toHaveProperty('exitKeys')
     expectTypeOf<SessionProvider>().toHaveProperty('ingestSessionTelemetry')
     expectTypeOf<SessionProvider>().toHaveProperty('listHistorySessions')
     expectTypeOf<SessionProvider>().toHaveProperty('resumeCommand')
     expectTypeOf<SessionProvider>().toHaveProperty('configureMcpServer')
   })
 
-  it('SshCapableProvider extends SessionProvider with SSH methods', () => {
-    expectTypeOf<SshCapableProvider>().toMatchTypeOf<SessionProvider>()
-    expectTypeOf<SshCapableProvider>().toHaveProperty('getSshSettingsPath')
-    expectTypeOf<SshCapableProvider>().toHaveProperty('getSshMcpConfigPath')
-    expectTypeOf<SshCapableProvider>().toHaveProperty('configureRemoteSettings')
-  })
 })

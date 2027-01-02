@@ -51,13 +51,15 @@ vi.mock('../../src/main/managed-launch-diagnostics', async (importOriginal) => (
   ...(await importOriginal<typeof import('../../src/main/managed-launch-diagnostics')>()),
   gateManagedLaunchDirs: async () => ({ status: 'clean' }),
 }))
-vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
-vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {} }))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => 0 }))
-vi.mock('../../src/main/providers', () => ({
+vi.mock('../../src/main/providers', async () => (await import('../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({ resolveBinary: () => ({ cmd: 'claude', source: 'system' }), buildSpawnCommand: () => ({ cmd: 'sh', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop: () => {} }) }),
-}))
+}))()))
+await (await import('../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
 vi.mock('../../src/main/hooks', () => ({ getGateway: () => null, isExactBindSourceActive: () => true }))
@@ -68,13 +70,23 @@ vi.mock('../../src/main/hooks/per-session-settings', () => ({
 vi.mock('../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: () => {}, clearClaudeAccount: () => {}, getAccountIdentity: () => null, pushAccountIdentity: () => {}, startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: () => {}, getWatchedProfileId: () => null,
 }))
-vi.mock('../../src/main/session-registry', () => ({ updateSessionMeta: () => {}, clearSessionMeta: () => {}, markPtySessionAlive: () => {}, markPtySessionGone: () => {}, isPtySessionLive: () => true }))
+// The session liveness record is the real one: a held launch that fails reads
+// from it whether a process of the session has still to report its end.
+vi.mock('../../src/main/session-registry', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/main/session-registry')>()), updateSessionMeta: () => {}, clearSessionMeta: () => {} }))
 vi.mock('../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => null }))
 vi.mock('../../src/main/config-manager', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/config-manager')>()),
   readConfig: () => ({}),
   readConfigChecked: () => ({ value: {}, outcome: 'ok' }),
   getConfigDir: () => h.root,
+}))
+
+// Main's launch rule says the provider may start: a launch that was held
+// asks it again when its wait ends, which has its own suite
+// (pty-held-launch-provider-off.test.ts). A probe keeps the real rule.
+vi.mock('../../src/main/provider-launch-gate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/provider-launch-gate')>()),
+  providerLaunchRefusal: () => null,
 }))
 
 const consumers = await import('../../src/main/profile-consumers')

@@ -65,8 +65,8 @@ const COMMITTED_STATES = ['in-beta', 'in-release', 'loop-claimed', 'loop-in-prog
  * Lifecycle states pinned to the ACTIVE line specifically: `in-beta` (merged to
  * the current beta) and `in-release` (in a cut rc of the current line). Both are
  * unambiguous — they ship on the active line — so a missing release line is
- * auto-added and a different (deferred) line is flagged as contradictory
- * (CONTRIBUTING.md "Release-line labels" invariant). Other committed states
+ * auto-added and another line's label is flagged as contradictory
+ * (CONTRIBUTING.md "Release-line labels"). Other committed states
  * (loop-*) may legitimately target a future line.
  */
 const ACTIVE_LINE_STATES = ['in-beta', 'in-release']
@@ -175,15 +175,14 @@ function decide({ labels = [], activeLine = null }) {
     const pinnedVia = ACTIVE_LINE_STATES.filter((s) => set.includes(s))
     if (releases.length === 1) {
       // `in-beta`/`in-release` mean the fix is in the CURRENT beta / a cut rc of
-      // the current line, so they must carry the ACTIVE line — a different
-      // (deferred) line is self-contradictory (CONTRIBUTING.md invariant:
-      // in-beta/in-release and release-2.2 never coexist). Other committed states
-      // (loop-*) may legitimately target a future line, so they are left alone.
-      // Compared at LINE level: `release-2.1` and `release-2.1.1` are the same
-      // line (a patch label on an already-shipped line), only `release-2.2` is
-      // a different one.
+      // the current line, so they must carry the ACTIVE line — another line's
+      // label is self-contradictory (CONTRIBUTING.md "Release-line labels").
+      // Other committed states (loop-*) may legitimately target a future line,
+      // so they are left alone. Compared at LINE level: `release-2.2` and
+      // `release-2.2.1` are the same line (a patch label on an already-shipped
+      // line), `release-2.1` is a different one.
       if (pinnedToActive && active && lineOf(releases[0]) !== lineOf(active)) {
-        flags.push(`${pinnedVia.join('/')} but carries ${releases[0]}, not the active line ${lineOf(active)}; it ships on the current line — a deferred release line is contradictory`)
+        flags.push(`${pinnedVia.join('/')} but carries ${releases[0]}, not the active line ${lineOf(active)}; it ships on the current line — another release line is contradictory`)
       }
       return { add, flags }
     }

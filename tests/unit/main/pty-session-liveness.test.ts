@@ -55,7 +55,6 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
     getResourcesDirectory: () => dir,
     getDataDirectory: () => dir,
     registerSetupHandlers: () => {},
-    writeCliSetupPty: () => {},
   }
 })
 
@@ -79,13 +78,15 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
   unregisterCodexReviewSession: () => {},
   releaseMcpSessionProvider: () => {},
 }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({
     resolveBinary: () => ({ cmd: 'claude', source: 'system' }), // WP2 PR 4: the local launch resolves Claude through the provider
     buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }),
     ingestSessionTelemetry: () => ({ stop: () => {} }),
   }),
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({
   resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }),
   resolveHostColorScheme: () => 'dark',

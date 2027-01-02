@@ -10,6 +10,8 @@ import {
   normaliseCodexRateLimits,
   mergeAllowanceReadings,
   readingToBuckets,
+  codexCreditsStatement,
+  mergeRolloutRateLimits,
   CODEX_DEFAULT_LIMIT_ID,
 } from '../../../../src/main/providers/codex/rate-limits'
 import { planLabelFor } from '../../../../src/shared/usage-types'
@@ -160,7 +162,7 @@ describe('normaliseCodexRateLimits from the app-server read (camelCase)', () => 
 
   // The normaliser reads exactly these protocol names. Each must exist in the
   // committed schema of every checked CLI, so a rename there fails here first.
-  it.each(['0.153.4', '0.155.1', '0.157.1'])('reads only fields the %s schema defines', (v) => {
+  it.each(['0.153.4', '0.155.1', '0.157.1', '0.180.0'])('reads only fields the %s schema defines', (v) => {
     const s = schema(v)
     const d = s.rateLimitsReadResponse.definitions
     expect(Object.keys(s.rateLimitsReadResponse.message.properties)).toEqual(expect.arrayContaining(['rateLimits', 'rateLimitsByLimitId']))
@@ -171,6 +173,33 @@ describe('normaliseCodexRateLimits from the app-server read (camelCase)', () => 
       if (p === 'unknown') expect(planLabelFor(p)).toBeNull()
       else expect(planLabelFor(p)).toEqual(expect.any(String))
     }
+  })
+
+  // CLI 0.170.0's PlanType list, as the schema bundle its repository commits
+  // at tag rust-v0.170.0 has it (app-server-protocol/schema/typescript/
+  // PlanType.ts, read on GitHub; no CLI was run). Against the recorded 0.157.1
+  // schema it adds promax, sci and sci_plus, which carry the names that
+  // version's own display names give them (protocol/src/auth.rs,
+  // KnownPlan::display_name).
+  // The list is typed in by hand, because no 0.170.0 schema fixture is
+  // recorded yet. When one is, add '0.170.0' to the
+  // it.each above, drop this list and keep only the three exact-label expects.
+  it('names every plan the 0.170.0 schema lists, and the three it adds as that CLI names them', () => {
+    const planTypes = [
+      'free', 'go', 'plus', 'pro', 'prolite', 'promax', 'team', 'self_serve_business_prolite',
+      'self_serve_business_usage_based', 'business', 'ent26', 'enterprise_cbp_automation',
+      'enterprise_cbp_usage_based', 'enterprise', 'edu', 'edu_plus', 'edu_pro', 'sci', 'sci_plus', 'unknown',
+    ]
+    const recorded = schema('0.157.1').rateLimitsReadResponse.definitions.PlanType.enum as string[]
+    expect(planTypes.filter((p) => !recorded.includes(p))).toEqual(['promax', 'sci', 'sci_plus'])
+    expect(recorded.filter((p) => !planTypes.includes(p))).toEqual([])
+    for (const p of planTypes) {
+      if (p === 'unknown') expect(planLabelFor(p)).toBeNull()
+      else expect(planLabelFor(p), p).toEqual(expect.any(String))
+    }
+    expect(planLabelFor('promax')).toBe('Pro (Max)')
+    expect(planLabelFor('sci')).toBe('Academic Researchers')
+    expect(planLabelFor('sci_plus')).toBe('Academic Researchers Plus')
   })
 })
 
@@ -334,6 +363,20 @@ describe('mergeAllowanceReadings (the latest snapshot per limit)', () => {
     expect(withAllowance({ sessionId: 's' }, m).rateLimitsAt).toBe(AT)
   })
 
+  // PARI42 PR 2: the session's own two figures take the time of the limit they come from, not the oldest limit's.
+  it('the own figures take the default limit\'s own time: fresh beside an older limit it is not drawn as old; a default limit with no time says so', () => {
+    const left = normaliseCodexRateLimits(snap('codex_spark', 2), 'rollout', AT)
+    const now = normaliseCodexRateLimits(snap('codex', 40), 'rollout', AT + 20 * 3_600_000)
+    const m = mergeAllowanceReadings([left, now])!
+    expect(m.readingAt).toBe(AT)
+    const status = withAllowance({ sessionId: 's' }, m)
+    expect(status.rateLimitsAt).toBe(AT + 20 * 3_600_000)
+    expect(status.windowsTimeUnknown).toBeUndefined()
+    const unknown = withAllowance({ sessionId: 's' }, mergeAllowanceReadings([normaliseCodexRateLimits(snap('codex', 40), 'rollout', null), left])!)
+    expect(unknown.rateLimitsAt).toBeUndefined()
+    expect(unknown.windowsTimeUnknown).toBe(true)
+  })
+
   it('is null when there is nothing to merge', () => {
     expect(mergeAllowanceReadings([])).toBeNull()
     expect(mergeAllowanceReadings([null, null])).toBeNull()
@@ -344,9 +387,26 @@ describe('readingToBuckets', () => {
   it('gives the default limit time-window buckets labelled from the window length', () => {
     const r = normaliseCodexRateLimits(line(8).payload.rate_limits, 'rollout', AT)!
     expect(readingToBuckets(r)).toEqual([
-      { key: 'codex/300:', label: '5h', group: 'session', percent: 1, resetsAt: new Date(1777544035 * 1000).toISOString(), severity: 'normal' },
-      { key: 'codex/10080:', label: 'Weekly', group: 'weekly', percent: 13, resetsAt: new Date(1777959356 * 1000).toISOString(), severity: 'normal' },
+      { key: 'codex/300:', label: '5h', group: 'session', percent: 1, resetsAt: new Date(1777544035 * 1000).toISOString(), severity: 'normal', readingAt: AT },
+      { key: 'codex/10080:', label: 'Weekly', group: 'weekly', percent: 13, resetsAt: new Date(1777959356 * 1000).toISOString(), severity: 'normal', readingAt: AT },
     ])
+  })
+
+  // PARI42 PR 2, the rule of a window's time (usage-labels.ts withWindowTime): each window has the time of ITS
+  // limit's report, never the reading's (the oldest limit's); a limit with none says so.
+  it('gives each window the time of its own limit\'s report, not the reading\'s oldest', () => {
+    const old = normaliseCodexRateLimits({ limit_id: DEFAULT_ID, secondary: { used_percent: 55, window_minutes: 10080 } }, 'rollout', AT)
+    const fresh = normaliseCodexRateLimits({ limit_id: 'codex_other', limit_name: 'Other', secondary: { used_percent: 12, window_minutes: 10080 } }, 'rollout', AT + 20 * 3_600_000)
+    const merged = mergeAllowanceReadings([old, fresh])!
+    expect(merged.readingAt).toBe(AT)
+    expect(readingToBuckets(merged).map((b) => [b.label, b.readingAt])).toEqual([['Weekly', AT], ['Other Weekly', AT + 20 * 3_600_000]])
+  })
+
+  it('marks the windows of a limit with no time as of a time not known, and does not borrow another\'s', () => {
+    const none = normaliseCodexRateLimits({ limit_id: DEFAULT_ID, primary: { used_percent: 22, window_minutes: 300 } }, 'rollout', null)
+    const timed = normaliseCodexRateLimits({ limit_id: 'codex_other', limit_name: 'Other', primary: { used_percent: 3, window_minutes: 300 } }, 'rollout', AT)
+    const out = readingToBuckets(mergeAllowanceReadings([none, timed])!)
+    expect(out.map((b) => [b.label, b.readingAt, b.timeUnknown])).toEqual([['5h', undefined, true], ['Other 5h', AT, undefined]])
   })
 
   it('gives any other limit per-limit buckets, keyed like per-model buckets', () => {
@@ -412,18 +472,30 @@ describe('credits (P3.14, ADR-023)', () => {
     expect(rollout(REAL).limits[0].primary?.usedPercent).toBe(20)
   })
 
-  // Round 1, C4: the credits ride the usage reading and view only. The status
-  // line (strip, footer) built from the same reading never gains a key for them.
-  it('the status line built from a reading with credits has exactly the keys of one without, and no credits text', () => {
+  // Round 1, C4 kept the credits off the status line. CXF38 part 2
+  // (2.1.3-beta.38, the owner's "we are not tracking codex credits"): the
+  // session's update carries the account-wide report's credits and the mark
+  // that a report arrived, and nothing else of them; the strip draws them
+  // after the meters.
+  it('the status line built from a reading carries its credits (the three fields) and the report mark; one without credits carries null', () => {
     for (const r of [rollout(REAL), server(REAL_SERVER)]) {
       const without = { ...r } as Record<string, unknown>
       delete without.credits
       const a = withAllowance({ sessionId: 's' }, r)
       const b = withAllowance({ sessionId: 's' }, without as unknown as typeof r)
-      expect(Object.keys(a).sort()).toEqual(Object.keys(b).sort())
-      expect(a).toEqual(b)
-      expect(JSON.stringify(a)).not.toMatch(/credits|1250/i)
+      expect(a.allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+      expect(a.allowanceReported).toBe(true)
+      expect(b.allowanceCredits).toBeNull()
+      expect(b.allowanceReported).toBe(true)
+      // The rest of the update is the same with or without them.
+      const { allowanceCredits: _a, ...restA } = a
+      const { allowanceCredits: _b, ...restB } = b
+      expect(restA).toEqual(restB)
+      // A copy: the update never shares the reading's own object.
+      expect(a.allowanceCredits).not.toBe(r.credits)
     }
+    // No reading and no report: nothing of them.
+    expect(withAllowance({ sessionId: 's' }, null)).toEqual({ sessionId: 's' })
   })
 
   it('(b) the app-server answer\'s own rateLimits credits (camelCase) are kept', () => {
@@ -474,9 +546,57 @@ describe('credits (P3.14, ADR-023)', () => {
     expect(JSON.stringify(sub(REAL))).not.toContain('1250')
   })
 
-  it('credits alone never make a reading: a snapshot with no window and no plan is still null', () => {
-    expect(normaliseCodexRateLimits({ limit_id: DEFAULT_ID, credits: REAL }, 'rollout', AT)).toBeNull()
-    expect(normaliseCodexRateLimits({ rateLimits: { limitId: DEFAULT_ID, credits: REAL_SERVER } }, 'app-server', NOW, NOW)).toBeNull()
+  // CXF38 part 2 (2.1.3-beta.38): an account that runs on credits reports
+  // them with no window and no plan; that report was null, so its credits
+  // showed nowhere (the strip, the Accounts page).
+  it('a credits figure alone makes a reading (no limit, no plan); credits of none alone are still nothing', () => {
+    const r = normaliseCodexRateLimits({ limit_id: DEFAULT_ID, credits: REAL }, 'rollout', AT)
+    expect(r).toEqual({ limits: [], planType: null, readingAt: AT, credits: { hasCredits: true, unlimited: false, balance: 1250 } })
+    const s = normaliseCodexRateLimits({ rateLimits: { limitId: DEFAULT_ID, credits: REAL_SERVER } }, 'app-server', NOW, NOW)
+    expect(s).toEqual({ limits: [], planType: null, readingAt: NOW, credits: { hasCredits: true, unlimited: false, balance: 1250 } })
+    // Unlimited with no balance is a figure too.
+    expect(normaliseCodexRateLimits({ credits: { has_credits: false, unlimited: true, balance: null } }, 'rollout', AT)?.credits).toEqual({ hasCredits: false, unlimited: true, balance: null })
+    // None now, unusable, absent, or a sub-limit's: nothing to show, no reading.
+    // A statement of none (no credits, no balance; credits with a balance
+    // that is not a plain decimal) has no figure to show either.
+    for (const credits of [null, 'junk', { has_credits: 'yes', unlimited: false }, undefined, { has_credits: false, unlimited: false, balance: null }, { has_credits: true, unlimited: false, balance: '1e3' }]) {
+      expect(normaliseCodexRateLimits({ limit_id: DEFAULT_ID, ...(credits === undefined ? {} : { credits }) }, 'rollout', AT), JSON.stringify(credits)).toBeNull()
+    }
+    expect(normaliseCodexRateLimits({ limit_id: 'codex_spark', credits: REAL }, 'rollout', AT)).toBeNull()
+    expect(normaliseCodexRateLimits({ rateLimits: { limitId: DEFAULT_ID, credits: null } }, 'app-server', NOW, NOW)).toBeNull()
+    // The per-limit map's credits never stand in for the answer's own.
+    expect(normaliseCodexRateLimits({ rateLimits: { limitId: DEFAULT_ID }, rateLimitsByLimitId: { codex_spark: { limitId: 'codex_spark', credits: REAL_SERVER } } }, 'app-server', NOW, NOW)).toBeNull()
+  })
+
+  // CXF38 part 2: a report that says none with no window and no plan is no
+  // reading, yet it is a statement; the telemetry merge reads it to end an
+  // earlier figure (what a rollout's rate_limits says of the credits, whatever
+  // else it holds).
+  it('codexCreditsStatement: a figure, none, or no statement, the default limit\'s own only; never throws', () => {
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: REAL })).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    expect(codexCreditsStatement({ credits: REAL })).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: null })).toBeNull()
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: 'junk' })).toBeNull()
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: { has_credits: false, unlimited: false, balance: null } })).toEqual({ hasCredits: false, unlimited: false, balance: null })
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID })).toBeUndefined()
+    expect(codexCreditsStatement({ limit_id: 'codex_spark', credits: REAL })).toBeUndefined()
+    for (const junk of [null, undefined, 'x', 5, [], { limit_id: { x: 1 }, credits: REAL }]) expect(codexCreditsStatement(junk), JSON.stringify(junk)).toBeUndefined()
+  })
+
+  // The recheck (2.1.3-beta.38): the one step both rollout readers take, the
+  // live tail (telemetry.ts applyRolloutLine) and the last-seen tail (usage.ts
+  // allowanceInTail), so the strip and the Accounts page cannot part again.
+  it('mergeRolloutRateLimits: a report merges as mergeAllowanceReadings does; a later none with no window and no plan ends the figure; no statement leaves it', () => {
+    const only = (credits: unknown) => ({ limit_id: DEFAULT_ID, primary: null, secondary: null, plan_type: null, ...(credits === undefined ? {} : { credits }) })
+    const held = mergeRolloutRateLimits(null, only(REAL), AT, AT)
+    expect(held).toEqual({ limits: [], planType: null, readingAt: AT, credits: { hasCredits: true, unlimited: false, balance: 1250 } })
+    for (const none of [null, { has_credits: false, unlimited: false, balance: null }]) {
+      expect(mergeRolloutRateLimits(held, only(none), AT + 1, AT + 1), JSON.stringify(none)).toEqual({ limits: [], planType: null, readingAt: AT })
+    }
+    expect(mergeRolloutRateLimits(held, only(undefined), AT + 1, AT + 1)).toEqual(held)
+    expect(mergeRolloutRateLimits(null, only(null), AT, AT)).toBeNull()
+    const windowed = { limit_id: DEFAULT_ID, primary: { used_percent: 5, window_minutes: 300 }, plan_type: 'plus' }
+    expect(mergeRolloutRateLimits(held, windowed, AT + 1, AT + 1)).toEqual(mergeAllowanceReadings([held, normaliseCodexRateLimits(windowed, 'rollout', AT + 1, AT + 1)]))
   })
 
   describe('(c) untrusted input', () => {
@@ -686,7 +806,7 @@ describe('credits (P3.14, ADR-023)', () => {
   })
 
   it('the schema excerpts declare exactly the three credits fields this code reads, with no unit', () => {
-    for (const v of ['0.153.4', '0.155.1', '0.157.1']) {
+    for (const v of ['0.153.4', '0.155.1', '0.157.1', '0.180.0']) {
       const c = schema(v).rateLimitsReadResponse.definitions.CreditsSnapshot
       expect(Object.keys(c.properties).sort(), v).toEqual(['balance', 'hasCredits', 'unlimited'])
       expect([...c.required].sort(), v).toEqual(['hasCredits', 'unlimited'])

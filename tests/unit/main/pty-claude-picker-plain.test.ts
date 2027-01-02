@@ -21,7 +21,7 @@ import * as os from 'os'
 import * as path from 'path'
 
 const h = vi.hoisted(() => ({
-  writes: [] as string[], warns: [] as string[], builds: [] as Array<{ pickerScript?: string | null }>,
+  writes: [] as string[], warns: [] as string[], infos: [] as string[], builds: [] as Array<{ pickerScript?: string | null }>,
   files: { settings: '', mcp: '', plugin: '' }, res: '', bin: 'claude',
   lstat: null as null | ((p: unknown) => unknown),
 }))
@@ -53,8 +53,8 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
   safeStorage: { isEncryptionAvailable: () => false },
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (m: string) => { h.warns.push(String(m)) }, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.infos.push(String(m)) }, logWarn: (m: string) => { h.warns.push(String(m)) }, logError: () => {} }))
 vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
   return {
@@ -68,16 +68,18 @@ vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
 })
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => 0 }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({ resolveBinary: () => ({ cmd: h.bin, source: 'system' }), buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop: () => {} }) }),
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: h.bin, source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => h.files.plugin }))
 vi.mock('../../../src/main/hooks', () => ({ getGateway: () => null, isExactBindSourceActive: () => true }))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
-  writeLocalSessionSettings: () => h.files.settings, removeLocalSessionSettings: () => {},
+  writeLocalSessionSettings: () => h.files.settings, sessionLaunchedWithoutAppStatusLine: () => true, removeLocalSessionSettings: () => {},
   writeLocalSessionMcpConfig: () => h.files.mcp, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
@@ -128,6 +130,7 @@ beforeEach(() => {
   h.bin = process.platform === 'win32' ? 'C:\\Users\\u\\.local\\bin\\claude.exe' : 'claude'
   h.writes = []
   h.warns = []
+  h.infos = []
   h.builds = []
   h.lstat = null
   // As the start does before any launch: the scripts folder made the user's alone.
@@ -261,5 +264,42 @@ describe('a fresh local Claude session that does not ask for the resume list', (
     __resetScriptFoldersForTests()
     await launch(true)
     expect(h.warns.filter((w) => PICKER_SAID.test(w))).toHaveLength(1)
+  })
+})
+
+// A launch that asked for the resume list says, in the
+// one line every local Claude Code launch already writes, whether the list's
+// script was ready: a first tab started before the start's scripts folders'
+// check and deploys ended takes the direct line, and only this says why. A
+// launch that did not ask for the list says nothing of its script, and no
+// launch writes a line of its own for this. Never the script's path.
+// Mutations to prove this can fail: drop the script's state from the line;
+// say it whatever the launch asked for; write it in a line of its own.
+describe('the launch\'s line says whether the resume list\'s script was ready', () => {
+  const launching = (): string[] => h.infos.filter((m) => m.startsWith('[pty-manager] Launching Claude via shell'))
+  const saysScript = (): string[] => h.infos.filter((m) => /pickerScript|resume list's script/.test(m))
+
+  it('ready, for a launch that asked for the list', async () => {
+    fs.writeFileSync(picker(), '// picker\n', { mode: 0o600 })
+    await launch()
+    expect(launching()).toHaveLength(1)
+    expect(launching()[0]).toMatch(/ \(resumePicker=true, pickerScript=ready, resume=none\)$/)
+    expect(saysScript(), 'in that line only').toEqual(launching())
+  })
+
+  it('not ready (not deployed yet, as for a first tab started before the scripts folders\' check ended), never its path', async () => {
+    await launch()
+    expect(launching()).toHaveLength(1)
+    expect(launching()[0]).toMatch(/ \(resumePicker=true, pickerScript=not ready, resume=none\)$/)
+    expect(saysScript(), 'in that line only').toEqual(launching())
+    expect(launching()[0]).not.toContain('resume-picker.js')
+  })
+
+  it('nothing of the script for a launch that did not ask for the list', async () => {
+    fs.writeFileSync(picker(), '// picker\n', { mode: 0o600 })
+    await launch(false)
+    expect(launching()).toHaveLength(1)
+    expect(launching()[0]).toMatch(/ \(resumePicker=false, resume=none\)$/)
+    expect(saysScript()).toEqual([])
   })
 })

@@ -1,271 +1,370 @@
 /**
- * Playwright E2E tests — Cloud Agents page functionality
+ * Playwright E2E -- the page that keeps the view id cloud-agents: from
+ * 2.1.3-beta.39 the Orchestration preview (cloud agents is retired in 2.1.3 and
+ * replaced in a later version), with Earlier agents in its header (nothing lost).
  *
- * Runs against an isolated temp data dir (helpers/electron-app) so the app
- * boots to a clean, setup-complete first-launch state with no real user data.
+ * Runs against an isolated temp data dir (helpers/electron-app), seeded with a
+ * saved agent list as an earlier version left it: a Claude Code agent a quit
+ * left running (with a long saved output), and a finished Codex agent. Three
+ * tests on the built app:
+ *  1. the tab opens on the preview, its eight chapters walk by keyboard, the
+ *     page makes no http or https request, and three is in one lazy chunk: the
+ *     entry script out/renderer/index.html names holds no isWebGLRenderer;
+ *  2. the pane holds at most one live WebGL context, repaints in place when
+ *     the theme flips, shows its SVG paths on a forced loss and the canvas
+ *     again on a restore, and leaves no live context when the tab is left;
+ *     coming back makes exactly ONE new context (paneMade rises by one);
+ *  3. with four shell tabs open, twenty visits to the tab and back lose no
+ *     terminal context and leave no terminal blank, and make exactly twenty
+ *     pane contexts (one per visit, none thrown away); the header keeps Close
+ *     as its rightmost control and the eight chapters inside their strip
+ *     (at 1280 by 720, where the pane is wide enough, and at 1366 by 768);
+ *     Earlier agents then lists both saved agents read-only (at 1280 by 720,
+ *     with the long output), and the saved file is byte for byte as it was.
  *
- * Current page model (rc.10): navigation goes through the sidebar rail's
- * stable `data-tour="nav-cloud-agents"` anchor and the page opens as a TAB
- * (`data-testid="page-tab"` / `data-page="cloud-agents"`). With ZERO agents —
- * the only state this isolated harness can honestly reach, since dispatching
- * would run a real headless Claude — the page renders the AgentHubExamples
- * empty hub (explainer band + example cards + "New agent" CTA) INSTEAD of the
- * filter chips / search box / split panel, which mount only once at least one
- * agent exists (CloudAgentsPage gates them on counts.all > 0). The dispatch
- * dialog is the shared Dialog primitive: role="dialog" named "New agent".
+ * Whether the runner gives WebGL at all is probed first, before the page is
+ * instrumented. When it does not, test 2 asserts the SVG path, logs that it was
+ * the one that ran, and is skipped for its WebGL assertions by that one named
+ * condition; the run says which path it took.
  */
 
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { createLocalTerminalConfig } from './helpers/config-editor'
 import fs from 'fs'
 import path from 'path'
-import { installFakeCodex, signInFakeRealm, fakeCodexEnv, readFakeExecRecords, FAKE_CODEX_VERSION } from './helpers/fake-codex'
-import {
-  emptyRegistry, createIdentity, beginAccountSetup, commitAccountSetup, checkRegistryInvariants, parseRegistryDoc,
-} from '../../src/shared/providers'
-import type { ProviderRegistryDoc, RegistryResult } from '../../src/shared/providers'
+
+/** Long enough that the dialog's output block must scroll inside a 1280 by 720 window. */
+const LONG_OUTPUT = 'half way\n' + Array.from({ length: 400 }, (_, i) => `output line ${i + 1}: the imports are tidy`).join('\n')
+
+/** CRLF and a four-space indent, which the app's own writes never use, so a
+ *  rewrite of the file shows. */
+const SAVED = JSON.stringify([
+  { id: 'ca-running', name: 'Nightly tidy', description: 'Tidy the imports', status: 'running', createdAt: 1, updatedAt: 2, projectPath: 'C:\\dev\\p', provider: 'claude', output: LONG_OUTPUT },
+  { id: 'ca-done', name: 'Docs', description: 'Write the docs', status: 'completed', createdAt: 3, updatedAt: 4, projectPath: 'C:\\dev\\p', provider: 'codex', output: 'done' },
+], null, 4).replace(/\n/g, '\r\n') + '\r\n'
+
+const RENDERER_OUT = path.resolve(__dirname, '../../out/renderer')
+
+/** Put in the page once, before the pane or any shell tab exists (the app draws
+ *  no canvas of its own at start): every WebGL context made after it, which
+ *  canvas it is on, whether that canvas is on the page, and the losses it saw. */
+const INSTRUMENT = (): void => {
+  const w = window as any
+  if (w.__gl) return
+  type Rec = { canvas: HTMLCanvasElement; gl: any; pane: boolean; lostOnPage: number }
+  const recs: Rec[] = []
+  const peak = { pane: 0 }
+  const original = HTMLCanvasElement.prototype.getContext
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+    const gl = (original as any).call(this, type, ...rest)
+    if (gl && /webgl/.test(type) && !recs.some((r) => r.canvas === this)) {
+      const rec: Rec = { canvas: this, gl, pane: this.classList.contains('nc-wires'), lostOnPage: 0 }
+      // On the canvas itself, in the capture phase, so the app's own listeners cannot hide it.
+      this.addEventListener('webglcontextlost', () => { if (this.isConnected) rec.lostOnPage++ }, true)
+      recs.push(rec)
+      if (rec.pane) peak.pane = Math.max(peak.pane, recs.filter((r) => r.pane && !r.gl.isContextLost()).length)
+    }
+    return gl
+  } as typeof original
+  w.__gl = {
+    read: () => ({
+      made: recs.length,
+      paneMade: recs.filter((r) => r.pane).length,
+      paneLive: recs.filter((r) => r.pane && !r.gl.isContextLost()).length,
+      panePeak: peak.pane,
+      // The canvases that are not the pane's (the terminals'): how many hold a lost context while on the
+      // page, and every loss one of them saw while it was on the page.
+      otherOnPageLost: recs.filter((r) => !r.pane && r.canvas.isConnected && r.gl.isContextLost()).length,
+      otherLostOnPage: recs.filter((r) => !r.pane).reduce((n, r) => n + r.lostOnPage, 0),
+    }),
+  }
+}
+
+type Contexts = { made: number; paneMade: number; paneLive: number; panePeak: number; otherOnPageLost: number; otherLostOnPage: number }
 
 let ctx: IsolatedApp
 let page: IsolatedApp['page']
+let webgl = false
+const savedFile = () => path.join(ctx.dataDir, 'resources', 'CONFIG', 'cloud-agents.json')
+const rail = () => page.locator('aside [data-tour="nav-cloud-agents"]')
+const pagePanel = () => page.getByTestId('cloud-agents-page')
+const pane = () => pagePanel().locator('.nc')
+const chapterButtons = () => pane().locator('.nc-chapters button')
+const gl = (): Promise<Contexts> => page.evaluate(() => (window as any).__gl.read())
 
+/** The window at this size: set on the display and emulated, so the pane lays out the same on any runner. */
+async function size(width: number, height: number): Promise<{ width: number; height: number }> {
+  const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  const win = await ctx.app.browserWindow(page)
+  await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(width, area.width), height: Math.min(height, area.height) })
+  try { await page.setViewportSize({ width, height }) } catch { /* not emulated: the window's own size stands */ }
+  await page.waitForTimeout(500)
+  return page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+}
 
-const newAgentDialog = () => page.getByRole('dialog', { name: 'New agent' })
+/** The tab opened by its rail button, the pane drawn in it. */
+async function visit(): Promise<void> {
+  await rail().click()
+  await expect(page.locator('[data-testid="page-tab"][data-page="cloud-agents"][aria-current="page"]')).toBeVisible({ timeout: 10_000 })
+  await expect(pane().locator('h1')).toHaveText('Advanced Orchestration Preview', { timeout: 20_000 })
+}
 
-async function navigateToCloudAgents(): Promise<void> {
-  // A dialog left open by an earlier test overlays the whole window and
-  // intercepts pointer events — close it first (this is exactly how the old
-  // spec wedged: its stale `h2:has-text("New Cloud Agent")` probe could not
-  // see the renamed dialog, so it clicked into the overlay for 30s).
-  const dialog = newAgentDialog()
-  if (await dialog.isVisible().catch(() => false)) {
-    await dialog.getByRole('button', { name: 'Cancel' }).click()
-    await expect(dialog).not.toBeVisible()
+/** Back to the sessions by the pane's own Close. */
+async function leave(): Promise<void> {
+  await pagePanel().getByTestId('orchestration-preview-close').click()
+  await expect(pagePanel()).toBeHidden({ timeout: 10_000 })
+}
+
+/** The header as it stands: where Close is against every other control on its row and the pane's edge, and
+ *  whether the chapter strip holds all eight chapters without scrolling. */
+const headerFacts = () => pane().evaluate((nc) => {
+  const right = (el: Element | null) => el?.getBoundingClientRect().right ?? Number.NaN
+  const strip = nc.querySelector('.nc-chapters') as HTMLElement
+  const close = nc.querySelector('.nc-bar [aria-label=Close]')!.getBoundingClientRect()
+  // The controls on Close's own row: in the tall layout the chapters are a second row, which has no bearing.
+  const controls = [...nc.querySelectorAll('.nc-bar button, .nc-chapters button')].filter((c) => {
+    const r = c.getBoundingClientRect()
+    return r.top < close.bottom && r.bottom > close.top
+  })
+  return {
+    paneWidth: Math.round(nc.getBoundingClientRect().width),
+    paneHeight: Math.round(nc.getBoundingClientRect().height),
+    closeRight: Math.round(right(nc.querySelector('.nc-bar [aria-label=Close]'))),
+    otherRight: Math.round(Math.max(...controls.filter((c) => c.getAttribute('aria-label') !== 'Close').map(right))),
+    paneRight: Math.round(nc.getBoundingClientRect().right),
+    stripScroll: strip.scrollWidth,
+    stripClient: strip.clientWidth,
   }
-  await page.locator('aside [data-tour="nav-cloud-agents"]').click()
-  await expect(
-    page.locator('[data-testid="page-tab"][data-page="cloud-agents"][aria-current="page"]'),
-  ).toBeVisible({ timeout: 5000 })
+})
+
+/** Close is the header's rightmost control and sits at the pane's edge, as on every other page. */
+function expectCloseAtTheEnd(f: Awaited<ReturnType<typeof headerFacts>>, where: string): void {
+  expect(f.closeRight, where + ': the header\'s controls end at Close, which is the rightmost').toBeGreaterThanOrEqual(f.otherRight)
+  expect(f.paneRight - f.closeRight, where + ': Close sits at the pane\'s right edge').toBeLessThanOrEqual(24)
 }
 
-async function openNewAgentDialog(): Promise<void> {
-  if (await newAgentDialog().isVisible().catch(() => false)) return
-  await navigateToCloudAgents()
-  await page.getByRole('button', { name: 'New agent' }).first().click()
-  await expect(newAgentDialog()).toBeVisible({ timeout: 5000 })
-}
+/** What the layout was, for the message of a canvas that never came. */
+const layoutNow = () => page.evaluate(() => {
+  const left = (n: string) => document.querySelector<HTMLElement>(`[data-node="${n}"]`)?.getBoundingClientRect().left ?? null
+  return { innerWidth: window.innerWidth, innerHeight: window.innerHeight, maya: left('maya'), leo: left('leo'), theme: document.documentElement.dataset.theme ?? null }
+})
 
-test.describe('Cloud Agents Page', () => {
+test.describe.configure({ mode: 'serial' })
+
+test.describe('Orchestration preview page', () => {
   test.beforeAll(async () => {
-    ctx = await launchIsolatedApp()
+    test.setTimeout(150_000)
+    ctx = await launchIsolatedApp({
+      seedExtra: (dataDir) => fs.writeFileSync(path.join(dataDir, 'resources', 'CONFIG', 'cloud-agents.json'), SAVED),
+    })
     page = ctx.page
+    // Probe first (this canvas is made before the page is instrumented, so it is not counted).
+    webgl = await page.evaluate(() => {
+      const probe = document.createElement('canvas')
+      const g = probe.getContext('webgl2')
+      g?.getExtension('WEBGL_lose_context')?.loseContext()
+      return !!g
+    })
+    console.log(`[orchestration-preview e2e] WebGL2 on this runner: ${webgl}`)
+    await page.evaluate(INSTRUMENT)
   })
 
   test.afterAll(async () => {
     await closeIsolatedApp(ctx)
   })
 
-  test('renders the dashboard header', async () => {
-    await navigateToCloudAgents()
-    await expect(page.getByRole('button', { name: 'New agent' }).first()).toBeVisible()
-  })
-
-  test('shows New agent button', async () => {
-    await navigateToCloudAgents()
-    const newBtn = page.getByRole('button', { name: 'New agent' }).first()
-    await expect(newBtn).toBeVisible()
-  })
-
-  test('empty hub shows examples instead of filter tabs', async () => {
-    // The filter chips (All / Running / Done / Failed) mount only once agents
-    // exist — with zero agents the page shows the examples hub in their place.
-    // Pin BOTH sides of that gate.
-    await navigateToCloudAgents()
-    await expect(page.getByRole('heading', { name: 'No agents yet' })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Refactor a module/ })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Write missing tests/ })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Audit dependencies/ })).toBeVisible()
-    await expect(page.locator('button.rounded-full', { hasText: 'All' })).toHaveCount(0)
-  })
-
-  test('shows empty state when no agents', async () => {
-    // Deterministic in the isolated harness (no agents can exist), so this is
-    // a real assertion now — the old typeof-boolean check passed regardless.
-    await navigateToCloudAgents()
-    await expect(page.getByRole('heading', { name: 'No agents yet' })).toBeVisible()
-  })
-
-  test('empty hub has no search input, and the explainer band renders', async () => {
-    // The "Search agents..." box lives in the same agents-gated chrome as the
-    // filter chips. On the empty hub it is absent; the onboarding explainer
-    // ("How cloud agents work") renders until dismissed.
-    await navigateToCloudAgents()
-    await expect(page.getByText('How cloud agents work')).toBeVisible()
-    await expect(page.locator('input[placeholder="Search agents..."]')).toHaveCount(0)
-  })
-
-  test('New agent button opens dispatch dialog', async () => {
-    await navigateToCloudAgents()
-    await page.getByRole('button', { name: 'New agent' }).first().click()
-
-    // Shared Dialog primitive: role="dialog" labelled by its "New agent" h2.
-    await expect(newAgentDialog()).toBeVisible({ timeout: 2000 })
-    await expect(newAgentDialog().getByRole('heading', { name: 'New agent' })).toBeVisible()
-  })
-
-  test('dispatch dialog has required fields', async () => {
-    // Still open from the previous test, or reopen.
-    await openNewAgentDialog()
-    const dialog = newAgentDialog()
-
-    await expect(dialog.locator('input[placeholder*="Auth Refactor"]')).toBeVisible()
-    await expect(dialog.locator('textarea[placeholder*="Describe"]')).toBeVisible()
-    await expect(dialog.locator('select').first()).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Browse' })).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Dispatch agent' })).toBeVisible()
-  })
-
-  test('dispatch button is disabled when fields are empty', async () => {
-    await openNewAgentDialog()
-    await expect(newAgentDialog().getByRole('button', { name: 'Dispatch agent' })).toBeDisabled()
-  })
-
-  test('cancel button closes dialog', async () => {
-    await openNewAgentDialog()
-    await newAgentDialog().getByRole('button', { name: 'Cancel' }).click()
-    await expect(newAgentDialog()).not.toBeVisible()
-  })
-
-  test('empty hub fills the frame — no split panel without agents', async () => {
-    // The 40%/60% split (agent list + detail) is agents-gated chrome like the
-    // chips and search; with zero agents the examples hub owns the frame. Pin
-    // the gate and the hub's CTA so this fails loudly if the layout returns.
-    await navigateToCloudAgents()
-    await expect(page.locator('.w-\\[40\\%\\]')).toHaveCount(0)
-    await expect(page.getByText('Select an agent')).toHaveCount(0)
-    // Two "New agent" buttons: the header action and the hub CTA.
-    await expect(page.getByRole('button', { name: 'New agent' })).toHaveCount(2)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// [VM] WP2 PR 4, P4.5 (row 57): a Codex cloud agent, end to end, on the
-// spec's own fake Codex (helpers/fake-codex.ts, its `exec --json` mode),
-// never the machine's: Codex on and answered, one managed Codex account
-// seeded with the app's own registry transitions (no sign-in), the fake first
-// on the instance's PATH. The folder picker is answered by main's own dialog
-// module, stubbed for the run. Checked: New agent offers the assistant; the
-// run is `codex exec` with the task on stdin, in the project as its working
-// folder, no path in argv, read-only by default and workspace-write when Auto
-// is ticked (section 10, question 7, default A); the reply reaches the page.
-// ---------------------------------------------------------------------------
-
-const CX_HEX = 'e2e0c0de00000000000000a5'
-const CX_IDENTITY = `idn-${CX_HEX}`
-const CX_ACCOUNT = `acct-${CX_HEX}`
-const CX_REALM = `realm-${CX_HEX}`
-const cxFakeDir = (dataDir: string) => path.join(dataDir, 'fake-codex')
-const cxRealmDir = (dataDir: string) => path.join(dataDir, 'resources', 'codex-realms', CX_REALM)
-
-function cxOk(r: RegistryResult, step: string): ProviderRegistryDoc {
-  if (!r.ok) throw new Error(`seeding the Codex account failed at ${step}: ${r.code}: ${r.message}`)
-  return r.doc
-}
-
-/** Codex on and answered, Hello Codex seen, one managed Codex account. */
-function seedCodexAgentAccount(dataDir: string): void {
-  const config = path.join(dataDir, 'resources', 'CONFIG')
-  const settingsFile = path.join(config, 'settings.json')
-  const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
-  fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, codexEnabled: true, codexAnswered: true }, null, 2))
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'))
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, helloCodexSeenVersion: meta.setupVersion ?? 'seen' }, null, 2))
-  let doc = emptyRegistry()
-  doc = cxOk(createIdentity(doc, { id: CX_IDENTITY, friendlyName: 'E2E Agent', colourKey: 'indigo' }, 1), 'createIdentity')
-  doc = cxOk(beginAccountSetup(doc, {
-    accountId: CX_ACCOUNT, realmId: CX_REALM, providerId: 'codex', method: 'apiKey',
-    realmKind: 'codex-home', ownership: 'conductor-managed', pathRef: `managed:${CX_REALM}`,
-  }, 2), 'beginAccountSetup')
-  doc = cxOk(commitAccountSetup(doc, CX_ACCOUNT, {
-    identityId: CX_IDENTITY, authMethod: 'apiKey', lastKnownAuthState: 'signed-in', identityAssurance: 'user-asserted',
-  }, 3), 'commitAccountSetup')
-  const problems = checkRegistryInvariants(doc)
-  if (problems.length) throw new Error(`the seeded registry breaks its invariants: ${problems.join('; ')}`)
-  const parsed = parseRegistryDoc(JSON.parse(JSON.stringify(doc)))
-  if (!parsed.ok) throw new Error(`the seeded registry does not parse back: ${JSON.stringify(parsed)}`)
-  fs.mkdirSync(path.join(dataDir, 'resources', 'providers'), { recursive: true })
-  fs.writeFileSync(path.join(dataDir, 'resources', 'providers', 'registry.json'), JSON.stringify(doc, null, 2))
-  signInFakeRealm(cxRealmDir(dataDir))
-  installFakeCodex(cxFakeDir(dataDir))
-}
-
-test.describe('Cloud Agents on Codex (P4.5)', () => {
-  let cx: IsolatedApp
-
-  test.beforeAll(async () => {
-    cx = await launchIsolatedApp({
-      seedExtra: seedCodexAgentAccount,
-      env: (dataDir) => fakeCodexEnv(cxFakeDir(dataDir), path.join(dataDir, 'codex-home')),
-    })
-  })
-
-  test.afterAll(async () => {
-    test.setTimeout(120000)
-    await closeIsolatedApp(cx)
-  })
-
-  test('a Codex agent runs codex exec in its project, read-only by default and workspace-write with Auto', async () => {
-    test.setTimeout(180000)
-    const p = cx.page
-    const project = path.join(cx.dataDir, 'agent-project')
-    fs.mkdirSync(project, { recursive: true })
-    // Browse answers with the project, through main's own dialog module.
-    await cx.app.evaluate(({ dialog }, dir) => {
-      ;(dialog as unknown as { showOpenDialog: () => Promise<{ canceled: boolean; filePaths: string[] }> }).showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })
-    }, project)
-    // The app sees the spec's Codex, not the machine's.
-    const discovered = await p.evaluate(async () => {
-      const api = (window as unknown as { electronAPI: { providerAccounts: { discover: (id: string) => Promise<unknown> } } }).electronAPI
-      return api.providerAccounts.discover('codex')
-    }) as { ok: boolean; installation?: { discoveryState?: string; version?: string } }
-    expect(discovered.installation, JSON.stringify(discovered)).toMatchObject({ discoveryState: 'found', version: FAKE_CODEX_VERSION })
-
-    const dialog = () => p.getByRole('dialog', { name: 'New agent' })
-    const run = async (task: string, auto: boolean) => {
-      await p.locator('aside [data-tour="nav-cloud-agents"]').click()
-      await p.getByRole('button', { name: 'New agent' }).first().click()
-      await expect(dialog()).toBeVisible({ timeout: 5000 })
-      const codex = dialog().locator('[data-testid="new-agent-provider"] [data-provider="codex"]')
-      await expect(codex, 'New agent offers no assistant choice: Codex is not on in this instance').toBeVisible({ timeout: 10000 })
-      await codex.click()
-      await dialog().locator('input[placeholder*="Auth Refactor"]').fill(auto ? 'Auto run' : 'Read-only run')
-      await dialog().locator('textarea[placeholder*="Describe"]').fill(task)
-      await dialog().getByRole('button', { name: 'Browse' }).click()
-      await expect(dialog().getByText(project)).toBeVisible({ timeout: 5000 })
-      await expect(dialog().getByText('Auto: workspace writes, no prompts, for this run')).toBeVisible()
-      if (auto) await dialog().locator('[data-testid="new-agent-permissions"] input[type="checkbox"]').check()
-      const dispatch = dialog().locator('[data-testid="new-agent-dispatch"]')
-      await expect(dispatch, 'Dispatch is held back').toBeEnabled({ timeout: 10000 })
-      await dispatch.click()
-      await expect(dialog()).toHaveCount(0, { timeout: 10000 })
+  test('opens on the preview, walks its eight chapters by keyboard, makes no network request, and keeps three in one lazy chunk', async () => {
+    const requests: string[] = []
+    const onRequest = (r: { url: () => string }): void => { if (/^https?:/i.test(r.url())) requests.push(r.url()) }
+    page.on('request', onRequest)
+    try {
+      await size(1440, 900)
+      await visit()
+      await expect(rail()).toHaveAttribute('aria-label', 'Orchestration preview')
+      await expect(pagePanel().getByTestId('orchestration-preview-fallback')).toHaveCount(0)
+      const buttons = chapterButtons()
+      await expect(buttons).toHaveCount(8)
+      await expect(buttons.nth(0)).toHaveAttribute('aria-current', 'step')
+      await buttons.nth(0).focus()
+      for (let i = 1; i < 8; i++) {
+        await page.keyboard.press('ArrowRight')
+        await expect(buttons.nth(i), `chapter ${i + 1} after ArrowRight`).toHaveAttribute('aria-current', 'step')
+        await expect(buttons.nth(i)).toBeFocused()
+        await expect(buttons.nth(i - 1)).not.toHaveAttribute('aria-current', 'step')
+      }
+      await expect(buttons.nth(7)).toContainText('Status')
+      await page.keyboard.press('Home')
+      await expect(buttons.nth(0)).toHaveAttribute('aria-current', 'step')
+      await leave()
+      expect(requests, 'the page asked the network for something').toEqual([])
+    } finally {
+      page.off('request', onRequest)
     }
-    const sameDir = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
 
-    // A character outside the BMP: stdin keeps it (PB5), the composer would not.
-    const first = `List the files in this project. ${String.fromCodePoint(0x1F680)}`
-    await run(first, false)
-    await expect(p.getByText(`fake agent: ${first.length} characters, read-only`)).toBeVisible({ timeout: 60000 })
-    await expect.poll(() => readFakeExecRecords(cxRealmDir(cx.dataDir)).length, { timeout: 30000 }).toBe(1)
-    const one = readFakeExecRecords(cxRealmDir(cx.dataDir))[0]
-    expect(one.args).toEqual(['--json', '-s', 'read-only', '--skip-git-repo-check', '-'])
-    expect(sameDir(one.cwd, project), `the run's working folder ${one.cwd} is not the project ${project}`).toBe(true)
-    expect(one.taskLength).toBe(first.length)
+    // The built renderer: the entry script holds no three, and one lazy chunk does.
+    const html = fs.readFileSync(path.join(RENDERER_OUT, 'index.html'), 'utf8')
+    const entry = /<script[^>]*\btype="module"[^>]*\bsrc="([^"]+)"/.exec(html)?.[1]
+    expect(entry, 'the script out/renderer/index.html names').toBeTruthy()
+    const entryFile = path.resolve(RENDERER_OUT, entry!)
+    expect(fs.readFileSync(entryFile, 'utf8'), 'the entry script holds three').not.toContain('isWebGLRenderer')
+    const assets = path.join(RENDERER_OUT, 'assets')
+    const holding = fs.readdirSync(assets).filter((f) => f.endsWith('.js') && fs.readFileSync(path.join(assets, f), 'utf8').includes('isWebGLRenderer'))
+    expect(holding.length, `the chunks that hold three: ${holding.join(', ')}`).toBe(1)
+    expect(path.resolve(assets, holding[0]), 'the one chunk with three is not the entry').not.toBe(entryFile)
+    console.log(`[orchestration-preview e2e] entry ${path.basename(entryFile)} ${fs.statSync(entryFile).size} B; lazy chunk ${holding[0]} ${fs.statSync(path.join(assets, holding[0])).size} B`)
+  })
 
-    await run('Add a NOTES file.', true)
-    await expect(p.getByText('fake agent: 17 characters, workspace-write')).toBeVisible({ timeout: 60000 })
-    await expect.poll(() => readFakeExecRecords(cxRealmDir(cx.dataDir)).length, { timeout: 30000 }).toBe(2)
-    const two = readFakeExecRecords(cxRealmDir(cx.dataDir))[1]
-    expect(two.args).toEqual(['--json', '-s', 'workspace-write', '--skip-git-repo-check', '-'])
-    expect(sameDir(two.cwd, project)).toBe(true)
+  test('draws with at most one WebGL context, repaints in place, shows its SVG paths on a loss and the canvas on a restore, and leaves none when the tab is left', async () => {
+    await size(1440, 900)
+    await visit()
+    const svg = pane().locator('svg.nc-wires')
+    const canvas = pane().locator('canvas.nc-wires')
+    if (!webgl) {
+      // The runner gives no WebGL2: the pane draws its SVG paths and makes no canvas.
+      console.log('[orchestration-preview e2e] path that ran: SVG (no WebGL2 here)')
+      test.info().annotations.push({ type: 'path', description: 'SVG: this runner gives no WebGL2' })
+      await expect(svg).toBeVisible({ timeout: 15_000 })
+      await expect(canvas).toHaveCount(0)
+      expect((await gl()).made).toBe(0)
+      await leave()
+      test.skip(true, 'this runner gives no WebGL2: the SVG path ran and its WebGL assertions are skipped')
+    }
+    console.log('[orchestration-preview e2e] path that ran: WebGL')
+    test.info().annotations.push({ type: 'path', description: 'WebGL' })
+
+    // One live context, a canvas on the page and no SVG paths under it.
+    try {
+      await expect(canvas).toHaveCount(1, { timeout: 15_000 })
+      await expect(canvas).toBeVisible({ timeout: 15_000 })
+    } catch (e) {
+      throw new Error(`the pane drew no canvas: ${JSON.stringify(await layoutNow())} ${JSON.stringify(await gl())}\n${String(e)}`)
+    }
+    await expect(svg).toHaveCount(0)
+    await expect.poll(async () => (await gl()).paneLive).toBe(1)
+    // The walk through every chapter keeps it at one.
+    for (let i = 0; i < 8; i++) await chapterButtons().nth(i).click()
+    await expect(chapterButtons().nth(7)).toHaveAttribute('aria-current', 'step')
+    await chapterButtons().nth(0).click()
+    await expect(canvas).toHaveCount(1)
+    expect((await gl()).panePeak, 'live pane contexts at once').toBe(1)
+
+    // A theme flip on the page's root repaints in place: the canvas says which theme it drew, and no context is made.
+    const made = (await gl()).paneMade
+    const was = await page.evaluate(() => document.documentElement.dataset.theme ?? '')
+    const flipped = was === 'light' ? 'dark' : 'light'
+    try {
+      await expect(canvas).toHaveAttribute('data-drawn-theme', was)
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t }, flipped)
+      await expect(canvas).toHaveAttribute('data-drawn-theme', flipped, { timeout: 10_000 })
+      expect((await gl()).paneMade, 'a context made for the repaint').toBe(made)
+    } finally {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t }, was)
+    }
+    await expect(canvas).toHaveAttribute('data-drawn-theme', was, { timeout: 10_000 })
+
+    // A forced loss shows the SVG paths; a restore shows the canvas again.
+    await page.evaluate(() => {
+      const el = document.querySelector<HTMLCanvasElement>('.nc canvas.nc-wires')!
+      const ext = el.getContext('webgl2')!.getExtension('WEBGL_lose_context')!
+      ;(window as any).__loseExt = ext
+      ext.loseContext()
+    })
+    await expect(svg).toBeVisible({ timeout: 10_000 })
+    await expect(canvas).toBeHidden()
+    await page.evaluate(() => (window as any).__loseExt.restoreContext())
+    await expect(canvas).toBeVisible({ timeout: 15_000 })
+    await expect(svg).toHaveCount(0)
+
+    // Leaving the tab leaves no live context of the pane; coming back makes exactly one.
+    const madeBeforeLeaving = (await gl()).paneMade
+    await leave()
+    await expect.poll(async () => (await gl()).paneLive, { message: 'live pane contexts with the tab left' }).toBe(0)
+    await visit()
+    await expect(canvas).toBeVisible({ timeout: 15_000 })
+    await expect.poll(async () => (await gl()).paneLive, { message: 'live pane contexts on coming back' }).toBe(1)
+    // One made for the return, none made and thrown away: the page host sets every effect up again at a show.
+    expect((await gl()).paneMade - madeBeforeLeaving, 'pane contexts made by one return').toBe(1)
+    expect((await gl()).panePeak, 'live pane contexts at once, over the whole test').toBe(1)
+    await leave()
+    await expect.poll(async () => (await gl()).paneLive).toBe(0)
+  })
+
+  test('loses no terminal context over twenty visits with four shell tabs open, and Earlier agents lists both saved agents read-only', async () => {
+    test.setTimeout(120_000)
+    const drawn = await size(1280, 720)
+    console.log(`[orchestration-preview e2e] window ${drawn.width}x${drawn.height}`)
+    for (let i = 1; i <= 4; i++) {
+      await createLocalTerminalConfig(page, { label: `Shell ${i}`, folder: ctx.dataDir })
+      await page.locator('[data-testid="panel-tab-running"]').click()
+      await expect(page.locator('.session-card').filter({ hasText: `Shell ${i}` }).first()).toBeVisible({ timeout: 20_000 })
+    }
+    await expect(page.locator('.session-card')).toHaveCount(4)
+    const terminal = page.locator('[data-terminal-active]').first()
+    await expect(terminal).toBeVisible({ timeout: 20_000 })
+    const before = await gl()
+
+    for (let visits = 1; visits <= 20; visits++) {
+      await visit()
+      await leave()
+      await expect(terminal, `a terminal after visit ${visits}`).toBeVisible({ timeout: 10_000 })
+    }
+    // Every terminal canvas on the page holds a live context (none was blanked by a loss), and none saw a
+    // loss while on the page.
+    await expect.poll(async () => (await gl()).otherOnPageLost, { message: 'terminal canvases on the page with a lost context' }).toBe(0)
+    const after = await gl()
+    console.log(`[orchestration-preview e2e] contexts: before ${JSON.stringify(before)}; after ${JSON.stringify(after)}`)
+    expect(after.otherLostOnPage - before.otherLostOnPage, 'losses seen by a terminal canvas on the page').toBe(0)
+    if (webgl) {
+      expect(after.paneMade - before.paneMade, 'pane contexts made over twenty visits (one each)').toBe(20)
+      expect(after.panePeak, 'live pane contexts at once').toBeLessThanOrEqual(1)
+      await expect.poll(async () => (await gl()).paneLive).toBe(0)
+    }
+
+    // Earlier agents: both saved agents, read-only; the long output stays inside the dialog.
+    await visit()
+    await expect(pagePanel().getByTestId('earlier-agents-count')).toHaveText('2')
+    // The header with Earlier agents in it: Close is its rightmost control. The strip holds all eight chapters
+    // where the pane is wide enough for them (1024 px), and always at 1366 by 768.
+    const small = await headerFacts()
+    console.log(`[orchestration-preview e2e] header at ${drawn.width}x${drawn.height}: ${JSON.stringify(small)}`)
+    expectCloseAtTheEnd(small, '1280 by 720')
+    if (small.paneWidth >= 1024) expect(small.stripScroll, 'the chapter strip scrolls (pane ' + small.paneWidth + ' px wide)').toBeLessThanOrEqual(small.stripClient + 1)
+    const wide = await size(1366, 768)
+    const bigger = await headerFacts()
+    console.log(`[orchestration-preview e2e] header at ${wide.width}x${wide.height}: ${JSON.stringify(bigger)}`)
+    expectCloseAtTheEnd(bigger, '1366 by 768')
+    expect(bigger.stripScroll, 'the chapter strip scrolls (pane ' + bigger.paneWidth + ' px wide)').toBeLessThanOrEqual(bigger.stripClient + 1)
+    await size(1280, 720)
+    await pagePanel().getByTestId('earlier-agents-open').click()
+    const dialog = page.getByTestId('earlier-agents-dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('heading', { name: 'Earlier agents' })).toBeVisible()
+    const rows = dialog.getByTestId('earlier-agent-row')
+    await expect(rows).toHaveCount(2)
+    // Newest first: the finished agent, then the one a quit left running, which reads Stopped.
+    await expect(rows.nth(0)).toContainText('Docs')
+    await expect(rows.nth(0)).toContainText('Completed')
+    await expect(rows.nth(1)).toContainText('Nightly tidy')
+    await expect(rows.nth(1)).toContainText('Stopped')
+    await expect(dialog.getByText('Running', { exact: true })).toHaveCount(0)
+    await rows.nth(1).click()
+    const detail = dialog.getByTestId('earlier-agent-detail')
+    await expect(detail).toContainText('Tidy the imports')
+    await expect(detail).toContainText('half way')
+    // At 1280 by 720 with 400 lines of output: the dialog fits the window, and each copy button is on its
+    // block's label line, so it is on screen with the block's top.
+    const box = await dialog.boundingBox()
+    const view = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+    expect(box, 'the dialog has a box').not.toBeNull()
+    expect(box!.y, 'the dialog starts on the window').toBeGreaterThanOrEqual(0)
+    expect(box!.y + box!.height, 'the dialog ends on the window').toBeLessThanOrEqual(view.height + 1)
+    expect(box!.x + box!.width, 'the dialog fits the window across').toBeLessThanOrEqual(view.width + 1)
+    await expect(dialog.getByRole('button', { name: 'Copy prompt' })).toBeInViewport()
+    await expect(dialog.getByRole('button', { name: 'Copy output' })).toBeInViewport()
+    await dialog.getByTestId('earlier-agents-close').click()
+    await expect(dialog).toHaveCount(0)
+    expect(fs.readFileSync(savedFile(), 'utf8')).toBe(SAVED)
+    await leave()
   })
 })

@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { useNoKeyStore } from './NoKeyStoreAsk'
 import { generateId } from '../utils/id'
 import { COMMAND_SWATCHES, swatchesFor } from '../lib/command-swatches'
 import { ConfirmCard } from './command-bar/menus'
-import { ON_BRAND } from './ui/Dialog'
+import { ON_BRAND, scrim } from './ui/Dialog'
+import { WaitColumn } from './ui/Waiting'
+import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 
 export interface NoteEntry {
   id: string
@@ -16,7 +19,7 @@ export interface NoteEntry {
 interface Props {
   /** Existing note to edit (absent = new). */
   note?: NoteEntry | null
-  /** The current session's config, for "Session — this config only". */
+  /** The current session's config, for "This config only". */
   configId?: string
   configName?: string
   onSave: (id: string, label: string, content: string, color: string, configId?: string) => void
@@ -37,7 +40,7 @@ const SEG_CHIP = 'h-[30px] px-3 rounded-md border text-xs inline-flex items-cent
 const segStyle = (selected: boolean, disabled?: boolean): React.CSSProperties => ({
   background: selected ? 'color-mix(in srgb, var(--brand) 14%, transparent)' : 'var(--surface-raised)',
   borderColor: selected ? 'color-mix(in srgb, var(--brand) 55%, transparent)' : 'var(--border-subtle)',
-  color: selected ? '#5cb0ff' : 'var(--text-secondary)',
+  color: selected ? 'var(--text-on-brand-wash)' : 'var(--text-secondary)',
   opacity: disabled ? 0.5 : 1,
   cursor: disabled ? 'not-allowed' : 'pointer',
 })
@@ -46,8 +49,8 @@ const segStyle = (selected: boolean, disabled?: boolean): React.CSSProperties =>
  * The encrypted-note dialog in the E5 look (ADR-018 D10): Label · Content
  * (encrypted at rest; decrypted only while this dialog is open, exactly as
  * before) · Colour (the section pastels; an existing colour outside the set is
- * kept as an extra swatch) · Where it shows (Global / Session -- the same words
- * as the bar). Same store, same IPC, same encryption: `notes.load` happens here
+ * kept as an extra swatch) · Where it shows (All configs / This config only --
+ * the button dialog's Shows in words, from shows-in-words, 2.1.3-beta.38). Same store, same IPC, same encryption: `notes.load` happens here
  * and nowhere else, and `notes.save` is the caller's.
  */
 export default function NoteDialog({ note, configId, configName, onSave, onCancel, onDelete }: Props) {
@@ -55,6 +58,7 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
   // native panes hidden while mounted, or the browser pane paints over it.
   useOccludesNativePanes()
   const isEdit = !!note
+  const keptWith = useNoKeyStore((s) => s.kind) === 'none' ? 'Encrypted with a fixed key: this computer has no key store.' : 'Encrypted with the OS keychain.'
   const [label, setLabel] = useState(note?.label || '')
   const [content, setContent] = useState('')
   const [color, setColor] = useState(note?.color || DEFAULT_NOTE_COLOR)
@@ -96,14 +100,19 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
   // with its own capture listener and stops propagation).
   const escapeRef = React.useRef<() => void>(() => {})
   escapeRef.current = () => { if (confirmDelete) setConfirmDelete(false); else onCancel() }
+  // Drawn by the command bar, which stays mounted behind a page tab: left open
+  // there it hears no Escape, so an unsaved note is not closed unseen
+  // (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); escapeRef.current() } }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [onScreen])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" data-testid="note-dialog">
+    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: scrim(0.6) }} data-testid="note-dialog">
       <div
         className="rounded-[14px] shadow-2xl w-[560px] max-w-[94vw] max-h-[88vh] overflow-y-auto flex flex-col"
         style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
@@ -116,7 +125,7 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--text-secondary)' }} aria-hidden><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
             {isEdit ? 'Edit note' : 'New note'}
           </h2>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>Encrypted with the OS keychain. Decrypted only while this dialog is open.</p>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{keptWith} Decrypted only while this dialog is open.</p>
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0">
@@ -141,7 +150,7 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
                 Content <span className="ml-1.5 font-normal" style={{ color: 'var(--text-muted)' }}>encrypted at rest</span>
               </label>
               {loading ? (
-                <div className="h-[160px] rounded-lg border grid place-items-center text-xs" style={{ ...INPUT_STYLE, color: 'var(--text-muted)' }} data-testid="note-decrypting">Decrypting…</div>
+                <div className="h-[160px] rounded-lg border grid place-items-center text-xs" style={{ ...INPUT_STYLE, color: 'var(--text-muted)' }} data-testid="note-decrypting"><div className="w-[240px] max-w-full"><WaitColumn word="Decrypting" testId="note-decrypting-wait" /></div></div>
               ) : loadFailed ? (
                 <div className="h-[160px] rounded-lg border grid place-items-center text-xs px-4 text-center leading-relaxed" style={{ ...INPUT_STYLE, color: 'var(--status-danger)' }} role="alert" data-testid="note-decrypt-failed">
                   This note could not be decrypted -- the OS keychain is unavailable or the note file is damaged. Saving is disabled so the stored content is not overwritten; delete the note if it is beyond recovery.
@@ -183,12 +192,12 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
             <div className="mb-2">
               <label className={LABEL_CLASS} style={LABEL_STYLE}>Where it shows</label>
               <div className="flex gap-1.5" role="radiogroup" aria-label="Where it shows" data-testid="note-scope">
-                <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => setScope('global')} className={SEG_CHIP} style={segStyle(scope === 'global')} data-testid="note-scope-global">Global — every config</button>
-                <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => { if (configId) setScope('config') }} className={SEG_CHIP} style={segStyle(scope === 'config', !configId)} title={!configId ? 'This session has no saved config' : undefined} data-testid="note-scope-config">Session — this config only</button>
+                <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => setScope('global')} className={SEG_CHIP} style={segStyle(scope === 'global')} data-testid="note-scope-global">{SHOWS_IN_WORDS.global}</button>
+                <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => { if (configId) setScope('config') }} className={SEG_CHIP} style={segStyle(scope === 'config', !configId)} title={!configId ? 'This session has no saved config' : undefined} data-testid="note-scope-config">{SHOWS_IN_WORDS.config}</button>
               </div>
               <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
                 {!configId
-                  ? 'This session has no saved config, so the note is Global.'
+                  ? `This session has no saved config, so the note shows in ${SHOWS_IN_WORDS.global}.`
                   : scope === 'global' ? 'Shows in the Notes list of every config.' : `Shows only in this config's Notes list${configName ? ` (${configName})` : ''}.`}
               </p>
             </div>
@@ -216,7 +225,7 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
           title={`Delete the note "${note.label}"?`}
           body={<>
             <p>The encrypted content is destroyed. This cannot be undone.</p>
-            <p className="mt-1">{note.configId ? <><b>This note is Session</b> — it disappears from this config only.</> : <><b>This note is Global</b> — it disappears from every config.</>}</p>
+            <p className="mt-1">{note.configId ? <><b>This note shows in {SHOWS_IN_WORDS.config}</b> — it disappears from this config only.</> : <><b>This note shows in {SHOWS_IN_WORDS.global}</b> — it disappears from every config.</>}</p>
           </>}
           actions={[{ label: 'Delete note', danger: true, testId: 'confirm-note-delete-ok', onClick: () => { setConfirmDelete(false); onDelete(note.id) } }]}
           onCancel={() => setConfirmDelete(false)}

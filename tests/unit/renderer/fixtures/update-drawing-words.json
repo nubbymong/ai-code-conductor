@@ -1,0 +1,124 @@
+{
+ "nameWas": "AI Code Conductor",
+ "sub": "Same app, new name. Your sessions and settings came with you.",
+ "label": "What's new",
+ "link": "Everything that changed",
+ "picks": [
+  {
+   "id": "needs",
+   "title": "Session status",
+   "words": "Shows which session needs you"
+  },
+  {
+   "id": "machines",
+   "title": "Machines",
+   "words": "Linux, Mac and Windows, by name"
+  },
+  {
+   "id": "codex",
+   "title": "Codex",
+   "words": "Now on your other machines too"
+  },
+  {
+   "id": "switch",
+   "title": "Switch account",
+   "words": "Shows each account's week"
+  },
+  {
+   "id": "back",
+   "title": "Sessions come back",
+   "words": "They open again by themselves"
+  },
+  {
+   "id": "here",
+   "title": "This computer",
+   "words": "Your sessions show its name"
+  }
+ ],
+ "since": {
+  "from-a-beta": [
+   [
+    "needs",
+    "Sessions stay marked after an update"
+   ],
+   [
+    "switch",
+    "One list, with each account's week"
+   ],
+   [
+    "back",
+    "Every tab is ready to use"
+   ]
+  ],
+  "from-one-back": [
+   [
+    "switch",
+    "One list, with each account's week"
+   ],
+   [
+    "here",
+    "Your sessions show its name"
+   ]
+  ],
+  "from-the-last": [
+   [
+    "here",
+    "Your sessions show its name"
+   ]
+  ]
+ },
+ "fullList": [
+  {
+   "title": "Changed for you",
+   "lines": [
+    "An After connecting command now runs by itself.",
+    "Each machine is set up once, before its sessions start.",
+    "Your usage is on the Accounts page, your conversations in Transcripts.",
+    "Cloud agents no longer start.",
+    "Sessions left under tmux open again, marked Under tmux."
+   ]
+  },
+  {
+   "title": "Sessions",
+   "lines": [
+    "After an update your sessions open again by themselves.",
+    "Closing the app lists the sessions that are still working.",
+    "Restart a session with one button, at the end of its status line.",
+    "Transcripts: read, search and resume your conversations.",
+    "Switch account lists your accounts, those not in use first."
+   ]
+  },
+  {
+   "title": "Other machines",
+   "lines": [
+    "The Machines page shows each machine by its own name.",
+    "Linux machines, Macs and Windows machines can be added.",
+    "A helper on each machine runs your sessions there.",
+    "Sessions can run in a Linux container there.",
+    "Pictures paste into a session on another machine."
+   ]
+  },
+  {
+   "title": "Codex",
+   "lines": [
+    "Codex can run on another machine.",
+    "A picture goes into Codex as its own paste.",
+    "The model picker lists the models your Codex offers.",
+    "Prompt buttons send their prompt to Codex sessions too.",
+    "On Windows the app chooses Codex's sandbox for you."
+   ]
+  },
+  {
+   "title": "Fixes",
+   "lines": [
+    "On Windows, the window rarely stops taking clicks after a start.",
+    "After a crash, a tab resumes its newest conversation.",
+    "One conversation is no longer resumed in two tabs.",
+    "Your accounts are no longer lost when their file cannot be read.",
+    "Making the window smaller frees memory again."
+   ]
+  }
+ ],
+ "helper": "Adds a helper there that keeps your sessions running.",
+ "stopped": "Stopped. Set up goes on from here."
+}

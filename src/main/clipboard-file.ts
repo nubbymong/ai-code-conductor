@@ -1,8 +1,6 @@
 import { clipboard } from 'electron'
-import { statSync, copyFileSync, mkdirSync } from 'fs'
-import { join } from 'path'
-import { randomBytes } from 'crypto'
 import { fileURLToPath } from 'url'
+import { PASTE_COPIED_IMAGE_MAX_BYTES } from '../shared/picture-words'
 
 // Reading copied FILE references off the clipboard (Unit 5 W1 / BUG-8).
 // A bitmap read sees only bitmaps, so an image FILE copied in Explorer or
@@ -108,7 +106,7 @@ async function payloadText(payload: unknown): Promise<string> {
 }
 
 const ALLOWED_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'])
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024 // 10 MB — a format-preserving copy skips the bitmap path's clamp
+const MAX_IMAGE_BYTES = PASTE_COPIED_IMAGE_MAX_BYTES // 10 MB — a format-preserving copy skips the bitmap path's clamp
 
 function extOf(p: string): string {
   const i = p.lastIndexOf('.')
@@ -146,45 +144,4 @@ export async function readClipboardFilePaths(): Promise<string[]> {
     if (uriItem) return uriListToPaths(await payloadText(await uriItem.getType(URI_LIST_TYPE)))
   } catch { /* clipboard formats: never throw into the paste path */ }
   return []
-}
-
-/**
- * BUG-8 fallback: when the clipboard holds no bitmap, recover a copied image
- * FILE, copy it (format-preserving) into the screenshots dir, and return its
- * path. Returns {error} for no usable image / oversize. (Unit 5 W1)
- */
-export async function readClipboardImageFilePath(screenshotsDir: string): Promise<PasteableImage> {
-  // One stat gives both answers: a path that is not a plain file (a folder
-  // named like an image, a device) is no image, the same as one that is gone.
-  const picked = pickPasteableImage(await readClipboardFilePaths(), (p) => {
-    try {
-      const st = statSync(p)
-      return st.isFile() ? st.size : null
-    } catch { return null }
-  })
-  if (!('path' in picked)) return picked
-  try {
-    mkdirSync(screenshotsDir, { recursive: true })
-    const dest = join(screenshotsDir, `clipboard-${Date.now()}-${randomBytes(4).toString('hex')}${extOf(picked.path)}`)
-    copyFileSync(picked.path, dest)
-    return { path: dest }
-  } catch {
-    return { error: 'no-image' }
-  }
-}
-
-/** MIME type for an image filename by extension (covers ALLOWED_IMAGE_EXTS). */
-export function mimeForImage(filename: string): string {
-  switch (extOf(filename)) {
-    case '.png': return 'image/png'
-    case '.webp': return 'image/webp'
-    case '.gif': return 'image/gif'
-    case '.bmp': return 'image/bmp'
-    default: return 'image/jpeg' // .jpg / .jpeg / unknown
-  }
-}
-
-/** True for screenshot-/clipboard- image files the screenshots reaper should sweep. */
-export function isReapableImageFile(name: string): boolean {
-  return (name.startsWith('screenshot-') || name.startsWith('clipboard-')) && ALLOWED_IMAGE_EXTS.has(extOf(name))
 }

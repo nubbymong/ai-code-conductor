@@ -2,7 +2,12 @@
 // plan A6, A8; design 8.4, 9.2; owner decision D3). Only a fixed set of
 // operations exists -- the argv is a constant per operation, so no user or
 // provider text ever reaches a command line -- and every run gets the
-// allowlisted environment the caller built with codexCliEnv.
+// allowlisted environment the caller built with codexCliEnv. One operation
+// adds to its constant (ADR-031): a review's
+// argv is the `review` constant plus two allow-listed values, its model and
+// its reasoning effort, each one whole argv element from a fixed list main
+// checked, its form checked again here (codexReviewArgs) and held to
+// PLAIN_ARG.
 //
 // A Windows `.cmd` shim (what `npm install -g` puts on PATH) cannot be spawned
 // without a shell since the CVE-2024-27980 fix, so it goes through cmd.exe
@@ -34,7 +39,9 @@
 // before the kill could). An exec run whose root has exited settles once that
 // leftovers step has run, or at CODEX_KILL_SETTLE_MS; a step still under way
 // then is reported the same way (`killSettled`, for at most
-// CODEX_LEFTOVERS_WORST_MS from its start). At app
+// CODEX_LEFTOVERS_WORST_MS from its start). On macOS and Linux one whose
+// output closed first answers at once and the step runs behind the answer: a
+// helper with pipes of its own holds none of the run's. At app
 // quit, kills still reading kill what they know at once, an exec run's its
 // whole tree and, on Windows, what its records prove is left
 // (flushPendingCodexKills). See runCodexCli and makeCodexKillTree.
@@ -44,8 +51,11 @@ import { spawn as nodeSpawn, execFile, execFileSync } from 'node:child_process'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { logInfo } from '../../debug-logger'
 import { timedStart } from '../../main-thread-ops'
+import { isCodexModelId } from '../../../shared/model-registry'
+import { cleanLogHead } from '../../log-clean'
+import { codexVersionAtLeast } from './cli-contract'
 
-export type CodexCliOperation = 'version' | 'status' | 'logout' | 'login-browser' | 'login-device' | 'login-api-key' | 'review' | 'app-server' | 'models' | 'analysis' | 'insights'
+export type CodexCliOperation = 'version' | 'status' | 'logout' | 'login-browser' | 'login-device' | 'login-api-key' | 'review' | 'app-server' | 'models' | 'account-models' | 'analysis' | 'insights' | 'sandbox-mxc' | 'sandbox-mxc-deny'
 
 const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
   'version': ['--version'],
@@ -73,13 +83,20 @@ const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
   // made, a review runs in the project under review: that project's own
   // instructions (AGENTS.md) are context for reviewing it, from the same
   // source as the change, so project_doc_max_bytes and project_root_markers
-  // are left at Codex's defaults.
+  // are left at Codex's defaults. No -m (2.1.3-beta.8): a review runs on the
+  // reviewer account's default Codex model, as the analysis run does, at
+  // medium reasoning effort (model_reasoning_effort=medium), so its depth
+  // stays what it was. The config's agents setting is off too
+  // (agents.enabled=false), as in the analysis and Insights runs below.
+  // This is the review with nothing chosen,
+  // word for word; a chosen model and a chosen effort are added by
+  // codexReviewArgs below, and nothing else of it moves.
   'review': [
     'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--disable', 'hooks', '--sandbox', 'read-only',
     '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'apps', '--disable', 'plugins', '--disable', 'browser_use',
     '--disable', 'computer_use', '--disable', 'image_generation', '--disable', 'view_image', '--disable', 'multi_agent',
-    '--disable', 'code_mode', '--disable', 'code_mode_host',
-    '-c', 'web_search=disabled', '-m', 'gpt-5.5', '-',
+    '--disable', 'multi_agent_v2', '--disable', 'sleep_tool', '--disable', 'code_mode', '--disable', 'code_mode_host',
+    '-c', 'web_search=disabled', '-c', 'model_reasoning_effort=medium', '-c', 'agents.enabled=false', '-',
   ],
   // Usage track MP7 (ADR-022; the owner's scoped WP1.41 exception): the
   // protocol helper for one usage read, on its default stdio transport only:
@@ -94,6 +111,17 @@ const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
   // account and prints the catalogue shipped in the binary; the caller runs
   // it in a fresh, empty home (model-catalogue.ts), never an account's.
   'models': ['debug', 'models', '--bundled'],
+  // CXF38 (2.1.3-beta.38, ADR-052): the same catalogue without `--bundled`:
+  // the CLI builds its models manager with the folder's own sign-in and prints
+  // the catalogue that account is offered (online when not cached, Codex's
+  // own models_cache.json in the folder; signed out, the bundled one), in the
+  // same JSON the `models` read parses. Run ONLY by the auth operations'
+  // readModels, in a closed managed account's own folder under ADR-022's
+  // bounds 2 to 4 (its lease and realm lock, the executable re-verified, the
+  // allowlisted environment, the caller's last word, one helper at a time):
+  // never an account in use, never this computer's own Codex folder, never
+  // another machine. No -c, --enable or --disable.
+  'account-models': ['debug', 'models'],
   // P3.9 round 1: a text-only analysis whose prompt (on stdin) carries all its
   // material: Sentinel's check of an update's notes. As the reviewer, and
   // besides: no user config (its MCP servers, hooks and profiles) and no
@@ -101,35 +129,85 @@ const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
   // plugin, makes or views an image, or starts another agent (the request
   // still offers apply_patch, which the read-only sandbox refuses, and
   // request_user_input, which does nothing in exec; round 2); web search
-  // off; no project instructions (AGENTS.md) loaded at all; and the working
+  // off; no project instructions (AGENTS.md) loaded at all (the AGENTS.md of
+  // the account's own folder is not one, and is read); and the working
   // folder is the project root (no search of the folders above it for a
-  // project's files). Every key is in both supported CLIs (their feature
-  // lists and config keys); an unknown one makes the run fail, which fails
-  // closed. No -m (round 2): Codex runs its own default model for the
+  // project's files). Every feature name is one both supported CLIs list,
+  // and an unknown one makes the run fail, which fails closed. The -c keys
+  // were checked against both CLIs' config source, and CI's real-CLI
+  // conformance job loads them, where a value of the wrong type is refused.
+  // An unknown top-level key is ignored, not refused, so their spelling is
+  // pinned by tests/unit/providers/codex/analysis-features.test.ts.
+  // From CODEX_ANALYSIS_QUIET_FROM, codexCommandLine adds what leaves this
+  // computer's folders out of the request (CODEX_ANALYSIS_QUIET).
+  // No -m (round 2): Codex runs its own default model for the
   // account, as the list that CLI offers names it. Round 3: code_mode and
   // code_mode_host too (both CLIs' feature lists name them; code_mode_host is
   // on by default); js_repl and apply_patch_freeform are listed as removed
-  // (off) in both, so they are not named.
+  // (off) in both, so they are not named. 2.1.3-beta.8: more agent features
+  // off, here and in the review and Insights runs: multi_agent_v2 and
+  // sleep_tool (both CLIs' feature lists name them), and the config's agents
+  // setting (agents.enabled=false, a key of both CLIs' config).
   'analysis': [
     'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
     '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'apps', '--disable', 'plugins', '--disable', 'browser_use',
     '--disable', 'computer_use', '--disable', 'image_generation', '--disable', 'view_image', '--disable', 'multi_agent', '--disable', 'hooks',
-    '--disable', 'code_mode', '--disable', 'code_mode_host',
-    '-c', 'web_search=disabled', '-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]', '-',
+    '--disable', 'multi_agent_v2', '--disable', 'sleep_tool', '--disable', 'code_mode', '--disable', 'code_mode_host',
+    '-c', 'web_search=disabled', '-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]', '-c', 'agents.enabled=false', '-',
   ],
   // WP2 PR 4, P4.7 (row 68): a Codex Insights report's one model run, in the
   // analysis form above with one change: no --ephemeral (mockup D13, approved
   // 2026-10-05). The run is kept, as Claude's report runs keep their
   // transcripts and Codex cloud agents keep theirs, so its cost reaches
   // Tokenomics on the account; the next report knows it by its working
-  // folder and leaves it out (insights-codex.ts).
+  // folder and leaves it out (insights-codex.ts). Its agent features are
+  // the analysis run's, the 2.1.3-beta.8 ones included.
   'insights': [
     'exec', '--json', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
     '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'apps', '--disable', 'plugins', '--disable', 'browser_use',
     '--disable', 'computer_use', '--disable', 'image_generation', '--disable', 'view_image', '--disable', 'multi_agent', '--disable', 'hooks',
-    '--disable', 'code_mode', '--disable', 'code_mode_host',
-    '-c', 'web_search=disabled', '-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]', '-',
+    '--disable', 'multi_agent_v2', '--disable', 'sleep_tool', '--disable', 'code_mode', '--disable', 'code_mode_host',
+    '-c', 'web_search=disabled', '-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]', '-c', 'agents.enabled=false', '-',
   ],
+  // CXSB (2.1.3-beta.35, Part 1.4): this machine's MXC check, Codex's own
+  // documented one command (OpenAI's Windows sandbox page, "Codex CLI
+  // 0.162.0 and later"): passed when it prints MXC_OK and exits 0. Run by
+  // discovery.ts checkCodexMxc only, on Windows, in a fresh empty home and an
+  // empty run folder, never at a tab's start. It changes no saved setting.
+  'sandbox-mxc': ['-c', 'windows.sandbox=mxc', 'sandbox', '--include-managed-config', '--permission-profile', ':workspace', '--', 'cmd.exe', '/d', '/c', 'echo', 'MXC_OK'],
+  // ...and, when it passed, the same with one deny entry, through a profile
+  // of the check's own (its name and both files fixed here; the deny on a
+  // file in the run folder, by Codex's workspace-root token): the command
+  // types the denied file and an open one, so a deny that held shows the
+  // open file's text only.
+  'sandbox-mxc-deny': [
+    '-c', 'windows.sandbox=mxc', '-c', 'permissions.aicc_mxc_check.extends=:workspace',
+    '-c', 'permissions.aicc_mxc_check.filesystem.:workspace_roots.aicc-deny-probe=deny',
+    'sandbox', '--include-managed-config', '--permission-profile', 'aicc_mxc_check', '--', 'cmd.exe', '/d', '/c', 'type', 'aicc-deny-probe', 'aicc-open-probe',
+  ],
+}
+
+/** CXSB (2.1.3-beta.35, Part 5.2): the Windows sandbox the three runs that
+ *  run no command (review, analysis, Insights: their shell tools are off)
+ *  are given on Windows, so no Codex can start its administrator setup from
+ *  a background run. The non-admin one: it needs no setup, changes nothing
+ *  on the machine, and with no command run it never acts; no deny entry
+ *  rides (it cannot enforce one). */
+export const CODEX_NO_COMMAND_RUN_SANDBOX = 'windows.sandbox=unelevated'
+const NO_COMMAND_RUNS: ReadonlySet<CodexCliOperation> = new Set(['review', 'analysis', 'insights'])
+
+/** A no-command run's argv on `platform`: on Windows its constant with the
+ *  sandbox entry just before the prompt's `-`; elsewhere the constant. */
+function withNoCommandSandbox(args: readonly string[], platform: NodeJS.Platform): readonly string[] {
+  return codexNoCommandRunArgs(args, platform === 'win32')
+}
+
+/** The same for a run on a machine that is (`windows`) or is not a Windows
+ *  one: a review on another machine through the session helper
+ *  (remote-review.ts), by that machine's flavour. */
+export function codexNoCommandRunArgs(args: readonly string[], windows: boolean): readonly string[] {
+  if (!windows || args[args.length - 1] !== '-') return args
+  return [...args.slice(0, -1), '-c', CODEX_NO_COMMAND_RUN_SANDBOX, '-']
 }
 
 export interface CodexCommand {
@@ -173,16 +251,100 @@ export function codexShellEnv(env: Readonly<Record<string, string | undefined>>,
   return out
 }
 
-/** How to run one operation against one resolved executable, or why not. */
+/** `codex exec`'s own flags for keys this app sets on -c, from the release that has each
+ *  (utils/cli/src/conversation_flag.rs, rust-v0.179.0 and rust-v0.180.0). */
+const EXEC_FLAGS: Readonly<Record<string, { from: string; words: (value: string) => string[] | null }>> = {
+  'agents.enabled': { from: '0.179.0', words: (v) => (v === 'false' ? ['--no-subagents'] : null) },
+  web_search: { from: '0.180.0', words: (v) => ['--web-search', v] },
+  model_reasoning_effort: { from: '0.180.0', words: (v) => ['--effort', v] },
+}
+
+/** A `codex exec` argv with Codex's own flag in place of each -c key the release `version` has one for (#879).
+ *  A version the app has not read keeps every -c. */
+export function codexExecFlags(args: readonly string[], version: string | null | undefined): string[] {
+  const out: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const [key, ...value] = args[i] === '-c' ? (args[i + 1] ?? '').split('=') : ['']
+    const flag = Object.hasOwn(EXEC_FLAGS, key) ? EXEC_FLAGS[key] : undefined
+    const words = flag && codexVersionAtLeast(version, flag.from) ? flag.words(value.join('=')) : null
+    if (words) { out.push(...words); i++ } else out.push(args[i])
+  }
+  return out
+}
+
+/** How to run one operation against one resolved executable, or why not.
+ *  `version`: the executable's, where the app has read it. */
 export function codexCommandLine(
   executable: string,
   operation: CodexCliOperation,
   platform: NodeJS.Platform,
   env: { ComSpec?: string; SystemRoot?: string },
+  version?: string | null,
 ): CodexCommand | { refused: string } {
-  const args = ARGS[operation]
-  if (!args) return { refused: 'not a Codex CLI operation this app runs' }
-  return cliCommandLine(executable, args, platform, env, 'Codex')
+  const constant = ARGS[operation]
+  if (!constant) return { refused: 'not a Codex CLI operation this app runs' }
+  const flagged = codexExecFlags(constant, version)
+  const args = operation === 'analysis' ? withQuietRequest(flagged, version) : flagged
+  return cliCommandLine(executable, NO_COMMAND_RUNS.has(operation) ? withNoCommandSandbox(args, platform) : args, platform, env, 'Codex')
+}
+
+/** 2.1.3-beta.45: what a text-only analysis also leaves out of its request,
+ *  from the release these were proven on: the environment block (its working
+ *  folder, a path under this computer's user folder), the list of the account
+ *  folder's skills (paths too), and the ask-the-user tool. An older or unread
+ *  version keeps its argv. Spelled as tests/unit/providers/codex/
+ *  analysis-features.test.ts pins them. */
+export const CODEX_ANALYSIS_QUIET_FROM = '0.179.0'
+export const CODEX_ANALYSIS_QUIET: readonly string[] = Object.freeze([
+  'include_environment_context=false', 'skills.include_instructions=false', 'tools.experimental_request_user_input.enabled=false',
+])
+function withQuietRequest(args: readonly string[], version: string | null | undefined): readonly string[] {
+  if (!codexVersionAtLeast(version, CODEX_ANALYSIS_QUIET_FROM) || args[args.length - 1] !== '-') return args
+  return [...args.slice(0, -1), ...CODEX_ANALYSIS_QUIET.flatMap((value) => ['-c', value]), '-']
+}
+
+/** The reasoning efforts a review's argv is built with:
+ *  the Codex CLI's own values less 'none',
+ *  which means "no override" to every launch -- the set a cloud agent passes
+ *  (CODEX_AGENT_EFFORTS) too. */
+export const CODEX_REVIEW_EFFORTS: readonly string[] = Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+/** The effort a review runs at when none is chosen (2.1.3-beta.8). */
+export const CODEX_REVIEW_DEFAULT_EFFORT = 'medium'
+
+/** A review's argv (ADR-031): the `review` constant with two allow-listed
+ *  values. `model` adds `-m <id>` just before the effort override, and
+ *  `effort` is that override's level (medium when absent); every other
+ *  element is the constant's, in its order. Main has already taken each
+ *  value from its allow-list (codex-review-mcp-tool.ts); this checks their
+ *  form again as codexAgentArgs does (a model id that can never read as a
+ *  flag, a level of the CLI's own), so a value of any other form starts
+ *  nothing. Which models may run is main's list, not this check. PLAIN_ARG
+ *  then holds every element (cliCommandLine). */
+export function codexReviewArgs(choice: { model?: unknown; effort?: unknown } = {}): string[] | { refused: string } {
+  const { model, effort } = choice
+  if (model !== undefined && !isCodexModelId(model)) return { refused: 'the model is not one this app passes to Codex' }
+  if (effort !== undefined && (typeof effort !== 'string' || !CODEX_REVIEW_EFFORTS.includes(effort))) return { refused: 'the reasoning effort is not one Codex takes' }
+  const base = ARGS.review
+  const at = base.indexOf(`model_reasoning_effort=${CODEX_REVIEW_DEFAULT_EFFORT}`)
+  return [
+    ...base.slice(0, at - 1),
+    ...(model !== undefined ? ['-m', model as string] : []),
+    '-c', `model_reasoning_effort=${(effort as string | undefined) ?? CODEX_REVIEW_DEFAULT_EFFORT}`,
+    ...base.slice(at + 1),
+  ]
+}
+
+/** How to run one review against one resolved executable, or why not. */
+export function codexReviewCommandLine(
+  executable: string,
+  choice: { model?: unknown; effort?: unknown },
+  platform: NodeJS.Platform,
+  env: { ComSpec?: string; SystemRoot?: string },
+  version?: string | null,
+): CodexCommand | { refused: string } {
+  const args = codexReviewArgs(choice)
+  if (!Array.isArray(args)) return args
+  return cliCommandLine(executable, withNoCommandSandbox(codexExecFlags(args, version), platform), platform, env, 'Codex')
 }
 
 /** The characters a constant argv element may carry: none that cmd.exe, a
@@ -288,8 +450,9 @@ export interface CodexRunOptions {
    *  after its root exits even while its output pipes are still held open
    *  by a process the CLI started (which inherited them): the pipes are
    *  then destroyed and that run's leftovers are ended
-   *  (CodexKillTree.leftovers) before it settles. Absent: the run settles
-   *  on close, as before (a sign-in's browser may hold them). */
+   *  (CodexKillTree.leftovers) before it settles; on macOS and Linux a run
+   *  that settles on close runs that step behind its answer. Absent: the run
+   *  settles on close and runs none (a sign-in's browser may hold them). */
   settleAfterExitMs?: number
   /** P3.9 round 2: 'tree' stops every process below a still-running root,
    *  of any image (an exec run starts no program of the user's); 'chain'
@@ -336,8 +499,11 @@ export interface CodexRunDeps {
   killTree: CodexKillTree
 }
 
-/** One row of the process table. `created` is in milliseconds, when known. */
-export interface CodexProcessEntry { pid: number; ppid: number; name: string; created?: number }
+/** One row of the process table. `created` is in milliseconds, when known.
+ *  macOS and Linux also give the process group (`pgid`), and Linux the
+ *  session and `startedAt`, the start time in Unix ms (`created` there is in
+ *  clock ticks). */
+export interface CodexProcessEntry { pid: number; ppid: number; name: string; created?: number; pgid?: number; session?: number; startedAt?: number }
 
 /** The images a run's own chain is made of: cmd.exe (the shim route), the
  *  JavaScript launchers a global install runs codex.js with (node, bun, deno)
@@ -427,12 +593,14 @@ export function parseLinuxStat(text: string): CodexProcessEntry | null {
   const pid = Number(text.slice(0, open).trim())
   const rest = text.slice(close + 1).trim().split(/\s+/)
   const ppid = Number(rest[1])
+  const pgid = Number(rest[2])
+  const session = Number(rest[3])
   const created = Number(rest[19])
   if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(ppid)) return null
-  return { pid, ppid, name: text.slice(open + 1, close), ...(Number.isFinite(created) ? { created } : {}) }
+  return { pid, ppid, name: text.slice(open + 1, close), ...(Number.isFinite(created) ? { created } : {}), ...(Number.isSafeInteger(pgid) ? { pgid } : {}), ...(Number.isSafeInteger(session) ? { session } : {}) }
 }
 
-/** `ps -o pid= -o ppid= -o lstart= -o comm=` lines; macOS prints the image
+/** `ps -o pid= -o ppid= -o pgid= -o lstart= -o comm=` lines; macOS prints the image
  *  path, which may hold spaces. Round 3: `lstart` (the C locale's
  *  "Tue Sep 29 17:33:53 2026", to the second) is the start time a run's
  *  records need; a row without one is read as before, with none.
@@ -440,10 +608,10 @@ export function parseLinuxStat(text: string): CodexProcessEntry | null {
 export function parsePosixProcessTable(text: string): CodexProcessEntry[] {
   const out: CodexProcessEntry[] = []
   for (const line of String(text).split(/\r?\n/)) {
-    const t = /^\s*(\d+)\s+(\d+)\s+([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})\s+(.+?)\s*$/.exec(line)
+    const t = /^\s*(\d+)\s+(\d+)\s+(?:(\d+)\s+)?([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})\s+(.+?)\s*$/.exec(line)
     if (t) {
-      const created = Date.parse(t[3])
-      out.push({ pid: Number(t[1]), ppid: Number(t[2]), name: t[4], ...(Number.isFinite(created) ? { created } : {}) })
+      const created = Date.parse(t[4])
+      out.push({ pid: Number(t[1]), ppid: Number(t[2]), name: t[5], ...(Number.isFinite(created) ? { created } : {}), ...(t[3] !== undefined ? { pgid: Number(t[3]) } : {}) })
       continue
     }
     const m = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line)
@@ -453,8 +621,14 @@ export function parsePosixProcessTable(text: string): CodexProcessEntry[] {
 }
 
 /** A constant query with no double quote in it: passed as plain -Command
- *  text (an encoded command is what endpoint protection flags). */
-export const WINDOWS_PROCESS_QUERY = "Get-CimInstance Win32_Process | ForEach-Object { $c = 0; if ($_.CreationDate) { $c = $_.CreationDate.ToFileTimeUtc() }; '{0},{1},{2},{3}' -f $_.ProcessId, $_.ParentProcessId, $c, $_.Name }"
+ *  text (an encoded command is what endpoint protection flags). Each cmdlet
+ *  is named with its module (CimCmdlets, Microsoft.PowerShell.Core), so
+ *  Windows PowerShell 5.1 loads that module by name and never looks through
+ *  every module on its module path for it, which with no module analysis
+ *  cache yet (a new user profile) can take many seconds. */
+export const WINDOWS_PROCESS_QUERY = "CimCmdlets\\Get-CimInstance Win32_Process | Microsoft.PowerShell.Core\\ForEach-Object { $c = 0; if ($_.CreationDate) { $c = $_.CreationDate.ToFileTimeUtc() }; '{0},{1},{2},{3}' -f $_.ProcessId, $_.ParentProcessId, $c, $_.Name }"
+/** The unit of a `/proc` start time (USER_HZ, 100 on every Linux ABI Codex runs on). */
+const LINUX_TICKS_PER_SECOND = 100
 /** How long reading the process table may take at kill time. */
 export const CODEX_PROCESS_TABLE_TIMEOUT_MS = 8000
 /** How long the EARLY read (see CodexKillTree.prime) may take: it runs in the
@@ -473,7 +647,7 @@ type ExecFileLike = (file: string, args: string[], opts: Record<string, unknown>
 export function makeCodexProcessLister(
   platform: NodeJS.Platform,
   systemRoot: string | undefined,
-  ports: { execFile?: ExecFileLike; readProc?: () => CodexProcessEntry[]; exists?: (f: string) => boolean; timeoutMs?: number } = {},
+  ports: { execFile?: ExecFileLike; readProc?: () => CodexProcessEntry[]; readUptime?: () => number | null | Promise<number | null>; exists?: (f: string) => boolean; timeoutMs?: number } = {},
 ): (() => Promise<CodexProcessEntry[]>) | null {
   const exec = ports.execFile ?? (execFile as unknown as ExecFileLike)
   const exists = ports.exists ?? ((f: string) => { try { return fs.statSync(f).isFile() } catch { return false } })
@@ -501,10 +675,18 @@ export function makeCodexProcessLister(
       }
       return out
     })
-    return async () => readProc()
+    const readUptime = ports.readUptime ?? (async () => { try { return Number((await fs.promises.readFile('/proc/uptime', 'utf8')).split(/\s+/)[0]) } catch { return null } })
+    // The uptime, read right after, turns each start's ticks into a time.
+    return async () => {
+      const table = readProc()
+      const up = await readUptime()
+      const now = Date.now()
+      if (up === null || !Number.isFinite(up)) return table
+      return table.map((e) => (e.created === undefined ? e : { ...e, startedAt: now - (up - e.created / LINUX_TICKS_PER_SECOND) * 1000 }))
+    }
   }
   const ps = ['/bin/ps', '/usr/bin/ps'].find(exists)
-  return ps ? read(ps, ['-ww', '-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'comm='], { cwd: '/', env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } }, parsePosixProcessTable) : null
+  return ps ? read(ps, ['-ww', '-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'lstart=', '-o', 'comm='], { cwd: '/', env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } }, parsePosixProcessTable) : null
 }
 
 /** Room past the kill's phases for a taskkill ended by its own timeout,
@@ -548,8 +730,9 @@ interface PendingKill {
 interface QuitLeftovers {
   /** Reads the process table now, synchronously and bounded. */
   read(): CodexProcessEntry[]
-  /** What the run's records prove is left of it in `table`. */
-  pids(table: readonly CodexProcessEntry[]): number[]
+  /** What the run's records prove is left of it in `table`. `until`: when
+   *  the quit's `/T` on the root returned, the end of the root's lifetime. */
+  pids(table: readonly CodexProcessEntry[], until: number): number[]
 }
 
 /** Every kill still reading its table, for the app's quit. Module-wide:
@@ -612,6 +795,10 @@ export function flushPendingCodexKills(runSync: RunSync = runSyncDefault): void 
   for (const [root, group] of byRoot) {
     const taskkill = path.win32.join(root, 'System32', 'taskkill.exe')
     const opts = { stdio: 'ignore', windowsHide: true, cwd: root, timeout: CODEX_TASKKILL_TIMEOUT_MS }
+    // L17: when the trees' roots were ended -- once their /T (or the
+    // fallback for each root) has returned -- the end of their lifetime for
+    // the leftovers step below, taken before its read, not after it.
+    let treesEnded = Date.now()
     for (const [batch, tree] of [[group.tree, true], [group.chain, false]] as const) {
       if (!batch.pids.length) continue
       try {
@@ -620,6 +807,7 @@ export function flushPendingCodexKills(runSync: RunSync = runSyncDefault): void 
         // Non-zero (some pid already gone), a timeout or no taskkill.
         for (const k of batch.kills) { try { k.killRoot() } catch { /* best effort at quit */ } }
       }
+      if (tree) treesEnded = Date.now()
     }
     // The trees' leftovers: one read for all, after /T, then exactly the
     // pids the records prove (no /T: each one's own descendants are named
@@ -628,7 +816,7 @@ export function flushPendingCodexKills(runSync: RunSync = runSyncDefault): void 
     try {
       const table = group.leftovers[0].read()
       if (!Array.isArray(table)) continue
-      const pids = [...new Set(group.leftovers.flatMap((step) => { try { return step.pids(table) } catch { return [] } }))]
+      const pids = [...new Set(group.leftovers.flatMap((step) => { try { return step.pids(table, treesEnded) } catch { return [] } }))]
       if (pids.length) runSync(taskkill, ['/F', ...pids.flatMap((p) => ['/PID', String(p)])], opts)
     } catch { /* an unreadable table or a failed taskkill: best effort at quit */ }
   }
@@ -719,13 +907,24 @@ export function makeCodexKillTree(
     ;(timer as unknown as { unref?: () => void }).unref?.()
     p.then((v) => { clearTimeout(timer); resolve(v) }, () => { clearTimeout(timer); resolve(null) })
   })
+  /** One read, bounded, or why it gave no table: a throw or a rejection
+   *  (with its error), no answer in time, or an answer that is not a list. */
+  const readOrWhy = (reader: (() => Promise<CodexProcessEntry[]>) | null, ms: number): Promise<Answer | string> => {
+    if (!reader) return Promise.resolve('had no reader')
+    const started = Date.now()
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(`gave no answer in ${ms} ms`), ms)
+      ;(timer as unknown as { unref?: () => void }).unref?.()
+      Promise.resolve().then(reader).then(
+        (t) => { clearTimeout(timer); resolve(Array.isArray(t) ? { table: t, started } : 'gave an answer that is not a list') },
+        (e: unknown) => { clearTimeout(timer); resolve(`failed: ${codexReadErrorWhy(e)}`) },
+      )
+    })
+  }
   /** One read, bounded: a throw, a rejection, no answer in time or an answer
    *  that is not a list is null. */
-  const read = (reader: (() => Promise<CodexProcessEntry[]>) | null, ms: number): Promise<Answer | null> => {
-    if (!reader) return Promise.resolve(null)
-    const started = Date.now()
-    return bounded(Promise.resolve().then(reader), ms).then((t) => (Array.isArray(t) ? { table: t, started } : null))
-  }
+  const read = (reader: (() => Promise<CodexProcessEntry[]>) | null, ms: number): Promise<Answer | null> =>
+    readOrWhy(reader, ms).then((a) => (typeof a === 'string' ? null : a))
   /** The whole chain from a table no older than a kill-time read may be;
    *  only the wrapper line from an older one. */
   const pidsFrom = (pid: number, a: Answer, scope: CodexKillScope): number[] =>
@@ -796,9 +995,10 @@ export function makeCodexKillTree(
         const readNow = listProcessesSync
         return {
           read: () => readNow(),
-          // The root's own row, by the start time recorded, is the run's: the
-          // quit has just ended it (taskkill /T), so it is set aside here.
-          pids: (table) => codexLeftoverPids(pid, table.filter((e) => !(e && e.pid === pid && typeof e.created === 'number' && rec.members.has(memberKey(pid, e.created)))), rec.members, { since: rec.since, until: Date.now() }),
+          // The root's own row, by the start time recorded, is the run's:
+          // the quit has just ended it (taskkill /T), and codexLeftoverPids
+          // never names it nor takes it for a later holder of its pid.
+          pids: (table, until) => codexLeftoverPids(pid, table, rec.members, { since: rec.since, until }),
         }
       },
     }
@@ -866,19 +1066,25 @@ export function makeCodexKillTree(
       const rec = observed.get(child)
       // A read already under way may be the one that saw the run's helpers.
       if (rec && rec.inFlight.size) await bounded(Promise.all([...rec.inFlight]), CODEX_PROCESS_TABLE_TIMEOUT_MS)
-      const now = await read(listProcesses, CODEX_PROCESS_TABLE_TIMEOUT_MS)
-      if (!now || !rec) return
+      const now = await readOrWhy(listProcesses, CODEX_PROCESS_TABLE_TIMEOUT_MS)
+      if (!rec) return
+      // L17: a step of an observed run that ends nothing says why, in one
+      // line, as a kill does (round 4): its read failed, or nothing the
+      // records prove is running (and who holds the root's pid now), so a
+      // helper left running shows in CI or a field log which way it went.
+      const none = (why: string) => { try { log(`[codex] no leftover kill for ${pid}: ${why}`) } catch { /* a log never breaks the cleanup */ } }
+      if (typeof now === 'string') { none(`the table read ${now}`); return }
       if (platform !== 'win32') {
-        // The run led its own process group (detached). The group is
-        // signalled only while a member the records saw is still running
-        // with the start time they saw (round 3): then the group id is still
-        // the run's. Never a child's pid.
-        if (codexRunMemberAlive(rec.members, now.table)) { try { killGroup(pid) } catch { /* nothing left */ } }
+        // The run led its own process group (detached): codexPosixLeftovers.
+        const left = codexPosixLeftovers(pid, now.table, rec.members, window, platform === 'linux' ? (e) => e.startedAt : (e) => e.created)
+        if (left.group) { try { killGroup(pid) } catch { /* nothing left */ } }
+        for (const p of left.pids) { try { process.kill(p, 'SIGKILL') } catch { /* already gone */ } }
+        if (!left.group && !left.pids.length) none(codexRunMemberAlive(rec.members, now.table) ? 'its pid is held again, so its group is not signalled' : codexLeftoverNoneWhy(pid, now.table, rec.members))
         return
       }
       if (!systemRoot || !isWindowsAbsolute(systemRoot)) return
       const pids = codexLeftoverPids(pid, now.table, rec.members, window)
-      if (!pids.length) return
+      if (!pids.length) { none(codexLeftoverNoneWhy(pid, now.table, rec.members)); return }
       const taskkill = path.win32.join(systemRoot, 'System32', 'taskkill.exe')
       await new Promise<void>((resolve) => {
         let k: ChildProcess
@@ -896,7 +1102,7 @@ export function makeCodexKillTree(
         let stderr = ''
         k.stderr?.on('data', (c: Buffer | string) => { if (stderr.length < 2000) stderr += String(c) })
         const said = (code: number | null) => {
-          const why = stderr.replace(/\s+/g, ' ').trim().slice(0, 300)
+          const why = cleanLogHead(stderr.replace(/\s+/g, ' ').trim(), 300)
           try { log(`[codex] leftover kill of ${pids.join(',')}: taskkill exit ${code ?? 'none'}${why ? `: ${why}` : ''}`) } catch { /* a log never breaks the cleanup */ }
         }
         k.on('error', (e) => { said(null); void e; resolve() })
@@ -1019,18 +1225,99 @@ export function codexRunMemberAlive(members: ReadonlyMap<string, CodexRunMember>
   return false
 }
 
+/** 2.1.3-beta.43: what a run's end may signal on macOS and Linux, from a
+ *  table read after its root has exited. The root led its own process group
+ *  (on Linux its own session too), numbered by its pid.
+ *  - `group`: only while no process holds that pid (one that does has been
+ *    given the number again), and a live process of the group is a recorded
+ *    member by its start time, or started within the run: not before its
+ *    start, not after its end, and on Linux in its session. A table without
+ *    groups: a recorded member that is running proves it.
+ *  - `pids`: recorded members, by their start time, that left the group.
+ *  Exported for the test. */
+export function codexPosixLeftovers(
+  rootPid: number,
+  table: readonly CodexProcessEntry[],
+  members: ReadonlyMap<string, CodexRunMember>,
+  window: CodexRunWindow,
+  startedAt: (e: CodexProcessEntry) => number | undefined,
+): { group: boolean; pids: number[] } {
+  const rows = table.filter((e) => e && Number.isSafeInteger(e.pid) && e.pid > 1 && e.pid !== process.pid)
+  const recorded = (e: CodexProcessEntry) => typeof e.created === 'number' && members.has(memberKey(e.pid, e.created))
+  const grouped = rows.some((e) => e.pgid !== undefined)
+  const inRun = (e: CodexProcessEntry) => {
+    const t = startedAt(e)
+    return t !== undefined && t >= window.since - ROOT_START_SLACK_MS && t <= window.until
+  }
+  const proves = (e: CodexProcessEntry) => (!grouped ? recorded(e)
+    : e.pgid === rootPid && (recorded(e) || (inRun(e) && (e.session === undefined || e.session === rootPid))))
+  return {
+    group: !rows.some((e) => e.pid === rootPid) && rows.some(proves),
+    pids: rows.filter((e) => e.pgid !== undefined && e.pgid !== rootPid && e.pid !== rootPid && recorded(e)).map((e) => e.pid),
+  }
+}
+
+/** Text for one log line: control characters and runs of space made one
+ *  space, cut to `max`. */
+const oneLine = (s: string, max: number): string => s.replace(/[\s\x00-\x1f\x7f]+/g, ' ').trim().slice(0, max)
+
+/** L17: a failed table read's error in a few words, for the leftovers
+ *  step's line: its code, a kill (the read's own timeout) or signal, and its
+ *  message -- of a failed command, only what follows the command line it
+ *  repeats (its stderr). */
+function codexReadErrorWhy(e: unknown): string {
+  const o = (e !== null && typeof e === 'object' ? e : {}) as { code?: unknown; signal?: unknown; killed?: unknown; message?: unknown }
+  const parts: string[] = []
+  if (typeof o.code === 'number' || typeof o.code === 'string') parts.push(`code ${o.code}`)
+  if (o.killed === true) parts.push('killed')
+  if (typeof o.signal === 'string') parts.push(`signal ${o.signal}`)
+  let msg = typeof o.message === 'string' ? o.message : typeof e === 'string' ? e : ''
+  if (msg.startsWith('Command failed:')) { const nl = msg.indexOf('\n'); msg = nl < 0 ? '' : msg.slice(nl + 1) }
+  msg = oneLine(msg, 200)
+  if (msg) parts.push(msg)
+  return parts.length ? parts.join(', ') : 'no reason given'
+}
+
+/** L17: why the leftovers step of a run whose table read answered ended
+ *  nothing, for its one line: no read recorded the run, or none of what the
+ *  reads recorded is running (or only the root's own row is still listed);
+ *  and, when a process other than the root holds the root's pid now, its
+ *  image name. */
+function codexLeftoverNoneWhy(rootPid: number, table: readonly CodexProcessEntry[], members: ReadonlyMap<string, CodexRunMember>): string {
+  const recorded = (e: CodexProcessEntry) => typeof e.created === 'number' && members.has(memberKey(e.pid, e.created))
+  const listed = table.filter((e) => e && recorded(e))
+  const why = !members.size
+    ? 'no read taken while it ran recorded it'
+    : listed.length && listed.every((e) => e.pid === rootPid)
+      ? 'only its root is still listed'
+      : `none of the ${members.size} processes its reads recorded is running`
+  const held = table.filter((e) => e && e.pid === rootPid && !recorded(e))
+  return held.length ? `${why}; its pid is now held by ${held.map((e) => oneLine(String(e.name ?? ''), 64) || 'a process with no name').join(', ')}` : why
+}
+
 /** P3.9 round 3 (Windows; K1): what is provably left of a run whose root has
  *  exited, from a table read now and the records the reads taken while it
  *  ran made. A process is the run's only when:
  *  - the records list it with the start time it has now; or
  *  - its parent is the root and it started inside the root's lifetime
- *    (`window`: the root cannot have handed its pid on before it exited);
+ *    (`window`: the root cannot have handed its pid on before it exited)
+ *    and, when a process other than the root (by the start time the records
+ *    hold for it) holds the root's pid now, before that process did;
  *  - or its parent is a recorded member that is running now with the start
  *    time recorded (and it started no earlier), or it started while a read
  *    saw that member running (whoever holds the member's pid now).
- *  Never a pid the records list with another start time; nothing at all
- *  when the root's pid is in use again. Everything running below a process
- *  it names is named too, by start time. Leaves first; never the root.
+ *  Never a pid the records list with another start time, and never the
+ *  root's pid, whoever holds it now. Everything running below a process it
+ *  names is named too, by start time. Leaves first; never the root.
+ *
+ *  L17 (beta.31): Windows gives a freed pid to a new process within seconds,
+ *  so by this read the root's pid may be another process's. That used to
+ *  void every proof here; only the root-parent rule rests on the root's pid,
+ *  and it keeps a creation-time check against the holder instead (a process
+ *  never starts before its parent, so a row naming the root's pid as its
+ *  parent and started before the holder was not the holder's child). The
+ *  records' proofs rest on each process's own pid and start time, or a
+ *  recorded parent's, never on the root's pid.
  *  Exported for the test. */
 export function codexLeftoverPids(
   rootPid: number,
@@ -1041,16 +1328,24 @@ export function codexLeftoverPids(
   if (!Number.isSafeInteger(rootPid) || rootPid <= 0) return []
   if (!Number.isFinite(window.since) || !Number.isFinite(window.until) || window.until < window.since) return []
   const rows = table.filter((e) => e && Number.isSafeInteger(e.pid) && Number.isSafeInteger(e.ppid) && e.pid > 0 && e.pid !== e.ppid && typeof e.created === 'number' && Number.isFinite(e.created))
-  if (rows.some((e) => e.pid === rootPid)) return []
   const byPid = new Map<number, CodexProcessEntry>()
   for (const e of rows) if (!byPid.has(e.pid)) byPid.set(e.pid, e)
+  // No row at the root's pid is ever named. The root's own row as it goes
+  // (the start time the records hold for it) is set aside here; any other
+  // row there is a process that took the pid after the root exited, and
+  // only a row started before it can be the root's child. With the root's
+  // own row unrecorded, it counts as such a process: the rule is then off
+  // (a leftover missed, never a stranger named).
+  let heldSince = Infinity
+  for (const e of rows) if (e.pid === rootPid && !members.has(memberKey(e.pid, e.created!))) heldSince = Math.min(heldSince, e.created!)
   const unix = (created: number) => created - FILETIME_UNIX_OFFSET_MS
   const recordedPids = new Set([...members.values()].map((m) => m.pid))
   const own = (e: CodexProcessEntry): boolean => {
+    if (e.pid === rootPid) return false
     if (members.has(memberKey(e.pid, e.created!))) return true
     if (recordedPids.has(e.pid)) return false
     const t = unix(e.created!)
-    if (e.ppid === rootPid) return t >= window.since && t <= window.until
+    if (e.ppid === rootPid) return t >= window.since && t <= window.until && e.created! < heldSince
     for (const m of members.values()) {
       if (m.pid !== e.ppid || e.created! < m.created) continue
       const holder = byPid.get(m.pid)
@@ -1068,7 +1363,7 @@ export function codexLeftoverPids(
   for (let i = 0; i < queue.length; i++) {
     const parent = queue[i]
     for (const c of rows) {
-      if (c.ppid !== parent.pid || seen.has(c.pid) || c.created! < parent.created! || (recordedPids.has(c.pid) && !members.has(memberKey(c.pid, c.created!)))) continue
+      if (c.ppid !== parent.pid || seen.has(c.pid) || c.pid === rootPid || c.created! < parent.created! || (recordedPids.has(c.pid) && !members.has(memberKey(c.pid, c.created!)))) continue
       seen.add(c.pid)
       queue.push(c)
     }
@@ -1321,7 +1616,16 @@ export function runCodexCli(cmd: CodexCommand, opts: CodexRunOptions, deps: Code
     // While a stop is under way it alone settles the run: a close or an error
     // caused by the kill is not the run's own result.
     child.on('error', (e) => { if (!stopping) finish({ exitCode: null, timedOut: false, spawnError: e.message }) })
-    child.on('close', (code) => { if (!stopping) finish({ exitCode: typeof code === 'number' ? code : null, timedOut: false }) })
+    child.on('close', (code) => {
+      if (stopping) return
+      const first = !settled
+      finish({ exitCode: typeof code === 'number' ? code : null, timedOut: false })
+      // 2.1.3-beta.43: on macOS and Linux a helper with pipes of its own (a git the CLI started) holds none of the
+      // run's, so the close says nothing of it. An exec run's leftovers step then runs here, once, behind the
+      // answer and by its own bounds, with the same proof that a process is the run's.
+      if (!first || afterExit === undefined || deps.platform === 'win32' || exited === undefined) return
+      try { void Promise.resolve(deps.killTree.leftovers?.(child!, { since: spawnedAt, until: exitedAt })).catch(() => {}) } catch { /* best effort */ }
+    })
     timer = setTimeout(() => stop('deadline'), opts.timeoutMs)
     if (deps.killTree.prime) {
       const c = child

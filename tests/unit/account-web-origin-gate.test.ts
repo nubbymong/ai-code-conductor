@@ -22,6 +22,8 @@ vi.mock('node:child_process', () => ({
 vi.mock('node:fs', () => ({
   existsSync: () => true, readFileSync: () => '51234\n', readdirSync: () => [], rmSync: vi.fn(),
 }))
+// The browser's port file, as devtools-port-file.ts reads it.
+vi.mock('node:fs/promises', () => ({ readFile: async () => '51234\n', rm: async () => {} }))
 
 const { runSignIn, _setCdpForTest, isClaudeUrl, pickSignInTargets, cancelSignIn, getSignInState } = await import('../../src/main/account-web/sign-in')
 const { CLAUDE_SESSION_COOKIE } = await import('../../src/shared/account-web-session')

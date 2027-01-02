@@ -105,6 +105,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ forgetSessionBrow
 vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: () => true,
   markSpawned: () => {},
+  markTakenOver: () => {},
   clearSpawned: () => {},
   killSessionPty: () => {},
 }))
@@ -121,17 +122,15 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   }
 })
 vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
-  const st = { show: () => {} }
+  const st = { show: () => {}, resolve: () => {} }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useWatchdogSubscription', () => ({ useWatchdogSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useAccountIdentitySubscription', () => ({ useAccountIdentitySubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabEffect: () => {} }))
-vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
 
 type DataCb = (data: string) => void
 const dataCbs: DataCb[] = []
@@ -148,7 +147,6 @@ const report = vi.fn()
     onExit: vi.fn(() => () => {}),
   },
   ptyIntegrity: { report },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }
@@ -160,8 +158,12 @@ Element.prototype.getBoundingClientRect = function () {
 class RO { observe() {} unobserve() {} disconnect() {} }
 ;(globalThis as any).ResizeObserver = RO
 ;(window as any).ResizeObserver = RO
+// The terminal font is already loaded (check() true), as it is for every
+// terminal after the first, so the view starts on its first frame (#313: only
+// a terminal built before its font has loaded waits for it; that wait is
+// covered in terminalview-font-wait.test.tsx).
 if (!(document as any).fonts) {
-  Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve(), load: () => Promise.resolve([]) }, configurable: true })
+  Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve(), load: () => Promise.resolve([]), check: () => true }, configurable: true })
 }
 
 let rafQueue: FrameRequestCallback[] = []
@@ -231,6 +233,13 @@ describe('TerminalView integrity report: one generation per mount (N8)', () => {
     expect(typeof r[0].generation).toBe('string')
     expect(r[0].generation).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
     expect(r[1].generation).toBe(r[0].generation)
+  })
+
+  it('a report carries the count, the size, the mount and the session, and nothing main does not read (#849)', async () => {
+    const cb = await mount('a')
+    deliver(cb, 'x'.repeat(100))
+    const r = reports().filter((x) => x.sessionId === 's-1')
+    expect(Object.keys(r[0]).sort()).toEqual(['bytesReceived', 'cols', 'generation', 'rows', 'sessionId'])
   })
 
   it('a re-key of the same session (no respawn) reports a new generation, its count from 0', async () => {

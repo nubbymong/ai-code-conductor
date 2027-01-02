@@ -1,4 +1,7 @@
 /**
+ * The training screenshot tool went in 2.1.3-beta.45; the README staging
+ * (scripts/readme-shots) launches the app with this environment.
+ *
  * The training screenshot tool's home and launch environment (WP2 PR 4,
  * P4.11): the app it launches, and every path it seeds, use a home of their
  * own inside the tool's throwaway data root, never the real one. Before, the

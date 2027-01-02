@@ -231,9 +231,14 @@ describe('a Claude session that names no account waits for the start\'s profile 
     const name = hold![1]
     // Held as a prepared spawn, so a close or a newer spawn of the tab supersedes it while it waits.
     expect(body).toMatch(new RegExp(`const preparation = [^\\n]*\\b${name}\\b[^\\n]*\\? beginSpawnPreparation\\(`))
-    // It waits for the steps before the closed-or-superseded check, so nothing starts for a tab closed meanwhile.
-    const wait = body.search(new RegExp(`if \\(${name}\\) await startProfileStepsSettled\\(\\)`))
-    expect(wait).toBeGreaterThan(-1)
+    // It waits for the steps before the closed-or-superseded check, so nothing starts for a tab closed meanwhile:
+    // the steps are one of the holds (side by side with the others), and the holds are
+    // all awaited before that check.
+    const held = body.search(new RegExp(`if \\(${name}\\) holds\\.push\\(heldFor\\(sessionId, [^\\n]*, startProfileStepsSettled\\(\\), startProfileStepsPending\\)\\)`))
+    expect(held).toBeGreaterThan(-1)
+    const wait = body.indexOf('if (holds.length > 0) await Promise.all(holds)')
+    expect(wait).toBeGreaterThan(held)
+    expect(body.indexOf('const holds: Array<Promise<void>> = []')).toBeLessThan(held)
     const superseded = body.indexOf('closed or superseded while its spawn was prepared')
     expect(superseded).toBeGreaterThan(-1)
     expect(wait).toBeLessThan(superseded)
@@ -246,10 +251,10 @@ describe('the Claude sign-in check and sign-out run only once their account\'s s
   it('each waits for the account\'s folder check, when its folders have no verdict yet, before it builds the account\'s environment', () => {
     expect(src).toMatch(/import \{[^}]*\bcheckProfileCredentialFolders\b[^}]*\} from '\.\.\/account-profiles'/)
     expect(src).toMatch(/import \{[^}]*\bprofileCredentialFoldersChecked\b[^}]*\} from '\.\.\/account-profiles'/)
-    for (const launchId of ['auth-status', 'auth-logout']) {
-      const at = src.indexOf(`launchId: '${launchId}'`)
+    for (const launchId of ['AUTH_STATUS_LAUNCH_ID', "'auth-logout'"]) {
+      const at = src.indexOf(`launchId: ${launchId}`)
       expect(at, launchId).toBeGreaterThan(-1)
-      expect(count(src, `launchId: '${launchId}'`), launchId).toBe(1)
+      expect(count(src, `launchId: ${launchId}`), launchId).toBe(1)
       const fn = src.lastIndexOf('async function ', at)
       expect(src.slice(fn, at), launchId).toMatch(/if \(!profileCredentialFoldersChecked\(profileId\)\) await checkProfileCredentialFolders\(profileId\)/)
     }
@@ -277,7 +282,8 @@ describe('only the account sign-in folders have what is inside them read', () =>
       if (path.basename(f) !== 'account-profiles.ts') expect(src, f).not.toMatch(/secureSignInFoldersWindows/)
       expect(src, f).not.toMatch(/secureFoldersWindows\s*\(|secureFoldersNative\s*\(/)
     }
-    // The hook folders get the folders' own rule.
-    expect(code('src/main/index.ts')).toContain('getResourcesDirectory(), secureOwnerOnlyFolders)')
+    // The hook folders get the folders' own rule (and, from 2.1.3-beta.14, the
+    // folders the session helper keeps for a kept session, passed by its sweep).
+    expect(code('src/main/index.ts')).toContain('getResourcesDirectory(), secureOwnerOnlyFolders, sessionHelperKeptHookFolders)')
   })
 })

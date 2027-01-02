@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useCommandStore, CustomCommand, CommandSection } from '../stores/commandStore'
 import { bandMembers, type CommandBand } from '../lib/command-bands'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useSessionBesidesFigures } from '../lib/sessionsOn'
+import { useConfigStore } from '../stores/configStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { sshMappedProfileId } from '../utils/sessionLaunch'
-import { useCommandBarStore, type CoreToolId, type CommandBarOverflow, type HiddenCoreTools } from '../stores/commandBarStore'
+import { useCommandBarStore, type CoreToolId, type HiddenCoreTools } from '../stores/commandBarStore'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
 import { useLogsStore } from '../stores/useLogsStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -15,15 +17,16 @@ import ScreenshotButton from './ScreenshotButton'
 import AgentCanvasButton from './AgentCanvasButton'
 import LogsButton from './LogsButton'
 import WebviewButton from './WebviewButton'
-import PasteHint from './PasteHint'
 import { useWebviewStore, pollUrlForContent, probeWebviewUrls } from '../stores/webviewStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, commandSecretRef, commandSecretKey } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretResolver, commandSecretKeys } from '../../shared/command-secret'
+import { secretsGoWords, secretsRideWords, sectionSecretsRideWords, writeButtonSecrets } from '../lib/command-secret-save'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
+import { refuseOwnAddressOfAnotherMachine } from '../utils/ownAddress'
+import { useRunsOnAMachine } from '../hooks/useRunsOnAMachine'
+import { isThisMachinesOwnAddress } from '../../shared/terminal-link'
+import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
-import { codexModelOptions, codexEffortSupported } from '../codex-models'
-import { typeIntoCodexComposer, codexPlanModeShown, type CodexTyping } from '../lib/codexComposer'
-import { useRegistryStore } from '../stores/registryStore'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionCapabilities } from '../lib/session-capabilities'
 import { planBar, inapplicability, effectiveKind, type BandPlan } from './command-bar/layout'
@@ -32,18 +35,37 @@ import CapturedRunModal from './CapturedRunModal'
 import { scheduleBleedRepaints } from './terminal/repaintRegistry'
 import { getCachedProbe, setCachedProbe } from '../lib/gui-exe-probe-cache'
 import type { ExeProbeResult } from '../../shared/gui-exe'
-import { CommandChip, TargetMark, SectionLabel, ReservedLabel, CHIP_CLASS, CHIP_STYLE } from './command-bar/chips'
+import { CommandChip, TargetMark, SectionLabel, ReservedLabel, AnnounceButton, CHIP_CLASS, CHIP_STYLE } from './command-bar/chips'
+import { AnnounceBox } from './command-bar/AnnounceBox'
 import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
-import { UserButtonMenu, CoreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard } from './command-bar/menus'
+import { ItemMenu, type MenuAt } from './ui/ItemMenu'
+import { commandMenu, coreToolMenu, sectionMenu, barMenu, bandMenu, addMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
+import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { tabMachine, type WhereTab } from '../utils/tabWhere'
+import type { HostMachineRef } from '../utils/hostAccounts'
+import { cardConnOf } from './sidebar/cardState'
+import { stripSpoofableText } from '../../shared/safe-text'
 import { useBandFolding, type FoldBand } from './command-bar/useBandFolding'
 import NotesTool, { type NotesToolHandle } from './command-bar/NotesTool'
 import { CommandIcon } from './command-icons'
 import { DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
-import { writeSessionInput } from './terminal/tmuxWheelScroll'
-import { usePasteHintStore } from '../stores/pasteHintStore'
-import { stripSpoofableText } from '../../shared/safe-text'
+import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelScroll'
+import { usePasteHintStore, type TabNoticeInput } from '../stores/pasteHintStore'
+import type { PromptButtonResult, SubmitNotDeliveredReason, SubmitNotSentWhy } from '../../shared/types'
+import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
+import { BROADCAST_SIDES, broadcastTargets, broadcastTargetsOn, broadcastPrompt, broadcastNote, loneMissName, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, submitNotSentWhyOf, waitingName, newBroadcast, type Broadcast, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
+import { IN_THE_WAY_WORDS, NOT_SENT_WORDS, PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentWithout, waitingFor } from '../lib/tab-toast-words'
+import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
+import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
+import { configListOf, showsInConfig } from '../../shared/command-shows-in'
+import { homeFolder } from '../utils/homeFolder'
+import { hasSpawned } from '../ptyTracker'
+import { isStartAwaited } from '../stores/tabLinkStore'
+import { tabRunStamp } from './TabToast'
+import BroadcastChooser, { type BroadcastAnswer } from './command-bar/BroadcastChooser'
 
 // User-picked section colours are Mocha pastels tuned for dark surfaces;
 // rendered as bare text on the light theme they wash out. Darken them toward
@@ -59,142 +81,109 @@ export function openSettingsTab(tab: string): void {
   window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab } }))
 }
 
-// -- Codex toolbar sub-components --
+/** 2.1.3-beta.32, lane L18: a Claude Code session's refusal
+ *  by what its screen was read as (the why word main's answer carries beside
+ *  `prompt-on-screen`; src/main/providers/claude/run-screen.ts promptNotUp):
+ *  a question or a picker; the prompt box not found, or nothing read; vim
+ *  mode; the history view. Until then every one of them said a question was
+ *  on the screen, also where none was (a session name in the prompt box's
+ *  top border past 80 characters read as no prompt box). */
+const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
+  'blocking-words': IN_THE_WAY_WORDS.question,
+  'blocking-row': IN_THE_WAY_WORDS.question,
+  'no-rows': 'Not sent: prompt not found',
+  'no-prompt-box': 'Not sent: prompt not found',
+  'footer-too-tall': 'Not sent: prompt not found',
+  'not-footer-row': 'Not sent: prompt not found',
+  'vim-mode': 'Not sent: vim mode',
+  'scrolled-back': 'Not sent: scrolled back',
+  busy: 'Not sent: session busy',
+  'text-at-prompt': IN_THE_WAY_WORDS.textAtPrompt,
+}
 
-/** P3.8 (L2; round 2, PM1): 'plan' is Claude's Plan mode launch option
- *  (read-only, then Codex's own /plan in its first ready prompt). */
-const CODEX_PRESETS = ['read-only', 'standard', 'plan', 'auto', 'unrestricted'] as const
-type CodexPreset = typeof CODEX_PRESETS[number]
+/** The answer of a session that is gone, or of a failed bridge. */
+const GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
 
-/** How long a pill says why a Codex command was not sent. */
-const CODEX_PILL_NOTE_MS = 6000
+/** 2.1.3-beta.42 (#853): a session that takes a text into a running turn
+ *  says what was in the way of one not sent, by its why word, in place of
+ *  "session busy". `name`: its assistant. */
+const SUBMIT_NOT_SENT: Record<SubmitNotSentWhy, (name: string) => string> = {
+  working: (name) => `Not sent: ${name} is working`,
+  'text-at-prompt': () => IN_THE_WAY_WORDS.textAtPrompt,
+  starting: IN_THE_WAY_WORDS.starting,
+  list: () => IN_THE_WAY_WORDS.list,
+  'no-prompt': () => 'Not sent: no prompt on screen',
+}
 
-/** How long the bar says why a partner button typed nothing into an SSH
- *  partner (#86). Longer than a paste hint: the note asks the user to sign in
- *  first, and it is read before the next press. */
-const PARTNER_NOTE_MS = 6000
+/** The bar's note for a prompt button's answer, or null when there is nothing
+ *  to say. Plan D24: a prompt sent without characters the
+ *  session's prompt could not take says how many, as a state (lane L18's
+ *  hand-over: "Sent without 1 character"). A typed answer says
+ *  nothing: since 2.1.3-beta.31 only "Type it only" gives one (lane L11
+ *  removed the note for a text left unsent in the prompt, which no prompt
+ *  door gives any more: the answer type still allows its reason). */
+function promptButtonNote(result: PromptButtonResult, name: string): string | null {
+  if (!result || typeof result !== 'object') return null
+  if (result.outcome === 'not-sent') {
+    if (result.typed === true) return TOAST_WORDS.mayBeSent
+    const inTheWay = result.reason === 'busy-timeout' ? submitNotSentWhyOf(result) : null
+    if (inTheWay) return SUBMIT_NOT_SENT[inTheWay](name)
+    const why = result.reason === 'prompt-on-screen' ? claudeNotReadyWhyOf((result as { why?: unknown }).why) : null
+    return why ? CLAUDE_PROMPT_NOT_UP[why] : NOT_SENT_WORDS[result.reason] ?? NOT_SENT_WORDS['session-gone']
+  }
+  const leftOut = leftOutOf(result)
+  if (leftOut > 0) return sentWithout(leftOut)
+  return null
+}
+
+/** 2.1.3-beta.32, lane L19: a refusal Send again cannot
+ *  change: the session is not running, main refused the text itself, or the
+ *  text is too tall for the prompt; or one it could make worse: `not-drawn`,
+ *  a prompt main could not read back after typing (review MINOR, fix round
+ *  1: Codex answers it having taken nothing back, so the text may still be
+ *  in the composer and a second send would type it twice). Every other one
+ *  (busy, a question, the prompt not found) can be answered on the screen
+ *  and sent again. A send to many keeps the same rule (RESENDABLE_CAUSES). */
+const NOT_SENT_AGAIN: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['session-gone', 'refused-text', 'too-tall', 'not-drawn'])
 
 /** #86: the SSH partner connections that have reported their shell, as the
- *  partner's PTY id -> its session's createdAt (a Restart or Retry bumps it,
- *  and that is a new connection). Kept outside the component because App
+ *  partner's PTY id -> its connection's key (the session's createdAt and the
+ *  machine's partner's own restart count, partnerConnectionKey: a Restart or
+ *  Retry of that partner moves one of them, and that is a new connection).
+ *  Kept outside the component because App
  *  remounts the bar on every tab switch, and main's state cannot say whether
  *  a 'claude-running' partner reached its shell first. One small entry per
  *  partner id, overwritten by its next connection. */
 const partnersAtShell = new Map<string, string>()
 
-/**
- * P3.8 round 1 (L1, row 41; the default pending the owner's decision): on a
- * live session the model pill opens Codex's own model-and-effort picker. Codex
- * has no one-line command for a model or an effort (the VM probe: `/model
- * <slug>` is sent as a message and there is no /effort), so a bare `/model` is
- * typed, only at Codex's ready prompt (lib/codexComposer.ts); the choice is
- * made in Codex's picker, keeping the conversation, and the strip then shows
- * what Codex reports.
- */
-function CodexModelPill({ sessionId, label }: { sessionId: string; label: string }) {
-  const [note, setNote] = React.useState<string | null>(null)
-  const pending = React.useRef<CodexTyping | null>(null)
-  React.useEffect(() => () => { pending.current?.cancel(); pending.current = null }, [sessionId])
-  React.useEffect(() => {
-    if (!note) return
-    const t = setTimeout(() => setNote(null), CODEX_PILL_NOTE_MS)
-    return () => clearTimeout(t)
-  }, [note])
-  return (
-    <div className="flex items-center gap-1">
-      <button
-        type="button"
-        onClick={() => {
-          const typing = typeIntoCodexComposer(sessionId, '/model')
-          if (typing.typed) { pending.current = typing; setNote(null) } else setNote(typing.reason ?? null)
-        }}
-        className="bg-base border border-surface1 rounded px-1.5 h-7 text-xs text-text"
-        title="Model and effort: opens Codex's own picker"
-        data-testid="codex-model-pill"
-      >
-        {label}
-      </button>
-      {note && <span className="text-[10px] text-overlay1" role="status" data-testid="codex-model-note">{note}</span>}
-    </div>
-  )
+/** #853: the broadcast each tab's user pressed, or sent again, last. Outside
+ *  the component, which is made again when the tab changes. */
+const latestBroadcast = new Map<string, Broadcast>()
+
+/** The key of the session's machine's partner connection: the session's
+ *  createdAt (a Restart of the session) and that partner's own restart count
+ *  (a Restart or Retry of the partner alone moves partnerGeneration, not
+ *  createdAt, Command buttons v1). This computer's partner of a session on
+ *  another machine (herePartnerGeneration) is another terminal and not in it. */
+function partnerConnectionKey(session: Pick<Session, 'createdAt' | 'partnerGeneration'> | undefined): string {
+  return `${session?.createdAt ?? ''}/${session?.partnerGeneration ?? 0}`
 }
 
-/** P3.8 (row 39): the registry's Codex models, as the session dialog offers
- *  them ('' = Default: Codex's own choice). For a session with no live run:
- *  the choice applies at its next start. */
-function CodexModelDropdown({ value, onChange }: { value: string; onChange: (next: string) => void }) {
-  const [dirty, setDirty] = React.useState(false)
-  const registry = useRegistryStore((s) => s.registry)
-  return (
-    <div className="flex items-center gap-1">
-      <select
-        value={value}
-        onChange={(e) => { setDirty(true); onChange(e.target.value) }}
-        className="bg-base border border-surface1 rounded px-1.5 h-7 text-xs text-text"
-      >
-        {codexModelOptions(registry, value).map((m) => (<option key={m.value || 'default'} value={m.value}>{m.label}</option>))}
-      </select>
-      {dirty && <span className="text-[10px] text-overlay1">Restart session to apply</span>}
-    </div>
-  )
-}
+/** 2.1.3-beta.26: the bar's own word for a
+ *  partner whose start through the session helper started nothing (main's
+ *  flow state SSH_THROUGH_HELPER with `nothing`): not at its shell. */
+const PARTNER_NOTHING_STARTED = 'through-helper-nothing'
 
-/** How often a live Plan mode session's pill reads Codex's footer. */
-const PLAN_MODE_READ_MS = 1000
+/** Command buttons v1 (ADR-040, PR 2): the time a pane switch is given
+ *  before a line is typed into the partner it brought into view, so the
+ *  keyboard follows (ccc:focus-terminal reaches a terminal that is shown). */
+const PANE_SWITCH_MS = 100
+/** The longest a press waits for a partner on this computer to start before
+ *  it gives up and says so. Not a poll: one timer per press, ended by the
+ *  partner's first output. */
+const SHELL_UP_CAP_MS = 10_000
 
-/**
- * P3.8 rounds 2 and 3 (PM1, T19): whether Codex's own footer shows its Plan
- * mode, read from the session's live screen (the footer row under its
- * composer, the session's models) while `active`; the last reading holds
- * while no footer shows (a popup or a prompt is up). null until one is read.
- */
-function useCodexPlanModeShown(sessionId: string, active: boolean): boolean | null {
-  const [shown, setShown] = React.useState<boolean | null>(null)
-  React.useEffect(() => {
-    setShown(null)
-    if (!active) return
-    const read = () => {
-      const now = codexPlanModeShown(sessionId)
-      if (now !== null) setShown(now)
-    }
-    read()
-    const t = setInterval(read, PLAN_MODE_READ_MS)
-    return () => clearInterval(t)
-  }, [sessionId, active])
-  return shown
-}
-
-function PermissionsPresetDropdown({ sessionId, live, launched, value, onChange }: { sessionId: string; live: boolean; launched?: CodexPreset; value: CodexPreset; onChange: (next: CodexPreset) => void }) {
-  const [dirty, setDirty] = React.useState(false)
-  // P3.8 round 3 (PB1): a live run is compared with the preset it launched
-  // with (main's record, per run), so the hint and the label survive a
-  // remount: "Restart session to apply" while the choice differs from the
-  // run. Without that record (a stopped session) a change made here is.
-  const known = live && launched !== undefined
-  const pendingRestart = known ? launched !== value : dirty
-  // P3.8 rounds 2 and 3 (PM1): a Plan mode run starts read-only and is in
-  // Codex's Plan mode only while its footer says so; the pill says which,
-  // for a run launched in Plan mode and still set to it. Any other choice
-  // reads as chosen.
-  const truthful = known && launched === 'plan' && value === 'plan'
-  const planShown = useCodexPlanModeShown(sessionId, truthful)
-  const label = (p: CodexPreset): string => (p === 'plan' && truthful && planShown !== true ? 'read-only (Plan mode off)' : p)
-  return (
-    <div className="flex items-center gap-1">
-      <select
-        value={value}
-        onChange={(e) => { setDirty(true); onChange(e.target.value as CodexPreset) }}
-        className="bg-base border border-surface1 rounded px-1.5 h-7 text-xs text-text"
-        title={truthful ? (planShown === true ? "In Codex's Plan mode (read-only)" : 'Read-only; Codex is not in Plan mode: type /plan to plan, /permissions to change what it may do') : undefined}
-      >
-        {CODEX_PRESETS.map((p) => (<option key={p} value={p}>{label(p)}</option>))}
-      </select>
-      {pendingRestart && <span className="text-[10px] text-overlay1">Restart session to apply</span>}
-    </div>
-  )
-}
-
-const TOOL_LABEL: Record<CoreToolId, string> = { snap: 'Snap', canvas: 'Canvas', logs: 'Logs', browser: 'Browser', artifacts: 'Artifacts', partner: 'Partner', notes: 'Notes' }
+const TOOL_LABEL: Record<CoreToolId, string> = { snap: 'Snap', canvas: 'Canvas', logs: 'Transcripts', browser: 'Browser', artifacts: 'Artifacts', partner: 'Partner', notes: 'Notes' }
 const NO_HIDDEN: HiddenCoreTools = { everywhere: [], bySession: {} }
 
 interface Props {
@@ -202,9 +191,22 @@ interface Props {
   configId?: string
   sessionType?: 'local' | 'ssh'
   partnerEnabled?: boolean
+  /** A partner terminal is in view (either one). */
   isPartnerActive?: boolean
+  /** The tool's own press: a partner in view goes back to the agent, else the
+   *  session's partner opens and comes into view. */
   onTogglePartner?: () => void
+  /** The session's partner terminal's PTY id (`<id>-partner`): where a
+   *  partner button types, and whose connection the bar follows. */
   partnerSessionId?: string
+  /** Command buttons v1 (ADR-040): which partner is in view, the partners open
+   *  in this run, and how to open one and bring it into view. A session on
+   *  another machine has two (its machine's, 'session'; this computer's,
+   *  'here'), and its Partner tool opens a menu of the two when given these.
+   *  Absent: the one partner, by isPartnerActive and onTogglePartner. */
+  partnerInView?: PartnerPlace | null
+  openPartners?: readonly PartnerPlace[]
+  onShowPartner?: (place: PartnerPlace) => void
   /**
    * The owning *session*'s id (not the PTY id). Used to key webview
    * store state so the Claude and Partner CommandBars within the same
@@ -219,13 +221,11 @@ interface Props {
   configCount?: number
 }
 
-type MenuState =
-  | { kind: 'command'; x: number; y: number; id: string; el?: HTMLElement | null }
-  | { kind: 'core'; x: number; y: number; tool: CoreToolId; el?: HTMLElement | null }
-  | { kind: 'section'; x: number; y: number; id: string; el?: HTMLElement | null }
-  | { kind: 'bar'; x: number; y: number; el?: HTMLElement | null }
-  | { kind: 'band'; x: number; y: number; band: CommandBand; el?: HTMLElement | null }
-  | { kind: 'add'; x: number; y: number; el?: HTMLElement | null }
+/** An open menu: what it is (MenuSeed), the point it opened at and what it
+ *  opened on (`el`: a right-click's element, or the trigger a key or a press
+ *  opened it from), and where the one menu part opens it (`at`: from a
+ *  right-click, at the pointer on its element; else under the trigger). */
+type MenuState = MenuSeed & { x: number; y: number; el?: HTMLElement | null; at: MenuAt }
 
 /** What opens a menu: everything but its position. (A plain Omit over the union would collapse it.) */
 type MenuSeed =
@@ -243,8 +243,18 @@ type ConfirmState =
   | { kind: 'delete'; commandId: string }
   | { kind: 'hide'; tool: CoreToolId }
   | { kind: 'section-band'; sectionId: string; band: CommandBand }
+  /** #413: every broadcast press asks, All or the sessions picked.
+   *  `listed`: the sessions a broadcast reached when it asked, in tab order.
+   *  `side`: the side the chooser's switch opens on (#819): the button's
+   *  saved side, All for a one-off or a button with none.
+   *  `press`: this press's number, the chooser's key, so each press starts
+   *  from the default (design point 2: a button keeps no pick). */
+  | { kind: 'broadcast'; commandId: string; listed: string[]; press: number; side: BroadcastSide }
+  /** Announce's chooser, "Send announcement to". The text
+   *  is the app's one draft (commandBarStore), read again at the answer. */
+  | { kind: 'announce'; listed: string[]; press: number; side: BroadcastSide }
 
-export default function CommandBar({ sessionId, configId, sessionType = 'local', partnerEnabled, isPartnerActive, onTogglePartner, partnerSessionId, parentSessionId, mainPaneIsShell = false, configCount }: Props) {
+export default function CommandBar({ sessionId, configId, sessionType = 'local', partnerEnabled, isPartnerActive, onTogglePartner, partnerSessionId, partnerInView, openPartners, onShowPartner, parentSessionId, mainPaneIsShell = false, configCount }: Props) {
   const webviewKey = parentSessionId ?? sessionId
   const resolvedTheme = useResolvedTheme()
   const store = useCommandStore()
@@ -286,24 +296,59 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // Bar-wide UI state (shared by the Claude and Partner bars; persisted).
   const barState = useCommandBarStore((s) => s.state)
   const toggleSectionCollapse = useCommandBarStore((s) => s.toggleSection)
-  const setOverflow = useCommandBarStore((s) => s.setOverflow)
+  const setCompact = useCommandBarStore((s) => s.setCompact)
   const hideCoreTool = useCommandBarStore((s) => s.hideCoreTool)
   const showCoreTool = useCommandBarStore((s) => s.showCoreTool)
   const setBarCollapsed = useCommandBarStore((s) => s.setBarCollapsed)
+  // Announce's one draft for the app, and its box's anchor
+  // while it is open (null: closed). A store mocked without them reads as an
+  // empty draft.
+  const announceDraft = useCommandBarStore((s) => s.announceDraft) ?? ''
+  const setAnnounceDraft = useCommandBarStore((s) => s.setAnnounceDraft)
+  // 2.1.3-beta.42 (#819): the side Announce's switch is on. A store mocked
+  // without it reads as All; anything but a side we know reads as All too.
+  const announceSideStored = useCommandBarStore((s) => s.announceSide)
+  const announceSide: BroadcastSide = BROADCAST_SIDES.includes(announceSideStored as BroadcastSide) ? announceSideStored : 'all'
+  const setAnnounceSide = useCommandBarStore((s) => s.setAnnounceSide)
+  const [announceAt, setAnnounceAt] = useState<DOMRect | null>(null)
+  // "Type it only" (Settings > Custom Commands > Prompt buttons): main reads
+  // it at each send, so Announce types without sending too, and says so.
+  const typeOnly = useSettingsStore((s) => s.settings.commandPromptButtons) === 'type'
   const collapsedSectionIds: string[] = Array.isArray(barState?.collapsedSectionIds) ? barState.collapsedSectionIds : []
   const barCollapsed = !!barState?.barCollapsed
-  const overflowMode: CommandBarOverflow = barState?.overflow === 'wrap2' ? 'wrap2' : 'fold'
+  // 2.1.3-beta.37 (lane CBC): Compact, each button its symbol in a square
+  // the size of Announce. Off is the bar as it was.
+  const compact = barState?.compact === true
   const hidden = barState?.hiddenCoreTools ?? NO_HIDDEN
   const hiddenHere = useMemo(() => new Set<CoreToolId>([...(hidden.everywhere ?? []), ...((hidden.bySession ?? {})[webviewKey] ?? [])]), [hidden, webviewKey])
 
   // The session this bar belongs to. The PTY id may differ from the session id
   // (the partner pane is its own PTY), so resolve the session by its id first.
-  const session = useSessionStore((s) => s.sessions.find((sess) => sess.id === webviewKey) ?? s.sessions.find((sess) => sess.id === sessionId))
-  const updateSession = useSessionStore((s) => s.updateSession)
+  const session = useSessionBesidesFigures((list) => list.find((sess) => sess.id === webviewKey) ?? list.find((sess) => sess.id === sessionId))
+  const machines = useHostAccountsStore((s) => s.machines)
+  /** A session on another machine's machine, by its own name (tabWhere.ts
+   *  tabMachine): the Partner menu's row, a chip's hover, the dialog's row. */
+  const machineName = session && session.sessionType === 'ssh' && session.sshConfig
+    ? stripSpoofableText(tabMachine(session as unknown as WhereTab, (machines ?? []) as readonly HostMachineRef[]), 120)
+    : ''
   const caps = useMemo(
-    () => sessionCapabilities(session ?? ({ provider: 'claude', sessionType, shellOnly: mainPaneIsShell, configId } as never)),
-    [session, sessionType, mainPaneIsShell, configId],
+    () => sessionCapabilities(session ?? ({ provider: 'claude', sessionType, shellOnly: mainPaneIsShell, configId } as never), machineName || undefined),
+    [session, sessionType, mainPaneIsShell, configId, machineName],
   )
+
+  // Command buttons v1 (ADR-040): the partner in view. Without the two-partner
+  // props it is the one partner, by isPartnerActive.
+  const partnerShown: PartnerPlace | null = partnerInView !== undefined ? partnerInView : isPartnerActive ? 'session' : null
+  const partnerOn = partnerShown !== null
+  /** The PTY id of the partner in view: the pane the keyboard goes back to. */
+  const partnerInViewId = partnerShown === 'here' ? partnerPtyIdOf(webviewKey, 'here') : partnerSessionId
+  /** Bring the session's partner into view (a partner button's press). */
+  const showSessionPartner = () => {
+    if (onShowPartner) onShowPartner('session')
+    else if (!isPartnerActive) onTogglePartner?.()
+  }
+  /** The Partner tool while its menu is open (the menu opens from it). */
+  const [partnerMenuAt, setPartnerMenuAt] = useState<HTMLElement | null>(null)
 
   // #501: the Artifacts core tool opens this account's artifacts on claude.ai via
   // the existing accountWeb.openArtifacts IPC (the Sidebar's per-session action).
@@ -331,8 +376,10 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     useSettingsStore.getState().updateSettings({ artifactsOpenTarget: t })
   }, [])
 
+  // The buttons this tab shows, by the one show rule (shared/command-shows-in):
+  // All configs, This config only, or Selected configs that list this config.
   const visibleCommands = useMemo(
-    () => commands.filter((c) => c.scope === 'global' || (c.scope === 'config' && c.configId === configId)),
+    () => commands.filter((c) => showsInConfig(c, configId)),
     [commands, configId],
   )
   const plans = useMemo(() => planBar(commands, sections, caps, configId), [commands, sections, caps, configId])
@@ -343,9 +390,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // ONE rule, shared with the dialog's preview (shared/command-secret). A
     // secret argument is typed as a reference to the env var main set when the
     // shell started -- never as the value, which would land in shell history.
+    // Each named secret is typed by its own reference (2.1.3-beta.38).
     const isWin = (window as unknown as { electronPlatform?: string }).electronPlatform === 'win32'
-    const ref = cmd.hasSecretArg ? commandSecretRef(cmd.id, isWin) : undefined
-    return buildCommandLine(cmd.prompt, args || cmd.defaultArgs, ref)
+    return buildCommandLine(cmd.prompt, args || cmd.defaultArgs, commandSecretResolver(cmd, isWin))
   }
 
   const startActivation = useWebviewStore((s) => s.startActivation)
@@ -353,6 +400,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const markFailed = useWebviewStore((s) => s.markFailed)
 
   const startWebviewPolling = (url: string) => {
+    // D11 (PARI42 PR 7): the poll is a request from this computer, and the pane this computer's: an address of this computer's own is not the
+    // server a command on another machine started, so nothing is polled or opened, and the press says so once.
+    if (refuseOwnAddressOfAnotherMachine(webviewKey, url)) return
     const token = startActivation(webviewKey, url)
     pollUrlForContent(url).then((reachable) => {
       if (reachable) markAvailable(webviewKey, url, token)
@@ -360,7 +410,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     })
   }
 
-  const webviewUrls = visibleCommands.filter((c) => c.webView?.enabled && c.webView.url).map((c) => c.webView!.url)
+  // D11 (PARI42 PR 7): the same address is left out of the probe for a tab on another machine, in silence (nothing was pressed to say it to).
+  const tabOnAMachine = useRunsOnAMachine(webviewKey)
+  const webviewUrls = visibleCommands.filter((c) => c.webView?.enabled && c.webView.url).map((c) => c.webView!.url).filter((u) => !(tabOnAMachine && isThisMachinesOwnAddress(u)))
   const webviewUrlsKey = webviewUrls.join('|')
   useEffect(() => {
     if (webviewUrls.length === 0) return
@@ -390,38 +442,195 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // ids. Any push other than the shell or that latch drops it (fail closed).
   // A partner that reports 'claude-running' before its shell (a banner, MOTD
   // or rc output with a rounded box) is never typed into: the note says to
-  // type the command in the partner view. The connection is the session record's
-  // createdAt: a Restart or Retry gives the partner a new connection, and main
-  // does not announce its 'connecting'. A ref for the state: it is read only
-  // at a press, for the note.
+  // type the command in the partner view. The connection is the session
+  // record's createdAt and the machine's partner's own restart count
+  // (partnerGeneration, partnerConnectionKey): a Restart of the session moves
+  // the first, a Restart or Retry of the partner alone moves the second, and
+  // either gives the partner a new connection that main does not announce as
+  // 'connecting'. This computer's partner has a count of its own
+  // (herePartnerGeneration) and is no part of this key. A ref for the state:
+  // it is read only at a press, for the note.
+  //
+  // 2.1.3-beta.26: a partner through the session helper on
+  // its machine reports SSH_THROUGH_HELPER instead, at its start, and never
+  // a sign-in prompt: the helper signs in by key with no prompt in the
+  // terminal, and its terminal is the login shell itself, which takes a line
+  // typed before its prompt shows once its rc files are read. So that state
+  // is its shell, as 'shell-only' is. Review fix round: not when main says
+  // the start started nothing there (`nothing`: its view holds only a note
+  // that says why, a Codex config's partner on password sign-in, say); that
+  // one is no shell, and a press says so (PARTNER_NOTHING_STARTED).
   const partnerRemote = caps.partnerRunsOn === 'remote'
   const partnerFlowState = useRef<string>('connecting')
-  const sessionCreatedAt = session?.createdAt
-  const partnerConnection = String(sessionCreatedAt ?? '')
+  const partnerConnection = partnerConnectionKey(session)
   useEffect(() => {
     partnerFlowState.current = 'connecting'
     const ssh = window.electronAPI?.ssh
     if (!partnerRemote || !partnerSessionId || typeof ssh?.onFlowState !== 'function') return
     if (partnersAtShell.get(partnerSessionId) !== partnerConnection) partnersAtShell.delete(partnerSessionId)
-    const note = (state: string) => {
+    const note = (flow: string, nothing: boolean) => {
+      const state = flow === SSH_THROUGH_HELPER && nothing ? PARTNER_NOTHING_STARTED : flow
       partnerFlowState.current = state
-      if (state === 'shell-only') partnersAtShell.set(partnerSessionId, partnerConnection)
+      if (state === 'shell-only' || state === SSH_THROUGH_HELPER) partnersAtShell.set(partnerSessionId, partnerConnection)
       else if (state !== 'claude-running') partnersAtShell.delete(partnerSessionId)
     }
     let cancelled = false
     let pushed = false
-    const off = ssh.onFlowState(partnerSessionId, (msg) => { pushed = true; note(msg.state) })
+    const off = ssh.onFlowState(partnerSessionId, (msg) => { pushed = true; note(msg.state, msg.nothing === true) })
     if (typeof ssh.getState === 'function') {
       ssh.getState(partnerSessionId)
-        .then((cur) => { if (!cancelled && !pushed && cur?.state) note(cur.state) })
+        .then((cur) => { if (!cancelled && !pushed && cur?.state) note(cur.state, cur.nothing === true) })
         .catch(() => { /* not known: stays not at its shell */ })
     }
     return () => { cancelled = true; off() }
   }, [partnerRemote, partnerSessionId, partnerConnection])
 
   /**
+   * #333: a prompt's answer in the toast of the tab it went to (`tab`), for a
+   * single press and a broadcast alike (2.1.3-beta.32 lane L19). A refusal
+   * keeps lane L18's words and waits (tone needs): it stays until the prompt is
+   * sent, it is dismissed or the tab restarts, and offers Send again where an
+   * answer on the screen can change it. A send without characters the session
+   * could not take says so; a send or a typed answer resolves a refusal still
+   * up. `again`: the press of Send again, whose send says so ("Prompt sent"),
+   * as a press that said it waits does; a typed answer says nothing.
+   */
+  const promptToast = (tab: string, text: string, sendAgain: () => void) => {
+    const target = tab === sessionId ? session ?? undefined : useSessionStore.getState().sessions.find((s) => s.id === tab)
+    // The tab's run at the press (TabToast tabRunStamp): a Restart of the
+    // tab resolves the refusal, whose session is then a new one.
+    const run = tabRunStamp(target)
+    const name = waitingName(target ? [target] : [], [tab])
+    // #853: the text waits for the turn to end; the tab says so until it went.
+    let waited = false
+    const waiting = () => {
+      waited = true
+      usePasteHintStore.getState().notify(tab, { text: waitingFor(name), tone: 'info', ms: null, origin: 'prompt', run, copy: text })
+    }
+    const say = (result: PromptButtonResult, again: boolean) => {
+      // A repeat of a text still in hand: its first press answers for both.
+      if (result && typeof result === 'object' && result.outcome === 'dropped') return
+      const store = usePasteHintStore.getState()
+      const note = promptButtonNote(result, name)
+      if (note && result && typeof result === 'object' && result.outcome === 'not-sent') {
+        const offer = result.typed === true || NOT_SENT_AGAIN.has(result.reason) ? {} : { action: { label: TOAST_WORDS.sendAgain, run: sendAgain } }
+        store.notify(tab, { text: note, tone: 'needs', ms: null, origin: 'prompt', run, copy: text, ...offer })
+        return
+      }
+      if (note) store.notify(tab, { text: note, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
+      // Sent alone is said: a typed answer ("Type it only") leaves the text at the prompt, unsent.
+      else if ((again || waited) && result && typeof result === 'object' && result.outcome === 'sent') store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
+      else store.resolve(tab, 'prompt')
+    }
+    return { waiting, say }
+  }
+
+  /** A prompt button's prompt for the agent in `ptyId`, typed by main's prompt path. */
+  const submitPromptButton = (ptyId: string, text: string, again = false) => {
+    const own = promptToast(sessionId, text, () => {
+      dropTmuxCopyModeBelief(ptyId)
+      submitPromptButton(ptyId, text, true)
+      window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: ptyId } }))
+    })
+    void window.electronAPI.pty.submitPrompt({ sessionId: ptyId, text }, own.waiting)
+      .then((r) => own.say(r, again), () => own.say(GONE, again))
+  }
+
+  /** #880: main's prompt path for one broadcast: each session but the pressed
+   *  tab says its own answer in its own tab, as a single press does, with Send
+   *  again for that session alone. The pressed tab says the count. */
+  const submitForMany = (text: string, keepCopy: boolean, cast: Broadcast, again: boolean) =>
+    (args: { sessionId: string; text: string }, onWaiting?: () => void): Promise<PromptButtonResult> => {
+      const id = args.sessionId
+      if (id === sessionId) return window.electronAPI.pty.submitPrompt(args, onWaiting)
+      const own = promptToast(id, text, () => {
+        sendBroadcastAgain([id], text, keepCopy, cast, true)
+        window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: id } }))
+      })
+      return window.electronAPI.pty.submitPrompt(args, () => { own.waiting(); onWaiting?.() }).then(
+        (r) => { own.say(r, again); return r },
+        (err) => { own.say(GONE, again); throw err },
+      )
+    }
+
+  /**
+   * #399: a send to many sessions' answer in this tab's toast
+   * (lib/commandBroadcast broadcastNote). Every session took it: "Sent to 8
+   * sessions". A session got nothing: how many did not get it and why
+   * ("Not delivered to 2 sessions", "1 busy, 1 ended"), waiting, with the
+   * text on its More menu's Copy line. Send again is offered only when it
+   * can help one of them, and reaches only those (`resendIdsOf`: never an
+   * ended session, a text refused or too tall, or a prompt the app could not
+   * read back, where the text may still sit); with none, the note is an
+   * error that says so and goes by its time. `keepCopy`: an announcement,
+   * whose draft is gone, waits until its text is copied and it is dismissed,
+   * so nothing is lost without the user's word. #853: `cast` is the broadcast
+   * the count is of: its toast is its own, it speaks only when its record says
+   * something not yet told, and once a newer press is in the tab it says only
+   * a miss, behind that one's toast.
+   */
+  const sayBroadcast = (tally: BroadcastTally, text: string, keepCopy: boolean, cast?: Broadcast) => {
+    const open = useSessionStore.getState().sessions
+    const note = broadcastNote(tally, tally.waits.length ? waitingName(open, tally.waits) : undefined, loneMissName(open, tally))
+    const store = usePasteHintStore.getState()
+    const origin = cast?.origin ?? 'broadcast'
+    const older = !!cast && latestBroadcast.get(sessionId) !== cast
+    // #853: a note that said some wait is resolved by the count that follows.
+    if (!note || (older && missedCount(tally) === 0)) { store.resolve(sessionId, origin); return }
+    const hint = note.hint ? [note.hint] : undefined
+    const resend = resendIdsOf(tally)
+    if (cast) {
+      const telling = JSON.stringify([note, resend])
+      if (cast.told === telling) return
+      cast.told = telling
+    }
+    if (older) store.resolve(sessionId, origin)
+    // A miss is seen: a note with a time starts it only once the tab shows it.
+    const seen = missedCount(tally) > 0 ? { untilSeen: true } : {}
+    const notify = (notice: Omit<TabNoticeInput, 'text' | 'hint' | 'origin'>) => store.notify(sessionId, { text: note.text, hint, origin, behind: older, ...seen, ...notice })
+    if (resend.length > 0) {
+      notify({
+        tone: note.tone, ms: null, copy: text, dismissAfterCopy: keepCopy,
+        action: { label: TOAST_WORDS.sendAgain, run: () => sendBroadcastAgain(resend, text, keepCopy, cast!) },
+      })
+      return
+    }
+    if (note.tone === 'error' && keepCopy) {
+      notify({ tone: 'error', ms: null, copy: text, dismissAfterCopy: true })
+      return
+    }
+    if (tally.waits.length > 0) {
+      // Stays until the count that follows takes its place.
+      notify({ tone: note.tone, ms: null, copy: text, dismissAfterCopy: keepCopy })
+      return
+    }
+    notify({ tone: note.tone, ms: note.tone === 'ok' ? TOAST_MS.sent : TOAST_MS.paste })
+  }
+
+  /** Send again: the text to the sessions it can help, their answers written
+   *  into the broadcast's record. One that has ended since gets nothing and is
+   *  counted as ended. */
+  const sendBroadcastAgain = (ids: readonly string[], text: string, keepCopy: boolean, cast: Broadcast, fromOwnTab = false) => {
+    // Pressed in a missed session's tab: the pressed tab's notes keep their order.
+    if (!fromOwnTab) latestBroadcast.set(sessionId, cast)
+    cast.told = '' // the answer to a press is news, whatever it says: the toast it was pressed on may be gone by then
+    const live = new Set(liveBroadcastPick(useSessionStore.getState().sessions, ids))
+    const submit = submitForMany(text, keepCopy, cast, true)
+    const say = (tally: BroadcastTally) => sayBroadcast(tally, text, keepCopy, cast)
+    void broadcastPrompt(
+      text,
+      ids,
+      (args, onWaiting) => (live.has(args.sessionId) ? submit(args, onWaiting) : Promise.resolve(GONE)),
+      (id) => { if (live.has(id)) dropTmuxCopyModeBelief(id) },
+      say,
+      cast.answers,
+    ).then(say)
+  }
+
+  /**
    * Type a command into the appropriate PTY. The original behaviour, unchanged,
-   * except for an SSH partner that is not at its shell yet (above).
+   * except for an SSH partner that is not at its shell yet (above) and a
+   * prompt button for the agent, which main types (#333, below).
    *
    * `expectBleed` is set when we know the line starts a Windows GUI-subsystem
    * program (#379): it will `AttachConsole` to this pty's console and write its
@@ -433,8 +642,21 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const typeIntoPty = (cmd: CustomCommand, fullCommand: string, expectBleed = false) => {
     const target = cmd.target || 'claude'
     const webViewUrl = cmd.webView?.enabled ? cmd.webView.url : null
+    // #333: a prompt button for the agent in the main pane is typed by main,
+    // by one rule for every session (the text, then its Enter as its own
+    // write; Codex's submit rule on Codex; the text only when the setting
+    // says so). Shell line and partner buttons, and a preload with no bridge
+    // (an older one, or a test harness), keep the one write of line and Enter.
+    const promptForAgent = target === 'claude' && !!caps.agent && effectiveKind(cmd, caps) === 'prompt'
     const writeTo = (ptyId: string) => {
-      writeSessionInput(ptyId, fullCommand + '\r')
+      if (promptForAgent && ptyId === sessionId && typeof window.electronAPI?.pty?.submitPrompt === 'function') {
+        // Main sends the tmux leave key itself, so the wheel's belief that
+        // the scrollback view is open goes now.
+        dropTmuxCopyModeBelief(ptyId)
+        submitPromptButton(ptyId, fullCommand)
+      } else {
+        writeSessionInput(ptyId, fullCommand + '\r')
+      }
       if (expectBleed) scheduleBleedRepaints(ptyId)
       if (webViewUrl) startWebviewPolling(webViewUrl)
       else if (webviewUrls.length > 0) void probeWebviewUrls(webviewKey, webviewUrls)
@@ -445,6 +667,23 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       // listens for this and focuses the helper textarea.
       window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: ptyId } }))
     }
+    // Command buttons v1 (ADR-040, PR 2): a partner button types into the
+    // partner its place names (lib/command-place.ts partnerFor). A place this
+    // build does not know is never run (the row greys it; a press that gets
+    // here anyway types nothing).
+    const partner = target === 'partner' ? partnerFor(placeApplies(cmd) ? cmd : {}, caps) : null
+    if (target === 'partner' && partner === null) return
+    if (partner === 'here') {
+      // This computer's partner of a session on another machine: the local
+      // path, never the gate below (that one follows the machine's partner's
+      // connection). Open it and bring it into view, then type once its shell
+      // is up.
+      const hereId = partnerPtyIdOf(webviewKey, 'here')
+      const switching = partnerShown !== 'here'
+      if (switching) onShowPartner?.('here')
+      writeWhenUp(hereId, () => writeTo(hereId), switching, PLACE_WORDS.thisComputer)
+      return
+    }
     if (target === 'partner' && partnerRemote && partnerSessionId && partnersAtShell.get(partnerSessionId) !== partnerConnection) {
       // Show it (the press often starts its connection), type nothing, and say
       // so. No queueing: the user signs in if asked and presses again at the
@@ -453,22 +692,34 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       // 'skipped' is not expected for a partner (the overlay offers Skip only
       // in states a plain-shell partner never enters); if it happens, main
       // moves it to 'shell-only' at its next prompt, and a Restart also works.
-      if (!isPartnerActive && onTogglePartner) onTogglePartner()
-      const host = stripSpoofableText(caps.remoteHost ?? 'the host', 200)
+      if (partnerShown !== 'session') showSessionPartner()
+      // A state and a few words, in the tab's toast. Command buttons v1: the
+      // tab has two partners, so the toast names the one it was for, the
+      // machine by its given name.
       const state = partnerFlowState.current
-      usePasteHintStore.getState().show(sessionId, state === 'failed'
-        ? `The partner shell could not reach ${host}, so nothing was typed. Press Restart in the partner view to try again.`
-        : state === 'skipped'
-          ? `The partner shell on ${host} skipped its setup, so nothing was typed. Press Restart in the partner view to open it again.`
-          : state === 'claude-running'
-            ? `The partner shell on ${host} has not reported its shell prompt, so nothing was typed. Type the command in the partner view, or press Restart there and try again.`
-            : `The partner shell is connecting to ${host}. Sign in there if it asks, then press the button again once its shell prompt shows.`,
-      PARTNER_NOTE_MS)
+      const words = state === 'failed' ? PARTNER_NOT_TYPED.failed
+        : state === 'skipped' ? PARTNER_NOT_TYPED.skipped
+          : state === 'claude-running' ? PARTNER_NOT_TYPED.notAtPrompt
+            : state === PARTNER_NOTHING_STARTED ? PARTNER_NOT_TYPED.nothingStarted
+              : PARTNER_NOT_TYPED.connecting
+      usePasteHintStore.getState().notify(sessionId, { ...partnerNotTyped(words, machineName), tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
       return
     }
-    if (target === 'partner' && !isPartnerActive && onTogglePartner && partnerSessionId) {
-      onTogglePartner()
-      setTimeout(() => writeTo(partnerSessionId), 100)
+    if (target === 'partner' && partnerShown !== 'session' && (onShowPartner || onTogglePartner) && partnerSessionId) {
+      showSessionPartner()
+      // The machine's partner passed the gate above: its shell is up. A
+      // partner on this computer may be opening for the first time: its line
+      // waits for its shell (writeWhenUp), so no keystroke is lost.
+      if (partnerRemote) setTimeout(() => writeTo(partnerSessionId), PANE_SWITCH_MS)
+      else writeWhenUp(partnerSessionId, () => writeTo(partnerSessionId), true)
+      return
+    }
+    if (target === 'partner' && partnerSessionId && !partnerRemote) {
+      // A partner on this computer already in view may still be starting
+      // (pressed just after Partner opened it): its line waits for its shell
+      // too, so no keystroke goes to a PTY that is not there yet. One that
+      // runs takes it at once.
+      writeWhenUp(partnerSessionId, () => writeTo(partnerSessionId), false)
       return
     }
     if (target === 'claude' && isPartnerActive && onTogglePartner) {
@@ -480,10 +731,65 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     writeTo(targetId)
   }
 
+  /**
+   * Command buttons v1 (ADR-040, PR 2): type into a partner on this computer
+   * once its shell is up. One that runs (its start answered) takes the line
+   * at once, after the pane switch when one was made; one opening for the
+   * first time takes it at its first output, so no keystroke goes to a PTY
+   * that is not there yet. One listener and one timer per press, gone at the
+   * first output or the cap; a partner that has not started by the cap gets
+   * nothing, and the toast says so (`where`: the partner's place, This
+   * computer, on a tab with two). A preload without the output channel (an
+   * older one, a test harness) keeps the old fixed delay.
+   */
+  const writeWhenUp = (ptyId: string, write: () => void, switching: boolean, where?: string) => {
+    const up = () => hasSpawned(ptyId) && !isStartAwaited(ptyId)
+    const onData = window.electronAPI?.pty?.onData
+    if (up() || typeof onData !== 'function') {
+      if (switching) setTimeout(write, PANE_SWITCH_MS)
+      else write()
+      return
+    }
+    let done = false
+    let stop: (() => void) | undefined
+    let cap: ReturnType<typeof setTimeout> | undefined
+    const finish = (ok: boolean) => {
+      if (done) return
+      done = true
+      stop?.()
+      if (cap !== undefined) clearTimeout(cap)
+      if (ok) { write(); return }
+      usePasteHintStore.getState().notify(sessionId, { ...partnerNotTyped(PARTNER_NOT_TYPED.notUp, where), tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
+    }
+    cap = setTimeout(() => finish(up()), SHELL_UP_CAP_MS)
+    stop = onData(ptyId, () => finish(true))
+    if (done) stop()
+  }
+
+  /** This computer's home folder once main has answered it (homeFolder.ts,
+   *  asked once for the app's run): the folder a line for this computer's
+   *  partner of a session on another machine is probed and captured in.
+   *  undefined: not asked by this bar yet. */
+  const home = useRef<string | null | undefined>(undefined)
+
+  /** Whether a line goes to this computer's partner of a session on another
+   *  machine: it runs here, in this computer's home folder. */
+  const runsInHerePartner = (cmd: CustomCommand): boolean =>
+    cmd.target === 'partner' && placeApplies(cmd) && tabIsFar(caps) && partnerFor(cmd, caps) === 'here'
+
+  /** The folder a line for a shell on this computer is probed and captured
+   *  in (#379): the session's folder, or, for this computer's partner of a
+   *  session on another machine, this computer's home folder (that partner
+   *  starts there; the session's folder is on the machine, and is never
+   *  used). undefined for that one while the home folder is not known yet;
+   *  null when main gave none. */
+  const localCwdFor = (cmd: CustomCommand): string | null | undefined =>
+    runsInHerePartner(cmd) ? home.current : session?.workingDirectory
+
   /** Run a command line from the console-less main process and show its log. */
   const runCaptured = (cmd: CustomCommand, fullCommand: string) => {
     void window.electronAPI.exe
-      .runCaptured({ command: fullCommand, cwd: session?.workingDirectory })
+      .runCaptured({ command: fullCommand, cwd: localCwdFor(cmd) ?? undefined })
       .then((res) => {
         if (!res.runId) {
           // Refused (the file changed between the probe and the spawn, or the
@@ -530,14 +836,25 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     if (effectiveKind(cmd, caps) !== 'shell') return () => typeIntoPty(cmd, fullCommand)
     // #86: a line for a shell on another machine (an SSH tab's partner, or its
     // own terminal) runs THERE. The probe and a captured run look at, and
-    // start, programs on this PC, so neither applies: it is typed, as always.
-    if (caps.runsOn(cmd.target || 'claude') === 'remote') return () => typeIntoPty(cmd, fullCommand)
+    // start, programs on this computer, so neither applies: it is typed, as
+    // always. Command buttons v1: a line for this computer's partner runs
+    // here, and is probed in its home folder.
+    const place = cmd.target === 'partner' && placeApplies(cmd) ? (partnerFor(cmd, caps) ?? undefined) : undefined
+    if (caps.runsOn(cmd.target || 'claude', place) === 'remote') return () => typeIntoPty(cmd, fullCommand)
     if (cmd.guiExePolicy === 'terminal') return () => typeIntoPty(cmd, fullCommand, true)
     // No probe available (an older preload, or a test harness that does not stub
     // it): type it, exactly as the button always did. The warning is an
     // improvement on the old behaviour, never a precondition for it.
     if (typeof window.electronAPI?.exe?.probe !== 'function') return () => typeIntoPty(cmd, fullCommand)
-    const cached = getCachedProbe(fullCommand, session?.workingDirectory)
+    if (runsInHerePartner(cmd)) {
+      // The home folder not known yet: the probe waits for it (sendCommand).
+      if (home.current === undefined) return null
+      // Main gave none: never the session's folder on the machine; typed, as
+      // a line with no probe is.
+      if (home.current === null) return () => typeIntoPty(cmd, fullCommand)
+    }
+    const cwd = localCwdFor(cmd) ?? undefined
+    const cached = getCachedProbe(fullCommand, cwd)
     if (cached) return () => actOnProbe(cmd, fullCommand, cached)
     return null
   }
@@ -562,9 +879,10 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     pendingSends.current += 1
     sendQueue.current = sendQueue.current
       .then(async () => {
+        if (runsInHerePartner(cmd) && home.current === undefined) home.current = await homeFolder()
         const again = syncDecision(cmd, fullCommand)
         if (again) { again(); return }
-        const cwd = session?.workingDirectory
+        const cwd = localCwdFor(cmd) ?? undefined
         try {
           const res = await window.electronAPI.exe.probe({ command: fullCommand, cwd })
           setCachedProbe(fullCommand, cwd, res)
@@ -578,9 +896,181 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       .finally(() => { pendingSends.current -= 1 })
   }
 
-  const runCommand = (cmd: CustomCommand, withArgsAt?: DOMRect) => {
+  /**
+   * #399: whether a press of this button can go to every open session from
+   * this bar: a simple Global prompt (broadcastBlocker: no arguments, no
+   * secret), pressed on an agent session, with main's prompt path in the
+   * preload (an older preload or a test harness without it presses as a
+   * single button).
+   */
+  const canBroadcast = (cmd: CustomCommand): boolean =>
+    !!caps.agent && !caps.isAsk && broadcastBlocker(cmd) === null && typeof window.electronAPI?.pty?.submitPrompt === 'function'
+
+  /**
+   * Whether this button's prompt can go to all sessions
+   * ONCE, from its right-click menu's "Broadcast…": canBroadcast
+   * with broadcastBlocker's Global line left out (oneOffBroadcastBlocker), so
+   * a Session prompt can too. The menu's enabled state (layout.ts
+   * sendToAllOffer) must stay in step with this rule; the menu also hides the
+   * item on a broadcast button, a shell line and a page.
+   */
+  const canBroadcastOnce = (cmd: CustomCommand): boolean =>
+    !!caps.agent && !caps.isAsk && oneOffBroadcastBlocker(cmd) === null && typeof window.electronAPI?.pty?.submitPrompt === 'function'
+
+  /** One press that sends to many sessions, with its own record and toast. */
+  const sendToMany = (text: string, targets: readonly string[], keepCopy: boolean) => {
+    const cast = newBroadcast()
+    latestBroadcast.set(sessionId, cast)
+    const say = (tally: BroadcastTally) => sayBroadcast(tally, text, keepCopy, cast)
+    void broadcastPrompt(text, targets, submitForMany(text, keepCopy, cast, false), dropTmuxCopyModeBelief, say, cast.answers)
+      .then(say)
+  }
+
+  /**
+   * #399: send this button's prompt to each of `targets` (the sessions the
+   * chooser's answer reaches at the press, #413), each through its own prompt
+   * path in main (lib/commandBroadcast: the sends, the count), and show one
+   * note on this tab with the count. This tab gets what a single press gives
+   * it besides: its page watch starts, and the pane it shows afterwards takes
+   * the keyboard: its agent pane when it is one of the targets, else the
+   * partner shell it was showing.
+   */
+  const broadcastCommand = (cmd: CustomCommand, targets: readonly string[]) => {
+    const text = buildFullCommand(cmd)
+    trackUsage('commands.broadcast')
+    const showAgentPane = !!isPartnerActive && !!onTogglePartner && targets.includes(sessionId)
+    if (showAgentPane) onTogglePartner?.()
+    sendToMany(text, targets, false)
+    const webViewUrl = cmd.webView?.enabled ? cmd.webView.url : null
+    if (webViewUrl) startWebviewPolling(webViewUrl)
+    else if (webviewUrls.length > 0) void probeWebviewUrls(webviewKey, webviewUrls)
+    // The keyboard goes to the pane this tab shows after the press: its agent
+    // pane, or its partner shell when that stayed up (this tab was not picked).
+    const keyboardTo = isPartnerActive && !showAgentPane && partnerInViewId ? partnerInViewId : sessionId
+    const handOff = () => window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: keyboardTo } }))
+    // A pane switched in by this press takes the request only once it is shown
+    // (TerminalView listens while it is active), so wait for the switch, as a
+    // single press does (typeIntoPty); sent now, the request would be dropped.
+    if (showAgentPane) setTimeout(handOff, 100)
+    else handOff()
+  }
+
+  /** #413: the button a broadcast press asked about, until All, Send or
+   *  Cancel answers the chooser. Read and cleared by the first answer, so a
+   *  second Enter or a second click cannot send it twice. A held Enter's
+   *  repeats never answer it at all: the chooser swallows them. The sessions
+   *  are read from the session store at the press, so the bar does not redraw
+   *  on every session change to keep a list nobody is looking at. With no
+   *  session to send to, the tab says so and nothing asks. `once`: asked
+   *  from the right-click menu's "Broadcast…" (#450), so the
+   *  answer is read again by that route's own rule. */
+  const askedBroadcast = useRef<{ id: string; once: boolean } | null>(null)
+  const broadcastPresses = useRef(0)
+  const askBroadcast = (cmd: CustomCommand, once = false) => {
+    const listed = broadcastTargets(useSessionStore.getState().sessions)
+    if (listed.length === 0) {
+      sayBroadcast(tallyBroadcast([]), '', false)
+      return
+    }
+    askedBroadcast.current = { id: cmd.id, once }
+    broadcastPresses.current += 1
+    // #819: it opens on the button's saved side (a one-off, and a button that
+    // does not broadcast, on All). The chooser changes the side for this press
+    // only: nothing here writes the button.
+    setConfirm({ kind: 'broadcast', commandId: cmd.id, listed, press: broadcastPresses.current, side: once ? 'all' : savedBroadcastSide(cmd) })
+  }
+  const answerBroadcast = (answer: BroadcastAnswer | null) => {
+    const asked = askedBroadcast.current
+    askedBroadcast.current = null
+    setConfirm(null)
+    if (!answer || !asked) return
+    // Read again: the button may have been edited while the chooser was up,
+    // and a picked session may have ended or changed side (it gets nothing:
+    // the side is read again with the ids). A one-off from the menu is read by
+    // the one-off rule, so a Session prompt still goes.
+    const cmd = commands.find((c) => c.id === asked.id)
+    if (cmd && (asked.once ? canBroadcastOnce(cmd) : canBroadcast(cmd))) broadcastCommand(cmd, liveBroadcastPick(useSessionStore.getState().sessions, answer.ids, answer.side))
+  }
+
+  /**
+   * 2.1.3-beta.31, changes 3 and 4: Announce's Send. The
+   * gate is "is there an open agent session" (broadcastTargets), not "is this
+   * tab an agent", so a terminal-only tab can announce too. With none, the tab
+   * says so, nothing asks and the draft stays.
+   *
+   * 2.1.3-beta.42 (#819): the box says where it goes (its switch: All, Local
+   * or Remote), so Send sends at once to the sessions of that side, read at
+   * the press (broadcastTargetsOn); the chooser no longer follows it. A side
+   * with none open sends nothing and never widens to All: the tab says so and
+   * the draft stays. Choose sessions (askAnnounce) opens the chooser's list
+   * for that side, titled "Send announcement to".
+   */
+  const announcePresses = useRef(0)
+  const sendAnnounce = (text: string) => {
+    setAnnounceAt(null)
+    const targets = broadcastTargetsOn(useSessionStore.getState().sessions, announceSide)
+    if (targets.length === 0) {
+      sayBroadcast(tallyBroadcast([]), '', true)
+      return
+    }
+    deliverAnnouncement(text, targets)
+  }
+  const askAnnounce = () => {
+    const listed = broadcastTargets(useSessionStore.getState().sessions)
+    setAnnounceAt(null)
+    if (listed.length === 0) {
+      sayBroadcast(tallyBroadcast([]), '', true)
+      return
+    }
+    announcePresses.current += 1
+    setConfirm({ kind: 'announce', listed, press: announcePresses.current, side: announceSide })
+  }
+  /** The chooser's answer. Cancel (or Escape) goes back to the compose box,
+   *  the text kept. A pick sends the draft to each session it still reaches,
+   *  through the broadcast path (each session's own prompt path in main: the
+   *  agent's submit rule and "Type it only" hold), clears the draft, and shows
+   *  one note with the count on this tab. */
+  const announceAnchor = useRef<DOMRect | null>(null)
+  const answerAnnounce = (answer: BroadcastAnswer | null) => {
+    setConfirm(null)
+    if (!answer) {
+      if (announceAnchor.current) setAnnounceAt(announceAnchor.current)
+      return
+    }
+    const text = announcementText(announceDraft)
+    if (text === null) return
+    const targets = liveBroadcastPick(useSessionStore.getState().sessions, answer.ids, answer.side)
+    if (targets.length === 0) {
+      // Every session picked ended while the chooser was up: nothing went, so
+      // the draft stays.
+      sayBroadcast(tallyBroadcast([]), '', true)
+      return
+    }
+    deliverAnnouncement(text, targets)
+  }
+  /** One announcement to these sessions (already read at the press), by the
+   *  one path Send and the chooser share: the draft goes, the usage is counted,
+   *  each session takes it through its own prompt path, the tab says how many,
+   *  and the keyboard goes back to the pane this tab shows. */
+  const deliverAnnouncement = (text: string, targets: string[]) => {
+    setAnnounceDraft?.('')
+    // The broadcast feature's own id: an announcement is a send to many
+    // sessions (a dedicated id needs its tips-store entry first).
+    trackUsage('commands.broadcast')
+    sendToMany(text, targets, true)
+    // The keyboard goes back to the pane this tab shows.
+    const keyboardTo = isPartnerActive && partnerInViewId ? partnerInViewId : sessionId
+    window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: keyboardTo } }))
+  }
+
+  /** `shift`: a Shift+click (#399). On a simple Global prompt it is a
+   *  broadcast press (the chooser asks, #413); on any other button it is a
+   *  plain press. */
+  const runCommand = (cmd: CustomCommand, withArgsAt?: DOMRect, shift = false) => {
     if (cmd.kind === 'page') {
       if (!isAllowedBrowserUrl(cmd.pageUrl)) { console.warn('[CommandBar] page command has no usable URL:', cmd.label); return }
+      // D11 (PARI42 PR 7): an address of this computer's own is not a page of a tab on another machine; the tab says so and no pane opens.
+      if (refuseOwnAddressOfAnotherMachine(webviewKey, cmd.pageUrl)) return
       trackUsage('webview.opened')
       useWebviewStore.getState().navigate(webviewKey, cmd.pageUrl) // opens the browser pane; the store evicts canvas/logs itself
       return
@@ -590,6 +1080,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       setArgsPopover({ cmd, rect: withArgsAt })
       return
     }
+    // #413: every broadcast press asks, All or the sessions picked (the
+    // owner: "they should be given the option of all or select session"): a
+    // plain press (or a Shift+click) of a button set to Broadcast, and a
+    // Shift+click on any other simple Global prompt. A slip sends nothing.
+    if (canBroadcast(cmd) && (shift || isBroadcastButton(cmd))) { askBroadcast(cmd); return }
     sendCommand(cmd, buildFullCommand(cmd))
   }
 
@@ -601,36 +1096,35 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // moves focus into the terminal via ccc:focus-terminal; Alt+Enter's
     // keyboard-run path (roving tabindex) is untouched.
     ;(e.currentTarget as HTMLElement)?.blur?.()
-    runCommand(cmd, e.ctrlKey && rect ? rect : undefined)
+    runCommand(cmd, e.ctrlKey && rect ? rect : undefined, e.shiftKey)
   }
 
-  // A keychain write that fails (no keyring on this Linux, a torn credentials
-  // file) must not pass silently: the record already says "has a secret".
-  const saveSecret = (key: string, value: string) => {
-    void Promise.resolve(window.electronAPI.credentials.save(key, value))
-      .then((ok) => { if (ok === false) console.warn('[CommandBar] the secret for', key, 'was NOT stored (keychain unavailable); the button will type an empty value') })
-      .catch((err: unknown) => console.warn('[CommandBar] secret save failed:', err))
-  }
-
-  const handleAdd = (data: Omit<CustomCommand, 'id'>, argSecret?: string) => {
+  // A button's secrets after a save, by the one list of its keys
+  // (lib/command-secret-save): each new value written, each key of a secret
+  // the save dropped deleted, on Save and not before. A failed write says
+  // Secret not saved on this tab's toast.
+  const secretTell = { who: 'CommandBar', sessionId }
+  const handleAdd = (data: Omit<CustomCommand, 'id'>, argSecret?: string, namedValues?: Readonly<Record<string, string>>) => {
     const id = generateId()
     addCommand({ ...data, id })
-    if (data.hasSecretArg && argSecret) saveSecret(commandSecretKey(id), argSecret)
+    writeButtonSecrets(undefined, { ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretTell)
     trackUsage('commands.create-command')
     setShowDialog(null)
   }
 
-  const handleEdit = (data: Omit<CustomCommand, 'id'>, argSecret?: string) => {
+  const handleEdit = (data: Omit<CustomCommand, 'id'>, argSecret?: string, namedValues?: Readonly<Record<string, string>>) => {
     if (!editingCommand) return
-    updateCommand(editingCommand.id, { ...data, needsReview: undefined })
-    const key = commandSecretKey(editingCommand.id)
-    if (data.hasSecretArg && argSecret) saveSecret(key, argSecret)
-    else if (!data.hasSecretArg) void window.electronAPI.credentials.delete(key)
+    const id = editingCommand.id
+    updateCommand(id, { ...data, needsReview: undefined })
+    writeButtonSecrets(editingCommand, { ...editingCommand, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretTell)
     setEditingCommand(null)
   }
 
+  /** Every key the button holds goes with it: its own, held or not, and each
+   *  named secret's (shared/command-secret commandSecretKeys). */
   const deleteCommand = (id: string) => {
-    void window.electronAPI.credentials.delete(commandSecretKey(id))
+    const cmd = commands.find((c) => c.id === id)
+    for (const key of commandSecretKeys(cmd ?? { id }, { withOwn: true })) void window.electronAPI.credentials.delete(key)
     removeCommand(id)
   }
 
@@ -638,11 +1132,12 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const openMenu = (e: React.MouseEvent, m: MenuSeed) => {
     e.preventDefault()
     e.stopPropagation()
-    setMenu({ ...m, x: e.clientX, y: e.clientY, el: e.currentTarget as HTMLElement } as MenuState)
+    const el = e.currentTarget as HTMLElement
+    setMenu({ ...m, x: e.clientX, y: e.clientY, el, at: { x: e.clientX, y: e.clientY, from: el } })
   }
   const openMenuAt = (el: HTMLElement, m: MenuSeed) => {
     const r = el.getBoundingClientRect()
-    setMenu({ ...m, x: r.left, y: r.bottom + 2, el } as MenuState)
+    setMenu({ ...m, x: r.left, y: r.bottom + 2, el, at: el })
   }
 
   // ---- drag -----------------------------------------------------------------
@@ -715,10 +1210,20 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   }
 
   // ---- keyboard (roving focus inside a band; Alt+arrows reorder) --------------
+  // fix round 1: the arrow keys' stops in a band are its
+  // chips, after Announce in the Global band, which is then its one tab stop.
+  const BAND_FOCUS_STOPS = '[data-testid="command-announce"], [data-testid="command-chip"]'
+  const announceKeyDown = (e: React.KeyboardEvent) => {
+    const el = e.currentTarget as HTMLElement
+    const stops = Array.from(el.closest('[data-band]')?.querySelectorAll<HTMLElement>(BAND_FOCUS_STOPS) ?? [])
+    if (e.key === 'ArrowRight') { e.preventDefault(); stops[Math.min(stops.length - 1, stops.indexOf(el) + 1)]?.focus() }
+    else if (e.key === 'End') { e.preventDefault(); stops[stops.length - 1]?.focus() }
+    else if (e.key === 'ArrowLeft' || e.key === 'Home') e.preventDefault()
+  }
   const chipKeyDown = (e: React.KeyboardEvent, cmd: CustomCommand, plan: BandPlan) => {
     const el = e.currentTarget as HTMLElement
     const bandEl = el.closest('[data-band]')
-    const chips = Array.from(bandEl?.querySelectorAll<HTMLElement>('[data-testid="command-chip"]') ?? [])
+    const chips = Array.from(bandEl?.querySelectorAll<HTMLElement>(BAND_FOCUS_STOPS) ?? [])
     const i = chips.indexOf(el)
     const ordered = plan.chips
     const idx = ordered.findIndex((c) => c.id === cmd.id)
@@ -760,11 +1265,14 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     hideCoreTool?.(tool, where, webviewKey)
     setConfirm(null)
   }
+  // Hiding the Partner tool, or Canvas or Browser while their pane is open,
+  // asks first (the confirm card); the menu's two places say so (R2).
+  const hideAsks = (tool: CoreToolId) =>
+    tool === 'partner' ||
+    (tool === 'canvas' && !!useExcalidrawStore.getState().bySessionId[sessionId]?.isOpen) ||
+    (tool === 'browser' && !!useWebviewStore.getState().bySessionId[webviewKey]?.isOpen)
   const requestHide = (tool: CoreToolId, where: 'session' | 'everywhere') => {
-    const paneOpen =
-      (tool === 'canvas' && !!useExcalidrawStore.getState().bySessionId[sessionId]?.isOpen) ||
-      (tool === 'browser' && !!useWebviewStore.getState().bySessionId[webviewKey]?.isOpen)
-    if (tool === 'partner' || paneOpen) { setConfirm({ kind: 'hide', tool }); setMenu(null); return }
+    if (hideAsks(tool)) { setConfirm({ kind: 'hide', tool }); setMenu(null); return }
     doHide(tool, where)
     setMenu(null)
   }
@@ -778,9 +1286,12 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // needs no room reserved for it.
     hasPill: p.inapplicable.length > 0,
   })), [plans, collapsedSectionIds])
-  const { folded } = useBandFolding(rowRef, foldBands, overflowMode, !!dragId)
+  const { folded } = useBandFolding(rowRef, foldBands, !!dragId, compact)
 
   const configName = useMemo(() => session?.label, [session])
+  // The saved configs, in their order, for the dialog's Selected configs.
+  const savedConfigs = useConfigStore((s) => s.configs)
+  const configRefs = useMemo(() => savedConfigs.map((c) => ({ id: c.id, label: c.label })), [savedConfigs])
 
   // ---- render helpers -----------------------------------------------------------
   const renderBand = (plan: BandPlan) => {
@@ -795,20 +1306,40 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // scope in its own tooltip/menu. The leading divider still shows for a band
     // that carries commands (or during a drag); an empty idle band shows nothing.
     const bandEmpty = plan.chips.length === 0 && plan.inapplicable.length === 0
-    const showBandDivider = !bandEmpty || !!dragId
+    // Announce is the Global band's first child on
+    // every bar that has bands (Ask Conductor's has none), so that band is
+    // never empty to the eye and its divider always shows.
+    const announce = band === 'global'
+    const showBandDivider = announce || !bandEmpty || !!dragId
     return (
       <React.Fragment key={band}>
         {showBandDivider && <div className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--border-subtle)' }} />}
         <div
           role="toolbar"
           aria-label={`${plan.label} commands`}
-          className={`flex items-center gap-1 shrink-0 rounded ${overflowMode === 'wrap2' ? 'flex-wrap' : ''}`}
+          className="flex items-center gap-1 shrink-0 rounded"
           data-band={band}
           data-testid={`command-band-${band}`}
           onContextMenu={(e) => openMenu(e, { kind: 'band', band })}
           onDragOver={(e) => onSlotDragOver(e, band)}
           onDrop={(e) => onSlotDrop(e, band)}
         >
+          {announce && (
+            <AnnounceButton
+              open={announceAt !== null}
+              typeOnly={typeOnly}
+              onPress={(rect) => {
+                announceAnchor.current = rect
+                // 2.1.3-beta.42 (#819): a box that opens with nothing written
+                // starts on All; one that opens on a draft kept stays where it
+                // was left.
+                if (announceAt === null && announcementText(announceDraft) === null) setAnnounceSide?.('all')
+                setAnnounceAt((at) => (at ? null : rect))
+              }}
+              onKeyDown={announceKeyDown}
+              compact={compact}
+            />
+          )}
           {/* Scope labels are gone (owner: the two command types don't need
               differentiating — a blank separator is enough, no words). But an
               EMPTY band still needs a visible drop zone while dragging (it is
@@ -825,7 +1356,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           )}
           {plan.clusters.map((cluster) => (
             <React.Fragment key={cluster.kind}>
-              {cluster.chips.some((c) => !foldedIds.has(c.id) && !(c.sectionId && collapsedSectionIds.includes(c.sectionId))) && <TargetMark kind={cluster.kind} caps={caps} />}
+              {cluster.chips.some((c) => !foldedIds.has(c.id) && !(c.sectionId && collapsedSectionIds.includes(c.sectionId))) && <TargetMark kind={cluster.kind} band={band} />}
               {cluster.groups.map((group) => {
                 const section = group.section
                 const collapsed = !!section && collapsedSectionIds.includes(section.id)
@@ -869,7 +1400,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
                           caps={caps}
                           band={band}
                           sectionName={sectionName(cmd.sectionId)}
-                          tabIndex={i === 0 ? 0 : -1}
+                          tabIndex={i === 0 && !announce ? 0 : -1}
                           onClick={(e) => handleClick(cmd, e)}
                           onContextMenu={(e) => openMenu(e, { kind: 'command', id: cmd.id })}
                           onKeyDown={(e) => chipKeyDown(e, cmd, plan)}
@@ -880,6 +1411,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
                           onDragOver={(e) => onChipDragOver(e, cmd)}
                           onDrop={(e) => onChipDrop(e, cmd, band)}
                           onDragEnd={endDrag}
+                          compact={compact}
                         />
                       )
                     })}
@@ -923,26 +1455,44 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     </span>
   )
 
+  // ---- the Partner tool (Command buttons v1, ADR-040) ----------------------------
+  /** The agent's name, the way back's word ("Terminal" on a tab with none). */
+  const agentWord = caps.agentName || 'Terminal'
+  /** A session on another machine with the two-partner props: its tool opens
+   *  the menu of the two places while no partner is in view. */
+  const partnerMenuOffered = partnerRemote && !partnerOn && !!onShowPartner
+  /** The session's machine by its own name (tabWhere.ts tabMachine). */
+  const partnerMachine = partnerRemote ? machineName : ''
+  const onPartnerTool = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (partnerOn || !partnerMenuOffered) { onTogglePartner?.(); return }
+    setPartnerMenuAt(e.currentTarget)
+  }
+
   // ---- the bar --------------------------------------------------------------------
   if (barCollapsed) {
-    // Hidden by "Hide the command bar"; Settings → Custom Commands shows it again.
+    // Hidden by "Hide command bar"; Settings → Custom Commands shows it again.
     return <div className="shrink-0" data-testid="command-bar-hidden" />
   }
 
   const menuCmd = menu?.kind === 'command' ? commands.find((c) => c.id === menu.id) : undefined
   const menuSection = menu?.kind === 'section' ? sections.find((s) => s.id === menu.id) : undefined
-  const confirmCmd = confirm && (confirm.kind === 'scope' || confirm.kind === 'delete') ? commands.find((c) => c.id === confirm.commandId) : undefined
+  const confirmCmd = confirm && (confirm.kind === 'scope' || confirm.kind === 'delete' || confirm.kind === 'broadcast') ? commands.find((c) => c.id === confirm.commandId) : undefined
+  /** How many configs a Selected configs button lists (2.1.3-beta.38), for the
+   *  Delete card: the delete removes the button, and its secret, from each. */
+  const confirmListed = confirmCmd ? configListOf(confirmCmd)?.length : undefined
   const overflowPlan = overflowOpen ? plans.find((p) => p.band === overflowOpen.band) : undefined
 
   return (
     <div className="flex flex-col shrink-0" onContextMenu={(e) => openMenu(e, { kind: 'bar' })} data-testid="command-bar">
-      <PasteHint sessionId={sessionId} />
+      {/* The tab's notices are its toast, out of the status
+          line's top-left corner (components/TabToast.tsx), never a bar here
+          that pushed the status line up. */}
       <div
         ref={rowRef}
-        className={`flex items-center gap-1.5 px-2.5 py-[9px] border-t ${overflowMode === 'wrap2' ? 'flex-wrap gap-y-1.5' : 'overflow-hidden'}`}
+        className="flex items-center gap-1.5 px-2.5 py-[9px] border-t overflow-hidden"
         style={{ background: 'var(--surface-chrome)', borderColor: 'var(--border-subtle)' }}
         data-testid="command-row"
-        data-overflow={overflowMode}
+        data-compact={compact ? '' : undefined}
       >
         {/* Add — far left, prominent (owner). Click adds a command; the caret
             offers the rest. Not on the Ask session (#465): its bar carries no
@@ -953,7 +1503,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             type="button"
             onClick={() => setShowDialog({ scope: configId ? 'config' : 'global' })}
             className="flex items-center gap-1 px-2.5 h-7 text-xs font-semibold focus-ring"
-            style={{ color: '#5cb0ff' }}
+            style={{ color: 'var(--text-on-brand-wash)' }}
             title="Add a command button"
             aria-label="Add command"
             data-testid="command-add-button"
@@ -965,10 +1515,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             type="button"
             onClick={(e) => openMenuAt(e.currentTarget as HTMLElement, { kind: 'add' })}
             className="px-1 text-xs focus-ring"
-            style={{ color: '#5cb0ff', borderLeft: '1px solid color-mix(in srgb, var(--brand) 45%, transparent)' }}
+            style={{ color: 'var(--text-on-brand-wash)', borderLeft: '1px solid color-mix(in srgb, var(--brand) 45%, transparent)' }}
             title="Add command · Add section · Add note · Manage commands"
             aria-label="More ways to add"
             aria-haspopup="menu"
+            aria-expanded={menu?.kind === 'add'}
             data-testid="command-add-caret"
           >
             <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden><path d="M2.5 4l2.5 2.5L7.5 4" /></svg>
@@ -982,9 +1533,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             indexed), Browser, Artifacts (a claude.ai surface), Partner and the
             encrypted Notes — never render there. */}
         <div role="toolbar" aria-label="Session tools" className="flex items-center gap-1 shrink-0" data-testid="command-band-core" onDragOver={(e) => { if (dragId) { e.dataTransfer.dropEffect = 'none' } }}>
-          {!hiddenHere.has('snap') && caps.canSendImageToAgent && coreWrap('snap', <ScreenshotButton sessionId={sessionId} sessionType={sessionType} />)}
+          {!hiddenHere.has('snap') && caps.canSendImageToAgent && coreWrap('snap', <ScreenshotButton sessionId={sessionId} />)}
           {!hiddenHere.has('canvas') && coreWrap('canvas', <AgentCanvasButton sessionId={sessionId} />)}
-          {!caps.isAsk && !hiddenHere.has('logs') && coreWrap('logs', <LogsButton sessionId={sessionId} structuralReason={caps.logsEmptyReason} remoteHost={caps.remoteHost} />)}
+          {!caps.isAsk && !hiddenHere.has('logs') && coreWrap('logs', <LogsButton sessionId={sessionId} structuralReason={caps.logsEmptyReason} remoteHost={caps.remoteHost} machineName={caps.machineName} />)}
           {!caps.isAsk && !hiddenHere.has('browser') && coreWrap('browser', <WebviewButton sessionId={webviewKey} />)}
           {!caps.isAsk && !hiddenHere.has('artifacts') && artifactsApplicable && coreWrap('artifacts', (
             <button
@@ -1003,68 +1554,36 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             </button>
           ))}
           {!caps.isAsk && partnerEnabled && onTogglePartner && !hiddenHere.has('partner') && coreWrap('partner', (
+            // Command buttons v1 (ADR-040): on a session on another machine,
+            // with no partner in view, it opens the menu of the two places;
+            // on one here it opens the partner. While a partner is in view it
+            // is green, reads the agent's name, and is the way back.
             <button
-              onClick={onTogglePartner}
+              type="button"
+              onClick={onPartnerTool}
               className={`relative flex items-center gap-1.5 px-2 h-7 text-xs rounded border transition-colors whitespace-nowrap shrink-0 focus-ring ${
-                isPartnerActive
+                partnerOn
                   ? 'bg-green/20 border-green/70 text-green hover:bg-green/30'
                   : 'bg-surface0/60 border-surface1/80 hover:bg-surface1 text-overlay1 hover:text-text'
               }`}
-              title={isPartnerActive ? 'Back to the main terminal' : caps.panesOnDifferentMachines ? 'Switch to the partner shell — it runs on this PC, not the host' : 'Switch to the partner shell'}
+              title={partnerOn ? `Back to ${agentWord}` : 'Partner terminal'}
+              aria-haspopup={partnerMenuOffered ? 'menu' : undefined}
+              aria-expanded={partnerMenuOffered ? !!partnerMenuAt : undefined}
+              data-on={partnerOn ? '' : undefined}
               data-testid="partner-toggle"
+              data-ux-id="cb-tool-partner"
             >
-              {isPartnerActive ? (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
+              {partnerOn ? (
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
               ) : (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="7 8 3 12 7 16" /><polyline points="17 8 21 12 17 16" /><line x1="14" y1="4" x2="10" y2="20" /></svg>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><polyline points="7 8 3 12 7 16" /><polyline points="17 8 21 12 17 16" /><line x1="14" y1="4" x2="10" y2="20" /></svg>
               )}
-              <ReservedLabel current={isPartnerActive ? (caps.agentName || 'Terminal') : 'Partner'} />
-              {caps.panesOnDifferentMachines && (
-                <span className="rounded px-1 text-[7.5px] font-bold uppercase tracking-wide leading-[11px] border" style={{ background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }} data-testid="command-machine-badge">this PC</span>
-              )}
+              <ReservedLabel current={partnerOn ? agentWord : 'Partner'} />
             </button>
           ))}
           {/* The encrypted notes, moved here from the session header (D10): one lock, a quiet count. */}
           {!caps.isAsk && !hiddenHere.has('notes') && coreWrap('notes', <NotesTool ref={notesRef} configId={configId} configName={configName} />)}
         </div>
-
-        {/* Codex keeps its two session pills -- session controls, not commands. */}
-        {(session?.provider ?? 'claude') === 'codex' && session?.codexOptions && (
-          <>
-            <div className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--border-subtle)' }} />
-            {/* Keyed by the run (P3.8 round 1, J4): a pill's "Restart session to
-                apply" goes with the Restart it asked for. */}
-            <PermissionsPresetDropdown
-              key={`preset-${session.createdAt}`}
-              sessionId={session.id}
-              live={!session.ptyExited && !session.neverStarted}
-              launched={session.launchedCodexPreset}
-              value={session.codexOptions.permissionsPreset ?? 'standard'}
-              onChange={(next) => updateSession(session.id, { codexOptions: { ...session.codexOptions!, permissionsPreset: next } })}
-            />
-            {!session.ptyExited && !session.neverStarted ? (
-              <CodexModelPill
-                key={`model-${session.id}`}
-                sessionId={session.id}
-                label={session.modelName
-                  ? `${session.modelName}${session.reasoningEffort ? ` ${session.reasoningEffort}` : ''}`
-                  : (session.codexOptions.model || 'Default')}
-              />
-            ) : (
-            <CodexModelDropdown
-              key={`model-${session.createdAt}`}
-              value={session.codexOptions.model ?? ''}
-              onChange={(next) => {
-                // As the session dialog: an effort the new model cannot run
-                // drops to Default rather than ride the next start.
-                const co = session.codexOptions!
-                const keep = codexEffortSupported(useRegistryStore.getState().registry, next, co.reasoningEffort)
-                updateSession(session.id, { codexOptions: { ...co, model: next || undefined, ...(keep ? {} : { reasoningEffort: undefined }) } })
-              }}
-            />
-            )}
-          </>
-        )}
 
         {/* #465: no command bands on the Ask session — the user's Global and
             per-config buttons are workspace tooling, not help-session tooling. */}
@@ -1079,7 +1598,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           onCancel={() => setShowDialog(null)}
           configId={configId}
           configName={configName}
+          configs={configRefs}
           capabilities={caps}
+          machineConn={session ? cardConnOf(session) : undefined}
           presetScope={showDialog.scope}
           presetSectionId={showDialog.sectionId}
         />
@@ -1091,139 +1612,187 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           initial={editingCommand}
           configId={configId}
           configName={configName}
+          configs={configRefs}
           capabilities={caps}
+          machineConn={session ? cardConnOf(session) : undefined}
         />
       )}
 
       {menu?.kind === 'command' && menuCmd && (
-        <UserButtonMenu
-          x={menu.x} y={menu.y} cmd={menuCmd} caps={caps}
-          sections={plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections ?? []}
-          // The band's OWN sections, as the chip's tooltip reads them (D4: the
-          // header is the tooltip) -- an orphan sectionId names nothing in either.
-          sectionName={plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections.find((s) => s.id === menuCmd.sectionId)?.name}
-          hasConfig={!!configId}
-          cannotRunReason={inapplicability(menuCmd, caps)?.reason ?? null}
-          returnFocusTo={menu.el}
+        <ItemMenu
+          label={menuCmd.label}
+          at={menu.at}
           onClose={() => setMenu(null)}
-          onRun={() => { setMenu(null); if (!inapplicability(menuCmd, caps)) runCommand(menuCmd) }}
-          onRunWithArgs={() => { const el = menu.el; setMenu(null); runCommand(menuCmd, el?.getBoundingClientRect() ?? new DOMRect(menu.x, menu.y, 1, 1)) }}
-          onEdit={() => { setMenu(null); setEditingCommand(menuCmd) }}
-          onDuplicate={() => {
-            setMenu(null)
-            const { id: _id, order: _o, pinned: _p, needsReview: _r, hasSecretArg: _s, lastCustomArgs: _l, ...rest } = menuCmd
-            addCommand({ ...rest, id: generateId(), label: `${menuCmd.label} copy` })
-          }}
-          onIcon={(key) => updateCommand(menuCmd.id, { icon: key })}
-          onColor={(hex) => updateCommand(menuCmd.id, { color: hex })}
-          onTogglePin={() => { setMenu(null); store.togglePinned(menuCmd.id) }}
-          onShowIn={(band) => { setMenu(null); if (band !== bandOfCmd(menuCmd)) setConfirm({ kind: 'scope', commandId: menuCmd.id, band, beforeId: null }) }}
-          onMoveToSection={(sectionId) => { setMenu(null); store.setCommandSection(menuCmd.id, sectionId) }}
-          onMove={(dir) => {
-            setMenu(null)
-            const plan = plans.find((p) => p.band === bandOfCmd(menuCmd))
-            if (!plan) return
-            const ordered = bandMembers(commands, plan.band, configId).filter((c) => !c.pinned || menuCmd.pinned)
-            const idx = ordered.findIndex((c) => c.id === menuCmd.id)
-            // Already there: nothing to write (the keyboard path returns early too).
-            if ((dir === 'left' || dir === 'start') && idx <= 0) return
-            if ((dir === 'right' || dir === 'end') && idx === ordered.length - 1) return
-            let beforeId: string | null = null
-            if (dir === 'left') beforeId = ordered[idx - 1]?.id ?? ordered[0]?.id ?? null
-            else if (dir === 'right') beforeId = ordered[idx + 2]?.id ?? null
-            else if (dir === 'start') beforeId = ordered[0]?.id ?? null
-            else beforeId = null
-            if (beforeId === menuCmd.id) return
-            store.moveCommand(menuCmd.id, beforeId, plan.band, configId)
-          }}
-          onDelete={() => { setMenu(null); setConfirm({ kind: 'delete', commandId: menuCmd.id }) }}
+          testId="command-menu"
+          items={commandMenu({
+            cmd: menuCmd, caps,
+            // The band's OWN sections, as the chip's tooltip reads them (D4: the
+            // header is the tooltip) -- an orphan sectionId names nothing in either.
+            sections: plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections ?? [],
+            sectionName: plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections.find((s) => s.id === menuCmd.sectionId)?.name,
+            hasConfig: !!configId,
+            cannotRun: inapplicability(menuCmd, caps),
+            // #450: a one-off to all sessions, through the broadcast chooser;
+            // the button's own option is not changed. No prompt path, no item.
+            canSend: typeof window.electronAPI?.pty?.submitPrompt === 'function',
+          }, {
+            onRun: () => { if (!inapplicability(menuCmd, caps)) runCommand(menuCmd) },
+            onRunWithArgs: () => { runCommand(menuCmd, menu.el?.getBoundingClientRect() ?? new DOMRect(menu.x, menu.y, 1, 1)) },
+            onSendToAll: () => { if (canBroadcastOnce(menuCmd)) askBroadcast(menuCmd, true) },
+            onEdit: () => setEditingCommand(menuCmd),
+            onDuplicate: () => {
+              const { id: _id, order: _o, pinned: _p, needsReview: _r, hasSecretArg: _s, secrets: _n, lastCustomArgs: _l, ...rest } = menuCmd
+              addCommand({ ...rest, id: generateId(), label: `${menuCmd.label} copy` })
+            },
+            onIcon: (key) => updateCommand(menuCmd.id, { icon: key }),
+            onColor: (hex) => updateCommand(menuCmd.id, { color: hex }),
+            onTogglePin: () => store.togglePinned(menuCmd.id),
+            onShowIn: (band) => { if (band !== bandOfCmd(menuCmd)) setConfirm({ kind: 'scope', commandId: menuCmd.id, band, beforeId: null }) },
+            onMoveToSection: (sectionId) => store.setCommandSection(menuCmd.id, sectionId),
+            onMove: (dir) => {
+              const plan = plans.find((p) => p.band === bandOfCmd(menuCmd))
+              if (!plan) return
+              const ordered = bandMembers(commands, plan.band, configId).filter((c) => !c.pinned || menuCmd.pinned)
+              const idx = ordered.findIndex((c) => c.id === menuCmd.id)
+              // Already there: nothing to write (the keyboard path returns early too).
+              if ((dir === 'left' || dir === 'start') && idx <= 0) return
+              if ((dir === 'right' || dir === 'end') && idx === ordered.length - 1) return
+              let beforeId: string | null = null
+              if (dir === 'left') beforeId = ordered[idx - 1]?.id ?? ordered[0]?.id ?? null
+              else if (dir === 'right') beforeId = ordered[idx + 2]?.id ?? null
+              else if (dir === 'start') beforeId = ordered[0]?.id ?? null
+              else beforeId = null
+              if (beforeId === menuCmd.id) return
+              store.moveCommand(menuCmd.id, beforeId, plan.band, configId)
+            },
+            onDelete: () => setConfirm({ kind: 'delete', commandId: menuCmd.id }),
+          })}
+        />
+      )}
+      {partnerMenuAt && partnerMenuOffered && (
+        <ItemMenu
+          label="Partner"
+          at={partnerMenuAt}
+          onClose={() => setPartnerMenuAt(null)}
+          testId="partner-menu"
+          attrs={{ 'ux-id': 'cb-partner-menu' }}
+          items={partnerMenu(
+            {
+              machine: partnerMachine,
+              machineMark: <PlaceMark conn={session ? cardConnOf(session) : 'ssh'} />,
+              hereMark: <PlaceMark conn="local" />,
+              open: { session: !!openPartners?.includes('session'), here: !!openPartners?.includes('here') },
+            },
+            (place) => onShowPartner?.(place),
+          )}
         />
       )}
       {menu?.kind === 'core' && (
-        <CoreToolMenu
-          x={menu.x} y={menu.y} tool={menu.tool}
-          title={TOOL_LABEL[menu.tool]}
-          sub={menu.tool === 'partner' ? (caps.panesOnDifferentMachines ? 'the partner shell · on this PC' : 'the partner shell')
-            : menu.tool === 'logs' ? (caps.logsEmptyReason ? 'nothing to show in this kind of session' : 'this session\'s transcript')
-            : menu.tool === 'canvas' ? 'Agent Canvas · reviews and mock-ups'
-            : menu.tool === 'snap' ? `a screenshot, sent to ${caps.agentName || 'the agent'}`
-            : menu.tool === 'notes' ? 'encrypted notes · Global and this config'
-            : menu.tool === 'artifacts' ? 'this account\'s artifacts on claude.ai'
-            : 'the browser pane'}
-          ownActions={
-            menu.tool === 'partner' && onTogglePartner ? [{ label: isPartnerActive ? 'Back to the main terminal' : 'Open partner shell', onClick: () => { setMenu(null); onTogglePartner() }, testId: 'menu-partner-toggle' }]
-            : menu.tool === 'snap' ? [{ label: 'Screenshot settings…', onClick: () => { setMenu(null); openSettingsTab('commands') }, testId: 'menu-snap-settings' }]
-            : menu.tool === 'notes' ? [
-                { label: 'Add note…', onClick: () => { setMenu(null); notesRef.current?.addNote() }, testId: 'menu-notes-add' },
-                { label: 'Open notes', onClick: () => { setMenu(null); notesRef.current?.openList() }, testId: 'menu-notes-open' },
-              ]
-            : menu.tool === 'canvas' && canvasQueue > 0 ? [
-                { label: `Show what's waiting (${canvasQueue})`, onClick: () => { setMenu(null); window.dispatchEvent(new CustomEvent('ccc:canvasShowQueue', { detail: { sessionId } })) }, testId: 'menu-canvas-show-queue' },
-              ]
-            : menu.tool === 'artifacts' ? [
-                { label: 'Open artifacts', onClick: () => { setMenu(null); openArtifacts() }, testId: 'menu-artifacts-open' },
-                // The GLOBAL open-target chooser (owner call 2026-08-26): the
-                // check marks the current choice; picking writes the setting
-                // for every entry point (this button and the session menu).
-                { label: `${artifactsTarget === 'window' ? '✓ ' : ''}Open in a separate window`, onClick: () => { setMenu(null); setArtifactsTarget('window') }, testId: 'menu-artifacts-target-window' },
-                { label: `${artifactsTarget === 'pane' ? '✓ ' : ''}Open in the session's browser pane`, onClick: () => { setMenu(null); setArtifactsTarget('pane') }, testId: 'menu-artifacts-target-pane' },
-              ]
-            : undefined}
-          onHide={(where) => requestHide(menu.tool, where)}
+        <ItemMenu
+          label={`${TOOL_LABEL[menu.tool]} menu`}
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="core-tool-menu"
+          items={coreToolMenu(
+            {
+              tool: menu.tool,
+              title: TOOL_LABEL[menu.tool],
+              // A far tab's two places, as its Partner menu names them
+              // (Command buttons v1); else the one way in or back.
+              partner: !onTogglePartner ? null : partnerMenuOffered ? { machine: partnerMachine } : { on: partnerOn, agent: agentWord },
+              canvasQueue,
+              artifactsTarget,
+              hideAsks: hideAsks(menu.tool),
+            },
+            {
+              onPartnerPlace: (place) => onShowPartner?.(place),
+              onTogglePartner: () => onTogglePartner?.(),
+              onSnapSettings: () => openSettingsTab('commands'),
+              onAddNote: () => notesRef.current?.addNote(),
+              onOpenNotes: () => notesRef.current?.openList(),
+              onShowQueue: () => window.dispatchEvent(new CustomEvent('ccc:canvasShowQueue', { detail: { sessionId } })),
+              onOpenArtifacts: () => openArtifacts(),
+              onArtifactsTarget: (target) => setArtifactsTarget(target),
+              onHide: (where) => requestHide(menu.tool, where),
+            },
+          )}
         />
       )}
       {menu?.kind === 'section' && menuSection && (
-        <SectionMenu
-          x={menu.x} y={menu.y} section={menuSection}
-          count={commands.filter((c) => c.sectionId === menuSection.id).length}
-          collapsed={collapsedSectionIds.includes(menuSection.id)}
-          hasConfig={!!configId}
-          onRename={() => { setSectionInput({ x: menu.x, y: menu.y, editSection: menuSection, band: menuSection.scope === 'global' ? 'global' : 'config' }); setMenu(null) }}
-          onColor={(hex) => updateSection(menuSection.id, { color: hex })}
-          onCollapse={() => { setMenu(null); toggleSectionCollapse?.(menuSection.id) }}
-          onMoveBand={(band) => { setMenu(null); setConfirm({ kind: 'section-band', sectionId: menuSection.id, band }) }}
-          onAddCommand={() => { setMenu(null); setShowDialog({ scope: menuSection.scope === 'global' ? 'global' : 'config', sectionId: menuSection.id }) }}
-          onDelete={() => { setMenu(null); removeSection(menuSection.id) }}
+        <ItemMenu
+          label={`${menuSection.name} section menu`}
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="section-menu"
+          items={sectionMenu(
+            {
+              section: menuSection,
+              count: commands.filter((c) => c.sectionId === menuSection.id).length,
+              collapsed: collapsedSectionIds.includes(menuSection.id),
+              hasConfig: !!configId,
+            },
+            {
+              onRename: () => setSectionInput({ x: menu.x, y: menu.y, editSection: menuSection, band: menuSection.scope === 'global' ? 'global' : 'config' }),
+              onColor: (hex) => updateSection(menuSection.id, { color: hex }),
+              onCollapse: () => toggleSectionCollapse?.(menuSection.id),
+              onMoveBand: (band) => setConfirm({ kind: 'section-band', sectionId: menuSection.id, band }),
+              onAddCommand: () => setShowDialog({ scope: menuSection.scope === 'global' ? 'global' : 'config', sectionId: menuSection.id }),
+              onDelete: () => removeSection(menuSection.id),
+            },
+          )}
         />
       )}
       {menu?.kind === 'bar' && (
-        <BarMenu
-          x={menu.x} y={menu.y} overflow={overflowMode}
-          hiddenTools={Array.from(hiddenHere).map((t) => ({ tool: t, label: TOOL_LABEL[t] }))}
-          onAddCommand={caps.isAsk ? undefined : () => { setMenu(null); setShowDialog({ scope: configId ? 'config' : 'global' }) }}
-          onAddSection={caps.isAsk ? undefined : () => { setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }); setMenu(null) }}
-          onOverflow={(v) => { setMenu(null); setOverflow?.(v) }}
-          onShowTool={(tool) => { setMenu(null); showCoreTool?.(tool, hidden.everywhere?.includes(tool) ? 'everywhere' : 'session', webviewKey) }}
-          onManage={() => { setMenu(null); openSettingsTab('commands') }}
-          onHideBar={() => { setMenu(null); setBarCollapsed?.(true) }}
+        <ItemMenu
+          label="Command bar menu"
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="bar-menu"
+          items={barMenu(
+            { hiddenTools: Array.from(hiddenHere).map((t) => ({ tool: t, label: TOOL_LABEL[t] })), compact },
+            {
+              onAddCommand: caps.isAsk ? undefined : () => setShowDialog({ scope: configId ? 'config' : 'global' }),
+              onAddSection: caps.isAsk ? undefined : () => setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }),
+              onCompact: caps.isAsk ? undefined : (on) => setCompact?.(on),
+              onShowTool: (tool) => showCoreTool?.(tool, hidden.everywhere?.includes(tool) ? 'everywhere' : 'session', webviewKey),
+              onManage: () => openSettingsTab('commands'),
+              onHideBar: () => setBarCollapsed?.(true),
+            },
+          )}
         />
       )}
       {menu?.kind === 'band' && (
-        <BandMenu
-          x={menu.x} y={menu.y} band={menu.band} configName={configName}
-          onAddCommand={() => { setMenu(null); setShowDialog({ scope: menu.band }) }}
-          onAddSection={() => { setSectionInput({ x: menu.x, y: menu.y, band: menu.band }); setMenu(null) }}
-          onManage={() => { setMenu(null); openSettingsTab('commands') }}
+        <ItemMenu
+          label={`${menu.band === 'global' ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config} band menu`}
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="band-menu"
+          items={bandMenu(
+            { band: menu.band, configName },
+            {
+              onAddCommand: () => setShowDialog({ scope: menu.band }),
+              onAddSection: () => setSectionInput({ x: menu.x, y: menu.y, band: menu.band }),
+              onManage: () => openSettingsTab('commands'),
+            },
+          )}
         />
       )}
       {menu?.kind === 'add' && (
-        <AddMenu
-          x={menu.x} y={menu.y} reviewCount={reviewCount} notesEnabled={!hiddenHere.has('notes')}
-          onAddNote={() => { setMenu(null); notesRef.current?.addNote() }}
-          onAddCommand={() => { setMenu(null); setShowDialog({ scope: configId ? 'config' : 'global' }) }}
-          onAddSection={() => { setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }); setMenu(null) }}
-          onReview={() => { setMenu(null); const first = visibleCommands.find((c) => c.needsReview?.length); if (first) setEditingCommand(first) }}
-          onManage={() => { setMenu(null); openSettingsTab('commands') }}
+        <ItemMenu
+          label="Add menu"
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="add-menu"
+          items={addMenu(
+            { reviewCount, notesEnabled: !hiddenHere.has('notes') },
+            {
+              onAddNote: () => notesRef.current?.addNote(),
+              onAddCommand: () => setShowDialog({ scope: configId ? 'config' : 'global' }),
+              onAddSection: () => setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }),
+              onReview: () => { const first = visibleCommands.find((c) => c.needsReview?.length); if (first) setEditingCommand(first) },
+              onManage: () => openSettingsTab('commands'),
+            },
+          )}
         />
       )}
 
@@ -1254,6 +1823,19 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         />
       )}
 
+      {announceAt && !caps.isAsk && (
+        <AnnounceBox
+          rect={announceAt}
+          draft={announceDraft}
+          typeOnly={typeOnly}
+          side={announceSide}
+          onSide={(side) => setAnnounceSide?.(side)}
+          onDraft={(text) => setAnnounceDraft?.(text)}
+          onSend={sendAnnounce}
+          onChoose={askAnnounce}
+          onClose={() => setAnnounceAt(null)}
+        />
+      )}
       {argsPopover && (
         <ArgsPopover
           cmd={argsPopover.cmd}
@@ -1303,8 +1885,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           folded={overflowPlan.chips.filter((c) => (folded[overflowPlan.band] ?? new Set()).has(c.id))}
           caps={caps}
           anchor={overflowOpen.anchor}
-          onRun={(cmd, e) => runCommand(cmd, e.ctrlKey ? overflowOpen.anchor : undefined)}
-          onContextMenu={(cmd, e) => { setOverflowOpen(null); setMenu({ kind: 'command', id: cmd.id, x: e.clientX, y: e.clientY }) }}
+          onRun={(cmd, e) => runCommand(cmd, e.ctrlKey ? overflowOpen.anchor : undefined, e.shiftKey)}
+          onContextMenu={(cmd, e) => { setOverflowOpen(null); setMenu({ kind: 'command', id: cmd.id, x: e.clientX, y: e.clientY, at: { x: e.clientX, y: e.clientY, from: rowRef.current ?? document.body } }) }}
           onManage={() => openSettingsTab('commands')}
           onClose={() => setOverflowOpen(null)}
         />
@@ -1315,9 +1897,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           testId="confirm-scope"
           title={confirm.band === 'global' ? `Show "${confirmCmd.label}" in every config?` : `Keep "${confirmCmd.label}" only in this config?`}
           body={confirm.band === 'global'
-            ? <>It becomes <b>Global</b>: it appears in every config, and editing or deleting it reaches all of them.{confirmCmd.hasSecretArg ? <> Its secret then rides the environment of every shell you open on this PC, not only this config's.</> : null}</>
-            : <>It becomes <b>Session</b>-only: it leaves your other {configCount && configCount > 1 ? `${configCount - 1} config${configCount - 1 === 1 ? '' : 's'}` : 'configs'} and shows only here{configName ? ` (${configName})` : ''}.</>}
-          actions={[{ label: confirm.band === 'global' ? 'Make Global' : 'Keep it here only', primary: true, testId: 'confirm-scope-ok', onClick: () => {
+            ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it appears in every config, and editing or deleting it reaches all of them.{secretsRideWords(confirmCmd)}</>
+            : <>It shows in <b>{SHOWS_IN_WORDS.config}</b>: it leaves your other {configCount && configCount > 1 ? `${configCount - 1} config${configCount - 1 === 1 ? '' : 's'}` : 'configs'} and shows only here{configName ? ` (${configName})` : ''}.{confirmCmd.broadcast ? ' It also stops sending to every open session.' : null}</>}
+          actions={[{ label: confirm.band === 'global' ? `Show in ${SHOWS_IN_WORDS.global}` : 'Keep it here only', primary: true, testId: 'confirm-scope-ok', onClick: () => {
             store.moveCommand(confirm.commandId, confirm.beforeId, confirm.band, configId)
             // A drop onto a section of the other band files it there only now (D7).
             if (confirm.sectionId) store.setCommandSection(confirm.commandId, confirm.sectionId)
@@ -1326,11 +1908,33 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           onCancel={() => setConfirm(null)}
         />
       )}
+      {confirm?.kind === 'broadcast' && confirmCmd && (
+        <BroadcastChooser
+          key={confirm.press}
+          label={confirmCmd.label}
+          listed={confirm.listed}
+          pressedId={sessionId}
+          side={confirm.side}
+          onAnswer={answerBroadcast}
+        />
+      )}
+      {confirm?.kind === 'announce' && (
+        <BroadcastChooser
+          key={`announce-${confirm.press}`}
+          label="announcement"
+          title="Send announcement to"
+          listed={confirm.listed}
+          pressedId={sessionId}
+          side={confirm.side}
+          startChoosing
+          onAnswer={answerAnnounce}
+        />
+      )}
       {confirm?.kind === 'delete' && confirmCmd && (
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${confirmCmd.label}"?`}
-          body={confirmCmd.scope === 'global' ? <>This button is <b>Global</b> — it disappears from every config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from this config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
+          body={confirmCmd.scope === 'global' ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it disappears from every config.{secretsGoWords(confirmCmd)}</> : <>It disappears from {confirmListed ? `its ${confirmListed} configs` : 'this config'}.{secretsGoWords(confirmCmd)}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => { deleteCommand(confirm.commandId); setConfirm(null) } }]}
           onCancel={() => setConfirm(null)}
         />
@@ -1358,8 +1962,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         return (
           <ConfirmCard
             testId="confirm-section-band"
-            title={`Move "${sec.name}" and its ${members.length} button${members.length === 1 ? '' : 's'} to ${confirm.band === 'global' ? 'Global' : 'Session'}?`}
-            body={confirm.band === 'global' ? <>They will show in every config.</> : <>They will show only in this config{configName ? ` (${configName})` : ''}.</>}
+            title={`Move "${sec.name}" and its ${members.length} button${members.length === 1 ? '' : 's'} to ${confirm.band === 'global' ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config}?`}
+            body={confirm.band === 'global' ? <>They will show in every config.{sectionSecretsRideWords(members)}</> : <>They will show only in this config{configName ? ` (${configName})` : ''}.{members.some((m) => m.broadcast) ? ' Any that send to every open session stop doing so.' : null}</>}
             actions={[{ label: 'Move', primary: true, testId: 'confirm-section-band-ok', onClick: () => {
               updateSection(sec.id, { scope: confirm.band === 'global' ? 'global' : 'config', configId: confirm.band === 'global' ? undefined : configId })
               for (const m of members) store.moveCommand(m.id, null, confirm.band, configId)

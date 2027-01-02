@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow } from 'electron'
+import { ipcMain, BrowserWindow, type WebContents } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
 import { setActiveSessionId } from '../active-session'
 import type {
@@ -7,17 +7,26 @@ import type {
   RendererProfilePatch,
   ReauthResult,
   SessionGitHubIntegration,
+  DeviceCodeResponse,
 } from '../../shared/github-types'
 import type { SavedSession } from '../../shared/types'
-import { GitHubConfigStore } from '../github/github-config-store'
+import {
+  GitHubConfigStore,
+  GitHubConfigUnreadableError,
+  GitHubConfigWriteError,
+} from '../github/github-config-store'
 import { migrateGitHubConfig } from '../github/github-config-migrate'
+import { applySettingsPatch } from '../github/github-settings-patch'
 import { AuthProfileStore, pickRendererProfilePatch } from '../github/auth/auth-profile-store'
 import { ghAuthStatus, ghAuthToken, defaultGhRun } from '../github/auth/gh-cli-delegate'
 import { requestDeviceCode, pollForAccessToken } from '../github/auth/oauth-device-flow'
 import { verifyToken, probeRepoAccess } from '../github/auth/pat-verifier'
 import { scopesToCapabilities } from '../github/auth/capability-mapper'
 import { detectRepoFromCwd, defaultGitRun } from '../github/session/repo-detector'
-import { readLocalGitState } from '../github/session/local-git-reader'
+import { branchOf } from '../github/session/branch-from-head'
+import { lookAtLocalGit } from '../github/session/local-git-look'
+import { isGitNotAnswered } from '../github/session/git-not-answered'
+import { runsElsewhere, NOT_READ, NOT_READ_REFUSED } from '../github/session/runs-elsewhere'
 import { validateSlug } from '../github/security/slug-validator'
 import { CacheStore } from '../github/cache/cache-store'
 import { EtagCache } from '../github/client/etag-cache'
@@ -46,6 +55,7 @@ import { AiUsageScheduler } from '../github/copilot-usage'
 import { readConfig } from '../config-manager'
 import { logWarn } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
+import { sendToAppWindow, setGitHubSyncStopper } from '../github/sync-lifecycle'
 
 // Binds repo + branch into the session registry without touching the label
 // that pty-manager set at spawn time. updateSessionMeta's patch type makes
@@ -58,37 +68,67 @@ type LoadSessions = () => Promise<SavedSession[]>
 type SaveSessions = (sessions: SavedSession[]) => Promise<void>
 
 interface RegisterDeps {
-  resourcesDir: string
+  /** The folder github-config.json and github-cache.json live in (CONFIG). A
+   *  function is asked at each use, so the files follow a CONFIG folder that
+   *  moves while the app runs (first-run setup). */
+  resourcesDir: string | (() => string)
   getWindow: () => BrowserWindow | null
   loadSessions: LoadSessions
   saveSessions: SaveSessions
   /** P3.12 (row 65): the rollout a Codex session's watcher holds (pty-manager),
    *  which its Session Context reads; absent = none. */
   codexRolloutFor?: (sessionId: string) => { path: string; sessionsDir: string } | null
+  /** The helper's own record of the tab: true while the tab was last started
+   *  through the helper (remote-helper isRemoteHelperTab), also once that start
+   *  failed. With the saved session's type it says which sessions run on another
+   *  machine (github/session/runs-elsewhere.ts), and those are read nowhere here. */
+  isRemoteTab: (sessionId: string) => boolean
 }
 
 /** What a refused request on an `{ ok }` channel is answered. */
 const NOT_APP_WINDOW = Object.freeze({ ok: false as const, error: 'not-app-window' })
+
+/**
+ * The answer to an account edit that changed nothing because of
+ * github-config.json itself: the file is there but could not be read, or it
+ * read and the save then failed. Either way the answer is that error's one
+ * fixed sentence (github-config-store.ts), which names the file and never its
+ * path, in the `{ ok }` shape, so the dialog or the settings page shows it
+ * instead of an opaque rejected call. What failed is in the log, written
+ * where it happened. Any other failure is raised as it always was.
+ */
+function refusedAnswer(err: unknown): { ok: false; error: string } {
+  if (err instanceof GitHubConfigUnreadableError) {
+    logWarn('[github] an account edit was refused: github-config.json could not be read')
+    return { ok: false, error: err.message }
+  }
+  if (err instanceof GitHubConfigWriteError) {
+    logWarn('[github] an account edit was not saved: the write of github-config.json failed')
+    return { ok: false, error: err.message }
+  }
+  throw err
+}
 
 interface OAuthFlow {
   deviceCode: string
   intervalSec: number
   scope: string
   cancelled: boolean
+  /** The id of the webContents whose document started the sign-in (#504). */
+  owner: number
 }
 
 // Lightweight branch-only read for orchestrator registration. readLocalGitState
 // runs status + stash + log + ahead/behind — far more than we need when we
-// only want the current branch. A single `git rev-parse` is ~10x faster and
-// keeps enable / startup / sync-now paths snappy.
+// only want the current branch. The branch is read from the repository's HEAD
+// file by the file thread (branch-from-head.ts, 2.1.3-beta.40), and only a case
+// the file cannot answer with certainty starts a single `git rev-parse`.
 async function readCurrentBranch(cwd: string | undefined): Promise<string> {
   if (!cwd) return 'main'
   try {
-    const run = defaultGitRun()
-    const out = (await run(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
-    // Detached HEAD returns literal 'HEAD' — fall back to 'main' rather
+    // A detached HEAD has no branch — fall back to 'main' rather
     // than passing a non-branch name to the sync fetchers.
-    return out && out !== 'HEAD' ? out : 'main'
+    return (await branchOf(cwd, defaultGitRun)) ?? 'main'
   } catch {
     return 'main'
   }
@@ -113,6 +153,59 @@ export interface GitHubHandlersHandle {
 export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle {
   const configStore = new GitHubConfigStore(deps.resourcesDir)
 
+  // Does this session run on another machine? Asked FIRST by every door below that
+  // runs git, opens a conversation, sends a GitHub request for a session or
+  // registers a sync, and answered from main's own records (runs-elsewhere.ts),
+  // never from the window's word. A session that runs elsewhere is read nowhere
+  // here and the door answers notRead. A session's git is read where it runs, or
+  // not at all.
+  // A door that has loaded the saved sessions already asks with its own list
+  // (elsewhereIn); the others ask here. The helper's record is asked first, every time
+  // (it is in memory and is how a tab started on a machine is caught). Only then the
+  // saved type, which is read from disk (the saved file is parsed on the main thread)
+  // once for each session: the Local Git read asks every 15 seconds while the panel is
+  // open, and a session's type does not change after it is created. A session that is
+  // not saved yet is not remembered, so it is looked up again at its next question.
+  // Asking is the guard: a session that runs elsewhere is dropped from the orchestrator
+  // at once, so a session enabled here and then started on a machine keeps no tick.
+  const SAVED_TYPES_MAX = 512
+  const savedTypeOf = new Map<string, SavedSession['sessionType']>()
+  const rememberSavedType = (session: Pick<SavedSession, 'id' | 'sessionType'>): void => {
+    savedTypeOf.delete(session.id)
+    savedTypeOf.set(session.id, session.sessionType === 'ssh' ? 'ssh' : 'local')
+    if (savedTypeOf.size > SAVED_TYPES_MAX) {
+      const oldest = savedTypeOf.keys().next().value
+      if (oldest !== undefined) savedTypeOf.delete(oldest)
+    }
+  }
+  const elsewhereIn = (sessions: ReadonlyArray<Pick<SavedSession, 'id' | 'sessionType'>>, sessionId: string): boolean => {
+    const away = runsElsewhere(sessionId, sessions, deps.isRemoteTab)
+    const saved = sessions.find((s) => s.id === sessionId)
+    if (saved) rememberSavedType(saved)
+    if (away) dropSession(sessionId)
+    return away
+  }
+  const elsewhere = async (sessionId: string): Promise<boolean> => {
+    if (deps.isRemoteTab(sessionId)) {
+      dropSession(sessionId)
+      return true
+    }
+    const kept = savedTypeOf.get(sessionId)
+    if (kept !== undefined) return elsewhereIn([{ id: sessionId, sessionType: kept }], sessionId)
+    return elsewhereIn(await deps.loadSessions(), sessionId)
+  }
+
+  // Every change to github-config.json goes through this store's lock: the
+  // account edits, the settings patch (GITHUB_CONFIG_UPDATE) and the start-up
+  // migration below. A writer reads with readForWrite, so a file that is there
+  // but did not read is refused and left as it is; a writer starts from the
+  // defaults only when there is no file.
+  const profileStore = new AuthProfileStore({
+    readConfig: () => configStore.read(),
+    readConfigForWrite: () => configStore.readForWrite(),
+    writeConfig: (c) => configStore.write(c),
+  })
+
   // One-shot per boot: migrate to the per-account toggle shape (spec
   // 2026-06-13 s2). Shape-detected and additive, so re-running is a no-op.
   // Fire-and-forget: the renderer's first hydrate can race this write and
@@ -120,24 +213,87 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   // nothing renders featureDefaults/appWideToggles; the Plan 2 settings UI
   // must either tolerate the legacy shape for one frame or re-pull after
   // boot rather than assume loadConfig() always returns the migrated shape.
+  // A file that did not read is left alone (the read's error is logged here).
   void (async () => {
     try {
-      const cur = await configStore.read()
-      if (!cur) return // no config yet; emptyGitHubConfig() is born migrated
-      const aiUsageEnabled =
-        readConfig<{ githubAiUsageEnabled?: boolean }>('settings')?.githubAiUsageEnabled === true
-      const { config, changed } = migrateGitHubConfig(cur, { aiUsageEnabled })
-      if (changed) await configStore.write(config)
+      await profileStore.editConfig((cur) => {
+        if (!cur) return null // no config yet; emptyGitHubConfig() is born migrated
+        const aiUsageEnabled =
+          readConfig<{ githubAiUsageEnabled?: boolean }>('settings')?.githubAiUsageEnabled === true
+        const { config, changed } = migrateGitHubConfig(cur, { aiUsageEnabled })
+        return changed ? config : null
+      })
     } catch (err) {
       console.warn('[github] toggle migration failed (will retry next boot):', err)
     }
   })()
 
-  const profileStore = new AuthProfileStore({
-    readConfig: () => configStore.read(),
-    writeConfig: (c) => configStore.write(c),
-  })
   const activeFlows = new Map<string, OAuthFlow>()
+  /** The flows whose code GitHub has exchanged for a token, while the token is
+   *  checked and the account saved: Cancel, and the window going, still reach
+   *  them up to the write. A save already writing completes, as nothing is
+   *  rolled back, and its poll then answers ok. */
+  const savingFlows = new Map<string, OAuthFlow>()
+
+  // A GitHub sign-in belongs to the window document that
+  // started it. When that document goes (a reload or a navigation commits in
+  // its main frame, an error page takes its place, its renderer crashes, or
+  // its webContents is destroyed), its sign-ins are cancelled as the card's
+  // Cancel cancels one: the poll stops, and a token GitHub hands over
+  // meanwhile saves nothing. Main used to keep polling until the code expired
+  // (about 15 minutes), and a sign-in finished in the browser then saved, or
+  // replaced, an account no window had asked for any more: the card's own
+  // cancel when it unmounts runs one turn after the unmount, a turn that
+  // never comes when the whole renderer goes. Only navigations that COMMIT
+  // count: the window's will-navigate guard stops every navigation its page
+  // starts, and did-start-navigation fires before that guard, so a stopped
+  // one would have cancelled a sign-in still on screen. An in-page navigation
+  // keeps the document, and its sign-ins. One set of listeners per
+  // webContents, taken off once none of its sign-ins is left.
+  const flowOwners = new Map<number, { flows: Set<OAuthFlow>; detach: () => void }>()
+  const untieFlow = (flow: OAuthFlow): void => {
+    const owner = flowOwners.get(flow.owner)
+    if (!owner || !owner.flows.delete(flow) || owner.flows.size > 0) return
+    flowOwners.delete(flow.owner)
+    owner.detach()
+  }
+  const cancelFlow = (flow: OAuthFlow): void => {
+    flow.cancelled = true
+    if (activeFlows.get(flow.deviceCode) === flow) activeFlows.delete(flow.deviceCode)
+    untieFlow(flow)
+  }
+  /** Ties `flow` to the webContents that asked for it. False when that one is
+   *  gone or its events cannot be heard: the sign-in is then not started. */
+  const tieFlow = (sender: WebContents, flow: OAuthFlow): boolean => {
+    const existing = flowOwners.get(sender.id)
+    if (existing) {
+      existing.flows.add(flow)
+      return true
+    }
+    const flows = new Set<OAuthFlow>([flow])
+    const gone = (): void => { for (const f of [...flows]) cancelFlow(f) }
+    const failed = (_e: unknown, _code: number, _desc: string, _url: string, isMainFrame: boolean): void => {
+      if (isMainFrame === true) gone()
+    }
+    const detach = (): void => {
+      try { sender.removeListener('destroyed', gone) } catch { /* gone */ }
+      try { sender.removeListener('render-process-gone', gone) } catch { /* gone */ }
+      try { sender.removeListener('did-navigate', gone) } catch { /* gone */ }
+      try { sender.removeListener('did-fail-load', failed) } catch { /* gone */ }
+    }
+    try {
+      if (sender.isDestroyed()) return false
+      sender.once('destroyed', gone)
+      sender.on('render-process-gone', gone)
+      sender.on('did-navigate', gone)
+      sender.on('did-fail-load', failed)
+    } catch {
+      detach()
+      return false
+    }
+    flowOwners.set(sender.id, { flows, detach })
+    return true
+  }
 
   // Orchestrator dependencies. The RateLimitShield and EtagCache are shared
   // across all syncs — the shield tracks per-bucket reset times regardless
@@ -201,24 +357,47 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   // timer arm — doing a disk-read + JSON parse each time was adding
   // filesystem I/O proportional to (sessions × tick rate). Invalidated
   // from the CONFIG_UPDATE handler below on every write.
+  //
+  // Only an answer that was READ is kept: the config, or "no file yet". A
+  // file that is there but did not read is answered null and never kept as
+  // "no accounts". The store holds that failed answer for a short while
+  // (lookupState, FAILED_READ_HOLD_MS), so the timers that ask here (every
+  // sync tick of every session, the notifications, the AI-usage meter, the
+  // session-context panel's poll) do not read a file that stays unreadable
+  // each time they ask; then it is read again. Any read that succeeds in
+  // between, by a settings page or a save, ends the hold at once, so the
+  // saved accounts are back as soon as something has read the file.
   let cachedConfig: GitHubConfig | null | undefined
   async function getCachedConfig(): Promise<GitHubConfig | null> {
     if (cachedConfig !== undefined) return cachedConfig
-    cachedConfig = (await configStore.read()) ?? null
-    return cachedConfig
+    const { config, readFailed } = await configStore.lookupState()
+    if (!readFailed) cachedConfig = config
+    return config
   }
+
+  // A button the user pressed (re-authorize, merge, re-run, mark ready, reply,
+  // sync now, refresh the meter, GitHub turned on for a session) does not
+  // wait out that hold, which is there for the timers: what it looks up next
+  // is read from the file now.
+  const pressed = (): void => configStore.endFailedReadHold()
 
   // Profile-scoped notifications poller. Registered lazily as profiles with
   // the 'notifications' capability appear; unregistered on profile removal.
   // Hydrates the currently-configured profiles at handler-start time.
+  // Every send these handlers make to the window goes through this one
+  // guard (sync-lifecycle.ts): a sync, a poll or a meter refresh whose timer
+  // fires after the window is gone, as at the end of an update, sends
+  // nothing and throws nothing. A bare getWindow()?.webContents.send threw
+  // "Object has been destroyed" into an unhandled rejection there.
+  const send = (channel: string, payload: unknown): boolean => sendToAppWindow(deps.getWindow, channel, payload)
+
   const notificationsPoller = new NotificationsPoller({
     cacheStore,
     getConfig: getCachedConfig,
     getToken: (profileId) => profileStore.getToken(profileId),
     shield,
     etags,
-    emitNotifications: (p) =>
-      deps.getWindow()?.webContents.send(IPC.GITHUB_NOTIFICATIONS_UPDATE, p),
+    emitNotifications: (p) => { send(IPC.GITHUB_NOTIFICATIONS_UPDATE, p) },
   })
 
   async function syncNotificationsPollerToConfig(): Promise<void> {
@@ -236,16 +415,23 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   const orchestrator = new SyncOrchestrator({
     cacheStore,
     getConfig: getCachedConfig,
-    emitData: (p) => deps.getWindow()?.webContents.send(IPC.GITHUB_DATA_UPDATE, p),
-    emitSyncState: (p: SyncStateEvent) =>
-      deps.getWindow()?.webContents.send(IPC.GITHUB_SYNC_STATE_UPDATE, p),
+    emitData: (p) => { send(IPC.GITHUB_DATA_UPDATE, p) },
+    emitSyncState: (p: SyncStateEvent) => { send(IPC.GITHUB_SYNC_STATE_UPDATE, p) },
+    // The tick asks the helper's own record (in memory) whether the tab has been started
+    // on a machine since the session was registered. A session saved as one on a machine
+    // is never registered (the doors and the start of the app), so that record is enough.
+    isElsewhere: (sessionId) => {
+      const away = deps.isRemoteTab(sessionId)
+      if (away) forgetSession(sessionId)
+      return away
+    },
     getBranch: async (sessionId) => {
+      // Never a git start in a folder here for a session that runs on another machine.
+      if (deps.isRemoteTab(sessionId)) return null
       const cwd = cwdBySession.get(sessionId)
       if (!cwd) return null
       try {
-        const run = defaultGitRun()
-        const out = (await run(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
-        return out && out !== 'HEAD' ? out : null
+        return await branchOf(cwd, defaultGitRun)
       } catch {
         return null
       }
@@ -271,6 +457,18 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
         }),
     },
   })
+
+  /** What the handlers keep for a session besides the orchestrator's own record. */
+  function forgetSession(sessionId: string): void {
+    profileIdBySession.delete(sessionId)
+    cwdBySession.delete(sessionId)
+  }
+  /** A session that runs on another machine keeps nothing here: no timer, no token
+   *  profile, no folder. The orchestrator drops its own record and clears its timer. */
+  function dropSession(sessionId: string): void {
+    forgetSession(sessionId)
+    orchestrator.unregisterSession(sessionId)
+  }
 
   // --- AI-credits (Copilot) usage meter -------------------------------------
   // Best-effort, default-off. The scheduler refreshes the billed-usage report
@@ -320,13 +518,22 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     getCycleStart: () =>
       readConfig<{ copilotCreditsCycleStart?: string | null }>('settings')
         ?.copilotCreditsCycleStart ?? null,
-    emit: (payload) =>
-      deps.getWindow()?.webContents.send(IPC.GITHUB_AI_USAGE_UPDATE, payload),
+    emit: (payload) => { send(IPC.GITHUB_AI_USAGE_UPDATE, payload) },
     logFn: (line) => logWarn(line),
   })
   // Arm the loop if the meter was already enabled at boot. start() is a no-op
   // (and clears any cache) when disabled, so this is safe unconditionally.
   aiUsageScheduler.start()
+
+  // What the app's exit paths stop (sync-lifecycle.ts stopGitHubSync): the
+  // quit teardown, and the update install and SIGTERM exits through
+  // hard-exit.ts. Each stop is its own guard, so one that fails skips none of
+  // the others.
+  setGitHubSyncStopper(() => {
+    try { orchestrator.stop() } catch { /* the exit goes ahead */ }
+    try { notificationsPoller.stop() } catch { /* the exit goes ahead */ }
+    try { aiUsageScheduler.dispose() } catch { /* the exit goes ahead */ }
+  })
 
   // Every channel below answers only the app's own window, its main frame
   // (trusted-sender.ts), checked before anything else runs. A refused request
@@ -351,6 +558,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     // alongside the report so the renderer can render accurate empty/action
     // states (scope-missing / no-auth) rather than a generic "no data".
     if (force || !aiUsageScheduler.getLatest()) {
+      if (force) pressed()
       aiUsageScheduler.start()
       await aiUsageScheduler.refresh()
     }
@@ -361,18 +569,40 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     }
   })
 
-  ipcMain.handle(IPC.GITHUB_CONFIG_GET, async (e) => {
+  // The config, or null. Asked with `{ readState: true }` (the settings pages,
+  // through the bridge), the answer is `{ config, readFailed }` instead, from
+  // the same one read. `readFailed` tells "no file yet" from "the file is
+  // there and did not read", so a page shows the defaults as the saved
+  // settings only for the first, and builds no change from them for the second.
+  ipcMain.handle(IPC.GITHUB_CONFIG_GET, async (e, ask?: { readState?: unknown }) => {
     if (!trusted(e)) return refused('config read', null)
-    return (await configStore.read()) ?? null
+    const state = await configStore.readState()
+    return ask?.readState === true ? state : state.config
   })
 
-  ipcMain.handle(IPC.GITHUB_CONFIG_UPDATE, async (e, patch: Partial<GitHubConfig>) => {
+  ipcMain.handle(IPC.GITHUB_CONFIG_UPDATE, async (e, patch: unknown) => {
     if (!trusted(e)) return refused('config update', null)
-    const cur = (await configStore.read()) ?? emptyGitHubConfig()
-    const next = { ...cur, ...patch }
-    await configStore.write(next)
-    cachedConfig = next
-    return next
+    // Under the account writers' lock, from the file as a writer reads it: a
+    // settings change cannot save over an account edit made at the same
+    // moment (or be saved over by one), and it starts from defaults only when
+    // there is no file yet. A file that is there but did not read rejects this
+    // call with GitHubConfigUnreadableError, and a save that failed with
+    // GitHubConfigWriteError; the file is left as it is either way. This
+    // channel answers the config itself, so it has no `{ ok }` shape to refuse
+    // with: the rejection carries the error's fixed sentence and nothing else.
+    //
+    // Only the settings are taken from the patch, each sub-map key by key
+    // (github-settings-patch.ts). A patch with no setting in it saves nothing
+    // and is answered the config as it is.
+    let answer: GitHubConfig = emptyGitHubConfig()
+    const written = await profileStore.editConfig((cur) => {
+      const current = cur ?? emptyGitHubConfig()
+      const next = applySettingsPatch(current, patch)
+      answer = next ?? current
+      return next
+    })
+    if (written) cachedConfig = written
+    return answer
   })
 
   ipcMain.handle(
@@ -401,18 +631,23 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
           if (await probeRepoAccess(input.rawToken, slug)) allowed.push(slug)
         }
       }
-      const id = await profileStore.addProfile({
-        kind: input.kind,
-        label: input.label,
-        username: v.username,
-        avatarUrl: v.avatarUrl,
-        scopes: v.scopes,
-        capabilities: caps,
-        allowedRepos: allowed,
-        rawToken: input.rawToken,
-        expiresAt: v.expiresAt,
-        expiryObservable: !!v.expiresAt,
-      })
+      let id: string
+      try {
+        id = await profileStore.addProfile({
+          kind: input.kind,
+          label: input.label,
+          username: v.username,
+          avatarUrl: v.avatarUrl,
+          scopes: v.scopes,
+          capabilities: caps,
+          allowedRepos: allowed,
+          rawToken: input.rawToken,
+          expiresAt: v.expiresAt,
+          expiryObservable: !!v.expiresAt,
+        })
+      } catch (err) {
+        return refusedAnswer(err)
+      }
       cachedConfig = undefined
       void syncNotificationsPollerToConfig()
       return { ok: true, id }
@@ -426,23 +661,28 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     } catch {
       return { ok: false, error: 'gh auth token failed' }
     }
-    const id = await profileStore.addProfile({
-      kind: 'gh-cli',
-      label: username,
-      username,
-      scopes: [],
-      capabilities: [
-        'pulls',
-        'issues',
-        'contents',
-        'statuses',
-        'checks',
-        'actions',
-        'notifications',
-      ],
-      ghCliUsername: username,
-      expiryObservable: false,
-    })
+    let id: string
+    try {
+      id = await profileStore.addProfile({
+        kind: 'gh-cli',
+        label: username,
+        username,
+        scopes: [],
+        capabilities: [
+          'pulls',
+          'issues',
+          'contents',
+          'statuses',
+          'checks',
+          'actions',
+          'notifications',
+        ],
+        ghCliUsername: username,
+        expiryObservable: false,
+      })
+    } catch (err) {
+      return refusedAnswer(err)
+    }
     cachedConfig = undefined
     void syncNotificationsPollerToConfig()
     return { ok: true, id }
@@ -450,7 +690,12 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
 
   ipcMain.handle(IPC.GITHUB_PROFILE_REMOVE, async (e, id: string) => {
     if (!trusted(e)) return refused('profile remove', NOT_APP_WINDOW)
-    await profileStore.removeProfile(id)
+    try {
+      await profileStore.removeProfile(id)
+    } catch (err) {
+      // Nothing was removed, so nothing below (the session bindings) is touched.
+      return refusedAnswer(err)
+    }
     cachedConfig = undefined
     void syncNotificationsPollerToConfig()
 
@@ -495,7 +740,11 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
 
   ipcMain.handle(IPC.GITHUB_PROFILE_RENAME, async (e, id: string, label: string) => {
     if (!trusted(e)) return refused('profile rename', NOT_APP_WINDOW)
-    await profileStore.updateProfile(id, { label })
+    try {
+      await profileStore.updateProfile(id, { label })
+    } catch (err) {
+      return refusedAnswer(err)
+    }
     return { ok: true }
   })
 
@@ -504,8 +753,8 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   // patchable fields and strips immutable ones (id, kind, tokenCiphertext,
   // createdAt, ghCliUsername) even if a caller bypasses the type. This is the
   // ROUTING-RULE path: per-profile toggle writes go here, NEVER through
-  // GITHUB_CONFIG_UPDATE (a wholesale authProfiles write there would shallow-
-  // merge and could drop tokenCiphertext).
+  // GITHUB_CONFIG_UPDATE, which carries the settings only and takes no
+  // account from a patch (github-settings-patch.ts).
   //
   // Boundary narrowing (review F1): the renderer may ONLY assert label +
   // featureToggles. Auth-system fields (scopes/capabilities/expiry/verification
@@ -515,7 +764,11 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     IPC.GITHUB_PROFILE_UPDATE,
     async (e, id: string, patch: RendererProfilePatch) => {
     if (!trusted(e)) return refused('profile update', NOT_APP_WINDOW)
-    await profileStore.updateProfile(id, pickRendererProfilePatch(patch ?? {}))
+    try {
+      await profileStore.updateProfile(id, pickRendererProfilePatch(patch ?? {}))
+    } catch (err) {
+      return refusedAnswer(err)
+    }
     // The cached config snapshot now holds a stale profile; force a re-read on
     // the next consumer so feature-gating sees the new toggles immediately.
     cachedConfig = undefined
@@ -552,13 +805,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     // buildOAuthScopeString unions + dedupes against the mode's base.
     const extras = opts?.extraScopes ?? (opts?.includeUserScope ? ['user'] : [])
     const scope = buildOAuthScopeString(mode, extras)
-    const resp = await requestDeviceCode(scope)
-    activeFlows.set(resp.device_code, {
-      deviceCode: resp.device_code,
-      intervalSec: resp.interval,
-      scope,
-      cancelled: false,
-    })
+    const resp = await startFlow(e.sender, scope)
+    // The window that asked went while GitHub answered: no sign-in is left.
+    if (!resp) return null
     return {
       flowId: resp.device_code,
       userCode: resp.user_code,
@@ -581,57 +830,111 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
         () => flow.cancelled,
       )
       if (r.access_token) {
-        const v = await verifyToken(r.access_token).catch(() => null)
-        if (!v) {
-          activeFlows.delete(flowId)
-          return { ok: false, error: 'verify-failed' }
-        }
-        const caps = scopesToCapabilities('oauth', v.scopes)
-        const id = await profileStore.addProfile({
-          kind: 'oauth',
-          label: v.username,
-          username: v.username,
-          avatarUrl: v.avatarUrl,
-          scopes: v.scopes,
-          capabilities: caps,
-          rawToken: r.access_token,
-          expiryObservable: false,
-        })
-        // Re-authing the SAME GitHub account must replace, not duplicate
-        // (review catch on 8026a72): the AI-usage re-auth flow would otherwise
-        // leave the old narrow-scope token in the store, and first-profile
-        // consumers could pick it on next launch, silently reverting the
-        // meter to scope-missing. ProfilePatch can't carry a token, so the
-        // store atomically carries the old account's per-account featureToggles
-        // onto the fresh profile (review F5 — a re-auth must NOT reset toggles
-        // to the master defaults the fresh profile was seeded with) and removes
-        // every OTHER oauth profile with this username, in one transaction.
-        await profileStore.replaceSameAccountOAuth(id, v.username)
+        // The device code is spent once it has been exchanged for a token, so
+        // the flow is over whatever happens to the account below. Cancel, and
+        // the window going, still reach it while its token is checked
+        // (savingFlows); a save already writing completes.
         activeFlows.delete(flowId)
-        cachedConfig = undefined
-        void syncNotificationsPollerToConfig()
-        return { ok: true, profileId: id }
+        savingFlows.set(flowId, flow)
+        try {
+          return await saveSignIn(flow, r.access_token)
+        } finally {
+          savingFlows.delete(flowId)
+          untieFlow(flow)
+        }
       }
       if (r.error === 'cancelled') {
-        activeFlows.delete(flowId)
+        cancelFlow(flow)
         return { ok: false, error: 'cancelled' }
       }
       return { ok: false, error: 'pending' }
     } catch (err) {
+      // github-config.json did not read, or the save failed, while the account
+      // was being saved: the dialog shows that sentence as it stands. That
+      // flow was ended above (its code is spent), so nothing more is done.
+      if (err instanceof GitHubConfigUnreadableError || err instanceof GitHubConfigWriteError) {
+        return refusedAnswer(err)
+      }
+      // The poll itself failed (the code expired, the user denied it, GitHub
+      // answered with an error): the flow is over, and the card asks once per
+      // flow. It no longer stays in activeFlows, and its window's listeners go
+      // with its last sign-in, as for a Cancel (#504).
+      cancelFlow(flow)
       return { ok: false, error: String(err) }
     }
   })
 
+  /** The account a sign-in's token belongs to, checked and saved. #504: a
+   *  sign-in cancelled while its code was exchanged, or while its token is
+   *  checked (Cancel, or the window that started it going), saves nothing,
+   *  and its token is dropped unused. A cancel that comes once the account is
+   *  being written cannot stop that write: it completes. */
+  async function saveSignIn(flow: OAuthFlow, token: string): Promise<{ ok: true; profileId: string } | { ok: false; error: string }> {
+    if (flow.cancelled) return { ok: false, error: 'cancelled' }
+    const v = await verifyToken(token).catch(() => null)
+    if (flow.cancelled) return { ok: false, error: 'cancelled' }
+    if (!v) return { ok: false, error: 'verify-failed' }
+    const caps = scopesToCapabilities('oauth', v.scopes)
+    // Signing in to the SAME GitHub account must replace, not duplicate
+    // (review catch on 8026a72): the AI-usage re-auth flow would otherwise
+    // leave the old narrow-scope token in the store, and first-profile
+    // consumers could pick it on next launch, silently reverting the
+    // meter to scope-missing. ProfilePatch can't carry a token, so the
+    // store adds the fresh profile, carries the old account's per-account
+    // featureToggles onto it (review F5 — a re-auth must NOT reset toggles
+    // to the master defaults the fresh profile is seeded with) and removes
+    // every OTHER oauth profile with this username, all in ONE read and
+    // ONE write: a refusal means nothing was written.
+    const id = await profileStore.addProfile(
+      {
+        kind: 'oauth',
+        label: v.username,
+        username: v.username,
+        avatarUrl: v.avatarUrl,
+        scopes: v.scopes,
+        capabilities: caps,
+        rawToken: token,
+        expiryObservable: false,
+      },
+      { replaceSameAccount: true },
+    )
+    cachedConfig = undefined
+    void syncNotificationsPollerToConfig()
+    return { ok: true, profileId: id }
+  }
+
   ipcMain.handle(IPC.GITHUB_OAUTH_CANCEL, async (e, flowId: string) => {
     if (!trusted(e)) return refused('sign-in cancel', NOT_APP_WINDOW)
-    const f = activeFlows.get(flowId)
-    if (f) f.cancelled = true
-    activeFlows.delete(flowId)
+    const f = activeFlows.get(flowId) ?? savingFlows.get(flowId)
+    if (f) cancelFlow(f)
     return { ok: true }
   })
 
+  /** A device code from GitHub for `scope`, as a sign-in of `sender`'s
+   *  document (#504): tied to it BEFORE the request, so a document that goes
+   *  while GitHub answers leaves no sign-in behind. Null when the sign-in
+   *  could not be tied (the webContents is gone), or its document went
+   *  meanwhile. A request that fails throws, as before. */
+  async function startFlow(sender: WebContents, scope: string): Promise<DeviceCodeResponse | null> {
+    const flow: OAuthFlow = { deviceCode: '', intervalSec: 0, scope, cancelled: false, owner: sender.id }
+    if (!tieFlow(sender, flow)) return null
+    let resp: DeviceCodeResponse
+    try {
+      resp = await requestDeviceCode(scope)
+    } catch (err) {
+      untieFlow(flow)
+      throw err
+    }
+    if (flow.cancelled) return null
+    flow.deviceCode = resp.device_code
+    flow.intervalSec = resp.interval
+    activeFlows.set(resp.device_code, flow)
+    return resp
+  }
+
   ipcMain.handle(IPC.GITHUB_REAUTH_PROFILE, async (e, profileId: string): Promise<ReauthResult> => {
     if (!trusted(e)) return refused('reauth', NOT_APP_WINDOW)
+    pressed()
     const cfg = await getCachedConfig()
     const profile = cfg?.authProfiles?.[profileId]
     if (!profile) return { ok: false, error: 'not-found' }
@@ -641,13 +944,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     const plan = reauthPlanForProfile(profile, defaults)
     if (plan.kind === 'oauth') {
       const scope = buildOAuthScopeString(plan.mode, plan.scopes)
-      const resp = await requestDeviceCode(scope)
-      activeFlows.set(resp.device_code, {
-        deviceCode: resp.device_code,
-        intervalSec: resp.interval,
-        scope,
-        cancelled: false,
-      })
+      const resp = await startFlow(e.sender, scope)
+      // The window that asked went while GitHub answered: no sign-in is left.
+      if (!resp) return { ok: false, error: 'cancelled' }
       return {
         ok: true,
         plan,
@@ -669,8 +968,14 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     return { ok: true, users }
   })
 
-  ipcMain.handle(IPC.GITHUB_REPO_DETECT, async (e, cwd: string) => {
+  // The detection and the Local Git read take the session's id beside its folder: the
+  // folder alone cannot say whose it is. A call that names no session is not from a
+  // session's panel and is refused. A session main's records do not know (a fresh
+  // local one, not saved yet) runs here and is read as before.
+  ipcMain.handle(IPC.GITHUB_REPO_DETECT, async (e, cwd: string, sessionId: string) => {
     if (!trusted(e)) return refused('repo detect', { ok: false, slug: null })
+    if (typeof sessionId !== 'string' || sessionId === '') return { ok: false, slug: null }
+    if (await elsewhere(sessionId)) return { ok: true, slug: null, ...NOT_READ }
     const slug = await detectRepoFromCwd(cwd, defaultGitRun())
     return { ok: true, slug }
   })
@@ -689,17 +994,25 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       const merged: SessionGitHubIntegration = { ...current, ...patch }
       sessions[idx] = { ...sessions[idx], githubIntegration: merged }
       await deps.saveSessions(sessions)
+      // A repository the user set by hand stays saved for a session that runs on
+      // another machine, but it is not synced: the sync asks for the session's
+      // branch, which is read where the session runs. Such a session is never
+      // registered here.
+      const away = elsewhereIn(sessions, sessionId)
       // Register or refresh the orchestrator's view of this session. On
       // disable/slug-clear, unregister so its timer doesn't keep firing.
       // registerSession already clears any prior timer for this id, so no
       // explicit unregister-then-register dance.
-      if (merged.enabled && merged.repoSlug) {
+      if (merged.enabled && merged.repoSlug && !away) {
         const branch = await readCurrentBranch(sessions[idx].workingDirectory)
         if (merged.authProfileId) profileIdBySession.set(sessionId, merged.authProfileId)
         else profileIdBySession.delete(sessionId)
         if (sessions[idx].workingDirectory) {
           cwdBySession.set(sessionId, sessions[idx].workingDirectory)
         }
+        // Registering starts the session's first sync at once, and that sync
+        // is what the user just asked for.
+        pressed()
         orchestrator.registerSession({
           sessionId,
           slug: merged.repoSlug,
@@ -714,19 +1027,28 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
         if (focusedSessionResolver() === sessionId) {
           orchestrator.setFocus(sessionId, true)
         }
-      } else {
-        profileIdBySession.delete(sessionId)
-        cwdBySession.delete(sessionId)
-        orchestrator.unregisterSession(sessionId)
+      } else if (!away) {
+        // Disabled or no repository: nothing is kept for it. (A session that runs elsewhere
+        // was dropped by the question above.)
+        dropSession(sessionId)
       }
-      return { ok: true }
+      return away ? { ok: true, ...NOT_READ } : { ok: true }
     },
   )
 
-  ipcMain.handle(IPC.GITHUB_LOCALGIT_GET, async (e, cwd: string) => {
+  ipcMain.handle(IPC.GITHUB_LOCALGIT_GET, async (e, cwd: string, sessionId: string) => {
     if (!trusted(e)) return refused('local git read', { ok: false, state: null })
-    const state = await readLocalGitState(cwd, defaultGitRun())
-    return { ok: true, state }
+    if (typeof sessionId !== 'string' || sessionId === '') return { ok: false, state: null }
+    if (await elsewhere(sessionId)) return { ok: true, state: null, ...NOT_READ }
+    try {
+      const state = await lookAtLocalGit(cwd, defaultGitRun())
+      return { ok: true, state }
+    } catch (err) {
+      // git said nothing: its thread did not answer in time. That is not "no repository": the section
+      // keeps the state it had (the renderer reads ok: false as no news), and asks again at its next poll.
+      if (isGitNotAnswered(err)) return { ok: false, state: null }
+      throw err
+    }
   })
 
   ipcMain.handle(IPC.GITHUB_DATA_GET, async (e, slug: string) => {
@@ -743,6 +1065,8 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     // the current integration and auto-register so manual refresh always
     // works rather than silently no-op'ing.
     const sessions = await deps.loadSessions()
+    // Nothing is read or registered for a session that runs on another machine.
+    if (elsewhereIn(sessions, sessionId)) return { ...NOT_READ_REFUSED }
     const session = sessions.find((s) => s.id === sessionId)
     const integration = session?.githubIntegration
     if (integration?.enabled && integration.repoSlug) {
@@ -760,6 +1084,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
         orchestrator.setFocus(sessionId, true)
       }
     }
+    pressed()
     await orchestrator.syncNow(sessionId)
     return { ok: true }
   })
@@ -772,6 +1097,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     // isn't tracked yet. Without this, the Settings > Sync button would
     // silently no-op when the focused session hadn't been sync-ed yet.
     const sessions = await deps.loadSessions()
+    if (elsewhereIn(sessions, id)) return { ...NOT_READ_REFUSED }
     const session = sessions.find((s) => s.id === id)
     const integration = session?.githubIntegration
     if (!integration?.enabled || !integration.repoSlug) {
@@ -788,6 +1114,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     })
     bindGitHubMeta(id, integration.repoSlug, branch)
     orchestrator.setFocus(id, true)
+    pressed()
     await orchestrator.syncNow(id)
     return { ok: true }
   })
@@ -827,6 +1154,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   ipcMain.handle(IPC.GITHUB_SESSION_CONTEXT_GET, async (e, sessionId: string) => {
     if (!trusted(e)) return refused('session context', { ok: false, data: null })
     const sessions = await deps.loadSessions()
+    if (elsewhereIn(sessions, sessionId)) return { ok: true, data: null, ...NOT_READ }
     const session = sessions.find((s) => s.id === sessionId)
     const integration = session?.githubIntegration
     // Validate slug shape before interpolating into REST paths (enrichIssue,
@@ -897,12 +1225,14 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   // Helper: resolve a token for an action IPC. Every action needs a token
   // scoped to SOMETHING — the focused session for merge / rerun / reply, or
   // a specific profile id for notification mark-read. Missing token falls
-  // back to error:'no-token' so the renderer surfaces the auth gap.
+  // back to error:'no-token' so the renderer surfaces the auth gap. Each of
+  // these is a button the user pressed, so the session's token is looked up
+  // from the file now (pressed), not from a failed read that is being held.
   function tokenFnForSession(sessionId: string) {
+    const tokenFn = makeTokenFn(sessionId)
     return async () => {
-      const t = await getTokenForSession(sessionId)
-      if (!t) throw new Error('no-token')
-      return t
+      pressed()
+      return tokenFn()
     }
   }
 
@@ -927,6 +1257,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       }
       const id = focusedSessionResolver()
       if (!id) return { ok: false, error: 'no-focused-session' }
+      // A button of the panel acts with the focused session's token: for a session
+      // that runs on another machine no request is sent from here.
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       try {
         // rerun-failed-jobs re-runs only the failed jobs from the run, which
         // is the action users click 'Re-run' for 99% of the time. Use /rerun
@@ -962,6 +1295,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       }
       const id = focusedSessionResolver()
       if (!id) return { ok: false, error: 'no-focused-session' }
+      // A button of the panel acts with the focused session's token: for a session
+      // that runs on another machine no request is sent from here.
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       try {
         const r = await githubFetch(`/repos/${slug}/pulls/${prNumber}/merge`, {
           tokenFn: tokenFnForSession(id),
@@ -998,6 +1334,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       }
       const id = focusedSessionResolver()
       if (!id) return { ok: false, error: 'no-focused-session' }
+      // A button of the panel acts with the focused session's token: for a session
+      // that runs on another machine no request is sent from here.
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       try {
         // Draft→ready canonically lives behind the GraphQL mutation
         // markPullRequestReadyForReview. First resolve the PR's GraphQL
@@ -1039,6 +1378,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       if (!body || typeof body !== 'string') return { ok: false, error: 'empty-body' }
       const id = focusedSessionResolver()
       if (!id) return { ok: false, error: 'no-focused-session' }
+      // A button of the panel acts with the focused session's token: for a session
+      // that runs on another machine no request is sent from here.
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       // threadId here is the root-comment id of the review thread (the shape
       // populated by PR 3c when fetchPRReviewComments is wired in). The
       // /comments/{id}/replies endpoint posts under the same thread.
@@ -1097,6 +1439,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       const sessions = await deps.loadSessions()
       for (const s of sessions) {
         const integ = s.githubIntegration
+        // A session saved as one on another machine, or whose tab is already started
+        // there, is not registered: its git is read where it runs, or not at all.
+        if (elsewhereIn([s], s.id)) continue
         if (integ?.enabled && integ.repoSlug) {
           const branch = await readCurrentBranch(s.workingDirectory)
           if (integ.authProfileId) profileIdBySession.set(s.id, integ.authProfileId)

@@ -158,13 +158,14 @@ describe('MultiAccountStatusline -- wrapping footer + overflow', () => {
     expect(strip.getAttribute('data-account-rows')).toBe('1')
   })
 
-  it('#378: four pills that do NOT fit wrap fill-first (3 + 1), not balanced (2 + 2)', () => {
+  it('lane V3 (finding 15): four pills that do NOT fit stay ONE row of three, the fourth behind "+1"', () => {
     // 3 x 300 + 2 x 12 = 924 fits in 1200; the fourth would make it 1236.
+    // A second row would take ~33px from the terminal: it folds instead.
     measure(1200, 300)
     useAccounts(4)
     render()
-    expect(rowCounts()).toEqual([3, 1])
-    expect(toggle()).toBeNull()
+    expect(rowCounts()).toEqual([3])
+    expect(toggle()!.textContent).toBe('+1')
   })
 
   it('#378: more than three fit on a row when the width is there', () => {
@@ -192,10 +193,12 @@ describe('MultiAccountStatusline -- wrapping footer + overflow', () => {
     render()
     expect(rowCounts()).toEqual([4])
     expect(roCallbacks.length).toBeGreaterThan(0)
-    // The window narrows: the same four pills no longer fit on one line.
+    // The window narrows: the same four pills no longer fit on one line, and
+    // the fourth folds behind "+1" (lane V3: never a second row).
     measured!.available = 1200
     act(() => { for (const cb of [...roCallbacks]) cb() })
-    expect(rowCounts()).toEqual([3, 1])
+    expect(rowCounts()).toEqual([3])
+    expect(toggle()!.textContent).toBe('+1')
     // ...and widens again: back to one row.
     measured!.available = 1400
     act(() => { for (const cb of [...roCallbacks]) cb() })
@@ -204,12 +207,14 @@ describe('MultiAccountStatusline -- wrapping footer + overflow', () => {
 
   it('#378: with nothing measured yet (first paint) everything is ONE row and nothing overflows', () => {
     // No `measure(...)`: jsdom's 0 x 0 rects are the pre-layout state. The
-    // row is flex-wrap, so the browser wraps it until the effect has run.
+    // row never wraps (lane V3, finding 15): it is centred safely until the
+    // effect has run, so its leading pill stays in place.
     useAccounts(9)
     render()
     expect(rowCounts()).toEqual([9])
     expect(toggle()).toBeNull()
-    expect(rows()[0].className).toContain('flex-wrap')
+    expect(rows()[0].className).toContain('flex-nowrap')
+    expect(rows()[0].className).toContain('justify-center-safe')
   })
 
   it('a footer pill carries NO identity dot — the rim and fill already say it', () => {
@@ -266,18 +271,17 @@ describe('MultiAccountStatusline -- wrapping footer + overflow', () => {
     }
   })
 
-  it('wraps a row that does not fit rather than overflowing its zone', () => {
-    // The occlusion bug: the count-split caps a row at 3 pills, but 3 pills
-    // still exceed a narrow footer. The cluster is centred, so an over-wide row
-    // spilled out of BOTH sides and the footer's overflow-hidden clipped the
-    // leading pill against the CLI band. Wrapping is what makes the extra
-    // accounts move to another line instead of being cut in half.
+  it('lane V3 (finding 15): a row never wraps, and an over-wide one keeps its leading pill in place', () => {
+    // A wrapped row grew the footer and moved the terminal by ~33px. The
+    // occlusion bug (#378) still holds: a centred over-wide row spilled out
+    // of BOTH sides and the leading pill was cut against the CLI band, so the
+    // row is centred SAFELY (it runs past the right end, never the left).
     useAccounts(3)
     render()
     for (const r of rows()) {
-      expect(r.className).toContain('flex-wrap')
-      // A row gap, so wrapped lines do not collide.
-      expect(r.className).toContain('gap-y-1')
+      expect(r.className).toContain('flex-nowrap')
+      expect(r.className).not.toMatch(/\bflex-wrap\b/)
+      expect(r.className).toContain('justify-center-safe')
     }
   })
 
@@ -364,73 +368,70 @@ describe('MultiAccountStatusline -- wrapping footer + overflow', () => {
     }
   })
 
-  it('the two-row layout pads the taller bar and lets the email ellipsise', () => {
-    measure(1200, 300) // 3 + 1
+  it('lane V3 (finding 15): a narrow footer never grows: one row, no extra padding, full emails', () => {
+    measure(1200, 300) // 3 fit, the fourth folds
     useAccounts(4)
     render()
     const strip = container.querySelector<HTMLElement>('[data-testid="multi-account-statusline"]')!
-    expect(strip.className).toContain('py-1')
-    // Pills may shrink and the email ellipsises; the full address stays in
-    // the pill's title.
+    expect(strip.getAttribute('data-account-rows')).toBe('1')
+    expect(strip.className).not.toContain('py-1') // the bar does not grow
     for (const p of pills()) {
-      expect(p.className).toContain('min-w-0')
-      expect(p.innerHTML).toContain('truncate')
-      expect(p.getAttribute('title')).toContain('@x.com')
+      expect(p.className).toContain('shrink-0')
+      expect(p.innerHTML).not.toContain('truncate')
     }
   })
 
-  it('4 accounts that do not fit stretch the strip to TWO rows', () => {
+  it('4 accounts that do not fit keep the strip ONE row', () => {
     measure(1200, 300)
     useAccounts(4)
     render()
-    expect(rows()).toHaveLength(2)
-    expect(pills()).toHaveLength(4)
-    expect(toggle()).toBeNull()
+    expect(rows()).toHaveLength(1)
+    expect(pills()).toHaveLength(3)
+    expect(toggle()!.textContent).toBe('+1')
   })
 
-  it('6 accounts at three per row fill two rows of 3 with no overflow control', () => {
+  it('6 accounts at three per row show three, the rest behind the overflow control', () => {
     measure(1000, 300)
     useAccounts(6)
     render()
-    expect(rowCounts()).toEqual([3, 3])
-    expect(pills()).toHaveLength(6)
-    expect(toggle()).toBeNull()
-  })
-
-  it('7 accounts at three per row show SIX pills plus a "+1" overflow control', () => {
-    measure(1000, 300)
-    const emails = useAccounts(7)
-    render()
-    expect(rows()).toHaveLength(2)
-    expect(pills()).toHaveLength(6)
-    const btn = toggle()
-    expect(btn).toBeTruthy()
-    expect(btn!.textContent).toBe('+1')
-    expect(btn!.getAttribute('aria-expanded')).toBe('false')
-    expect(btn!.className).toContain('focus-ring') // keyboard focus is visible
-    // The 7th account is NOT painted in the strip until the control is opened.
-    expect(pills().map((p) => p.textContent).join(' ')).not.toContain(emails[6])
-    // ...and it lives on the LAST row, so no row exceeds three accounts.
-    expect(rows()[1].contains(btn!)).toBe(true)
-  })
-
-  it('9 accounts at three per row collapse three into the overflow control', () => {
-    measure(1000, 300)
-    useAccounts(9)
-    render()
-    expect(pills()).toHaveLength(6)
+    expect(rowCounts()).toEqual([3])
     expect(toggle()!.textContent).toBe('+3')
   })
 
-  it('#378: the last row gives up a pill when the "+N" control would not fit beside it', () => {
+  it('7 accounts at three per row show THREE pills plus a "+4" overflow control', () => {
+    measure(1000, 300)
+    const emails = useAccounts(7)
+    render()
+    expect(rows()).toHaveLength(1)
+    expect(pills()).toHaveLength(3)
+    const btn = toggle()
+    expect(btn).toBeTruthy()
+    expect(btn!.textContent).toBe('+4')
+    expect(btn!.getAttribute('aria-expanded')).toBe('false')
+    expect(btn!.className).toContain('focus-ring') // keyboard focus is visible
+    // The folded accounts are NOT painted in the strip until the control is opened.
+    const shown = pills().map((p) => p.textContent).join(' ')
+    for (const e of emails.slice(3)) expect(shown).not.toContain(e)
+    // ...and the control lives on the one row.
+    expect(rows()[0].contains(btn!)).toBe(true)
+  })
+
+  it('9 accounts at three per row collapse six into the overflow control', () => {
+    measure(1000, 300)
+    useAccounts(9)
+    render()
+    expect(pills()).toHaveLength(3)
+    expect(toggle()!.textContent).toBe('+6')
+  })
+
+  it('#378: the row gives up a pill when the "+N" control would not fit beside it', () => {
     // 3 x 300 + 2 x 12 = 924 fits in 940, but + 12 + 40 for the control does
-    // not: the second row keeps two pills and the control, the sixth account
-    // joins the seventh behind it.
+    // not: the row keeps two pills and the control.
     measure(940, 300)
     useAccounts(7)
     render()
-    expect(rowCounts()).toEqual([3, 2])
-    expect(toggle()!.textContent).toBe('+2')
+    expect(rowCounts()).toEqual([2])
+    expect(toggle()!.textContent).toBe('+5')
   })
 
   it('clicking the overflow control reveals the hidden accounts, Escape dismisses it', () => {
@@ -444,10 +445,9 @@ describe('MultiAccountStatusline -- wrapping footer + overflow', () => {
     expect(pop).toBeTruthy()
     expect(pop!.getAttribute('role')).toBe('dialog')
     expect(toggle()!.getAttribute('aria-expanded')).toBe('true')
-    // Both hidden accounts, with their usage meters, are in the popover.
-    expect(pop!.textContent).toContain(emails[6])
-    expect(pop!.textContent).toContain(emails[7])
-    expect(pop!.querySelectorAll('[role="progressbar"]').length).toBe(4) // 2 accounts x (5h + Weekly)
+    // The folded accounts, with their usage meters, are in the popover.
+    for (const e of emails.slice(3)) expect(pop!.textContent).toContain(e)
+    expect(pop!.querySelectorAll('[role="progressbar"]').length).toBe(10) // 5 accounts x (5h + Weekly)
 
     act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
     expect(popover()).toBeNull()

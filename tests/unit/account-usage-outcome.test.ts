@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { resolveUsageOutcome, parseRefreshResponse, type RawResult } from '../../src/main/usage/account-usage'
-import type { AccountUsage, UsageBucket } from '../../src/shared/usage-types'
+import { resolveUsageOutcome, type RawResult } from '../../src/main/usage/account-usage'
+import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_WRONG_ACCOUNT, type AccountUsage, type UsageBucket } from '../../src/shared/usage-types'
 
 const base: AccountUsage = {
   profileId: 'p1', email: 'a@b.c', name: 'A', isPrimary: false,
@@ -16,7 +16,7 @@ describe('resolveUsageOutcome — account panel state matrix', () => {
   it('signed OUT -> needs-login (the ONLY Sign in case)', () => {
     const r = resolveUsageOutcome(base, { signedIn: false, tokenUsable: false }, undefined)
     expect(r.status).toBe('needs-login')
-    expect(r.detail).toBe('not signed in')
+    expect(r.detail).toBe(USAGE_DETAIL_NOT_SIGNED_IN)
   })
 
   it('signed in + unusable token + no cache -> soft refresh hint, NOT Sign in', () => {
@@ -74,29 +74,55 @@ describe('resolveUsageOutcome — account panel state matrix', () => {
   })
 })
 
-describe('parseRefreshResponse — token-refresh response parsing', () => {
-  const NOW = 1_000_000
-
-  it('parses a full response and computes expiresAt from expires_in', () => {
-    const r = parseRefreshResponse({ access_token: 'sk-ant-oat01-new', refresh_token: 'rt-new', expires_in: 3600 }, NOW)
-    expect(r).toEqual({ accessToken: 'sk-ant-oat01-new', refreshToken: 'rt-new', expiresAt: NOW + 3600 * 1000 })
+describe('resolveUsageOutcome: Sign in again only when the user must sign in', () => {
+  // The app renews no sign-in, so nothing it
+  // does can find one expired: a lapsed token, or one the usage read refused,
+  // keeps the last reading (never Sign in again) until a session opens.
+  it('a lapsed or refused token keeps the last reading, never Sign in again', () => {
+    for (const r of [
+      resolveUsageOutcome(base, { signedIn: true, tokenUsable: false }, cached),
+      resolveUsageOutcome(base, { signedIn: true, tokenUsable: true, fetch: fail(401) }, cached),
+      resolveUsageOutcome(base, { signedIn: true, tokenUsable: true, fetch: fail(403) }, cached),
+    ]) {
+      expect(r.status).toBe('ok')
+      expect(r.stale).toBe(true)
+      expect(r.buckets).toEqual([cachedBucket])
+    }
   })
 
-  it('returns null when the refresh_token is missing (never persist a dropped rotation)', () => {
-    expect(parseRefreshResponse({ access_token: 'a', expires_in: 3600 }, NOW)).toBeNull()
+  it('a duplicate or wrong-account sign-in is needs-login, with its reason', () => {
+    const dup = { kind: 'duplicate' as const, account: 'a@b.c', profileIds: ['p2'] }
+    const wrong = { kind: 'wrong-account' as const, signedInAs: 'z@b.c', labelledAs: 'a@b.c' }
+    expect(resolveUsageOutcome(base, { signedIn: true, tokenUsable: true, signInProblem: dup }, cached)).toMatchObject({ status: 'needs-login', detail: USAGE_DETAIL_DUPLICATE, signInProblem: dup, buckets: [] })
+    expect(resolveUsageOutcome(base, { signedIn: true, tokenUsable: true, signInProblem: wrong }, cached)).toMatchObject({ status: 'needs-login', detail: USAGE_DETAIL_WRONG_ACCOUNT, signInProblem: wrong, buckets: [] })
   })
 
-  it('returns null when the access_token is missing', () => {
-    expect(parseRefreshResponse({ refresh_token: 'r', expires_in: 3600 }, NOW)).toBeNull()
+  it('no sign-in at all is still the not-signed-in reason first', () => {
+    expect(resolveUsageOutcome(base, { signedIn: false, tokenUsable: false, signInProblem: { kind: 'duplicate', account: 'a@b.c', profileIds: ['p2'] } }, cached).detail).toBe(USAGE_DETAIL_NOT_SIGNED_IN)
   })
 
-  it('returns null for a non-object / empty payload', () => {
-    expect(parseRefreshResponse(null, NOW)).toBeNull()
-    expect(parseRefreshResponse('nope', NOW)).toBeNull()
+  it('a lapsed token with no reading is the signed-in hint, never "open a session"', () => {
+    const r = resolveUsageOutcome(base, { signedIn: true, tokenUsable: false }, undefined)
+    expect(r.detail).toMatch(/^signed in/)
+    expect(r.detail).not.toMatch(/open a session/)
   })
 
-  it('tolerates a missing expires_in (expiresAt 0)', () => {
-    const r = parseRefreshResponse({ access_token: 'a', refresh_token: 'r' }, NOW)
-    expect(r).toEqual({ accessToken: 'a', refreshToken: 'r', expiresAt: 0 })
+  // Review F6: the renewing hint's detail is one
+  // shared constant (the background check's
+  // own record: the page shows no Refreshing state).
+  it("the renewing hint's detail is the shared constant, for a lapsed token and a 401 alike", () => {
+    expect(resolveUsageOutcome(base, { signedIn: true, tokenUsable: false }, undefined).detail).toBe(USAGE_DETAIL_RENEWING)
+    expect(resolveUsageOutcome(base, { signedIn: true, tokenUsable: true, fetch: fail(401) }, undefined).detail).toBe(USAGE_DETAIL_RENEWING)
+  })
+})
+
+// Main and the page share the details
+// by constant, so neither can reword one alone.
+describe('the needs-login details are the shared constants', () => {
+  it('each is a distinct, plain value', () => {
+    const all = [USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_EXPIRED, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_RENEWING]
+    expect(new Set(all).size).toBe(all.length)
+    expect(USAGE_DETAIL_EXPIRED).toBe('session expired')
+    expect(USAGE_DETAIL_NOT_SIGNED_IN).toBe('not signed in')
   })
 })

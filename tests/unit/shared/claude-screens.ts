@@ -497,10 +497,11 @@ export const BASH_MODE: Row[] = [...HISTORY, rule(), plain('!'), rule(), plain('
 /** A prompt row with a top border and no bottom border in reach. */
 export const NO_BOTTOM_BORDER: Row[] = [...HISTORY, rule(), plain(POINTER), plain('  ? for shortcuts')]
 
-/** A prompt box with more rows under it than any footer has. */
+/** A prompt box with more rows under it than any footer has (2.1.3-beta.31:
+ *  the bound is 32 rows, src/shared/claude-screen.ts MAX_FOOTER_ROWS). */
 export const TALL_TAIL: Row[] = [
   rule(), plain(POINTER), rule(),
-  ...Array.from({ length: 13 }, (_, i) => plain(`  line ${i + 1} of some output`)),
+  ...Array.from({ length: 33 }, (_, i) => plain(`  line ${i + 1} of some output`)),
 ]
 
 /** The shell after Claude Code exited. */
@@ -527,4 +528,207 @@ export const SCROLLED_BACK_UNDER_STATUS_BAR: Row[] = [
   plain(`${BULLET} Done. hello.sh prints "hello".` + ' '.repeat(60) + '[42/1300]'),
   rule(), plain(POINTER), rule(), STATUS, MODE_ROW,
   ...HISTORY,
+]
+
+// 2.1.3-beta.31, lane L16.4: the warning Claude
+// Code 2.1.332 shows before a session that loads
+// --dangerously-load-development-channels (its DevChannelsDialog: a dialog
+// titled in the error colour, two lines of text, the channels dim, and a
+// confirm whose options are "I am using this for local development" and
+// "Exit"). A typed digit, y or Enter there chooses an option, so nothing the
+// app types may reach it.
+const DEV_CHANNELS_TEXT: Row[] = [
+  plain(' WARNING: Loading development channels'),
+  plain(''),
+  plain(' --dangerously-load-development-channels is for local channel development only. Do not use this option to run channels you'),
+  plain(' have downloaded off the internet.'),
+  plain(' Please use --channels to run a list of approved channels.'),
+  dim(' Channels: server:agent-orchestration'),
+  plain(''),
+]
+
+/** The warning as it starts the session: no prompt box yet. */
+export const DEV_CHANNELS_WARNING: Row[] = [
+  rule(),
+  ...DEV_CHANNELS_TEXT,
+  plain(` ${POINTER} 1. I am using this for local development`),
+  dim('   2. Exit'),
+  plain(''),
+  plain(` Enter to confirm ${DOT} Esc to cancel`),
+  ...blank(6),
+]
+
+/** The same with no key hint, under an earlier frame's prompt box (a resume,
+ *  or a redraw that left the old box in view). */
+export const DEV_CHANNELS_WARNING_UNDER_OLD_PROMPT: Row[] = [
+  ...HISTORY,
+  rule(), plain(POINTER), rule(), STATUS,
+  ...DEV_CHANNELS_TEXT,
+  plain(` ${POINTER} 1. I am using this for local development`),
+  dim('   2. Exit'),
+]
+
+/** In screen-reader mode the confirm is a y/n question with its own input
+ *  row: no pointer, no key hint. Under an earlier frame's prompt box. */
+export const DEV_CHANNELS_WARNING_SCREEN_READER_UNDER_OLD_PROMPT: Row[] = [
+  ...HISTORY,
+  rule(), plain(POINTER), rule(), STATUS,
+  ...DEV_CHANNELS_TEXT,
+  plain('y. I am using this for local development'),
+  plain('n. Exit'),
+  plain('Enter y/n: '),
+]
+
+// 2.1.3-beta.31, lane L16, review recheck: a
+// session started with --agent, as Claude Code 2.1.332 drew its first screen
+// on the remote helper e2e job's linux-x64 leg (run 47954513018, the extra
+// arguments check's agent-first-screen reading, 120 columns by 40 rows),
+// row for row: the agent's name at the right end of the prompt box's top
+// border, the bottom border plain. It read as no prompt box, so every prompt
+// button's Send, every Announce and every canvas marker was held back there.
+const AGENT_NAME = 'aicc-e2e-agent'
+const AGENT_WELCOME: Row[] = [
+  plain('rc file: hello from ~/.bashrc'),
+  plain(' \u2590\u259b\u2588\u2588\u2588\u259b\u2588   Claude Code v2.1.332'),
+  plain(`\u259d\u259c\u2588\u2588\u2588\u2588\u2588\u2588\u2580  Opus 5.5 ${DOT} API Usage Billing`),
+  plain(` \u259d\u259d   \u259d\u259d   @${AGENT_NAME} ${DOT} ~/aicc-extra-args.VuaAP4Vf/project`),
+  ...blank(2),
+]
+/** The top border with the agent's name, as measured: 103 rules, the name, one rule. */
+const AGENT_TOP = plain(`${H.repeat(103)} ${AGENT_NAME} ${H}`)
+const AUTO_MODE_ROW = plain(`  ${MODE} auto mode on (shift+tab to cycle)`)
+
+/** The ready, empty prompt of a session started with --agent. */
+export const READY_AGENT_NAME_IN_TOP_BORDER: Row[] = [
+  ...AGENT_WELCOME, AGENT_TOP, plain(POINTER), rule(120), AUTO_MODE_ROW, ...blank(30),
+]
+
+/** The same with the user's text at the prompt. */
+export const TYPED_AGENT_NAME_IN_TOP_BORDER: Row[] = [
+  ...AGENT_WELCOME, AGENT_TOP, plain(`${POINTER}${NB}summarise the diff`), rule(120), AUTO_MODE_ROW, ...blank(30),
+]
+
+/** A name at the right end of the BOTTOM border: not a prompt box (only the
+ *  top border carries one). */
+export const AGENT_NAME_IN_BOTTOM_BORDER: Row[] = [
+  ...AGENT_WELCOME, rule(120), plain(POINTER), plain(`${H.repeat(103)} ${AGENT_NAME} ${H}`), AUTO_MODE_ROW, ...blank(30),
+]
+
+/** A title set in the middle of a rule, above a picker with no key hint and
+ *  a plain rule under it: not a prompt box (a name is read only at the top
+ *  border's right end). */
+export const TITLED_RULE_ABOVE_PICKER: Row[] = [
+  ...HISTORY,
+  plain(`${H.repeat(50)} Select model ${H.repeat(50)}`),
+  plain(`${POINTER} 1. Default (recommended)`),
+  plain('  2. Opus'),
+  rule(),
+  SHORTCUTS,
+  ...blank(6),
+]
+
+// 2.1.3-beta.32, lane L18: Claude Code draws the session's own
+// name at the right end of the prompt box's top border, in the place and the
+// shape of the agent's name above. The owner's tab (beta.31, 2026-12-08) was
+// named past 80 characters, the most the reading took then, so its screen
+// read as no prompt box and every prompt button and Announce was refused with
+// a note that a question was on the screen. The screen below is the shape the
+// owner's screenshot shows: the long name in the top border, text at the
+// prompt, the auto mode footer with its background tasks, a blank row, and
+// one background agent's row. The middle of the footer row, which the report
+// leaves out, is filled with the auto mode row's own hint here; the screen's
+// width is not in the report (160 columns here). Like the other footer rows,
+// the agent's row is drawn two columns in.
+
+/** The owner's session name, as the screenshot shows it: 108 characters. */
+export const OWNER_SESSION_NAME = 'Resume from the handover memory: read the RESUME PROMPT (CURRENT, written 2026-12-08T01:30Z) at the (Branch)'
+/** The prompt box's top border with `name` at its right end, as Claude Code
+ *  draws a name there: a run of rules to fill the row, a space, the name, a
+ *  space, one rule, `width` columns in all. */
+export const namedTopBorder = (name: string, width: number): string => `${H.repeat(width - name.length - 3)} ${name} ${H}`
+const OWNER_WIDTH = 160
+const ARROW_DOWN = '\u2193'
+const RING = '\u25cb'
+const SHADE = '\u2591'
+/** The auto mode footer with two background tasks. */
+const BACKGROUND_TASKS_ROW = plain(`  ${MODE} auto mode on ${DOT} 2 background tasks ${DOT} shift+tab to cycle ${DOT} ${ARROW_DOWN} to manage`)
+/** One background agent's row: its name, its progress bar, its counts. */
+const BACKGROUND_AGENT_ROW = plain(`  ${RING} review-lane ${SHADE.repeat(10)} 0/1 ${DOT} 1m55s ${DOT} ${ARROW_DOWN} 174.3k tokens`)
+/** The text at the owner's prompt. */
+export const OWNER_PROMPT_TEXT = 'check the CI runs'
+
+/** The owner's screen: the session's 108-character name in the top border,
+ *  text at the prompt, the auto mode footer, a blank row, one background
+ *  agent. The prompt box is up and takes keys. */
+export const OWNER_LONG_NAME_TYPED: Row[] = [
+  plain(`${POINTER} read the handover and carry on`),
+  plain(''),
+  plain(`${BULLET} Read the handover. Two lanes are running in the background.`),
+  plain(''),
+  plain(namedTopBorder(OWNER_SESSION_NAME, OWNER_WIDTH)),
+  plain(`${POINTER}${NB}${OWNER_PROMPT_TEXT}`),
+  rule(OWNER_WIDTH),
+  BACKGROUND_TASKS_ROW,
+  plain(''),
+  BACKGROUND_AGENT_ROW,
+]
+
+/** A ready, empty prompt box of `width` columns whose top border ends in
+ *  `name`, under the --agent welcome, with the auto mode footer. */
+export const namedBorderScreen = (name: string, width: number, top = namedTopBorder(name, width)): Row[] => [
+  ...AGENT_WELCOME, plain(top), plain(POINTER), rule(width), AUTO_MODE_ROW, ...blank(6),
+]
+
+// 2.1.3-beta.32 lane L18b: a session name LONGER than the row,
+// as Claude Code 2.1.332 drew it on the remote helper e2e job's linux-x64 leg
+// (capture run 48125486280: a name of 200 characters set with --name and with
+// /rename, at 80 and 120 columns; the recordings are in
+// tests/fixtures/b32-capture/linux-x64-border-name/). The row is as wide as
+// the screen and has no rule before the name: a space, the name's first
+// `width - 4` characters, an ellipsis, a space, one rule.
+
+/** The top border with a name longer than the row, as measured. */
+export const cutTopBorder = (name: string, width: number): string => ` ${name.slice(0, width - 4)}${ELLIPSIS} ${H}`
+
+// Lane L18b's review (capture run 48139820044, the same leg, names of
+// `width - 2` to `width - 11` characters set with --name; the recordings are in
+// tests/fixtures/b32-capture/linux-x64-border-fit/): a name that fits leaves
+// `width - length - 3` rules before it, down to none at `width - 3` (a space,
+// the whole name, a space, one rule); a longer one is cut as above.
+
+/** Claude Code 2.1.332's top border for a session named `name` on a row of
+ *  `width` columns, as measured at every length from `width - 2` to
+ *  `width - 11`: namedTopBorder while the name fits, cutTopBorder after. */
+export const drawnTopBorder = (name: string, width: number): string => (name.length <= width - 3 ? namedTopBorder(name, width) : cutTopBorder(name, width))
+
+// The owner's footer, as the owner's beta.31 screenshot shows it
+// (2026-12-08 about 16:55): the auto mode row with seven background tasks,
+// a blank row, three background agents' rows. Each drawn two columns in, and
+// an agent's progress bar as 20 cells of U+25B1 with two spaces round it, as
+// 2.1.332 drew a workflow agent's row at 0/1 (capture run 48072645785, the F13
+// recording, its workflow-main-ended mark: two spaces, U+25EF, " b32-capture",
+// two spaces, the bar, two spaces, then "0/1", a middle dot, "0s", a middle
+// dot, a down arrow and "11 tokens"). The owner's rows start with U+25CB, as
+// the report gives them.
+
+/** The owner's footer row. */
+export const OWNER_FOOTER_ROW = `  ${MODE} auto mode on ${DOT} 7 background tasks ${DOT} ${ARROW_DOWN} to manage`
+/** One of the owner's three background agents' rows. */
+export const OWNER_AGENT_ROW = `  ${RING} stage-3-2-task  ${'\u25b1'.repeat(20)}  0/1 ${DOT} 30m39s ${DOT} ${ARROW_DOWN} 89.7k tokens`
+
+/** A prompt box whose top border is `top`, `width` columns, with `typed` at
+ *  the prompt (empty: the bare pointer), under the owner's footer. */
+export const ownerFooterScreen = (top: string, width: number, typed = ''): Row[] => [
+  plain(`${POINTER} read the handover and carry on`),
+  plain(''),
+  plain(`${BULLET} Read the handover. Seven tasks are running in the background.`),
+  plain(''),
+  plain(top),
+  plain(typed === '' ? POINTER : `${POINTER}${NB}${typed}`),
+  rule(width),
+  plain(OWNER_FOOTER_ROW),
+  plain(''),
+  plain(OWNER_AGENT_ROW),
+  plain(OWNER_AGENT_ROW),
+  plain(OWNER_AGENT_ROW),
 ]

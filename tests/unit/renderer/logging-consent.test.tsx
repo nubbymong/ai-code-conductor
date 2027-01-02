@@ -29,7 +29,7 @@ const configSaveMock = vi.fn<[string, unknown], Promise<unknown>>().mockResolved
 }
 
 // ---------------------------------------------------------------------------
-// renderComponent helper (same pattern as accounts-panel.test.tsx)
+// renderComponent helper (the pattern the renderer tests use)
 function renderComponent(ui: React.ReactElement): { container: HTMLElement; unmount: () => void } {
   const container = document.createElement('div')
   document.body.appendChild(container)
@@ -49,7 +49,7 @@ function renderComponent(ui: React.ReactElement): { container: HTMLElement; unmo
 const { default: LoggingConsentPrompt } = await import('../../../src/renderer/components/LoggingConsentPrompt')
 const { loggingConsentDue, LOGGING_CONSENT_VERSION } = await import('../../../src/renderer/utils/logging-consent')
 import appSource from '../../../src/renderer/App.tsx?raw'
-import transparencySource from '../../../src/renderer/onboarding/TransparencyStep.tsx?raw'
+import finishSource from '../../../src/renderer/setup/finish.ts?raw'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -214,9 +214,9 @@ describe('LoggingConsentPrompt: once more for Codex (P3.12 round 1, B5)', () => 
     }
   })
 
-  it('the boot gate and the onboarding page use the same rule and record the same version', () => {
+  it('the boot gate uses the one rule, and the end of the setup records the version the notice has', () => {
     expect(appSource).toMatch(/loggingConsentDue\(s\.settings\)/)
     expect(appSource).toMatch(/loggingConsentSeen: !loggingConsentDueNow/)
-    expect(transparencySource).toMatch(/save\(\{ loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION \}\)/)
+    expect(finishSource).toMatch(/loggingConsentSeen: true,\s*loggingConsentVersion: LOGGING_CONSENT_VERSION/)
   })
 })

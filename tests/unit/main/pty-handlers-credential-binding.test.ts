@@ -16,10 +16,11 @@ vi.mock('electron', () => ({
 const spawnPty = vi.fn()
 vi.mock('../../../src/main/pty-manager', () => ({
   spawnPty, writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(), getSshFlow: vi.fn(), endSshRemote: vi.fn(),
+  // A held start (on a Mac, the local network notice) goes on as it would be spawned at once.
+  beginSpawnPreparation: (win: unknown, sid: string) => ({ current: true, spawn: (o: unknown) => spawnPty(win, sid, o), abandon: () => {} }),
   // P3.13: no session is held here (the one-at-a-time rule has its own files).
   isSessionLiveOrStarting: () => false,
 }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn() }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => ({ record: vi.fn(), report: vi.fn() }) }))
@@ -35,13 +36,16 @@ vi.mock('../../../src/main/credential-store', () => ({ loadCredential: (k: strin
 // Every provider is on here: main's launch rule has its own suite
 // (pty-spawn-provider-off.test.ts); these tests are about the credentials.
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
+// And its sessions run on another machine: pty:spawn asks that of every
+// provider an SSH spawn names (its own suite: pty-spawn-remote-capability.test.ts).
+vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => ({ remoteLaunchRefusal: () => null }) }))
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 
-const SSH = { host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj' }
+const SSH = { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj' }
 const sshCfg = (id: string, extra: Record<string, unknown> = {}) => ({ id, sessionType: 'ssh', sshConfig: { ...SSH, hasPassword: true, ...extra } })
 
 beforeEach(() => {

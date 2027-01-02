@@ -1,11 +1,32 @@
 /**
  * Vitest setup — mocks for Electron and window.electronAPI
  */
-import { vi } from 'vitest'
+import { beforeEach, vi } from 'vitest'
 // Redirects the process temp dir to a disposable per-worker root and provides
 // real writable mock paths (instead of the drive-relative '/mock/...'). Imported
 // for its side effects too — must load before any test creates a temp fixture.
 import { MOCK_RESOURCES, MOCK_USERDATA } from '../helpers/test-tmp'
+
+// Settings from memory (src/main/config-kept.ts): the main process keeps the text of
+// settings.json after its last good read or write, so a test that writes a settings file
+// by hand and reads it through readConfig again would see the one before. This is the ONE
+// reset: it runs before every test, here, and so is not repeated in any test file. The
+// module imports nothing, so loading it here loads no `fs` ahead of a file's own mocks.
+// (A test that vi.resetModules()s gets a fresh copy of the kept state with its fresh modules.)
+import { resetKeptConfig } from '../../src/main/config-kept'
+beforeEach(() => { resetKeptConfig() })
+
+// An expected-to-fail test (`it.fails`) reads as passed in vitest's JSON report. This marks it there, so
+// scripts/wp1/skip-ledger.mjs can name it. It changes no result.
+beforeEach(({ task }) => { if (task.type === 'test' && task.fails) (task.meta as Record<string, unknown>).expectedFail = true })
+
+// The file thread (src/main/file-thread.ts, FRZ40): a timer's file reads run on a worker thread
+// in the app. A unit test runs with fake timers and expects what a read gives in the turn that
+// asked for it, and the isolation guard refuses a worker thread made here, so the default is the
+// worker's own job function, called directly (tests/helpers/in-process-file-threads.ts). A test
+// that wants a reader that is late or never answers passes its own to the code under test.
+import { inProcessFileThreads } from '../helpers/in-process-file-threads'
+;(globalThis as Record<string, unknown>).__cccFileThreads = inProcessFileThreads()
 
 // Mock electron module for main process tests
 vi.mock('electron', () => ({
@@ -47,13 +68,7 @@ vi.mock('../../src/main/debug-logger', () => ({
   logInfo: vi.fn(),
   logWarn: vi.fn(),
   logError: vi.fn(),
-  logDebug: vi.fn(),
-  logTrace: vi.fn(),
-  setVerboseMode: vi.fn(),
-  isVerboseMode: vi.fn(() => false),
-  setVerboseBaseline: vi.fn(),
-  setTraceMode: vi.fn(),
-  isTraceMode: vi.fn(() => false),
+  writeLogNow: vi.fn(() => ''),
   installGlobalErrorHandlers: vi.fn(),
   closeDebugLogger: vi.fn(),
 }))
@@ -174,18 +189,18 @@ const mockElectronAPI = {
     })),
     read: vi.fn((path: string) => Promise.resolve('# Mock content')),
     delete: vi.fn(() => Promise.resolve()),
-    writeFrontmatter: vi.fn(() => Promise.resolve()),
-    recentSessions: vi.fn(() => Promise.resolve([])),
   },
   logs2: {
-    listSlots: vi.fn(() => Promise.resolve([])),
+    conversationGroups: vi.fn(() => Promise.resolve({ building: false, groups: [] })),
+    conversations: vi.fn(() => Promise.resolve([])),
+    outline: vi.fn(() => Promise.resolve([])),
+    conversation: vi.fn(() => Promise.resolve(null)),
+    conversationForSession: vi.fn(() => Promise.resolve(null)),
     readMessages: vi.fn(() => Promise.resolve([])),
-    turnSummary: vi.fn(() => Promise.resolve([])),
     search: vi.fn(() => Promise.resolve([])),
-    deleteSlot: vi.fn(() => Promise.resolve({ deletedRuns: 0, deletedMessages: 0 })),
+    deleteConversation: vi.fn(() => Promise.resolve({ deleted: true, deletedRuns: 0, deletedMessages: 0 })),
     clearAll: vi.fn(() => Promise.resolve({ deletedRuns: 0, deletedMessages: 0 })),
     ingestStatus: vi.fn(() => Promise.resolve(null)),
-    sessionConfig: vi.fn(() => Promise.resolve(null)),
     onNewMessages: vi.fn(() => () => {}),
   },
   canvas: {
@@ -194,8 +209,8 @@ const mockElectronAPI = {
     setActiveVersion: vi.fn(() => Promise.resolve(null)),
     onChanged: vi.fn(() => () => {}),
     onReviewChanged: vi.fn(() => () => {}),
-    // The library listing: the cross-canvas totals store reads it on mount.
-    listAll: vi.fn(() => Promise.resolve([])),
+    // What the tabs' Canvas buttons show: the totals store reads it on mount.
+    totals: vi.fn(() => Promise.resolve({ bySessionId: {} })),
   },
   accountWeb: {
     status: vi.fn(() => Promise.resolve({ ok: false, error: 'not stubbed' })),
@@ -213,6 +228,7 @@ const mockElectronAPI = {
     paneBounds: vi.fn(() => Promise.resolve({ ok: true })),
     paneVisible: vi.fn(() => Promise.resolve({ ok: true })),
     paneReload: vi.fn(() => Promise.resolve({ ok: true })),
+    paneCapture: vi.fn(() => Promise.resolve({ ok: true, image: null })),
     paneGetState: vi.fn(() => Promise.resolve({ ok: true, state: null })),
     onPaneState: vi.fn(() => () => {}),
     onPaneClosed: vi.fn(() => () => {}),

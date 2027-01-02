@@ -48,8 +48,6 @@ vi.mock('../../../src/renderer/components/WebviewButton', () => ({
   default: (p: { sessionId: string }) => React.createElement('button', { 'data-testid': 'browser-toggle', 'data-sid': p.sessionId }, 'Browser'),
 }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/PasteHint', () => ({ default: () => null }))
 
 const ptyWrite = vi.fn()
 ;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, pty: { write: ptyWrite } }
@@ -91,7 +89,9 @@ describe('an "Open a page" button', () => {
     const b = buttonNamed('Docs')!
     expect(b).toBeDefined()
     expect(b.querySelector('[data-testid="command-page-glyph"]')).not.toBeNull()
-    expect(b.title).toContain('Opens https://docs.example.com/ in the browser pane')
+    // Command buttons v1: a chip's hover is its place, on a far tab only; a
+    // page has none (its page is in the right-click menu's header).
+    expect(b.hasAttribute('title')).toBe(false)
     act(() => { b.click() })
     expect(navigate).toHaveBeenCalledWith('s-1', 'https://docs.example.com/')
     expect(ptyWrite).not.toHaveBeenCalled()

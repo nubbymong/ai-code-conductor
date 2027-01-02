@@ -25,6 +25,7 @@ const elsewhere = { id: 'another-window' }
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: (e: unknown, ...args: unknown[]) => unknown) => { handlers.set(ch, fn) } },
   BrowserWindow: { fromWebContents: () => elsewhere },
+  screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }) },
 }))
 
 const logs = vi.hoisted(() => ({ lines: [] as string[] }))
@@ -32,8 +33,7 @@ vi.mock('../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { logs.lines.push(a.map(String).join(' ')) },
   logWarn: (...a: unknown[]) => { logs.lines.push(a.map(String).join(' ')) },
   logError: (...a: unknown[]) => { logs.lines.push(a.map(String).join(' ')) },
-  logDebug: () => {}, logTrace: () => {}, setVerboseMode: () => {}, isVerboseMode: () => false, setVerboseBaseline: () => {},
-  setTraceMode: () => {}, isTraceMode: () => false, installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
+  installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
 }))
 vi.mock('../../src/main/data-paths', () => ({ getDataDirectory: () => 'C:/fake/data' }))
 
@@ -46,6 +46,7 @@ const acted = vi.hoisted(() => ({
   detectAuthBrowsers: vi.fn(() => []),
   openArtifacts: vi.fn(() => ({ ok: true })),
   closeArtifacts: vi.fn(),
+  openSignInLink: vi.fn(() => ({ ok: true, via: 'account' })),
   readClaudeCliAuth: vi.fn(async () => ({ authenticated: false })),
   claudeAuthCommand: vi.fn(() => 'claude auth login'),
   viewFor: vi.fn(() => ({ status: 'none' })),
@@ -62,6 +63,7 @@ const acted = vi.hoisted(() => ({
   closeAccountPanesForProfile: vi.fn(),
   getAccountPaneState: vi.fn(() => ({ sessionId: 's1' })),
   reloadAccountPane: vi.fn(),
+  captureAccountPane: vi.fn(async () => 'data:image/png;base64,AA=='),
   setAccountPaneBounds: vi.fn(),
   setAccountPaneVisible: vi.fn(),
   closeWebview: vi.fn(),
@@ -73,6 +75,7 @@ vi.mock('../../src/main/account-web/sign-in', () => ({
   isClaudeWebClearing: vi.fn(() => false),
 }))
 vi.mock('../../src/main/account-web/artifacts', () => ({ openArtifacts: acted.openArtifacts, closeArtifacts: acted.closeArtifacts }))
+vi.mock('../../src/main/account-web/sign-in-link', () => ({ openSignInLink: acted.openSignInLink }))
 vi.mock('../../src/main/account-web/claude-cli-auth', () => ({ readClaudeCliAuth: acted.readClaudeCliAuth, claudeAuthCommand: acted.claudeAuthCommand }))
 vi.mock('../../src/main/account-web/session-store', () => ({
   viewFor: acted.viewFor, saveWebSession: acted.saveWebSession, removeWebSession: acted.removeWebSession,
@@ -84,14 +87,18 @@ vi.mock('../../src/main/account-web/session-store', () => ({
 vi.mock('../../src/main/account-web/account-pane', () => ({
   openAccountPane: acted.openAccountPane, closeAccountPane: acted.closeAccountPane,
   closeAccountPanesForProfile: acted.closeAccountPanesForProfile, getAccountPaneState: acted.getAccountPaneState,
-  reloadAccountPane: acted.reloadAccountPane, setAccountPaneBounds: acted.setAccountPaneBounds,
+  reloadAccountPane: acted.reloadAccountPane, captureAccountPane: acted.captureAccountPane, setAccountPaneBounds: acted.setAccountPaneBounds,
   setAccountPaneVisible: acted.setAccountPaneVisible,
 }))
 vi.mock('../../src/main/account-profiles', () => ({ listProfiles: acted.listProfiles }))
+/** Whether the computer's key store answers (browser-store/door.ts). */
+const door = vi.hoisted(() => ({ open: true, during: null as null | (() => void) }))
+vi.mock('../../src/main/browser-store/door', () => ({ openKeyStore: async () => { door.during?.(); return door.open ? 'open' : 'refused' }, keyDoorOpen: () => door.open }))
 vi.mock('../../src/main/webview-manager', () => ({ closeWebview: acted.closeWebview }))
 
 const { registerAccountWebHandlers } = await import('../../src/main/ipc/account-web-handlers')
 const { IPC } = await import('../../src/shared/ipc-channels')
+const { overTheApp } = await import('../../src/main/account-web/window-place')
 
 const PROFILE = 'profile-known1'
 const BOUNDS = { x: 0, y: 0, width: 100, height: 100 }
@@ -108,12 +115,14 @@ const ROWS: Record<string, { args: unknown[]; does: () => unknown }> = {
   [IPC.ACCOUNT_WEB_SET_AUTH_METHOD]: { args: [{ profileId: PROFILE, method: 'sso' }], does: () => acted.setAuthMethod },
   [IPC.ACCOUNT_WEB_SET_AUTH_BROWSER]: { args: [{ profileId: PROFILE, browser: 'chrome' }], does: () => acted.setAuthBrowser },
   [IPC.ACCOUNT_WEB_OPEN_ARTIFACTS]: { args: [PROFILE], does: () => acted.openArtifacts },
+  [IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK]: { args: [{ profileId: PROFILE, url: 'https://claude.ai/oauth/authorize?x' }], does: () => acted.openSignInLink },
   [IPC.ACCOUNT_WEB_SET_SIGN_IN_MODE]: { args: [{ profileId: PROFILE, mode: 'internal-pane' }], does: () => acted.setWebSignInMode },
   [IPC.ACCOUNT_WEB_PANE_OPEN]: { args: [{ sessionId: 's1', profileId: PROFILE, bounds: BOUNDS }], does: () => acted.openAccountPane },
   [IPC.ACCOUNT_WEB_PANE_CLOSE]: { args: ['s1'], does: () => acted.closeAccountPane },
   [IPC.ACCOUNT_WEB_PANE_BOUNDS]: { args: [{ sessionId: 's1', bounds: BOUNDS }], does: () => acted.setAccountPaneBounds },
   [IPC.ACCOUNT_WEB_PANE_VISIBLE]: { args: [{ sessionId: 's1', visible: false }], does: () => acted.setAccountPaneVisible },
   [IPC.ACCOUNT_WEB_PANE_RELOAD]: { args: ['s1'], does: () => acted.reloadAccountPane },
+  [IPC.ACCOUNT_WEB_PANE_CAPTURE]: { args: ['s1'], does: () => acted.captureAccountPane },
   [IPC.ACCOUNT_WEB_PANE_GET_STATE]: { args: ['s1'], does: () => acted.getAccountPaneState },
 }
 
@@ -134,6 +143,8 @@ beforeEach(() => {
   for (const fn of Object.values(acted)) fn.mockClear()
   logs.lines.length = 0
   destroyed = false
+  door.open = true
+  door.during = null
   current = win
   registerAccountWebHandlers(() => current as never)
 })
@@ -201,6 +212,19 @@ describe('the pane and the artifacts window attach to the app window', () => {
     expect(parent).not.toBe(elsewhere)
   })
 
+  it('paneOpen says the view is for a sign-in only for a boolean true', async () => {
+    for (const [said, passed] of [[undefined, false], [true, true], ['true', false], [1, false], [false, false]] as const) {
+      acted.openAccountPane.mockClear()
+      await handlers.get(IPC.ACCOUNT_WEB_PANE_OPEN)!(APP, { sessionId: 's1', profileId: PROFILE, bounds: BOUNDS, ...(said === undefined ? {} : { forSignIn: said }) })
+      expect((acted.openAccountPane.mock.calls[0] as unknown[])[4], String(said)).toBe(passed)
+    }
+  })
+
+  it('the windows these handlers open stand over the app window', () => {
+    Object.assign(win, { isMinimized: () => false, getBounds: () => ({ x: 100, y: 100, width: 1200, height: 800 }) })
+    expect(overTheApp(1000, 820)).toMatchObject({ x: 200, y: 90 })
+  })
+
   it('openArtifacts parents on the app window', async () => {
     const res = await call(IPC.ACCOUNT_WEB_OPEN_ARTIFACTS, APP)
     expect(res).toEqual({ ok: true })
@@ -208,6 +232,101 @@ describe('the pane and the artifacts window attach to the app window', () => {
     const [, parent] = acted.openArtifacts.mock.calls[0] as unknown[]
     expect(parent).toBe(win)
     expect(parent).not.toBe(elsewhere)
+  })
+})
+
+// Plan 2.1.3-beta.32 (L9.3): a sign-in tab's link reaches main with the
+// account it signs in; only an account this computer holds may get a window.
+describe('openSignInLink tells main whether the account is held here', () => {
+  const ask = (profileId: string, url: unknown) => handlers.get(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK)!(APP, { profileId, url })
+  it('a held account: known; another: not known; a request that does not parse: refused, nothing done', async () => {
+    await ask(PROFILE, 'https://claude.ai/oauth/authorize?x')
+    await ask('profile-other1', 'https://claude.ai/oauth/authorize?x')
+    expect(acted.openSignInLink.mock.calls).toEqual([
+      [PROFILE, 'https://claude.ai/oauth/authorize?x', expect.objectContaining({ known: true })],
+      ['profile-other1', 'https://claude.ai/oauth/authorize?x', expect.objectContaining({ known: false })],
+    ])
+    acted.openSignInLink.mockClear()
+    for (const bad of [{ profileId: '../x', url: 'https://claude.ai/' }, { profileId: PROFILE, url: '' }, { profileId: PROFILE, url: 'x'.repeat(9000) }, { profileId: PROFILE }]) {
+      expect(await handlers.get(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK)!(APP, bad)).toEqual({ ok: false, error: 'invalid request' })
+    }
+    expect(acted.openSignInLink).not.toHaveBeenCalled()
+  })
+
+  // The fixer round's MAJOR 2: the account's sign-in window is the app
+  // window's child, as the artifacts window is.
+  it('parents the account\'s window on the app window, never on the window the request names as its sender', async () => {
+    await ask(PROFILE, 'https://claude.ai/oauth/authorize?x')
+    const [, , opts] = acted.openSignInLink.mock.calls[0] as unknown as [string, string, { parent?: unknown }]
+    expect(opts.parent).toBe(win)
+    expect(opts.parent).not.toBe(elsewhere)
+  })
+
+  // The fixer round's MINOR 5: the account's own sign-in method, from the
+  // store, decides between its window and the system browser (SSO).
+  it('hands main the held account\'s sign-in method from the store; an account not held reads none', async () => {
+    acted.getAuthMethod.mockReturnValueOnce('sso')
+    await ask(PROFILE, 'https://claude.ai/oauth/authorize?x')
+    await ask('profile-other1', 'https://claude.ai/oauth/authorize?x')
+    const calls = acted.openSignInLink.mock.calls as unknown as Array<[string, string, { method?: string }]>
+    expect(calls[0][2].method).toBe('sso')
+    expect(acted.getAuthMethod).toHaveBeenCalledExactlyOnceWith(PROFILE)
+    expect(calls[1][2]).not.toHaveProperty('method')
+  })
+})
+
+// The sign-in guard (owner, 12 Dec 2026): the door also takes the link of an
+// account the provider registry holds, by its registry id; never both ids,
+// never another key, and the same trust check.
+describe('openSignInLink takes a registry account too, strictly', () => {
+  const REG = 'acct-0123456789abcdef'
+  const call = (args: unknown) => handlers.get(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK)!(APP, args)
+  it('a registry account: its id, never a partition (known false, kind registry, no method read)', async () => {
+    await call({ accountId: REG, url: 'https://auth.openai.com/device' })
+    expect(acted.openSignInLink.mock.calls).toEqual([[REG, 'https://auth.openai.com/device', { known: false, kind: 'registry' }]])
+    expect(acted.getAuthMethod).not.toHaveBeenCalled()
+  })
+
+  it('a sign-in tab on this computer: its profile with `local`, never its window (known false, kind local, no method read)', async () => {
+    await call({ profileId: PROFILE, url: 'https://claude.ai/oauth/authorize?x', local: true })
+    expect(acted.openSignInLink.mock.calls).toEqual([[PROFILE, 'https://claude.ai/oauth/authorize?x', { known: false, kind: 'local' }]])
+    expect(acted.getAuthMethod).not.toHaveBeenCalled()
+  })
+
+  it('both ids, an extra key, a profile id as the registry id or the other way round: refused, nothing done', async () => {
+    for (const bad of [
+      { profileId: PROFILE, url: 'https://claude.ai/', local: false },
+      { profileId: PROFILE, url: 'https://claude.ai/', local: 'yes' },
+      { profileId: PROFILE, url: 'https://claude.ai/', local: true, kind: 'registry' },
+      { accountId: REG, url: 'https://claude.ai/', local: true },
+      { profileId: REG, url: 'https://claude.ai/', local: true },
+      { profileId: PROFILE, accountId: REG, url: 'https://claude.ai/' },
+      { profileId: PROFILE, url: 'https://claude.ai/', kind: 'registry' },
+      { accountId: REG, url: 'https://claude.ai/', extra: 1 },
+      { accountId: PROFILE, url: 'https://claude.ai/' },
+      { profileId: REG, url: 'https://claude.ai/' },
+      { accountId: 'acct-XYZ', url: 'https://claude.ai/' },
+      { accountId: REG, url: '' },
+      { accountId: REG },
+      null,
+      'https://claude.ai/',
+    ]) {
+      expect(await call(bad), JSON.stringify(bad)).toEqual({ ok: false, error: 'invalid request' })
+    }
+    expect(acted.openSignInLink).not.toHaveBeenCalled()
+  })
+
+  it('refused from anywhere but the app window, for a registry account too', async () => {
+    for (const [shape, event] of FOREIGN) {
+      expect(await handlers.get(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK)!(event, { accountId: REG, url: 'https://x.example/' }), shape).toEqual(REFUSED)
+    }
+    expect(acted.openSignInLink).not.toHaveBeenCalled()
+  })
+
+  it('a door that throws answers a refusal, with no link in the log', async () => {
+    acted.openSignInLink.mockImplementationOnce(() => { throw new Error('https://claude.ai/oauth/authorize?secret=1') })
+    expect(await call({ accountId: REG, url: 'https://auth.openai.com/x?secret=1' })).toEqual({ ok: false, error: 'the link did not open' })
+    expect(logs.lines.some((l) => l.includes('secret'))).toBe(false)
   })
 })
 
@@ -225,5 +344,28 @@ describe('the handlers are wired to the app window', () => {
     expect(def).toBeGreaterThan(-1)
     expect(src.slice(def + 'const getWindow'.length, at)).not.toMatch(/\bgetWindow\s*=[^=>]/)
     expect(src).toMatch(/^let mainWindow\b/m)
+  })
+})
+
+describe('the key store is asked before a sign-in window opens', () => {
+  it('a sign-in and the artifacts window are refused when it gives no key', async () => {
+    door.open = false
+    for (const ch of [IPC.ACCOUNT_WEB_SIGN_IN, IPC.ACCOUNT_WEB_OPEN_ARTIFACTS]) {
+      expect(await call(ch, APP), ch).toEqual({ ok: false, error: "This computer's key store did not answer, so the page stays closed." })
+    }
+    expect(acted.runSignIn).not.toHaveBeenCalled()
+    expect(acted.openArtifacts).not.toHaveBeenCalled()
+  })
+
+  it('looks at the account again after the wait: one removed while the question stood gets no sign-in window', async () => {
+    door.during = () => { acted.listProfiles.mockReturnValueOnce([]) }
+    expect(await call(IPC.ACCOUNT_WEB_SIGN_IN, APP)).toEqual({ ok: false, error: 'unknown account' })
+    expect(acted.runSignIn).not.toHaveBeenCalled()
+  })
+
+  it('looks at the account again after the wait: one removed while the question stood gets no artifacts window', async () => {
+    door.during = () => { acted.listProfiles.mockReturnValueOnce([]) }
+    expect(await call(IPC.ACCOUNT_WEB_OPEN_ARTIFACTS, APP)).toEqual({ ok: false, error: 'unknown account' })
+    expect(acted.openArtifacts).not.toHaveBeenCalled()
   })
 })

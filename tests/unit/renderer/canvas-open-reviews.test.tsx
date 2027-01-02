@@ -87,7 +87,7 @@ describe('AgentCanvasButton -- the queue pill (#364, pick B)', () => {
   let root: Root
   const reviewGetState = vi.fn(() => Promise.resolve(null))
   const getState = vi.fn(() => Promise.resolve(null))
-  const listAll = vi.fn(() => Promise.resolve([]))
+  const totals = vi.fn(() => Promise.resolve({ bySessionId: {} }))
 
   beforeEach(() => {
     container = document.createElement('div')
@@ -97,8 +97,8 @@ describe('AgentCanvasButton -- the queue pill (#364, pick B)', () => {
     useExcalidrawStore.setState({ bySessionId: {} } as never)
     reviewGetState.mockClear()
     getState.mockClear()
-    listAll.mockClear()
-    ;(globalThis as any).window.electronAPI = { canvas: { reviewGetState, getState, listAll } }
+    totals.mockClear()
+    ;(globalThis as any).window.electronAPI = { canvas: { reviewGetState, getState, totals } }
   })
 
   afterEach(() => {

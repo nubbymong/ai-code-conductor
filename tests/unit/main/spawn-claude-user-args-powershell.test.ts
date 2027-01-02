@@ -8,7 +8,8 @@
 // words, one argument each, nothing more and nothing changed. A fake program
 // only (node printing its argv, in a temporary folder, a fresh environment);
 // no Claude Code, no app. Windows only.
-import { describe, it, expect, afterAll } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, afterAll, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -81,7 +82,8 @@ function launchLine(userArgs: string): string {
 /** Each value's arguments as the program got them, in order; null when the
  *  line started nothing. */
 function runInPowerShell(values: string[]): Array<string[] | null> {
-  const script = values.map((v, i) => `Write-Output 'IDX=${i}'\r\n${launchLine(v)}`).join('\r\n') + '\r\n'
+  // Named with its module: a bare name sends Windows PowerShell 5.1 through every module of the runner first.
+  const script = values.map((v, i) => `Microsoft.PowerShell.Utility${BS}Write-Output 'IDX=${i}'\r\n${launchLine(v)}`).join('\r\n') + '\r\n'
   const file = path.join(ROOT, `lines-${Date.now()}.ps1`)
   fs.writeFileSync(file, script)
   const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file],
@@ -106,6 +108,34 @@ describe.runIf(onWindows)('Windows PowerShell 5.1 hands Claude Code the extra ar
     // The program got exactly the words the rule checked: none it would refuse.
     expect(mismatches).toEqual([])
   }, 600_000)
+
+  // A channel option and its channels, as the rule takes
+  // them, and the attempts it refuses that its characters allow (a smuggled
+  // option, an empty or malformed channel): each word reaches the program as
+  // written, one argument, so the rule's own reading is the one Claude Code gets.
+  it('a channel option and its channels reach the program as written; so would the attempts the rule refuses', () => {
+    const taken = ['--dangerously-load-development-channels server:agent-orchestration',
+      '--channels plugin:telegram@claude-plugins-official plugin:discord@claude-plugins-official',
+      '--channels=plugin:telegram@claude-plugins-official', '--dangerously-load-development-channels=server:Agent_2.v1 --verbose']
+    const refused = ['--dangerously-load-development-channels server:a --resume x', '--channels server:', '--channels plugin:x@',
+      '--channels plugin:a@b@c', '--channels server:-x', 'server:agent-orchestration', '--channels', '--dangerously-skip-permissions']
+    for (const v of taken) expect(claudeExtraArgsProblem(v), v).toBeNull()
+    for (const v of refused) expect(claudeExtraArgsProblem(v), v).not.toBeNull()
+    const values = [...taken, ...refused]
+    expect(runInPowerShell(values)).toEqual(values.map((v) => v.split(' ')))
+  }, 120_000)
+
+  // 2.1.3-beta.31, lane L16.2: each option the
+  // table allows (src/shared/extra-args.ts), in the form a Windows machine
+  // takes it (a drive path, with either slash): each reaches the program as
+  // written, one argument.
+  it('each option the table allows reaches the program as written', () => {
+    const allowed = ['--verbose --mcp-config=C:\\mcp\\extra.json', '--strict-mcp-config',
+      '--plugin-dir=C:\\plugins\\mine', '--plugin-dir-no-mcp=D:/plugins/mine -d', '--agent=reviewer', '--teammate-mode=in-process',
+      '--allow-dangerously-skip-permissions']
+    for (const v of allowed) expect(claudeExtraArgsProblem(v), v).toBeNull()
+    expect(runInPowerShell(allowed)).toEqual(allowed.map((v) => v.split(' ')))
+  }, 120_000)
 
   it('a word the rule refuses for its comma would still reach the program as written, one argument', () => {
     const values = [',--resume', ',--permission-mode=bypassPermissions', 'x, .', ',,-p']

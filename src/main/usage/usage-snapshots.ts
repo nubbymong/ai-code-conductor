@@ -22,12 +22,22 @@
 // inherent: there is no honest figure to show before there is a figure.
 import { createReadFailureLatch, loadConfigLatched, saveConfigLatched } from '../persist-latch'
 import type { UsageBucket, CreditsInfo } from '../../shared/usage-types'
+import { noteProfileReadings } from './usage-history'
 
 export interface UsageSnapshot {
   buckets: UsageBucket[]
   credits?: CreditsInfo
   /** epoch ms of the fetch these figures came from -- what "as of 2h ago" reads. */
   fetchedAt: number
+  /** When `credits` were read, set only when that is not `fetchedAt`: a
+   *  session's reading carries no credits, so the last fetched ones are kept
+   *  beside it with their own time. */
+  creditsFetchedAt?: number
+}
+
+/** A time that is a past moment: finite and not after now. */
+function pastTime(v: unknown, now: number): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v <= now
 }
 
 /** One bucket, defensively: a hand-edited or truncated file must not be able to
@@ -59,9 +69,19 @@ export function parseSnapshots(raw: unknown): Map<string, UsageSnapshot> {
     if (typeof v.fetchedAt !== 'number' || !Number.isFinite(v.fetchedAt)) continue
     // A fetchedAt in the future would render as a negative age ("as of -3h
     // ago"), which is worse than no snapshot at all.
-    if (v.fetchedAt > Date.now()) continue
+    const now = Date.now()
+    if (v.fetchedAt > now) continue
     const credits = v.credits && typeof v.credits === 'object' ? (v.credits as CreditsInfo) : undefined
-    out.set(profileId, { buckets: v.buckets as UsageBucket[], credits, fetchedAt: v.fetchedAt })
+    // A window kept from an older reading carries its own time; one that is
+    // not a past moment is dropped from the window, never the window itself.
+    const buckets = (v.buckets as UsageBucket[]).map((b) => {
+      if (b.readingAt === undefined || pastTime(b.readingAt, now)) return b
+      const { readingAt: _dropped, ...rest } = b
+      return rest
+    })
+    const snap: UsageSnapshot = { buckets, credits, fetchedAt: v.fetchedAt }
+    if (credits && pastTime(v.creditsFetchedAt, now)) snap.creditsFetchedAt = v.creditsFetchedAt
+    out.set(profileId, snap)
   }
   return out
 }
@@ -85,10 +105,17 @@ export function loadSnapshots(): Map<string, UsageSnapshot> {
 }
 
 /** Write the snapshots through. Best-effort: a snapshot that fails to persist is
- *  not worth failing a usage fetch over, so this never throws. */
+ *  not worth failing a usage fetch over, so this never throws.
+ *
+ *  2.1.3-beta.31 (#534): where a reading is stored, its weekly window is also
+ *  counted into each account's usage history (usage-history.ts), which never
+ *  throws either; a reading it already counted changes nothing. */
 export function saveSnapshots(snapshots: Map<string, UsageSnapshot>): boolean {
+  noteProfileReadings(snapshots)
   try {
     return saveConfigLatched('usageSnapshots', () => Object.fromEntries(snapshots), snapshotsLatch, {
+      // A timer saves it (account-usage's 30 s): the write is made on the file thread (FRZ40).
+      offThread: true,
       onRecovered: (recovered) => {
         // `account-usage` hydrates once per process and then saves on every
         // successful fetch, so without this the first failed read disabled

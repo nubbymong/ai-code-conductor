@@ -1,12 +1,13 @@
 // WP2 commit 6: small building blocks the Accounts surface shares between
 // its provider sections (Claude's existing profile panel and the managed
 // provider sections). Semantic tokens only.
-import React, { useEffect, useRef } from 'react'
+import React, { useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { AccountsSnapshot, ProviderId } from '../../../../shared/providers'
 import { useProviderAccountsStore, reviewerLine, reviewerNotice, providerView, reviewerBlockKind, confirmEachLaunchWhy, type StatusTone } from '../../../stores/providerAccountsStore'
 import { DialogCallout, DialogOverlay, DialogPanel } from '../../ui/Dialog'
 import { useFocusTrap } from '../../../hooks/useFocusTrap'
+import { PortalOnScreen, useOnChange } from '../../../stores/paneOcclusionStore'
 
 export type PillTone = 'default' | 'reviewer' | 'warn' | 'beta' | 'muted' | 'running'
 
@@ -85,16 +86,26 @@ export function ErrorLine({ children, testId }: { children: React.ReactNode; tes
 
 /** A small secondary button for row-level actions. Its label wraps inside
  *  its cell rather than run past it on a narrow card ("This is still my
- *  account" on a blocked row; #181). */
-export function RowButton({ children, onClick, disabled, testId, title }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; testId?: string; title?: string }) {
+ *  account" on a blocked row; #181). `pressed` makes it a toggle (the
+ *  page's All / Active / Inactive filter): aria-pressed,
+ *  and the chosen one tinted as the Default pill is. Left out, it is a plain
+ *  button with no aria-pressed. Every RowButton draws the strong ring on
+ *  keyboard focus, as the other Settings controls do
+ *  (settings-select-focus.test.ts): the standard .focus-ring is too faint
+ *  on the light cards. */
+export function RowButton({ children, onClick, disabled, testId, title, pressed }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; testId?: string; title?: string; pressed?: boolean }) {
+  const t = PILL_TOKEN.default
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="inline-flex items-center max-w-full rounded-[6px] border px-2 py-0.5 text-[11.5px] font-medium text-left focus-ring transition-colors disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[var(--surface-overlay)]"
-      style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
+      aria-pressed={pressed}
+      className="inline-flex items-center max-w-full rounded-[6px] border px-2 py-0.5 text-[11.5px] font-medium text-left focus-ring-strong transition-colors disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[var(--surface-overlay)]"
+      style={pressed
+        ? { borderColor: `color-mix(in srgb, ${t} 50%, transparent)`, color: t, background: `color-mix(in srgb, ${t} 10%, transparent)` }
+        : { borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
       data-testid={testId}
     >
       {children}
@@ -105,8 +116,8 @@ export function RowButton({ children, onClick, disabled, testId, title }: { chil
 const NOT_READY = "Reviews can't run on it right now."
 
 /** What the reviewer line says when reviews cannot run on the account it
- *  names: why, and the next step with the controls on this card (the add
- *  button below the rows, Make reviewer in an account's menu). A platform
+ *  names: why, and the next step with the controls on the Accounts page
+ *  (its Add account, Make reviewer in an account's menu). A platform
  *  refusal gives its own message; anything else keeps the plain line. */
 function notReadyText(snapshot: AccountsSnapshot | null, providerId: ProviderId, accountId: string, platform: string): string {
   const account = snapshot?.accounts.find((a) => a.id === accountId)
@@ -117,12 +128,12 @@ function notReadyText(snapshot: AccountsSnapshot | null, providerId: ProviderId,
   const why = `Reviews can't run on it: ${confirmEachLaunchWhy(account)}.`
   const claude = providerId === 'claude'
   const name = claude ? 'Claude' : (providerView(snapshot, providerId)?.displayName ?? providerId)
-  if (kind === 'external-another' || kind === 'unverified-another') return `${why} Choose Make reviewer in another ${name} account's menu.`
-  // No account can take over: add one. The Claude card has no add button on
-  // macOS, where its accounts would share one Keychain sign-in.
+  if (kind === 'external-another' || kind === 'unverified-another') return `${why} On the Accounts page, choose Make reviewer in another ${name} account's menu.`
+  // No account can take over: add one. The Accounts page adds no second
+  // Claude account on macOS, where its accounts would share one Keychain
+  // sign-in.
   if (claude && platform === 'darwin') return why
-  const add = claude ? 'Add another account' : `Add ${name} account`
-  return `${why} Choose ${add} below, then Make reviewer in the new account's menu.`
+  return `${why} On the Accounts page, add another ${name} account, then choose Make reviewer in its menu.`
 }
 
 /**
@@ -188,16 +199,25 @@ export function AccountsModal({ labelledBy, testId, overlayTestId, width, role =
   children: React.ReactNode
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
-  useFocusTrap(panelRef, true)
-  useEffect(() => {
+  // onBody: the modal portals onto document.body (below), outside the tab's
+  // box, and this hook runs outside that portal. A page's modal goes with its
+  // page when the tab is hidden and is back with it (PortalOnScreen's layer).
+  useFocusTrap(panelRef, true, undefined, { onBody: true })
+  // Once per step, not at every show of a hidden page: the trap puts focus back
+  // where it was in the dialog then.
+  useOnChange(() => {
     panelRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus()
   }, [focusKey])
+  // PortalOnScreen: the modal is drawn outside the tab's box, so its overlay
+  // keeps the native panes hidden while it is on screen.
   return createPortal(
-    <DialogOverlay testId={overlayTestId} z={z}>
-      <DialogPanel panelRef={panelRef} labelledBy={labelledBy} width={width} role={role} testId={testId}>
-        {children}
-      </DialogPanel>
-    </DialogOverlay>,
+    <PortalOnScreen>
+      <DialogOverlay testId={overlayTestId} z={z}>
+        <DialogPanel panelRef={panelRef} labelledBy={labelledBy} width={width} role={role} testId={testId}>
+          {children}
+        </DialogPanel>
+      </DialogOverlay>
+    </PortalOnScreen>,
     document.body,
   )
 }

@@ -30,17 +30,17 @@ import * as path from 'path'
 import {
   canvasOwnershipOf,
   deleteCanvas,
+  listAllCanvases,
   listResumableCanvases,
   openOwnCanvasForSession,
   resumeCanvasForSession,
-  sameProjectDir,
-  sameProjectDirExactCase,
   setCanvasSessionInfoResolver,
   type CanvasWorkspaceCheck,
   type CanvasLivenessQuery,
   type CanvasReviewDebt,
 } from './canvas-store'
-import { dropReviewsForCanvas, getReviewCountsForCanvas, rebindReviewsToSession, reviewStoreFileExists } from './canvas-review-store'
+import { sameWorkspace } from './canvas-rules'
+import { dropReviewsForCanvas, getReviewCountsForCanvas, rebindReviewsToSession, reviewStoreFileExists, type CanvasReviewCounts } from './canvas-review-store'
 import { isPtySessionLive } from '../session-registry'
 import { getTranscriptBinder } from '../logging/logging-service'
 import { listProfiles } from '../account-profiles'
@@ -52,6 +52,9 @@ import {
   type CanvasDismissResult,
   type CanvasResumeResult,
   type ResumableRow,
+  type CanvasSessionTotals,
+  type CanvasTotalsAnswer,
+  type CanvasTotalsEntry,
 } from '../../shared/canvas'
 
 /** Transcript basenames are the conversation's uuid; matching key only. */
@@ -96,7 +99,7 @@ const spawnInfo = new Map<string, SpawnInfo>()
  *
  * Main does hold a per-session account identity — `claude-account-identity`
  * captures the profile id and the email at spawn — but the only DISPLAY-NAME
- * form of it is `AccountProfile.name` ("Personal · nick", user-renameable),
+ * form of it is `AccountProfile.name` ("Personal · dev", user-renameable),
  * which exists only for a multi-account (profile) session. A single-account
  * session has just the email from the GLOBAL `~/.claude.json`, and that is not
  * a per-session name: putting it on an audit line would be inventing a global
@@ -132,7 +135,7 @@ export function setCanvasCodexConversationLookup(lookup: ((sessionId: string) =>
  *  and names the resume list and authorizes nothing (ADR-017). */
 function conversationUuidFor(sessionId: string): string | undefined {
   try {
-    const transcript = getTranscriptBinder()?.getLatestTranscriptPath(sessionId)
+    const transcript = getTranscriptBinder()?.getLatestTranscriptPath(sessionId, 'name')
     if (transcript) {
       const base = path.basename(transcript).replace(/\.jsonl$/i, '')
       if (CONVERSATION_UUID_RE.test(base)) return base
@@ -271,71 +274,19 @@ function openTileSet(openTileSessionIds: readonly string[] | undefined): Set<str
  *
  * Takes NO hint, deliberately: see `isSessionLive`.
  */
-export function canvasLivenessQuery(): CanvasLivenessQuery {
-  return { isSessionLive, reviewDebt }
+export function canvasLivenessQuery(countsOf: CountsOf = getReviewCountsForCanvas): CanvasLivenessQuery {
+  return { isSessionLive, reviewDebt: (canvasId) => reviewDebt(canvasId, countsOf) }
 }
+
+type CountsOf = (canvasId: string) => CanvasReviewCounts | null
 
 /** rc.15 review R10: the review debt the resume gate reads -- the SAME four
  *  counts Mark complete refuses over, from the same store; a store that exists
  *  but cannot be read is 'unreadable' (debt), an absent one 'none'. */
-function reviewDebt(canvasId: string): CanvasReviewDebt {
-  const counts = getReviewCountsForCanvas(canvasId)
+function reviewDebt(canvasId: string, countsOf: CountsOf): CanvasReviewDebt {
+  const counts = countsOf(canvasId)
   if (counts) return { draftNotes: counts.draftNotes, openNotes: counts.openNotes, addressedNotes: counts.addressedNotes, liveRounds: counts.liveRounds }
   return reviewStoreFileExists(canvasId) ? 'unreadable' : 'none'
-}
-
-/**
- * SAME PROJECT AND SAME CONFIG — the second factor on every destructive
- * cross-session action (dismiss, whole-canvas delete, resume).
- *
- * WHY A SECOND FACTOR. `sameProjectDir` decides case-sensitivity from
- * `process.platform`, so on Windows and macOS it folds case for the whole
- * machine. Both platforms can carry case-SENSITIVE volumes — an NTFS directory
- * with the per-directory flag set, an APFS case-sensitive volume — on which
- * `…\Foo` and `…\foo` are two genuinely different projects that this compares
- * equal. A peer sitting in `foo` could then dismiss or resume a victim's canvas
- * rooted at `Foo`, and choosing where to sit is not an attack that needs any
- * privilege.
- *
- * WHERE THE CALLER'S configId COMES FROM, since that decides whether it is worth
- * anything: main's own spawn record (`noteSessionSpawnForCanvas`, called only
- * from `pty:spawn`), captured once when the user launched the tile. It is not a
- * per-call IPC argument, so nothing reachable from a canvas channel — and in
- * particular nothing an agent can drive — chooses it. Same standing as `cwd`.
- *
- * TWO SHAPES, because the second factor is only available on the newer rows:
- *
- *   - BOTH configIds known: they must be equal, and the project may then be
- *     compared the way the filesystem would.
- *   - EITHER missing — every pre-M4 canvas, and every session not launched from
- *     a named saved config, i.e. the common and legacy case — the project must
- *     match EXACTLY, case included. Round 1 fell back to the case-folded
- *     compare here, which left the whole case-fold hole open for precisely the
- *     rows most likely to hit it.
- *
- * THE RESIDUALS, STATED:
- *   - with both configIds known, a case-only-different pair of real projects
- *     whose sessions ALSO run the same config still matches. Both factors have
- *     to collide, which a peer cannot arrange by choosing a directory name;
- *   - the exact-case fallback is STRICTER than a case-insensitive filesystem,
- *     so an honest peer whose recorded cwd differs from the record's only by
- *     case is refused a dismiss/resume. The cost is one refusal on a
- *     destructive action — their own work is still theirs, and the canvas stays
- *     until its owner returns or they delete it from their own Library — which
- *     is the right side to fail on.
- *
- * Fails closed: a caller we have no project for, or a record that records none,
- * matches nothing.
- */
-function sameWorkspace(
-  mine: { cwd?: string; configId?: string },
-  theirs: { cwd?: string; configId?: string },
-): boolean {
-  if (!mine.cwd || !theirs.cwd) return false
-  if (mine.configId && theirs.configId) {
-    return mine.configId === theirs.configId && sameProjectDir(mine.cwd, theirs.cwd)
-  }
-  return sameProjectDirExactCase(mine.cwd, theirs.cwd)
 }
 
 /** The workspace check for one caller, as the store's guards take it. */
@@ -348,8 +299,8 @@ function workspaceCheckFor(sessionId: string): CanvasWorkspaceCheck {
 /** How many LIVE notes plus unsent drafts a canvas is carrying — the "N notes"
  *  a resume row shows. An unreadable review store costs the number, never the
  *  row: 0 here means "nothing to report", and the row still lists. */
-function liveNoteCount(canvasId: string): number {
-  const counts = getReviewCountsForCanvas(canvasId)
+function liveNoteCount(canvasId: string, countsOf: CountsOf): number {
+  const counts = countsOf(canvasId)
   if (!counts) return 0
   return counts.openNotes + counts.addressedNotes + counts.draftNotes
 }
@@ -371,12 +322,13 @@ export function listResumableRows(
   sessionId: string,
   openTileSessionIds: readonly string[] = [],
   configNameOf?: (configId: string) => string | undefined,
+  countsOf: CountsOf = getReviewCountsForCanvas,
 ): ResumableRow[] {
   const info = spawnInfo.get(sessionId)
-  const rows = listResumableCanvases(sessionId, canvasLivenessQuery(), {
+  const rows = listResumableCanvases(sessionId, canvasLivenessQuery(countsOf), {
     isEligible: workspaceCheckFor(sessionId),
     ...(info?.configId ? { configId: info.configId } : {}),
-    noteCountOf: liveNoteCount,
+    noteCountOf: (canvasId) => liveNoteCount(canvasId, countsOf),
     ...(configNameOf ? { configNameOf } : {}),
   })
   // THE HINT'S ONLY REMAINING JOB, and it is cosmetic: do not OFFER to resume a
@@ -386,6 +338,41 @@ export function listResumableRows(
   // somebody who is looking at the thing it describes.
   const onScreen = openTileSet(openTileSessionIds)
   return rows.filter((row) => !onScreen.has(row.expectedOwnerSessionId))
+}
+
+/**
+ * What the Canvas buttons of the tabs asked about show, in one answer. The listing answers for
+ * one asker, so it is asked for each of them; each rounds file is read once for the whole call.
+ * Ownership, privacy and resume are the listing's own functions. `openTileSessionIds` are the
+ * tabs on screen: a canvas of one of them is not offered to resume.
+ */
+export function canvasTotalsFor(
+  sessionIds: readonly string[],
+  openTileSessionIds: readonly string[] = [],
+  configNameOf?: (configId: string) => string | undefined,
+): CanvasTotalsAnswer {
+  const counted = new Map<string, CanvasReviewCounts | null>()
+  const countsOf: CountsOf = (canvasId) => {
+    let counts = counted.get(canvasId)
+    if (counts === undefined) counted.set(canvasId, (counts = getReviewCountsForCanvas(canvasId)))
+    return counts
+  }
+  const answers = [...new Set(sessionIds)].map((sessionId): [string, CanvasSessionTotals] => {
+    const entries = listAllCanvases([], canvasCwdForSession(sessionId), sessionId, isSessionLive)
+      .filter((e) => (e.ownedByThisSession || e.isActiveForThisSession) && !e.completed)
+      .map(({ canvasId, title, lastRenderedAt, ownedByThisSession, isActiveForThisSession, awaitingReview, awaitingReviewAt }): CanvasTotalsEntry => {
+        const counts = countsOf(canvasId)
+        // With no rounds file the canvas was never annotated and nothing is owed. One that is there and
+        // cannot be read gives no count: "could not tell" is not "nothing owed".
+        const openReviewCount = counts ? counts.openReviewIds.length : reviewStoreFileExists(canvasId) ? undefined : 0
+        return {
+          canvasId, title, lastRenderedAt, ownedByThisSession, isActiveForThisSession, awaitingReview, awaitingReviewAt,
+          openReviewCount,
+        }
+      })
+    return [sessionId, { entries, resumables: listResumableRows(sessionId, openTileSessionIds, configNameOf, countsOf) }]
+  })
+  return { bySessionId: Object.fromEntries(answers) }
 }
 
 /**

@@ -15,16 +15,17 @@ import type { BrowserWindow } from 'electron'
 import { Terminal } from '@xterm/headless'
 import { SessionWatchdog } from './session-watchdog'
 import { CLAUDE_DETECTORS, CODEX_DETECTORS } from './detectors'
-import type { WatchdogAdapter, WatchdogChecks, WatchdogPublicState } from './session-watchdog'
-import { readXtermScreen, readCodexScreen, codexCommandTyped, codexComposerText } from '../../shared/codex-screen'
+import type { WatchdogAdapter, WatchdogChecks, WatchdogPublicState, WatchdogStatus } from './session-watchdog'
+import { readXtermScreen } from '../../shared/codex-screen'
 import { hasActiveMonitors } from './patterns'
-import { getGateway } from '../hooks/index'
+import { onHookEvent } from '../session-signals/hooks'
 import { readConfig } from '../config-manager'
 import { logInfo, logWarn, logError } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
-import type { HookEvent } from '../../shared/hook-types'
+import { stopErrorOf, type HookEvent } from '../../shared/hook-types'
+import type { SubmitTextResult } from '../../shared/types'
 import { stallsLastMin as readMainLoopStalls } from '../services/loop-stall-monitor'
-import { createInitialHealth } from '../../shared/service-health'
+import { createInitialHealth, SERVICE_ID, SERVICE_LABEL } from '../../shared/service-health'
 import type { DiagnosticsSnapshot, WatchdogMonitorSnapshot, WatchdogSessionMonitor } from '../../shared/service-health'
 
 // Only a usage-limit-scale tail is needed for detection (mirrors
@@ -154,13 +155,6 @@ export function clampAnsiChunk(data: string, state: AnsiClampState): string {
 // every chunk — only once, ~250ms after the last chunk in a burst.
 const FEED_DEBOUNCE_MS = 250
 
-// P3.10: a Codex retry's Enter follows its typing by this long (Codex's
-// composer takes a faster burst ending in Enter as a paste; P3.8's evidence).
-export const CODEX_SUBMIT_DELAY_MS = 300
-/** One Backspace (DEL) and the Enter key, as a terminal sends them. */
-const CODEX_BACKSPACE = String.fromCharCode(0x7f)
-const CODEX_ENTER = String.fromCharCode(13)
-
 // One shared interval drives every active watchdog's tick(); it exists only
 // while at least one watchdog is running (see ensureTickTimer/maybeStopTimer).
 // This is the BASE cadence when the main loop is calm; the throttle (#311-style
@@ -194,6 +188,11 @@ const DEFAULT_SILENCE_WINDOW_MS = 120_000
 // stays accurate.
 export const ACTIVATION_GRACE_MS = 1_000
 
+// How long after the last settings save the running watchdogs take its retry
+// message (PR 763 fix round 10, applySettings): the Retry message field saves
+// on each keystroke, and no partial text is handed over.
+export const RETRY_MESSAGE_SETTLE_MS = 1_500
+
 export interface WatchdogSessionInfo {
   provider?: string
   ssh?: boolean
@@ -201,6 +200,11 @@ export interface WatchdogSessionInfo {
   /** Ask Conductor sessions are ephemeral one-shot surfaces: a watchdog badge
    *  on one confuses more than it helps, so they never arm one (#266 MAJOR-5). */
   ask?: boolean
+  /** 2.1.3-beta.25 plan phase 3: a tab through the
+   *  session helper on another machine (with `ssh`), armed at its first
+   *  attach (remote-helper/index.ts, watchdog/remote-helper-tab.ts). A Codex
+   *  session is watched on another machine only so. */
+  helper?: boolean
   /** Initial viewport for the rendered pane; kept live via noteResize. */
   cols?: number
   rows?: number
@@ -256,19 +260,20 @@ function threadedWatchdogConfig(settings: WatchdogSettings): Record<string, unkn
 export interface WatchdogHostOptions {
   getWindow: () => BrowserWindow | null
   isSessionAlive: (sessionId: string) => boolean
-  /** Submit the retry into the session's PTY. The host wires this to the app's
-   *  command-submit path — writePty(text + '\r'), the same write the command
-   *  button and launch use — so the retry actually submits. The text is already
+  /** Submit the retry into the session, for every CLI. The host wires this to
+   *  the session input module's submitRetry (2.1.3-beta.10 section A2): a
+   *  Claude Code session's is writePty(text), then writePty('\r') as its own
+   *  write (PR 763 fix round 9), each with tmux's leave key first on an SSH
+   *  Persistent session, so the retry actually submits; the text is already
    *  sanitized to a single control-char-free line (config.ts), so the lone
-   *  appended '\r' is the only submit and cannot be broken out of. */
-  send: (sessionId: string, text: string) => void
-  /** P3.10: a raw write into the session's PTY, for a Codex session's retry:
-   *  Codex's composer takes a burst of typed characters ending in Enter as a
-   *  paste (the Enter a newline), so its retry is typed, then submitted
-   *  CODEX_SUBMIT_DELAY_MS later, only when the screen shows exactly it
-   *  typed (as the app's own Codex commands are, P3.8). Without it a Codex
-   *  session's watchdog never types. */
-  write?: (sessionId: string, data: string) => void
+   *  '\r' is the only submit and cannot be broken out of.
+   *  A Codex session's goes through the Codex composer rule, which answers
+   *  whether it was delivered: an answer of not delivered is logged, with its
+   *  reason. `stillWanted` says whether the incident the retry was sent for
+   *  is still on (PR #746 review): the composer rule asks it before it types,
+   *  so a retry queued behind another submission is never typed into a
+   *  session that has since recovered. */
+  send: (sessionId: string, text: string, stillWanted: () => boolean) => void | Promise<SubmitTextResult>
   /** Main-loop stall count in the last minute — drives the tick throttle.
    *  Injectable for tests; defaults to the loop-stall-monitor singleton. */
   getStalls?: () => number
@@ -285,6 +290,12 @@ interface Entry {
   wd: SessionWatchdog
   /** P3.10: the session's CLI (Codex reads its own patterns and screen). */
   provider: 'claude' | 'codex'
+  /** What this watcher was started with, for the services view's Restart. The
+   *  pane's size is read from `term` then. */
+  start: WatchdogSessionInfo | undefined
+  /** The checks switched for this session alone (setSessionChecks), which a
+   *  Restart keeps. */
+  switched: Partial<WatchdogChecks>
   /** The rendered pane (#266 BLOCKER-1): a headless terminal fed the raw PTY
    *  bytes, so getTail() reads the SCREEN, not an append-only strip log. */
   term: Terminal
@@ -298,7 +309,22 @@ interface Entry {
   silent: boolean
   /** Until this now(), output is a click-redraw, not a wake (RC8). 0 = none. */
   graceUntil: number
+  /** 2.1.3-beta.10 section A2 (PR #746 review): the status the watcher last
+   *  pushed, and a count bumped each time it changes. A retry is wanted only
+   *  while the count is the one it was sent under: once its incident ends
+   *  (the session recovered, the check turned off) it is never typed, even
+   *  if the same status comes back for a new incident. */
+  status: WatchdogStatus
+  incident: number
+  /** 2.1.3-beta.13 B2: the last window title the pane's
+   *  output set (null: none yet), for Codex's send gate (codex-patterns.ts). */
+  title: string | null
 }
+
+/** The picture the Watchdog has of a session's screen: the pane, the clamp its
+ *  bytes go through and its window title. It is the session's, not the
+ *  watcher's, so a Restart in the services view hands it to the new entry. */
+type ScreenPicture = Pick<Entry, 'term' | 'ansiClamp' | 'title'>
 
 /** Serialize the pane's last `maxLines` rendered lines (screen + genuinely
  *  scrolled-off scrollback), trailing blank rows trimmed — plus a DIM-BLANKED
@@ -381,8 +407,9 @@ function readWatchdogSettings(): WatchdogSettings {
 // banners on the rendered tail. An SSH session's PTY carries exactly the same
 // signal, and its retry send() reaches the remote claude through the same PTY —
 // so remote sessions are watched too (owner, 2026-08-31: "it's monitoring the
-// PTY, why wouldn't it work for remote"). Still NEVER a bare shell (no claude
-// output to detect), Codex, or an Ask one-shot (#266 MAJOR-5: an ephemeral ask
+// PTY, why wouldn't it work for remote"). Still NEVER a bare shell (no CLI
+// output to detect), a Codex session over SSH other than through the session
+// helper, or an Ask one-shot (#266 MAJOR-5: an ephemeral ask
 // surface must not grow a retry badge). The whole feature is default-OFF
 // (settings.enabled), so enabling SSH only widens an already-opted-in watchdog.
 function watchableProvider(info?: WatchdogSessionInfo): 'claude' | 'codex' | null {
@@ -391,9 +418,11 @@ function watchableProvider(info?: WatchdogSessionInfo): 'claude' | 'codex' | nul
   if (info.ask) return null
   const provider = info.provider ?? 'claude'
   if (provider === 'claude') return 'claude'
-  // P3.10 (row 43): a local Codex session, with Codex's own patterns. Codex
-  // runs on this computer only in this release; an SSH one is never watched.
-  if (provider === 'codex' && info.ssh !== true) return 'codex'
+  // P3.10 (row 43): a local Codex session, with Codex's own patterns; and
+  // (2.1.3-beta.25 plan phase 3) a Codex session through the session helper
+  // on another machine, with the same patterns and the remote send gate
+  // below. Codex has no other path to another machine.
+  if (provider === 'codex' && (info.ssh !== true || info.helper === true)) return 'codex'
   return null
 }
 
@@ -405,8 +434,8 @@ function watchableProvider(info?: WatchdogSessionInfo): 'claude' | 'codex' | nul
 // unrecognised shape safely yields undefined (handleHookEvent then ignores
 // the event, same as any non-retryable error kind).
 function extractStopFailureError(payload: Record<string, unknown>): string | undefined {
-  const raw = payload.error ?? payload.reason ?? payload.error_type ?? payload.errorType
-  if (typeof raw !== 'string' || !raw) return undefined
+  const raw = stopErrorOf(payload)
+  if (raw === undefined) return undefined
   const lower = raw.toLowerCase()
   if (lower.includes('overload')) return 'overloaded'
   if (lower.includes('server_error') || lower.includes('server error') || /\b(500|502|503|529)\b/.test(lower)) {
@@ -418,6 +447,8 @@ function extractStopFailureError(payload: Record<string, unknown>): string | und
 export class WatchdogManager {
   private entries = new Map<string, Entry>()
   private tickTimer: ReturnType<typeof setTimeout> | null = null
+  /** The pending hand-over of a saved retry message (applySettings). */
+  private retryPushTimer: ReturnType<typeof setTimeout> | null = null
   private hookUnsub: (() => void) | null = null
 
   // Injected deps (real timers / stall reader by default).
@@ -468,9 +499,8 @@ export class WatchdogManager {
 
   private ensureHookSubscription(): void {
     if (this.hookUnsub) return
-    const gw = getGateway()
-    if (!gw) return
-    this.hookUnsub = gw.subscribe((e: HookEvent) => {
+    // The gateway's events, from the session signals module (ADR-030 row 13).
+    this.hookUnsub = onHookEvent((e: HookEvent) => {
       if (e.event !== 'StopFailure') return
       const entry = this.entries.get(e.sessionId)
       if (!entry) return
@@ -504,6 +534,7 @@ export class WatchdogManager {
           logError(`[watchdog] tick() threw for ${sessionId}`, err)
         }
       }
+      // One push for the pass, however many silences flipped.
       if (silenceChanged) { try { this.host.onHealthChange?.() } catch { /* host gone */ } }
       // A throwing stall reader must not kill the tick either (fix #5).
       try { this.lastStalls = this.readStalls() } catch { /* keep the last value */ }
@@ -526,7 +557,9 @@ export class WatchdogManager {
     }
   }
 
-  startWatchdog(sessionId: string, info?: WatchdogSessionInfo): void {
+  /** `kept`: the picture of the screen to go on with (manualRestart); absent,
+   *  the watcher starts on an empty pane, with the session. */
+  startWatchdog(sessionId: string, info?: WatchdogSessionInfo, kept?: ScreenPicture): void {
     // A restart reuses the sessionId. Tear down any watchdog tracked for it
     // FIRST — BEFORE the eligibility/enabled gates — so a restart into an
     // ineligible session type (Codex / SSH / shell-only) or with the feature
@@ -557,35 +590,35 @@ export class WatchdogManager {
       isSessionAlive: () => this.host.isSessionAlive(sessionId),
       // SSH panes are remote-drawn — harden the send gate (positive Claude
       // chrome required; dim companion dropped). See WatchdogAdapter.
-      requireClaudeChrome: provider === 'claude' && info?.ssh === true,
+      // 2.1.3-beta.25 plan phase 3: a Codex pane through the session helper
+      // on another machine too, by Codex's own reading of its chrome (its
+      // detectors' hasInputChrome: its ready composer and footer).
+      requireCliChrome: info?.ssh === true,
       // P3.10: each CLI's own detectors, and for Codex its screen's structure.
       detectors: provider === 'codex' ? CODEX_DETECTORS : CLAUDE_DETECTORS,
       getScreen: () => {
         const e = this.entries.get(sessionId)
         try { return e ? readXtermScreen(e.term) : null } catch { return null }
       },
-      send: (text: string) => {
-        if (provider === 'codex') this.submitCodex(sessionId, text)
-        else this.host.send(sessionId, text)
-      },
+      getTitle: () => this.entries.get(sessionId)?.title ?? null,
+      send: (text: string) => this.sendRetry(sessionId, text),
       now: () => this.now(),
       log: (level, msg) => {
-        const line = `[watchdog:${sessionId}] ${msg}`
+        const line = `[watchdog] ${sessionId}: ${msg}`
         if (level === 'error') logError(line)
         else if (level === 'warn') logWarn(line)
         else logInfo(line)
       },
-      onStateChange: (state: WatchdogPublicState) => this.pushState(state),
+      onStateChange: (state: WatchdogPublicState) => {
+        this.noteStatus(sessionId, state.status)
+        this.pushState(state)
+      },
     }
 
     const wd = new SessionWatchdog(sessionId, adapter, threadedWatchdogConfig(settings))
-    const term = new Terminal({
-      cols: info?.cols ?? DEFAULT_COLS,
-      rows: info?.rows ?? DEFAULT_ROWS,
-      scrollback: HEADLESS_SCROLLBACK,
-      allowProposedApi: true,
-    })
-    this.entries.set(sessionId, { wd, provider, term, ansiClamp: { residual: '' }, feedTimer: null, lastDataAt: this.now(), silent: false, graceUntil: 0 })
+    const term = kept?.term ?? this.newPane(sessionId, info)
+    const entry: Entry = { wd, provider, start: info, switched: {}, term, ansiClamp: kept?.ansiClamp ?? { residual: '' }, feedTimer: null, lastDataAt: this.now(), silent: false, graceUntil: 0, status: wd.getState().status, incident: 0, title: kept?.title ?? null }
+    this.entries.set(sessionId, entry)
     if (this.startedAt === null) this.startedAt = this.now()
     this.ensureTickTimer()
     this.ensureHookSubscription()
@@ -596,40 +629,64 @@ export class WatchdogManager {
     logInfo(`[watchdog] started for session ${sessionId}`)
   }
 
+  /** A session's headless pane, at its size. Its window title goes to the entry
+   *  that holds the pane when the title is set. */
+  private newPane(sessionId: string, info?: WatchdogSessionInfo): Terminal {
+    const term = new Terminal({
+      cols: info?.cols ?? DEFAULT_COLS,
+      rows: info?.rows ?? DEFAULT_ROWS,
+      scrollback: HEADLESS_SCROLLBACK,
+      allowProposedApi: true,
+    })
+    term.onTitleChange((title) => {
+      const entry = this.entries.get(sessionId)
+      if (entry?.term === term) entry.title = title
+    })
+    return term
+  }
+
   /**
-   * P3.10: type a Codex session's retry, then submit it the way the app's own
-   * Codex commands are (P3.8): the Enter only after CODEX_SUBMIT_DELAY_MS, and
-   * only when the pane then shows exactly the retry typed at Codex's composer
-   * with nothing in the way; when the composer holds exactly it but something
-   * else changed (a turn started), it is erased again, only its own
-   * characters; anything else (the user typed too, a prompt came up) is left
-   * as it is and said in the log. Only in the same watcher: a respawn or a
-   * teardown in between types nothing more.
+   * The retry, through the host's send for every CLI (2.1.3-beta.10 section
+   * A2): the host types it by the session's CLI's rule (session-input
+   * submitRetry), so this manager types nothing itself. A Codex session's
+   * answer comes back from the Codex composer rule; one of not delivered is
+   * logged with its reason, and nothing more is typed for it here (the rule
+   * has already taken back what it typed, where it could). Whether and when a
+   * retry is sent is the SessionWatchdog's, unchanged.
+   *
+   * PR #746 review: the rule types the retry only while `stillWanted` says
+   * its incident is the one it was sent under (the same watcher, and no
+   * status change since: see Entry.incident). The rule asks it only before
+   * typing, so a "no" means the retry was dropped untyped, and is logged so.
    */
-  private submitCodex(sessionId: string, text: string): void {
-    const write = this.host.write
+  private sendRetry(sessionId: string, text: string): void {
     const entry = this.entries.get(sessionId)
-    if (!write || !entry) {
-      logWarn(`[watchdog:${sessionId}] Codex retry not typed: no raw writer`)
-      return
+    const incident = entry?.incident
+    let dropped = false
+    const stillWanted = (): boolean => {
+      const wanted = entry !== undefined && this.entries.get(sessionId) === entry && entry.incident === incident
+      if (!wanted) dropped = true
+      return wanted
     }
-    write(sessionId, text)
-    const timer = this.setTimer(() => {
-      if (this.entries.get(sessionId) !== entry || !this.host.isSessionAlive(sessionId)) return
-      let screen: ReturnType<typeof readXtermScreen> | null = null
-      try { screen = readXtermScreen(entry.term) } catch { screen = null }
-      if (screen && codexCommandTyped(screen, text)) {
-        write(sessionId, CODEX_ENTER)
-        return
-      }
-      if (screen && readCodexScreen(screen).screen !== 'blocked' && codexComposerText(screen) === text) {
-        write(sessionId, CODEX_BACKSPACE.repeat([...text].length))
-        logInfo(`[watchdog:${sessionId}] Codex retry erased again: the screen changed before its Enter`)
-        return
-      }
-      logWarn(`[watchdog:${sessionId}] Codex retry typed but not submitted: the screen changed before its Enter`)
-    }, CODEX_SUBMIT_DELAY_MS)
-    ;(timer as { unref?: () => void }).unref?.()
+    const answer = this.host.send(sessionId, text, stillWanted)
+    if (!answer) return
+    void answer.then(
+      (result) => {
+        if (result.delivered) return
+        if (dropped) logInfo(`[watchdog] ${sessionId}: the retry was dropped untyped: the incident it was sent for is over`)
+        else logWarn(`[watchdog] ${sessionId}: the retry was not delivered (${result.reason})`)
+      },
+      (err: unknown) => { logWarn(`[watchdog] ${sessionId}: the retry was not delivered: ${(err as Error)?.message ?? err}`) },
+    )
+  }
+
+  /** PR #746 review: keep the entry's last pushed status, and count each
+   *  change (Entry.incident). */
+  private noteStatus(sessionId: string, status: WatchdogStatus): void {
+    const entry = this.entries.get(sessionId)
+    if (!entry || entry.status === status) return
+    entry.status = status
+    entry.incident++
   }
 
   /** Keep the headless pane's viewport matched to the real session's, so line
@@ -678,7 +735,8 @@ export class WatchdogManager {
   }
 
   /** The neutral state a torn-down session publishes: 'monitoring', not
-   *  waiting, not given up — which the WatchdogBadge renders as nothing. */
+   *  waiting, not given up — which the session card draws as neither its
+   *  retry state nor its gave-up state. */
   private clearedState(sessionId: string): WatchdogPublicState {
     return {
       sessionId,
@@ -699,20 +757,58 @@ export class WatchdogManager {
   }
 
   /** Re-read settings after a save (#266 MAJOR-2): unticking the feature must
-   *  tear down RUNNING watchdogs, not only stop future ones arming. */
+   *  tear down RUNNING watchdogs, not only stop future ones arming. Left on,
+   *  each running watchdog takes the saved retry message for its next retry
+   *  (PR 763 fix round 9: it was read only when a tab's watchdog started, so
+   *  a tab already open kept typing the old message), threaded as at a start
+   *  (threadedWatchdogConfig: the pattern lists stay compiled-in).
+   *
+   *  PR 763 fix round 10: not at once. Settings' Retry message field saves
+   *  on each keystroke, so a push at each save handed a retry that fired
+   *  mid-edit the partial text: "/" and "/c" on the way to "/compact", and
+   *  Enter at Claude Code's command list runs the highlighted command. One
+   *  timer, armed again by each save, pushes RETRY_MESSAGE_SETTLE_MS after
+   *  the last one, with the settings read again then. */
   applySettings(): void {
-    if (readWatchdogSettings().enabled === true) return
+    const settings = readWatchdogSettings()
+    if (settings.enabled === true) {
+      this.clearRetryPush()
+      this.retryPushTimer = this.setTimer(() => {
+        this.retryPushTimer = null
+        const settled = readWatchdogSettings()
+        if (settled.enabled !== true) return
+        const config = threadedWatchdogConfig(settled)
+        for (const [sessionId, entry] of this.entries) {
+          try {
+            entry.wd.setRetryMessages(config)
+          } catch (err) {
+            logError(`[watchdog] setRetryMessages threw for ${sessionId}`, err)
+          }
+        }
+      }, RETRY_MESSAGE_SETTLE_MS)
+      this.retryPushTimer.unref?.()
+      return
+    }
+    this.clearRetryPush()
     if (this.entries.size === 0) return
     logInfo('[watchdog] disabled in settings — tearing down running watchdogs')
     this.disposeAll()
   }
 
-  stopWatchdog(sessionId: string): void {
+  private clearRetryPush(): void {
+    if (this.retryPushTimer) {
+      this.clearTimer(this.retryPushTimer)
+      this.retryPushTimer = null
+    }
+  }
+
+  /** `handOn`: leave the pane for a new entry to take over (manualRestart). */
+  stopWatchdog(sessionId: string, handOn = false): void {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (entry.feedTimer) clearTimeout(entry.feedTimer)
     entry.wd.dispose()
-    try { entry.term.dispose() } catch { /* already disposed */ }
+    if (!handOn) this.disposePane(entry.term)
     this.entries.delete(sessionId)
     // Clear any badge the torn-down watcher left on the session card (#266
     // review, F9): unticking the feature, the services-panel Restart, and a
@@ -721,7 +817,12 @@ export class WatchdogManager {
     this.maybeStopTimer()
   }
 
+  private disposePane(term: Terminal): void {
+    try { term.dispose() } catch { /* already disposed */ }
+  }
+
   disposeAll(): void {
+    this.clearRetryPush()
     for (const sessionId of [...this.entries.keys()]) this.stopWatchdog(sessionId)
     if (this.hookUnsub) {
       this.hookUnsub()
@@ -762,6 +863,12 @@ export class WatchdogManager {
     } catch (err) {
       logError(`[watchdog] headless write threw for ${sessionId}`, err)
     }
+    this.scheduleFeed(sessionId, entry)
+  }
+
+  /** One feed() of the entry's watcher FEED_DEBOUNCE_MS from now, unless one
+   *  waits already. */
+  private scheduleFeed(sessionId: string, entry: Entry): void {
     if (entry.feedTimer) return // a feed is already scheduled for this burst
     entry.feedTimer = setTimeout(() => {
       entry.feedTimer = null
@@ -792,6 +899,7 @@ export class WatchdogManager {
     const entry = this.entries.get(sessionId)
     if (!entry) return false
     entry.wd.setChecks(checks)
+    entry.switched = { ...entry.switched, ...checks }
     // setChecks emits only when something actually changed; push the current
     // state regardless so a redundant toggle still resyncs a stale renderer.
     this.pushState(entry.wd.getState())
@@ -805,12 +913,25 @@ export class WatchdogManager {
    *  scan to the last 15 rendered lines, so the anchor stays tight. Guarded:
    *  a pane-read throw must not kill a health push. */
   private paneHasMonitors(e: Entry): boolean {
-    // Claude Code's mode footer; Codex draws no such count.
-    if (e.provider !== 'claude') return false
+    const text = this.claudePane(e)
+    if (text === null) return false
     try {
-      return hasActiveMonitors(readPanePair(e.term, TAIL_MAX_LINES, false).text)
+      return hasActiveMonitors(text)
     } catch {
       return false
+    }
+  }
+
+  /** The rendered pane of a Claude Code session (the TAIL_MAX_LINES window
+   *  getTail reads), or null: the monitors footer is Claude Code's; Codex
+   *  draws none. Guarded: a pane-read throw reads as no pane, never kills a
+   *  scan or a health push. */
+  private claudePane(e: Entry): string | null {
+    if (e.provider !== 'claude') return null
+    try {
+      return readPanePair(e.term, TAIL_MAX_LINES, false).text
+    } catch {
+      return null
     }
   }
 
@@ -849,22 +970,43 @@ export class WatchdogManager {
    *  pane read (paneHasMonitors) runs once per push, not twice. */
   getDiagnosticsSnapshot(mon: WatchdogMonitorSnapshot = this.getMonitorSnapshot()): DiagnosticsSnapshot {
     const now = this.now()
-    const health = createInitialHealth('watchdog', 'Watchdog')
+    const health = createInitialHealth(SERVICE_ID.watchdog, SERVICE_LABEL.watchdog, 'in-process')
     health.state = this.entries.size > 0 ? 'listening' : 'stopped'
     health.startedAt = this.startedAt
     health.inFlight = mon.waitingSessions
     health.eventsTotal = this.eventsTotal
     health.mainLoopStallsLastMin = this.lastStalls
     health.lastHeartbeatAt = now
-    return { capturedAt: now, services: [health], log: [] }
+    return { capturedAt: now, services: [health] }
   }
 
-  /** Restart hook for the services view. Per-session watchdogs re-arm at the
-   *  next PTY spawn, so a manual restart tears down current watchers under the
-   *  current settings rather than resurrecting mid-session give-up latches. */
+  /** Restart hook for the services view: it keeps the picture of each session's
+   *  screen and starts its watcher afresh. Each watched session that is still
+   *  open gets a new watcher, started as the old one was, at its pane's size
+   *  now, under the settings as they are now (with the feature off none
+   *  starts). The new watcher carries no state of the old one, so a session
+   *  that had given up is watched again. It takes over the pane, its clamp and
+   *  its title, and reads the screen once, as after output, so a notice that
+   *  is already there gets a new wait. A pane no new watcher takes over is
+   *  disposed. The checks switched for one session stay as they are. */
   manualRestart(serviceId: string): { ok: boolean; reason?: string } {
-    if (serviceId !== 'watchdog') return { ok: false, reason: 'unknown-service' }
+    if (serviceId !== SERVICE_ID.watchdog) return { ok: false, reason: 'unknown-service' }
+    const watched = [...this.entries]
+    // Each watcher stops and leaves its pane; then the rest of the teardown.
+    for (const [sessionId] of watched) this.stopWatchdog(sessionId, true)
     this.disposeAll()
+    for (const [sessionId, old] of watched) {
+      if (this.host.isSessionAlive(sessionId)) {
+        this.startWatchdog(sessionId, { ...old.start, cols: old.term.cols, rows: old.term.rows }, old)
+      }
+      const entry = this.entries.get(sessionId)
+      if (!entry) {
+        this.disposePane(old.term)
+        continue
+      }
+      if (Object.keys(old.switched).length > 0) this.setSessionChecks(sessionId, old.switched)
+      this.scheduleFeed(sessionId, entry)
+    }
     return { ok: true }
   }
 }

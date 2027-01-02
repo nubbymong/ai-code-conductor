@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Command Center — Resume Picker
+// Resume Picker
 // Shows a conversation picker in the terminal before Claude launches.
 // For local (non-SSH) sessions that have prior conversations on disk.
 //
@@ -171,13 +171,12 @@ function parseWorktrees(porcelainText) {
 }
 
 // ── Programs from PATH's folders ────────────────────────────────────
-// The picker starts git -- and, on Windows, Claude Code -- only by a full
-// path found in a folder PATH names: never by a bare name (which Windows, or
-// a shell, also looks up in the current folder -- the project). It finds
-// them in-process, never through the where command or a shell; git starts
-// without a shell, and a claude.cmd or claude.bat launcher only through the
-// system cmd.exe, by its full path (buildSpawnTarget). Elsewhere Claude Code
-// is started by its name, as before. The folder rule is the app's own
+// The picker starts git and Claude Code only by a full path found in a
+// folder PATH names (or, for Claude Code, the one the app's launch line
+// named): never by a bare name. It finds them in-process, never through the
+// where command or a shell; git starts without a shell, and a claude.cmd or
+// claude.bat launcher only through the system cmd.exe, by its full path
+// (buildSpawnTarget). The folder rule is the app's own
 // (src/main/windows-programs.ts and src/main/providers/windows-path-names.ts,
 // which this script cannot import; a parity test holds the copy to the same
 // answer): on Windows only a fully qualified folder -- a drive, or a share --
@@ -190,7 +189,8 @@ function isFileOnDisk(p) {
   try {
     return fs.statSync(p).isFile()
   } catch (e) {
-    // Not there; any other failure (a folder that does not answer) is thrown.
+    // Not there; any other failure (a folder that does not answer, a file that
+    // cannot be read) is thrown, and findOnPath reads which of the two it is.
     if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return false
     throw e
   }
@@ -234,10 +234,28 @@ function pathFolders(env, platform) {
  *  cannot import; a parity test holds the copy to the same list): the native
  *  claude.exe in any folder PATH names, then claude.cmd, then claude.bat. */
 const CLAUDE_WINDOWS_NAMES = Object.freeze(['claude.exe', 'claude.cmd', 'claude.bat'])
+/** The reasons a file check fails with that are known to be about the ONE
+ *  file that was asked for, in a folder that did answer: access to it is
+ *  denied (EPERM, EACCES), or it is in use (EBUSY) while an update replaces
+ *  it. Every other reason passes the folder, a reason with no name of its own
+ *  included, so a folder that is down is asked once. The app's own list
+ *  (src/main/windows-programs.ts ONE_FILE_UNREADABLE_CODES, which this script
+ *  cannot import and which says why each code is on it; a parity test holds
+ *  the copy to the same list, and to the same answer). */
+const ONE_FILE_UNREADABLE_CODES = Object.freeze(['EPERM', 'EACCES', 'EBUSY'])
+function oneFileCannotBeRead(error) {
+  const code = error ? error.code : undefined
+  return typeof code === 'string' && ONE_FILE_UNREADABLE_CODES.includes(code)
+}
 /** The full path of the first of `names` found in PATH's folders -- every
  *  folder for the first name, then every folder for the next -- or null. A
  *  folder whose check throws (one that does not answer) is not asked again
- *  for another name, as the app's walk does. */
+ *  for another name. The one exception is a check that throws for a reason
+ *  known to be about that one file (oneFileCannotBeRead): it passes the file
+ *  only, and the file beside it is still asked for (claude.cmd beside a
+ *  claude.exe that cannot be read). So a file that cannot be read ranks
+ *  exactly as one that is not there, in a later folder too. All as the app's
+ *  walk does. */
 function findOnPath(names, env, platform, isFile) {
   const api = platform === 'win32' ? path.win32 : path.posix
   const dirs = pathFolders(env, platform)
@@ -246,7 +264,7 @@ function findOnPath(names, env, platform, isFile) {
     for (const dir of dirs) {
       if (unreachable.has(dir)) continue
       const candidate = api.join(dir, name)
-      try { if (isFile(candidate)) return candidate } catch { unreachable.add(dir) }
+      try { if (isFile(candidate)) return candidate } catch (e) { if (!oneFileCannotBeRead(e)) unreachable.add(dir) }
     }
   }
   return null
@@ -950,7 +968,7 @@ function refusedTemplateName(value) {
 }
 /** A folder cmd.exe cannot start in: a share or a device path. */
 const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
-const NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
+const NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its claude.cmd or claude.bat launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
 const isShim = (cmd) => /\.(cmd|bat)$/i.test(cmd)
 const inNetworkFolder = (cwd) => typeof cwd === 'string' && CMD_EXE_NETWORK_FOLDER_RE.test(cwd)
 function buildSpawnTarget(cmd, args, platform = os.platform(), env = process.env, cwd) {
@@ -971,8 +989,11 @@ function buildSpawnTarget(cmd, args, platform = os.platform(), env = process.env
 /** What the launch says when it starts nothing: `cmd` null (Claude Code not
  *  found), or why buildSpawnTarget refused, checked in its order (`cwd`: the
  *  folder it would start in). A name shown in it is plain text. */
-function notStartedMessage(cmd, args, env = process.env, cwd) {
-  if (!cmd) return `Not starting Claude Code: it was not found in a folder PATH names (${CLAUDE_WINDOWS_NAMES.join(', ')}). Install it, or add its folder to PATH, then start the session again.`
+function notStartedMessage(cmd, args, env = process.env, cwd, platform = os.platform()) {
+  if (!cmd) {
+    const names = platform === 'win32' ? ` (${CLAUDE_WINDOWS_NAMES.join(', ')})` : ''
+    return `Not starting Claude Code: it was not found in a folder PATH names${names}. Install it, or add its folder to PATH, then start the session again.`
+  }
   if (isShim(cmd) && inNetworkFolder(cwd)) return NETWORK_FOLDER_REFUSAL
   if (SHIM_PATH_UNSAFE_RE.test(cmd)) return `Not starting Claude Code from ${displayPath(cmd)}: cmd.exe would re-read a character in that path. Install it in a folder without " % & or ^.`
   const refused = shimArgRefused(args)
@@ -1086,12 +1107,13 @@ function forwardedClaudeNotice(env, platform, cmd) {
 // never through the where command or a shell, never in the project folder,
 // never the bare name; null when none is there, and the launch says so. A
 // claude.cmd and a claude.bat both start through the system cmd.exe on the
-// same line (buildSpawnTarget). Elsewhere the bare name, as before.
+// same line (buildSpawnTarget). Elsewhere: claude in the first of PATH's
+// absolute folders that holds it as a file the user may run; null when none
+// does, and the launch says so.
 function resolveClaudeCmd(platform = os.platform(), env = process.env, isFile = platform === 'win32' ? isFileOnDisk : isRunnableOnDisk) {
   const named = forwardedClaudeCmd(env, platform, isFile)
   if (named) return named
-  if (platform !== 'win32') return 'claude'
-  return findOnPath(CLAUDE_WINDOWS_NAMES, env, platform, isFile)
+  return findOnPath(platform === 'win32' ? CLAUDE_WINDOWS_NAMES : POSIX_CLAUDE_NAMES, env, platform, isFile)
 }
 
 /** What one launch starts -- the program, its arguments and its spawn options
@@ -1102,7 +1124,7 @@ function resolveClaudeCmd(platform = os.platform(), env = process.env, isFile = 
 function launchSpec(cmd, args, base, platform = os.platform(), env = process.env, inherited) {
   const folder = base && typeof base.cwd === 'string' && base.cwd !== '' ? base.cwd : inherited
   const target = cmd ? buildSpawnTarget(cmd, args, platform, env, folder) : null
-  if (!target) return { message: notStartedMessage(cmd, args, env, folder) }
+  if (!target) return { message: notStartedMessage(cmd, args, env, folder, platform) }
   const opts = { ...base, windowsVerbatimArguments: target.verbatim }
   if (target.env) opts.env = target.env
   return { file: target.file, argv: target.argv, opts }
@@ -1137,7 +1159,7 @@ function launchClaude(resumeId, sourceCwd, deps) {
     // Refused, visibly, and NOT started in the configured directory instead:
     // a `--resume` there would fall through to a fresh session in silence.
     // The directory is untrusted text on its way to the terminal: stripped.
-    console.error(`\n  Not resuming in ${displayPath(retarget.refused)}: AI Code Conductor did not clear that folder's project settings for this account when the session started (they would redirect the account, could not be checked, or the folder was not listed then). The app log names the folder and why when it was checked; otherwise start the session again and pick it then.\n`)
+    console.error(`\n  Not resuming in ${displayPath(retarget.refused)}: the app did not clear that folder's project settings for this account when the session started (they would redirect the account, could not be checked, or the folder was not listed then). The app log names the folder and why when it was checked; otherwise start the session again and pick it then.\n`)
     return exit(1)
   }
 
@@ -1203,8 +1225,9 @@ function launchClaude(resumeId, sourceCwd, deps) {
   return exit(result.status || 0)
 }
 
-// The gated directory set a MANAGED launch hands the picker (see pty-manager's
-// pickerCandidateDirs). Absent or unparseable means "not a managed launch":
+// The gated directory set a MANAGED launch hands the picker (see
+// resume-picker-worktrees.ts pickerCandidateDirs, which pty-manager asks).
+// Absent or unparseable means "not a managed launch":
 // nothing to enforce. How a directory is matched against it: isGatedDir.
 function gatedDirsFromEnv(env) {
   const raw = env && env.CCC_GATED_DIRS
@@ -1316,8 +1339,8 @@ function isGatedDir(dir, gated, opts) {
 // Where a resume relaunches the CLI: `{ cwd }` to retarget into the
 // conversation's worktree, `{ cwd: null }` to inherit the current directory
 // (no resume, same directory, or a directory that is gone -- fail-safe, as
-// before), or `{ refused }` when this is a MANAGED launch (an AI Code
-// Conductor account, which arrives with the directories its project-settings
+// before), or `{ refused }` when this is a MANAGED launch (an account the
+// app manages, which arrives with the directories its project-settings
 // gate checked in CCC_GATED_DIRS) and the worktree is not one of them: the CLI
 // must not be relaunched anywhere the gate did not scan, because a worktree's
 // own settings files can redirect the account. The set holds the launch's own
@@ -1358,6 +1381,7 @@ module.exports = {
   resolveClaudeCmd,
   CLAUDE_BIN_ENV,
   CLAUDE_WINDOWS_NAMES,
+  ONE_FILE_UNREADABLE_CODES,
   withFullyQualifiedProgramLookup,
   encodeProjectPath,
   resolveProjectDir,

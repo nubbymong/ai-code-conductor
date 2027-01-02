@@ -1,4 +1,4 @@
-// rc.15 review R5 (Codex, 2026-09-06; aicc_planning#49): the reviewer's
+// rc.15 review R5 (Codex, 2026-09-06): the reviewer's
 // characterization (evidence/accounts-cloud-cancel.review.test.ts) flipped into
 // the desired behaviour, credit Codex rc.15 stability review; RED against
 // 7ef62a2e before this change.
@@ -23,6 +23,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => 'C:\\Tools\\claude.exe',
+  // Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
 }))
 // On Windows, programs are found in PATH's folders (windows-programs.ts); stubbed here,
 // so no real PATH is read: the first name asked for, in one fully qualified folder

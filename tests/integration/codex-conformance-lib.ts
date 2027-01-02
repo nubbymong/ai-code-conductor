@@ -13,6 +13,17 @@
  * codex-cli-capabilities-2026-09-27.md, "Fixtures and anonymisation").
  */
 
+import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+
+/** Codex starts git of its own (its reading of the folder and of its own
+ *  copies), and on a terminal a git that asks for a sign-in writes its question
+ *  over the composer. With this it never asks, as the app's own background runs
+ *  have it. Four suites of the Codex CLI jobs give it in the environment of
+ *  every Codex they start on a terminal or through the app's runner: the real
+ *  CLI conformance run, the rights cases, the right press and the npm kept
+ *  check. The compat suite only reads `codex exec --help`, with no terminal. */
+export const NO_GIT_ASK = Object.freeze({ GIT_TERMINAL_PROMPT: '0' })
+
 /** What P3.1 captured into help/, by fixture name, and the argv it ran. On
  *  0.155.1 `mcp-server --help` prints the top-level help (the subcommand is
  *  gone), and its fixture holds that. */
@@ -306,4 +317,157 @@ export function expectedVersion(kind: string | undefined, given: string | undefi
     return { kind, version: given }
   }
   return { error: `unknown version class ${JSON.stringify(kind)} (minimum, pinned or rc)` }
+}
+
+// ---------------------------------------------------------------------------
+// 2.1.3-beta.38 (the -c lane): the -c keys the app keeps on the CLI's own
+// config override. From 0.175.0 the CLI takes a key there only when its frozen
+// list of legacy fields has it, and refuses any other key, even without
+// --strict-config; before it, an unknown key is ignored. (CXF38, 2.1.3-beta.38:
+// rust-v0.175.0 has the list and rust-v0.174.0 none; this lane's first read put
+// the line at 0.177.0.) The run puts a key
+// that no version's list has beside the app's own keys, so a green run of the
+// app's keys means the list was checked, not skipped (verify the verifier).
+// ---------------------------------------------------------------------------
+
+/** The first version whose -c takes only a frozen list of keys. */
+export const LEGACY_LIST_FROM_VERSION = '0.175.0'
+
+/** A key on no version's legacy list, used as the control. */
+export const OFF_LIST_KEY = 'ccc_not_a_legacy_field'
+
+/** What `features list` with `-c <OFF_LIST_KEY>=1` must do on `version`:
+ *  from 0.175.0 exit non-zero with the CLI's own words about an unknown
+ *  configuration field, before it exit 0. Null when it did; else the problem. */
+export function offListKeyProblem(version: string, run: { exitCode: number | null; stderr: string }): string | null {
+  const said = stderrSaid(run.stderr)
+  if (codexVersionAtLeast(version, LEGACY_LIST_FROM_VERSION)) {
+    if (run.exitCode === 0) return `a key off the legacy list was taken (exit 0), but the CLI refuses it from ${LEGACY_LIST_FROM_VERSION}`
+    if (!/unknown configuration field/.test(run.stderr)) return `a key off the legacy list failed (exit ${run.exitCode}) without the CLI's words for an unknown configuration field: ${said}`
+    return null
+  }
+  return run.exitCode === 0 ? null : `a key off the legacy list was refused (exit ${run.exitCode}) before ${LEGACY_LIST_FROM_VERSION}, which has no list: ${said}`
+}
+
+/** The one stderr line the CLI prints on a Linux or macOS run in a fresh home
+ *  under the temporary folder: it cannot make its helper binaries there. */
+const PATH_ALIAS_WARNING = /^WARNING: proceeding, even though we could not create PATH aliases:/
+
+/** What the CLI said on stderr, for the log: that known, harmless line left
+ *  out first (it fills the cap and hides anything the CLI says about -c), the
+ *  rest on one line, cut at `max` characters. */
+export function stderrSaid(stderr: string, max = 300): string {
+  return stderr.split(/\r?\n/).filter((l) => !PATH_ALIAS_WARNING.test(l.trim())).join(' ').trim().replace(/\s+/g, ' ').slice(0, max)
+}
+
+// ---------------------------------------------------------------------------
+// 2.1.3-beta.42 (#845): the warnings a launch line of the app draws. Codex
+// 0.179.0 warns about some of the keys the app sets on -c, and nothing told
+// anyone. The conformance run starts the launch lines the app builds, reads
+// their stderr here, and fails on a warning that names a key or a flag of
+// that very run and is not on the reviewed list below.
+// ---------------------------------------------------------------------------
+
+/** The names one run passes: the keys it sets on -c, and its flags (a flag's
+ *  value is not one, and `-` alone is stdin). */
+export interface PassedNames { keys: string[]; flags: string[] }
+
+export function passedNames(argv: readonly string[]): PassedNames {
+  const keys = argv.flatMap((a, i) => (argv[i - 1] === '-c' || argv[i - 1] === '--config' ? [a.split('=')[0]] : []))
+  const flags = argv.filter((a) => /^--?[A-Za-z]/.test(a))
+  return { keys: [...new Set(keys)], flags: [...new Set(flags)] }
+}
+
+const WARNING_LINE_RE = /warning:|deprecat(?:ed|es|ion)|will be removed|no longer/i
+
+/** The lines of `text` that are a warning, the known harmless PATH line left
+ *  out (stderrSaid). */
+export function warningLines(text: string): string[] {
+  return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => !PATH_ALIAS_WARNING.test(l) && WARNING_LINE_RE.test(l))
+}
+
+/** Whether `line` names `name` whole: never inside a longer key, flag or word. */
+function saysName(line: string, name: string): boolean {
+  const before = name.startsWith('-') ? '[A-Za-z0-9_-]' : '[A-Za-z0-9_.-]'
+  return new RegExp(`(?<!${before})${esc(name)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9_])`).test(line)
+}
+
+const CONFIG_FLAGS = ['-c', '--config']
+/** A short flag the CLI may also name by its long form. */
+const FLAG_FORMS: Record<string, readonly string[]> = { '-m': ['-m', '--model'], '-s': ['-s', '--sandbox'] }
+
+export interface AppWarning { line: string; names: string[] }
+
+/** The warning lines of `text` that name something this run passed, with
+ *  every name found, since one notice can name several keys. -c itself is a
+ *  name only when the line names no key of the run: the CLI's own sentence
+ *  reads "-c/--config is deprecated for model_reasoning_effort". */
+export function appWarnings(text: string, passed: PassedNames): AppWarning[] {
+  return warningLines(text).flatMap((line) => {
+    const keys = passed.keys.filter((k) => saysName(line, k))
+    const flags = passed.flags.filter((f) => !CONFIG_FLAGS.includes(f) && (FLAG_FORMS[f] ?? [f]).some((form) => saysName(line, form)))
+    const config = keys.length === 0 && passed.flags.some((f) => CONFIG_FLAGS.includes(f)) && CONFIG_FLAGS.some((f) => saysName(line, f)) ? ['-c'] : []
+    const names = [...keys, ...flags, ...config]
+    return names.length > 0 ? [{ line, names }] : []
+  })
+}
+
+/** The warnings F2's panel shows, one a page. The panel leaves out the
+ *  "Warning:" stderr has, so each page is judged as a warning whatever its
+ *  words; a page that shows no words is a problem, since nothing was read. */
+export function panelWarnings(pages: readonly string[], passed: PassedNames): { found: AppWarning[]; problems: string[] } {
+  return {
+    found: appWarnings(pages.map((page) => `Warning: ${page}`).join('\n'), passed),
+    problems: pages.flatMap((page, i) => (page.trim() === '' ? [`page ${i + 1} of the warnings panel shows no words`] : [])),
+  }
+}
+
+/** A warning the app's launch lines are known to draw, reviewed by name. A
+ *  tab is an interactive launch; a background run is one of `codex exec`'s. */
+export interface AllowedAppWarning {
+  name: string
+  run: 'tab' | 'background'
+  /** The first version that says it. */
+  from: string
+  reason: string
+  issue: number
+}
+
+export const ALLOWED_APP_WARNINGS: readonly AllowedAppWarning[] = [
+  { name: 'model_reasoning_effort', run: 'tab', from: '0.179.0', reason: 'a tab whose effort config.toml does not give keeps -c: the interactive CLI has no flag (ADR-049)', issue: 845 },
+  { name: 'approvals_reviewer', run: 'tab', from: '0.179.0', reason: 'no flag names the user as the reviewer, and a tab Codex asks keeps the key (ADR-049)', issue: 845 },
+]
+
+/** The problems of one run's warnings: a name the list does not allow this
+ *  kind of run; one it allows only from a later version; and an allowed one
+ *  whose version has come, that this run passed, and that was not seen (then
+ *  the reader read nothing, or the CLI stopped warning and the entry goes). */
+export function warningProblems(
+  who: { version: string; run: AllowedAppWarning['run']; passed: PassedNames },
+  found: readonly AppWarning[],
+  allowed: readonly AllowedAppWarning[] = ALLOWED_APP_WARNINGS,
+): string[] {
+  const mine = allowed.filter((a) => a.run === who.run)
+  const seen = new Set(found.flatMap((w) => w.names))
+  const problems: string[] = []
+  for (const name of seen) {
+    const line = found.find((w) => w.names.includes(name))!.line
+    const entry = mine.find((a) => a.name === name)
+    if (!entry) problems.push(`${name}: a warning the reviewed list does not allow a ${who.run} run on ${who.version}: ${line}`)
+    else if (!codexVersionAtLeast(who.version, entry.from)) problems.push(`${name}: allowed only from ${entry.from}, and ${who.version} already says: ${line}`)
+  }
+  for (const entry of mine) {
+    const passes = who.passed.keys.includes(entry.name) || who.passed.flags.includes(entry.name)
+    if (passes && codexVersionAtLeast(who.version, entry.from) && !seen.has(entry.name)) {
+      problems.push(`${entry.name}: ${who.version} is expected to warn about it (from ${entry.from}) and no warning was read`)
+    }
+  }
+  return problems
+}
+
+/** The Enter after the No to a folder question: only where the question is still on the screen and the Codex has not ended. The screen is read
+ *  first and the end looked at after it, with nothing awaited before the write, so a Codex that ends while its screen is read gets no write. */
+export async function enterIfStillAsked(screen: () => Promise<string>, exit: () => number | null, asked: RegExp, write: () => void): Promise<void> {
+  const now = await screen()
+  if (exit() === null && asked.test(now)) write()
 }

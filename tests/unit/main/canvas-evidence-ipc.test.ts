@@ -7,6 +7,7 @@
 // what is pinned here is the composition — the Zod bound, the ownership check,
 // the clamp and the store, in the order the handler runs them — rather than any
 // one of them in isolation.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
@@ -167,7 +168,7 @@ describe('capture — bad args die at the seam', () => {
     // The RETIRED `history` kind, refused at the seam like any other.
     [{ sessionId: SID, canvasId: 'abc', versionId: 'v1', rect: RECT, stamp: STAMP, trail: [{ at: 'x', gapMs: 0, kind: 'history' }] }],
     // A stamp field carrying a VALUE is not a field this schema has.
-    [{ sessionId: SID, canvasId: 'abc', versionId: 'v1', rect: RECT, stamp: { ...STAMP, fields: [{ role: 'textbox', name: 'Email', fill: 'filled', value: 'nick@example.com' }] }, trail: [] }],
+    [{ sessionId: SID, canvasId: 'abc', versionId: 'v1', rect: RECT, stamp: { ...STAMP, fields: [{ role: 'textbox', name: 'Email', fill: 'filled', value: 'dev@example.com' }] }, trail: [] }],
   ])('refuses %#', async (args) => {
     await expect(invoke(IPC.CANVAS_EVIDENCE_CAPTURE, args)).rejects.toBeTruthy()
     expect(windowState.captureRects).toHaveLength(0)

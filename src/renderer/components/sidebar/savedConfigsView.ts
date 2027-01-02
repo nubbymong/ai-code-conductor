@@ -26,6 +26,47 @@ export function runningConfigCounts(sessions: ReadonlyArray<Pick<Session, 'confi
 }
 
 /**
+ * The saved configs whose last launch started nothing and that run nowhere
+ * else (2.1.3-beta.33 lane SB, review finding 7; mockup v8's failed row): a
+ * tab with Session.neverStarted is the app's own record of a start that
+ * ended with no process (main refused it, or it ended first). Such a tab is
+ * not running, so the row says so beside the name ("Not started", with a
+ * mark) until the tab is closed or a copy runs. The reason itself is the
+ * tab's own line; no store keeps it, so the row says no more than that.
+ */
+export function failedStartConfigIds(
+  sessions: ReadonlyArray<Pick<Session, 'configId' | 'kind' | 'neverStarted'>>,
+  running: ReadonlyMap<string, number> = runningConfigCounts(sessions),
+): Set<string> {
+  const failed = new Set<string>()
+  for (const s of sessions) {
+    if (s.kind === 'ask' || !s.neverStarted || !s.configId) continue
+    if ((running.get(s.configId) ?? 0) === 0) failed.add(s.configId)
+  }
+  return failed
+}
+
+/**
+ * The saved configs with a session on its way (mockup v8's starting row):
+ * one the app holds back until its first output, a tab attaching to a kept
+ * session or restarting (tabLinkStore). A launch adds its session in the
+ * same moment as the click, so no row is ever left waiting for its session
+ * to appear; what can still be on its way is the session's own link.
+ */
+export function startingConfigIds(
+  sessions: ReadonlyArray<Pick<Session, 'id' | 'configId' | 'kind' | 'neverStarted'>>,
+  links: Readonly<Record<string, string | undefined>>,
+): Set<string> {
+  const starting = new Set<string>()
+  for (const s of sessions) {
+    if (s.kind === 'ask' || s.neverStarted || !s.configId) continue
+    const link = links[s.id]
+    if (link === 'attaching' || link === 'restarting') starting.add(s.configId)
+  }
+  return starting
+}
+
+/**
  * A 1-based instance ordinal per session id, ONLY for sessions whose config has
  * two or more live instances (#454). Three sessions of "App Dev" become #1/#2/#3
  * so the otherwise-identical rows (same label, same identity colour) are

@@ -27,6 +27,7 @@ const manager = {
   navForwardWebview: vi.fn(),
   goHomeWebview: vi.fn(),
   navigateWebview: vi.fn(() => true),
+  sweepLeftoverWebviewProfiles: vi.fn(() => new Promise<number>(() => {})),
 }
 vi.mock('../../../src/main/webview-manager', () => manager)
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
@@ -35,6 +36,8 @@ const { registerWebviewHandlers } = await import('../../../src/main/ipc/webview-
 const { IPC } = await import('../../../src/shared/ipc-channels')
 const fakeWin = { id: 1 }
 registerWebviewHandlers(() => fakeWin as never)
+// What the doors' making started, read before any test clears the mocks.
+const sweepStarted = (manager.sweepLeftoverWebviewProfiles.mock.calls as unknown[][]).slice()
 
 const call = (ch: string, ...args: unknown[]) => handlers.get(ch)!({}, ...args)
 const SID = 'session-1'
@@ -59,6 +62,15 @@ const BAD_URLS = [
   undefined,
   'https://x.y/' + 'a'.repeat(5000),
 ]
+
+describe('the start sweep of leftover browser profiles (2.1.3-beta.43, FLT43 PR 6)', () => {
+  it('is started once, as the doors are made, with the reader of the saved list, and not waited on', () => {
+    // The mock's promise never settles: the doors are all registered anyway.
+    expect(sweepStarted).toHaveLength(1)
+    expect(typeof sweepStarted[0][0]).toBe('function')
+    expect(handlers.size).toBeGreaterThan(10)
+  })
+})
 
 describe('webview:navigate', () => {
   it('hands a good URL to the manager and returns its answer', async () => {

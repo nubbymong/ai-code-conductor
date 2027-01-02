@@ -18,7 +18,7 @@ import { tmpdir } from 'os'
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const lib = require('../../../scripts/lib/codex-resume-picker-lib.js') as {
   parseWorktrees: (text: string) => Array<{ path: string; branch: string | null; isMain: boolean }>
-  walkRollouts: (home: string, maxDays: number, where: string | Array<{ path: string; branch: string | null; isMain: boolean }>, platform?: string) => Array<{ id: string; cwd: string; label: string; model: string; effort?: string; mtime: number; sourceCwd: string; worktreeLabel: string | null }>
+  walkRolloutsAsync: (home: string, maxDays: number, where: string | Array<{ path: string; branch: string | null; isMain: boolean }>, platform?: string) => Promise<Array<{ id: string; cwd: string; label: string; model: string; effort?: string; sourceCwd: string; worktreeLabel: string | null }>>
   loadWorkNames: (configDir: string | undefined) => Map<string, string>
   displayText: (raw: unknown, max?: number) => string
   buildPickerRows: (conversations: Array<Record<string, unknown>>, names: Map<string, string>, width: number, now?: number) => Array<{ num: string; title: string; named: boolean; sub: string | null; meta: string; tag: string | null }>
@@ -66,13 +66,13 @@ const PORCELAIN = [
 ].join('\n')
 
 describe('the picker lists every worktree\'s conversations (row 32)', () => {
-  it('matches each rollout to a worktree however the path is spelt on Windows, tags the non-main ones, and leaves out other folders', () => {
+  it('matches each rollout to a worktree however the path is spelt on Windows, tags the non-main ones, and leaves out other folders', async () => {
     const home = temp('home')
     const now = new Date()
     rollout(home, now, ID1, 'F:\\repo\\demo', 'main work')
     rollout(home, now, ID2, 'f:\\REPO\\demo\\.worktrees\\fix-login', 'worktree work')
     rollout(home, now, ID3, 'F:\\elsewhere', 'other project')
-    const out = lib.walkRollouts(home, 30, lib.parseWorktrees(PORCELAIN), 'win32')
+    const out = await lib.walkRolloutsAsync(home, 30, lib.parseWorktrees(PORCELAIN), 'win32')
     expect(out.map((c) => c.id).sort()).toEqual([ID1, ID2])
     const wt = out.find((c) => c.id === ID2)!
     expect(wt.worktreeLabel).toBe('fix-login')
@@ -80,20 +80,20 @@ describe('the picker lists every worktree\'s conversations (row 32)', () => {
     expect(out.find((c) => c.id === ID1)!.worktreeLabel).toBeNull()
   })
 
-  it('a single directory still works as before (no git): exact on Linux', () => {
+  it('a single directory still works as before (no git): exact on Linux', async () => {
     const home = temp('home')
     rollout(home, new Date(), ID1, '/srv/demo', 'x')
-    expect(lib.walkRollouts(home, 30, '/srv/demo', 'linux').map((c) => c.id)).toEqual([ID1])
-    expect(lib.walkRollouts(home, 30, '/srv/DEMO', 'linux')).toEqual([])
+    expect((await lib.walkRolloutsAsync(home, 30, '/srv/demo', 'linux')).map((c) => c.id)).toEqual([ID1])
+    expect((await lib.walkRolloutsAsync(home, 30, '/srv/DEMO', 'linux'))).toEqual([])
   })
 
-  it('finds today\'s conversations in the local-date folder too (05:00 in Tokyo is still the day before in UTC)', () => {
+  it('finds today\'s conversations in the local-date folder too (05:00 in Tokyo is still the day before in UTC)', async () => {
     process.env.TZ = 'Asia/Tokyo'
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-09-27T20:00:00.000Z'))
     const home = temp('home')
     rollout(home, new Date(), ID1, '/srv/demo', 'today in Tokyo', true)
-    expect(lib.walkRollouts(home, 30, '/srv/demo', 'linux').map((c) => c.id)).toEqual([ID1])
+    expect((await lib.walkRolloutsAsync(home, 30, '/srv/demo', 'linux')).map((c) => c.id)).toEqual([ID1])
   })
 })
 
@@ -113,8 +113,8 @@ describe('names, as Claude\'s picker gives them (row 32)', () => {
 
   it('leads with the name, the first prompt beneath it, and tags a worktree conversation', () => {
     const rows = lib.buildPickerRows([
-      { id: ID2, label: 'fix the login redirect', model: 'gpt-5.5', effort: 'low', mtime: Date.now(), worktreeLabel: 'fix-login' },
-      { id: ID1, label: 'main work', model: 'gpt-5.5', mtime: Date.now(), worktreeLabel: null },
+      { id: ID2, label: 'fix the login redirect', model: 'gpt-5.5', effort: 'low', lastUsed: Date.now(), worktreeLabel: 'fix-login' },
+      { id: ID1, label: 'main work', model: 'gpt-5.5', lastUsed: Date.now(), worktreeLabel: null },
     ], new Map([[ID2, 'Login fix']]), 72)
     expect(rows[0]).toMatchObject({ num: ' 1', title: 'Login fix', named: true, sub: 'fix the login redirect', tag: 'fix-login' })
     expect(rows[0].meta).toContain('gpt-5.5')
@@ -155,7 +155,7 @@ describe('everything shown is plain text (row 32)', () => {
   it('every field of every row, and nothing longer than the row', () => {
     for (const s of samples) {
       const rows = lib.buildPickerRows([
-        { id: ID1, label: s, model: s, effort: s, mtime: Date.now(), worktreeLabel: s },
+        { id: ID1, label: s, model: s, effort: s, lastUsed: Date.now(), worktreeLabel: s },
       ], new Map([[ID1, s]]), 60)
       for (const r of rows) {
         for (const v of [r.title, r.sub, r.meta, r.tag]) {
@@ -181,24 +181,26 @@ describe('everything shown is plain text (row 32)', () => {
     // goes through launchCodex, which records its decision first; the
     // fallback after a failed resume records a new conversation.
     const launch = script.slice(script.indexOf('function launchCodex('))
-    expect(launch.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID))')).toBeGreaterThan(-1)
-    expect(launch.indexOf('run(lib.buildResumeArgs(resumeUuid, forwarded))')).toBeGreaterThan(-1)
-    expect(launch.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID))')).toBeLessThan(launch.indexOf('run(lib.buildResumeArgs('))
+    expect(launch.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))')).toBeGreaterThan(-1)
+    expect(launch.indexOf('run(lib.buildResumeArgs(resumeUuid, forwarded, words))')).toBeGreaterThan(-1)
+    expect(launch.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, resumeUuid, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))')).toBeLessThan(launch.indexOf('run(lib.buildResumeArgs('))
     const fallback = launch.slice(launch.indexOf('if (lib.shouldFallback('))
-    expect(fallback.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID))')).toBeGreaterThan(-1)
+    expect(fallback.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))')).toBeGreaterThan(-1)
     expect(fallback.indexOf('run(forwarded)')).toBeGreaterThan(-1)
-    expect(fallback.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID))')).toBeLessThan(fallback.indexOf('run(forwarded)'))
+    expect(fallback.indexOf('noteUnrecorded(lib.recordPick(process.env.CCC_CODEX_PICK_FILE, null, process.env.CCC_CODEX_PICK_DIR_ID, undefined, full))')).toBeLessThan(fallback.indexOf('run(forwarded)'))
     // A decision not recorded is said, and the launch goes on either way.
     const note = script.slice(script.indexOf('function noteUnrecorded('), script.indexOf('function launchCodex('))
     expect(note).toContain('if (notice) console.error(notice)')
     expect(note).not.toMatch(/process\.exit|throw /)
     expect(script).not.toMatch(/lib\.writePick\(/)
     expect(script.match(/spawnSync\(/g)).toHaveLength(1)
-    expect(script).toContain('launchCodex(id, conv.sourceCwd)')
+    expect(script).toContain('launchCodex(id, conv.sourceCwd, conv.file)')
     expect(script).toContain('lib.resolveRetargetCwd(resumeUuid, sourceCwd, process.cwd(), lib.isDirectory)')
     expect(script).toMatch(/spawnSync\(target\.file, target\.args, \{[^}]*\benv,[^}]*retarget\.cwd/)
     expect(script).toContain('const env = lib.childEnv(process.env)')
-    expect(script).toContain('lib.walkRollouts(home, 30, worktrees)')
+    // 2.1.3-beta.6: the walk that also matches a symlinked folder by real path (the spelling walk is its base).
+    expect(script).toContain('lib.walkRolloutsAsync(home, 30, worktrees)')
+    expect(script).not.toMatch(/lib\.walkRollouts\(/)
   })
 })
 

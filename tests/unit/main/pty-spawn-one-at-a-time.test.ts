@@ -14,6 +14,14 @@
  * codex-multi-spawn-leases.test.ts.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// The Ask Conductor mod's look-ahead and folder build write under the resources
+// folder; this file mocks that folder to a bare path, which on Windows is the
+// drive root (C:\res, F:\res). Answered at once here, so nothing is written.
+vi.mock('../../../src/main/ask-conductor/ask-mod', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ask-conductor/ask-mod')>()),
+  askModAhead: vi.fn(async () => null),
+  askModForLaunch: vi.fn(() => null),
+}))
 
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({
@@ -46,7 +54,6 @@ vi.mock('../../../src/main/pty-manager', () => ({
   // ADR-009 round 1: no run is working in the help folder.
   endAgentRunsInFolder: async () => true,
 }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 const logWarn = vi.fn()
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (m: string) => logWarn(m), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn(async () => ({ ok: true })) }))
@@ -88,7 +95,7 @@ const kill = handlers.get('pty:kill')!
 const A = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const B = 'b1b2c3d4e5f6a1b2c3d4e5f6'
 const C = 'c1b2c3d4e5f6a1b2c3d4e5f6'
-const SSH = { host: 'build-box', port: 22, username: 'nick', remotePath: '~/proj' }
+const SSH = { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' }
 const lease = { release: vi.fn() }
 const codex = { cwd: 'C:/w', provider: 'codex', codexOptions: { permissionsPreset: 'standard' } }
 

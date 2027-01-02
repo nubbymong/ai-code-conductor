@@ -5,6 +5,7 @@
 // local time; the watcher used to look only in today's UTC folder, fixed at
 // the spawn, so a resumed conversation from an earlier day, or one crossing
 // midnight UTC, got no status line. Real files in a temp folder; fake timers.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'fs'
 import { join, dirname, basename } from 'path'
@@ -54,8 +55,9 @@ function folder(sessions: string, y: number, m: number, d: number): string {
 }
 const metaLine = (id: string, cwd: string, iso: string) =>
   JSON.stringify({ timestamp: iso, type: 'session_meta', payload: { id, timestamp: iso, cwd, cli_version: '0.155.1' } })
+// A token_count's total is `input` (no output), so the tokens in the window the status line reports (inputTokens) are `input`, the marker the assertions read.
 const tokenLine = (iso: string, input: number) =>
-  JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0, total_tokens: input + 1 } }, rate_limits: null } })
+  JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: input } }, rate_limits: null } })
 function rollout(dir: string, id: string, cwd: string, iso: string, input?: number): string {
   const file = join(dir, `rollout-${iso.slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`)
   writeFileSync(file, [metaLine(id, cwd, iso), ...(input === undefined ? [] : [tokenLine(iso, input)])].join('\n') + '\n', 'utf-8')
@@ -905,11 +907,12 @@ describe('a pick whose rollout cannot be found', () => {
     expect(walked).toBe(10)
     await vi.advanceTimersByTimeAsync(20 * 60_000)
     expect(__codexRolloutLookupsForTests() - before).toBe(walked)
-    // A later decision looks again, at once.
+    // A later decision looks again, at the next look of the picker's search: 20 minutes in it is asked
+    // every 2 seconds (it was every 250 ms until 2.1.3-beta.40, which claimed within 600 ms).
     const old = new Date(Date.now() - 2 * 24 * 3600 * 1000)
     rollout(folder(sessions, old.getUTCFullYear(), old.getUTCMonth() + 1, old.getUTCDate()), ID_B, '/p/demo', old.toISOString(), 4)
     writeFileSync(pickFile, JSON.stringify({ id: ID_B }))
-    await vi.advanceTimersByTimeAsync(600)
+    await vi.advanceTimersByTimeAsync(2_100)
     src.stop()
     expect(claims).toEqual([{ id: ID_B, cwd: '/p/demo' }])
   })

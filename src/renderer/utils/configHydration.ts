@@ -1,35 +1,20 @@
 import { useCommandStore, DEFAULT_COMMANDS, CustomCommand, CommandSection } from '../stores/commandStore'
-import { useConfigStore } from '../stores/configStore'
+import { useConfigStore, type ConfigGroup, type TerminalConfig } from '../stores/configStore'
+import { foldSections, type SavedSection } from './foldSections'
 import { useMagicButtonStore } from '../stores/magicButtonStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import { useTipsStore, UsageTracking } from '../stores/tipsStore'
-import { useCloudAgentStore } from '../stores/cloudAgentStore'
 import { useCommandBarStore, coerceCommandBarUi } from '../stores/commandBarStore'
 import { assignCommandOrder, dissolveGlobalSections, reviewCommandsForUpgrade, COMMAND_UPGRADE_VERSION } from '../lib/command-upgrade'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
 import { useBrowserStore } from '../stores/browserStore'
+import { hydrateMemoryReadTimes } from '../components/memory/memory-read-times'
 import { ASK_LABEL, ASK_LEGACY_LABEL } from '../lib/askConductor'
 import { migrateColorRecords } from './migrateIdentityColors'
 import { configWritesLocked } from '../stores/configWriteLockStore'
 
-/**
- * The reason to latch writes off after a `config:loadAll` that RESOLVED, or
- * null when the read was clean. Two failures never reject: the CONFIG dir was
- * unreachable (`readFailed`: nothing read, not a fresh install), or one or
- * more files exist but could not be read or parsed (`failedKeys`). Both used
- * to look like "absent", and absent is what every boot migration and store
- * treats as "free to write defaults". (ADR-009 pass, beta.16.)
- */
-export function readFailureLockReason(
-  result: { readFailed?: boolean; failedKeys?: string[] } | null | undefined,
-): string | null {
-  if (!result) return null
-  if (result.readFailed) return 'the app could not reach your configuration folder this launch'
-  const failed = Array.isArray(result.failedKeys) ? result.failedKeys.filter((k) => typeof k === 'string' && k) : []
-  if (failed.length === 0) return null
-  return `the app could not read ${failed.length === 1 ? 'one of your configuration files' : `${failed.length} of your configuration files`} this launch (${failed.join(', ')})`
-}
+export { readFailureLockReason } from '../stores/configWriteLockStore'
 
 /**
  * Ids of built-in commands that have been retired and must be removed from any
@@ -488,20 +473,28 @@ export function hydrateStores(configData: Record<string, unknown>): void {
   useCommandStore.getState().hydrate(commands, commandSections)
   useCommandBarStore.getState().hydrate(commandBarUi)
   const groups = coerceArray(configData.configGroups, 'configGroups', warnings)
-  const sections = coerceArray(configData.configSections, 'configSections', warnings)
-  useConfigStore.getState().hydrate(configs as any, groups as any, sections as any)
+  // Read before the configs are filled: its mark says the sections of an earlier version are done with.
+  const appMeta = coerceObject(configData.appMeta, 'appMeta', warnings)
+  // 2.1.3-beta.44: the left panel has groups only. Until the mapped lists are on the disk, a start reads the sections and
+  // maps them into groups (utils/foldSections). config-sections.json is never written.
+  const sections = appMeta.sectionsFolded === true ? [] : coerceArray(configData.configSections, 'configSections', warnings)
+  const shown = foldSections(configs as unknown as TerminalConfig[], groups as unknown as ConfigGroup[], sections as unknown as SavedSection[])
+  useConfigStore.getState().hydrate(shown.configs, shown.groups, sections.length > 0)
 
   const magicButtons = coerceObject(configData.magicButtons, 'magicButtons', warnings)
   useMagicButtonStore.getState().hydrate(magicButtons as any)
 
   const settings = coerceObject(configData.settings, 'settings', warnings)
-  useSettingsStore.getState().hydrate(settings as any)
-
-  const appMeta = coerceObject(configData.appMeta, 'appMeta', warnings)
+  // The settings are told which kind of install this is (2.1.3-beta.40, the title bar's pins): one that has seen a version
+  // before (lastSeenVersion is text, as onboarding reads it) already had the bar; any other has not. The meta is read first
+  // for that; the stores are still hydrated in their order.
+  useSettingsStore.getState().hydrate(settings as any, { upgrader: typeof appMeta.lastSeenVersion === 'string' && appMeta.lastSeenVersion !== '' })
   useAppMetaStore.getState().hydrate(appMeta as any)
 
-  const cloudAgents = coerceArray(configData.cloudAgents, 'cloudAgents', warnings)
-  useCloudAgentStore.getState().hydrate(cloudAgents as any)
+  // Cloud agents is retired in 2.1.3 and replaced in a later version: the saved agent list
+  // (cloud-agents.json) is no longer hydrated, so nothing in the app shows or
+  // counts an agent, one a quit left running included. The file on disk is
+  // left exactly as it is, for that version to take over.
 
   // #443: agentTemplates / agentTeams / agentTeamRuns are no longer hydrated —
   // the Agent Library and Pipelines were deprecated in 2.1. Files on disk are
@@ -516,11 +509,9 @@ export function hydrateStores(configData: Record<string, unknown>): void {
 
   // (commandBarUi is hydrated above, beside the commands it governs.)
 
-  // excalidraw keeps its { bySessionId: {} } default when absent.
-  const excalidraw = configData.excalidraw == null
-    ? { bySessionId: {} }
-    : coerceObject(configData.excalidraw, 'excalidraw', warnings)
-  useExcalidrawStore.getState().hydrate(excalidraw as never)
+  // The saved drawings are not part of the bulk load: a canvas reads them when
+  // it is first opened (excalidrawStore readDrawings).
+  useExcalidrawStore.getState().forgetDrawings()
 
   // browser (favourites + per-config home) keeps its empty default when
   // absent; its hydrate re-validates every URL against the http/https rule.
@@ -528,6 +519,10 @@ export function hydrateStores(configData: Record<string, unknown>): void {
     ? {}
     : coerceObject(configData.browser, 'browser', warnings)
   useBrowserStore.getState().hydrate(browser)
+
+  // memoryReads (when the Memory page last read each machine) keeps no time
+  // when absent; its hydrate keeps only a machine id with a time.
+  hydrateMemoryReadTimes(configData.memoryReads)
 
   if (warnings.length > 0) {
     for (const w of warnings) console.warn('[configHydration] ' + w)

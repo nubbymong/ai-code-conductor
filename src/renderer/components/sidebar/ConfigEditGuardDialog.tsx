@@ -71,7 +71,7 @@ export default function ConfigEditGuardDialog({ label, liveCount, leftRunningCou
             {leftRunningCount > 0 && (
               <div className="flex items-center gap-2 py-0.5">
                 <span className="w-1.5 h-1.5 rounded-[2px] shrink-0" style={{ background: 'var(--text-muted)' }} />
-                {countPhrase(leftRunningCount, 'session')} left running · resumable
+                {countPhrase(leftRunningCount, 'session')} left running
               </div>
             )}
           </div>

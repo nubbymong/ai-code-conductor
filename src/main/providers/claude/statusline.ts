@@ -22,11 +22,31 @@ import * as os from 'os'
 import { SHIM_GATHER_JS, SHIM_STATUS_URL_JS } from './statusline-gather'
 import { buildStatuslineSetting } from './statusline-command'
 import { deployScriptFile, deployScriptBytes } from '../../script-deploy'
-import { checkDeployedScript } from '../../script-folders'
+import { checkDeployedScript, scriptFolderPassed } from '../../script-folders'
 import { logWarn } from '../../debug-logger'
+import { issueMcpSessionToken } from '../../conductor-mcp-server'
 
 /** The status line script's name in `<resourcesDir>/scripts/`. */
 const STATUSLINE_SCRIPT = 'claude-multi-statusline.js'
+
+/**
+ * The URL the local statusline bridge POSTs its payload to: the conductor MCP
+ * server's /status endpoint on this computer, with the session's own token.
+ * Empty when the server is not bound (`mcpPort` not above 0) or the MCP is off
+ * (`includeConductorMcp` false): the bridge then falls back to the per-session
+ * status file. Charset-asserted because the value is written into a file the
+ * bridge reads; every component is already charset-safe (hex sid via
+ * encodeURIComponent, hex HMAC token, numeric port), so the guard is a
+ * fail-closed backstop, not an expected path.
+ */
+export function statusPostUrl(sessionId: string, mcpPort: number, includeConductorMcp: boolean): string {
+  if (!(mcpPort > 0) || !includeConductorMcp) return ''
+  const url = `http://127.0.0.1:${mcpPort}/status?cccSessionId=${encodeURIComponent(sessionId)}&token=${issueMcpSessionToken(sessionId, 'claude')}`
+  if (!/^[A-Za-z0-9:/?=&._%-]+$/.test(url)) {
+    throw new Error('statusPostUrl: generated URL fails the charset guard')
+  }
+  return url
+}
 
 /**
  * Deploy the statusline script that Claude Code will invoke.
@@ -51,7 +71,7 @@ export async function deployClaudeStatuslineScript(resourcesDir: string): Promis
 
   // Write the Node.js statusline script.
   //
-  // Harmonised with the two REMOTE shims (ssh-shim.ts) in the local-unification
+  // Harmonised with the remote status line (deleted in 2.1.3-beta.40) in the local-unification
   // slice: the status object is built the same way (stdin rate_limits first),
   // the account/usage gather is the SHARED snippet (statusline-gather.ts), and
   // delivery is POST-FIRST to the conductor MCP server's /status endpoint
@@ -60,7 +80,7 @@ export async function deployClaudeStatuslineScript(resourcesDir: string): Promis
   // The per-session status FILE is now the fallback, kept for sessions whose
   // settings predate the URL bake-in and for an MCP server that failed to bind.
   const scriptContent = `#!/usr/bin/env node
-// AI Code Conductor - Statusline bridge script
+// Statusline bridge script
 // Reads JSON from stdin (sent by Claude Code), enriches it with account +
 // usage (shared gather), then POSTs it to the Conductor's /status endpoint;
 // falls back to writing the per-session status file the app's watcher tails.
@@ -103,6 +123,11 @@ process.stdin.on('end', () => {
       // Logs v2 (Task 8): forward Claude Code's transcript_path so the watcher
       // fan-out can bind it (continuous, exact discovery source).
       transcriptPath: typeof data.transcript_path === 'string' ? data.transcript_path : undefined,
+      // 2.1.3-beta.34 (lane NS): the session's name (--name or /rename), so a
+      // /rename in the session renames the tab (sessionNamePickup.ts); its
+      // first 128 characters (at most 256 UTF-16 units), inside the
+      // watcher's bound on a status string, which drops a longer one whole.
+      sessionName: typeof data.session_name === 'string' && data.session_name ? Array.from(data.session_name).slice(0, 128).join('') : undefined,
       timestamp: Date.now()
     };
     // stdin rate_limits win; the gather's applyUsage below only fills gaps
@@ -158,13 +183,11 @@ process.stdin.on('end', () => {
   // without following a link first, written only when its bytes changed, a
   // failure logged by the file's name). A launch gives the command only while
   // the copy passes the launch check (launchStatuslineSetting).
+  // Written only into a scripts folder that passed the check in this run
+  // (script-folders.ts, which also makes it where it is missing).
   const resourcesScriptsDir = path.join(resourcesDir, 'scripts')
-  try {
-    if (!fs.existsSync(resourcesScriptsDir)) {
-      fs.mkdirSync(resourcesScriptsDir, { recursive: true, mode: 0o700 })
-    }
-  } catch (err) {
-    logWarn(`[statusline] the scripts folder in the resources folder could not be made (${(err as NodeJS.ErrnoException)?.code ?? 'unknown error'}), so ${STATUSLINE_SCRIPT} is not deployed`)
+  if (!scriptFolderPassed(resourcesScriptsDir)) {
+    logWarn(`[statusline] the scripts folder in the resources folder did not pass the check in this run, so ${STATUSLINE_SCRIPT} is not deployed`)
     return
   }
   try {
@@ -248,8 +271,9 @@ export function healGlobalStatusline(claudeDir: string = path.join(os.homedir(),
  */
 export async function deployClaudeResumePickerScript(resourcesDir: string, sourceRoot?: string): Promise<void> {
   const resourcesScriptsDir = path.join(resourcesDir, 'scripts')
-  if (!fs.existsSync(resourcesScriptsDir)) {
-    fs.mkdirSync(resourcesScriptsDir, { recursive: true, mode: 0o700 })
+  if (!scriptFolderPassed(resourcesScriptsDir)) {
+    logWarn('[statusline] the scripts folder in the resources folder did not pass the check in this run, so resume-picker.js is not deployed')
+    return
   }
   const resumePickerSrc = sourceRoot
     ? path.join(sourceRoot, 'scripts/resume-picker.js')

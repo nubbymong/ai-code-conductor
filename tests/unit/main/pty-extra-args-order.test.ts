@@ -33,25 +33,27 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
   safeStorage: { isEncryptionAvailable: () => false },
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()),
   resolveResumeLaunch: (target?: { uuid: string; cwd: string }) => (target ? { resumeUuid: target.uuid, claudeCwd: target.cwd } : null),
 }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => 0 }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
   // An Ask question rides the environment (the real builder's CCC_ASK_PROMPT).
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({ resolveBinary: () => ({ cmd: 'claude', source: 'system' }), buildSpawnCommand: (o: { askPrompt?: string }) => ({ cmd: 'pwsh', args: [], env: o.askPrompt ? { CCC_ASK_PROMPT: o.askPrompt } : {} }), ingestSessionTelemetry: () => ({ stop: () => {} }) }),
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => h.files.plugin }))
 vi.mock('../../../src/main/hooks', () => ({ getGateway: () => null, isExactBindSourceActive: () => true }))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
-  writeLocalSessionSettings: () => h.files.settings, removeLocalSessionSettings: () => {},
+  writeLocalSessionSettings: () => h.files.settings, sessionLaunchedWithoutAppStatusLine: () => true, removeLocalSessionSettings: () => {},
   writeLocalSessionMcpConfig: () => h.files.mcp, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
@@ -150,5 +152,22 @@ describe('a local launch', () => {
     const line = await launchLine()
     expect(line).not.toContain('--append-system-prompt')
     expect(line).toMatch(/ -- \S+; exit$/)
+  })
+
+  // LOGS40 PR 3: a Start from this tab (the Logs page) is a session of its config, not an Ask session: the config's extra
+  // arguments stay, and the opening text still comes last, by reference to the session's environment.
+  it('a Start from this launch keeps the config\'s extra arguments, and its opening text stays last', async () => {
+    spawnPty(fakeWin, SID, { cwd: tmp, cols: 100, rows: 30, startFrom: true, askPrompt: 'Continuing an earlier conversation.', extraArgs: '--add-dir=docs' })
+    const line = await launchLine()
+    expect(line).toContain(onLine('--add-dir=docs'))
+    expect(line).toMatch(/ -- \S+; exit$/)
+    expect(line).not.toContain('Continuing')
+  })
+
+  it('a launch that is neither Ask nor a Start from this carries no opening text', async () => {
+    spawnPty(fakeWin, SID, { cwd: tmp, cols: 100, rows: 30, askPrompt: 'type this PLANTEDWORD please' })
+    const line = await launchLine()
+    expect(line).not.toMatch(/ -- /)
+    expect(line).not.toContain('PLANTEDWORD')
   })
 })

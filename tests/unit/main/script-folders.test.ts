@@ -31,7 +31,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 
 import {
   secureScriptFolders, scriptFoldersDeployed, scriptFoldersPending, awaitScriptFolders, scriptFolderRefusal,
-  checkDeployedScript, __resetScriptFoldersForTests, SCRIPT_FOLDERS_LAUNCH_WAIT_MS,
+  checkDeployedScript, scriptFolderPassed, __resetScriptFoldersForTests, SCRIPT_FOLDERS_LAUNCH_WAIT_MS,
 } from '../../../src/main/script-folders'
 import type { SecureScriptFolders } from '../../../src/main/script-folders'
 import { deployScriptFile } from '../../../src/main/script-deploy'
@@ -199,6 +199,37 @@ describe('the start: the scripts folders through the owner-only rule, before the
     expect(scriptFolderRefusal(scripts)).toBeNull()
     expect(scriptFolderRefusal(lib)).toBeNull()
     expect(warned).toEqual([])
+  })
+
+  // beta.35 (CXSB round 5, NIT 3): the rule says `timedOut` beside `unread` on a
+  // call it ended at its time limit. Mutations to prove these can fail: drop
+  // `timedOut` from noRead (the second ask), and drop its words (the warning).
+  it('a call the rule ended at its time limit the first time: asked once more, and the second answer counts', async () => {
+    const calls: string[][] = []
+    await start(async (dirs) => {
+      calls.push([...dirs])
+      for (const d of dirs) nodeFs.mkdirSync(d, { recursive: true, mode: 0o700 })
+      return calls.length === 1
+        ? dirs.map((dir) => ({ dir, ok: false, detail: 'the rights could not be set or read (killed)', timedOut: true as const }))
+        : dirs.map((dir) => ({ dir, ok: true, detail: 'owner-only' }))
+    })
+    expect(calls).toEqual([[scripts, lib], [scripts, lib]])
+    expect(scriptFolderRefusal(scripts)).toBeNull()
+    expect(scriptFolderRefusal(lib)).toBeNull()
+    expect(warned).toEqual([])
+  })
+
+  it('a call ended at its time limit both times: refused, said as the time limit and never as the rights, in one warning for the scripts folder', async () => {
+    const calls: string[][] = []
+    await start(async (dirs) => {
+      calls.push([...dirs])
+      return dirs.map((dir) => ({ dir, ok: false, detail: 'the rights could not be set or read (Command failed: killed)', unread: true as const, timedOut: true as const }))
+    })
+    expect(calls).toHaveLength(2)
+    expect(scriptFolderRefusal(scripts)).toBe("was not made this user's alone in this run")
+    expect(warned).toHaveLength(1)
+    expect(warned[0]).toContain('the owner-only check ran past its time limit')
+    expect(warned[0]).not.toContain('Command failed')
   })
 
   it('no read of the lib folder alone: only it is asked again', async () => {
@@ -402,6 +433,40 @@ describe('a launch: only from a folder passed in this run that is still that sam
     plain(source, '// the app\'s\n')
     expect(deployScriptFile(source, picker)).toBe('written')
     expect(checkDeployedScript(picker)).toEqual({ ok: true })
+  })
+})
+
+// What the deploys ask before they write (statusline, resume lists, hook scripts).
+// Mutation to prove this can fail: answer true in every phase, or without the identity.
+describe('a deploy: only into a folder passed in this run that is still that same folder', () => {
+  it('nothing before the check has answered: not started, or still running', async () => {
+    nodeFs.mkdirSync(scripts, { mode: 0o700 })
+    expect(scriptFolderPassed(scripts)).toBe(false)
+    let answer: (v: Array<{ dir: string; ok: boolean }>) => void = () => {}
+    const running = secureScriptFolders(res, (dirs) => new Promise((resolve) => { for (const d of dirs) { if (d !== scripts) nodeFs.mkdirSync(d, { mode: 0o700 }) } answer = resolve }))
+    expect(scriptFolderPassed(scripts)).toBe(false)
+    answer([{ dir: scripts, ok: true }, { dir: lib, ok: true }])
+    await running
+    expect(scriptFolderPassed(scripts)).toBe(true)
+    expect(scriptFolderPassed(lib)).toBe(true)
+  })
+
+  it('the deploys may write while they run and after, each folder on its own', async () => {
+    await secureScriptFolders(res, rule((dir) => dir === scripts))
+    expect(scriptFolderPassed(scripts)).toBe(true)
+    expect(scriptFolderPassed(lib)).toBe(false)
+    scriptFoldersDeployed()
+    expect(scriptFolderPassed(scripts)).toBe(true)
+  })
+
+  it('another folder put at the path since the check, or one read as a link: not passed', async () => {
+    await start(passAll())
+    readsAsLink.add(scripts)
+    expect(scriptFolderPassed(scripts)).toBe(false)
+    readsAsLink.clear()
+    nodeFs.renameSync(scripts, join(res, 'scripts-checked'))
+    nodeFs.mkdirSync(scripts, { mode: 0o700 })
+    expect(scriptFolderPassed(scripts)).toBe(false)
   })
 })
 

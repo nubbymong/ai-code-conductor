@@ -5,6 +5,8 @@
 // (a plain string, possibly containing raw ANSI escape sequences) and return booleans
 // or small plain-data results. Callers own polling, timers, and side effects.
 
+import { TOP_BORDER_ROW_RE } from '../../shared/claude-screen'
+
 // Full CSI sequence range per ECMA-48: parameter/intermediate bytes (0x20-0x3f) + final
 // byte (0x40-0x7e). Covers standard, private-mode (\x1b[?25h), and extended sequences.
 const CSI_REGEX = /\x1b\[[\x20-\x3f]*[\x40-\x7e]/g
@@ -49,6 +51,39 @@ const WORKING_PATTERNS: RegExp[] = [
 ]
 const isWorkingLine = (l: string): boolean => WORKING_PATTERNS.some((p) => p.test(l))
 
+// Claude Code 2.1's mode footer outside auto mode (2.1.3-beta.19 release smoke,
+// W74: "⏸ manual mode on" on 2.1.332; "⏸ plan mode on" in plan mode), as its
+// auto mode footer is "⏵⏵ auto mode on". Anchored to the line's start and the
+// full words, so prose that names a mode does not match.
+const MODE_FOOTER_PAUSED = /^\s*⏸[\uFE0E\uFE0F]?\s+(?:manual|plan) mode on\b/
+
+// Claude Code's background task list under the input box, which the chrome walk
+// below passes over as furniture (2.1.3-beta.32 D52; recorded by the beta.32
+// capture run, tests/fixtures/b32-capture/linux-x64/f13-claude-120.json):
+//
+//     ──────────────────────────────
+//     ❯
+//     ──────────────────────────────
+//       <status line>
+//       ⏸ manual mode on · ← for agents · ↓ to manage
+//
+//       ● main
+//       ◯ general-purpose  capture agent            2m 30s · ↓ 10 tokens
+//       ◯ b32-capture  ▱▱▱▱▱▱▱▱▱▱  0/1 · 2m10s · ↓ 11 tokens
+//
+// A task row: indented, a circle glyph, then text holding an elapsed time. The
+// time: "0s", "2m 30s", "2m10s", "2h17m", "1d 3h"; not "1:46 PM", "657.1k" or
+// "10 tokens" (a unit letter must follow the digits, and no word character after
+// it). The row's text is looked at, not consumed (`(?=\S)`), so a time may open
+// it ("  ◯ 5s task"). What a session runs is not read from these rows: its
+// events say it (shared/hook-types.ts runningReadingOf).
+const TASK_ROW = /^\s{1,8}[◯●]\s+(?=\S)/
+const TASK_TIME = /(?<![\w./:])\d{1,5}[dhms](?:\s?\d{1,5}[hms])*(?!\w)/
+/** A task row with its time, as one test. */
+const TASK_LIST_ROW = new RegExp(`${TASK_ROW.source}.*${TASK_TIME.source}`)
+/** The list's row for the main session, "● main" (◯ while another is viewed). */
+const TASK_LIST_MAIN_ROW = /^\s{1,8}[◯●]\s+main\s*$/
+
 // --- Chrome-aware tail ---
 // Claude Code renders UI chrome BELOW the meaningful content: the input box, the footer
 // (model/usage/version), key hints, the todo/task widget, the status spinner
@@ -77,6 +112,7 @@ const CHROME_LINE: RegExp[] = [
   // banner back in. The glyph is the discriminator.
   /^\s*[❯>]\s*$/, // empty input prompt (bare, unboxed)
   /^\s*⏵⏵/, // mode footer ("⏵⏵ auto mode on…", "⏵⏵ accept edits…")
+  MODE_FOOTER_PAUSED, // mode footer outside auto mode ("⏸ manual mode on")
   /Allowed by auto mode/i, // "Allowed by auto mode" permission notice (anchored to
   // the full phrase — bare /auto mode/ matched prose like
   // "auto mode is enabled in your settings"; the footer
@@ -98,10 +134,37 @@ const CHROME_LINE: RegExp[] = [
   /Backgrounded agent \(|to manage · /i, // background-agent notice — the "(" (or "to manage ·")
   // is required so prose ("Backgrounded agent finished
   // the lint run") isn't stripped
+  // The background task list under the input box (2.1.3-beta.32;
+  // fact F14 found the Watchdog kept these rows as content): "  ● main"
+  // and one row per running agent or workflow, "  ◯ b32-capture  ▱▱▱  0/1 ·
+  // 2m10s · ↓ 11 tokens". As content they took the window's rows, so with
+  // three task rows and a status line (four without) a live limit banner right
+  // above the box fell out of the 12-row window and was never read. Anchored
+  // to the indent, the circle glyph and, for a task, its elapsed time; a
+  // flush-left "● Agent … finished · 2m 30s" stays content.
+  TASK_LIST_MAIN_ROW,
+  TASK_LIST_ROW,
 ]
 // A live working footer ("✻ Cogitating… (esc to interrupt)") matches the spinner glyph
 // pattern above, so it must be excluded explicitly — it is live content, never furniture.
 const isChromeLine = (l: string): boolean => !isWorkingLine(l) && CHROME_LINE.some((r) => r.test(l))
+// The row that opens the live input box: either prompt glyph. (Read by the chrome walk
+// below and by the send gate.)
+const LIVE_PROMPT_ROW = /^\s*[❯>]/
+// 2.1.3-beta.31 lane L16g: the input box's top border that
+// names the session's agent (Claude Code 2.1.332 started with --agent; the screen
+// reading's own rule, TOP_BORDER_ROW_RE) is furniture as a plain rule is, but only as
+// the box's top: right above the prompt row (LIVE_PROMPT_ROW). A row of that shape
+// anywhere else, a name in the bottom border included, is content as before. Until
+// then the window on such a tab ended at the box's top border, and a task list under
+// a live banner or the working footer pushed it out of the window.
+const isChromeRow = (lines: readonly string[], i: number): boolean =>
+  isChromeLine(lines[i]) || (TOP_BORDER_ROW_RE.test(lines[i]) && i + 1 < lines.length && LIVE_PROMPT_ROW.test(lines[i + 1]))
+/** True when every row of `lines` from `from` to the end is furniture (isChromeRow). */
+const onlyChromeFrom = (lines: readonly string[], from: number): boolean => {
+  for (let i = from; i < lines.length; i++) if (!isChromeRow(lines, i)) return false
+  return true
+}
 
 export interface LineRange {
   start: number
@@ -117,7 +180,7 @@ export interface LineRange {
 // past a tall widget is stale scrollback, not a live error.
 export function contentTailRange(lines: string[], n: number, maxRaw = Infinity): LineRange {
   let end = lines.length
-  while (end > 0 && isChromeLine(lines[end - 1])) end--
+  while (end > 0 && isChromeRow(lines, end - 1)) end--
   const start = Math.max(0, end - n, lines.length - maxRaw)
   return { start, end }
 }
@@ -203,11 +266,73 @@ function hasNearbyMatch(lines: string[], idx: number, patterns: RegExp[], mask: 
 const TOOL_ECHO_HEADER = /^\s*[●⏺∙]\s*\S+\(/ // "● Bash(grep …", "⏺ Read(file …"
 const TOOL_ECHO_RESULT = /^\s*[⎿└]/ // "  ⎿  3"
 
+//
+// A message you sent, or are typing (2.1.3-beta.43, FLT43 PR 6): your text, never a notice. An error or a limit notice
+// pasted into a prompt was taken for the real thing and its retry typed later. Claude Code draws a sent message as the
+// prompt glyph and its text at column 0, with the rest of it, and any further paragraph, indented (recorded by probe
+// P19); the draft in the input box is drawn the same way, under the box's top rule. The message ends at a row with a
+// result marker, at a flush-left row, and at a blank row unless the row after it is indented and carries no marker: a
+// real notice printed right under a message is drawn with a marker or flush left, and is still read. Recorded on
+// Linux, macOS and Windows (both ConPTYs), CI run 51484706369: with an API key a limit is a flush-left row of Claude
+// Code's own under a blank one; on a subscription it has the result marker, directly under the message; no indented
+// form without a marker was seen directly under a sent message. The indented two-row warning-sign notice of a limit
+// stands under the input box, below its bottom rule, which is flush left: it is no part of your draft, and is read.
+// A row with the pointer and a numbered answer is a menu, never a message.
+//
+// A screen reader's screen (2.1.3-beta.44; recorded by the same probe) is flat text: your message is "you: " and its
+// text at column 0, with wrapped rows and further paragraphs at column 0 too, and your draft is the input row "$" and
+// the rows under it. Both are yours up to a row Claude Code itself starts: a speaker's, a result marker, a warning
+// sign, its mode footer, a prompt or a rule. The same rule leaves them out, on the same mask.
+const startsOwnText = (lines: readonly string[], i: number): boolean =>
+  !MENU_NUMBER_ROW.test(lines[i]) &&
+  (USER_MESSAGE_ROW.test(lines[i]) || (i > 0 && isTopRuleRow(lines[i - 1]) && PROMPT_AT_MARGIN.test(lines[i])))
+/** A screen reader's input row: "$" and a no-break space, the draft after it. */
+const READER_PROMPT_ROW = /^\$(?:\u00a0|$)/
+/** A screen reader's sent message. */
+const READER_MESSAGE_ROW = /^you: /
+/** A screen reader's row that Claude Code starts: your text ends above it. */
+const READER_OWN_END = new RegExp(
+  `^(?:claude|error|you|tool|system|warning): |^effort: |^\\s*(?:[⎿└●⏺⚠❯]|⏵⏵)|\\(shift\\+tab to cycle\\)|${MODE_FOOTER_PAUSED.source}`,
+)
+/** The screen reader's input row, if this is such a screen: the last "$" row, with no rule under it. */
+function readerDraftRow(lines: readonly string[]): number {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (isTopRuleRow(lines[i])) return -1
+    if (READER_PROMPT_ROW.test(lines[i])) return i
+  }
+  return -1
+}
+/** A further row of your own text: indented, with no result marker. */
+const isOwnTextRow = (l: string | undefined): boolean => l !== undefined && /^\s+\S/.test(l) && !TOOL_ECHO_RESULT.test(l)
+
 export function toolEchoMask(lines: string[]): boolean[] {
   const mask = new Array<boolean>(lines.length).fill(false)
   let inBlock = false
+  let inOwnText = false
+  let inReaderText = false
+  const draft = readerDraftRow(lines)
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]
+    if (inReaderText) {
+      if (i !== draft && !READER_OWN_END.test(l) && !isTopRuleRow(l)) { mask[i] = true; continue }
+      inReaderText = false
+    }
+    if (inOwnText) {
+      if (isOwnTextRow(l) || (l.trim() === '' && isOwnTextRow(lines[i + 1]))) { mask[i] = true; continue }
+      inOwnText = false
+    }
+    if (i === draft || READER_MESSAGE_ROW.test(l)) {
+      inReaderText = true
+      inBlock = false // a flush-left row ends a tool call's render
+      mask[i] = true
+      continue
+    }
+    if (startsOwnText(lines, i)) {
+      inOwnText = true
+      inBlock = false // a flush-left row ends a tool call's render
+      mask[i] = true
+      continue
+    }
     if (TOOL_ECHO_HEADER.test(l)) {
       inBlock = true
       mask[i] = true
@@ -296,7 +421,7 @@ export function isRateLimited(text: string, customPatterns: Array<string | RegEx
     // "usage limit" LIMIT match but no reset time, and would otherwise false-fire a retry.
     if (
       companionIdx !== -1 &&
-      all.slice(companionIdx + 1).every(isChromeLine) &&
+      onlyChromeFrom(all, companionIdx + 1) &&
       hasNearbyMatch(all, companionIdx, RESET_PATTERNS, fullMask)
     ) {
       return true
@@ -442,14 +567,23 @@ function tail(text: string): WindowedLines {
 // text after it ("> task", or U+276F and the task in the versions with the unboxed input). The
 // input's own row (a typed draft) sits directly under the input's top rule, and is not one.
 const USER_MESSAGE_ROW = new RegExp(`^[>${String.fromCharCode(0x276f)}] \\S`)
+/** The input box's own prompt row, at the margin: the glyph, then a space, a no-break space (as Claude Code draws a
+ *  draft) or nothing. */
+const PROMPT_AT_MARGIN = new RegExp(`^[>${String.fromCharCode(0x276f)}](?:[ \\u00a0]|$)`)
 const RULE_ROW = /^\s*[\u2500-\u257f]+\s*$/
+/** The input box's TOP rule: a rule row, or (2.1.3-beta.31 lane L16g
+ *  part 2) the top border Claude Code 2.1.332 draws for a session started with --agent,
+ *  the agent's name at its right end, by the screen reading's own rule
+ *  (src/shared/claude-screen.ts TOP_BORDER_ROW_RE). Read only where the top rule is: the
+ *  box's bottom rule stays RULE_ROW, so a name there is no border. */
+const isTopRuleRow = (l: string): boolean => RULE_ROW.test(l) || TOP_BORDER_ROW_RE.test(l)
 
 /** The first row of the current turn in all[start, end): just below the newest user
  *  message there, or `start` when none is in the window. */
 function currentTurnStart(all: string[], start: number, end: number): number {
   for (let i = end - 1; i >= start; i--) {
     if (!USER_MESSAGE_ROW.test(all[i])) continue
-    if (i > 0 && RULE_ROW.test(all[i - 1])) continue // the input's own row: a draft
+    if (i > 0 && isTopRuleRow(all[i - 1])) continue // the input's own row: a draft
     return i + 1
   }
   return start
@@ -632,8 +766,11 @@ const CARET_TEXT_ROW = /^\s*❯\s+\S/
 // that does draw gutters) — belt-and-braces beside the caret row above.
 const BOXED_DRAFT_ROW = /^\s*│\s*[>❯]\s*\S[^│]*│\s*$/
 // The bare ASCII prompt carrying text. Prose-shaped (a markdown blockquote
-// "> quoted line"), so it gates ONLY as the very last non-blank line — where a
-// live ASCII prompt sits and a blockquote never does.
+// "> quoted line"), so it gates only where the prompt is: as the very last
+// non-blank line (where a live ASCII prompt sits and a blockquote never
+// does), or as the first row of the live input box (PR 763 fix round 9:
+// Claude Code on Windows draws its caret as this ASCII `>`, inside the same
+// rules as the fancy one, with its footer below).
 const BARE_ASCII_DRAFT_ROW = /^\s*>\s+\S/
 
 export interface SendGateResult {
@@ -713,13 +850,50 @@ export function canSendNow(text: string, nonDimText?: string): SendGateResult {
     return /\S/.test(masked.slice(start, end))
   }
 
+  // A message you sent, in Claude Code's history above its live input
+  // (2.1.3-beta.19 release smoke, W74). The unboxed input is a top rule, the
+  // caret row and a bottom rule, drawn while the input has the focus (a
+  // permission prompt, a picker or a selector takes its place). The history
+  // prints each message you sent as the same caret and its text at column 0
+  // (USER_MESSAGE_ROW, the current-turn rule's), so after a short answer the
+  // message a retry answers sits in this window above the box: read as a
+  // draft, it deferred every retry, and two of them read as a picker. A caret
+  // row at column 0, not right under a rule, above the top rule of the
+  // live input box, is such a message: no keystroke reaches it. The box's
+  // rows, and every row below its top rule, are read exactly as before, so a
+  // draft or a placeholder in the box (with no styled read) still refuses,
+  // and so does a picker drawn below it.
+  //
+  // The live input box (PR 763 fix round 9): the bottom-most pair of rules in
+  // the window whose first row inside opens with a prompt glyph, the fancy
+  // caret or the ASCII `>` Claude Code draws on Windows (it prints each
+  // message you sent with that `>` too). Its rows are the prompt's row and
+  // any rows a long draft wraps onto. Read here before, but only as a single
+  // fancy caret row between two rules. Its top rule, and the rule above a
+  // caret row, may name the session's agent (lane L16g, isTopRuleRow); its
+  // bottom rule is a plain rule.
+  const offset = lines.length - tail.length
+  let liveInputTop = -1
+  let liveInputBottom = -1
+  for (let b = tail.length - 1; b >= 2 && liveInputTop < 0; b--) {
+    if (!RULE_ROW.test(tail[b])) continue
+    let t = b - 1
+    while (t >= 0 && !isTopRuleRow(tail[t])) t--
+    if (t >= 0 && b - t >= 2 && LIVE_PROMPT_ROW.test(tail[t + 1])) { liveInputTop = t; liveInputBottom = b }
+  }
+  const sentMessage = (i: number): boolean =>
+    i < liveInputTop && USER_MESSAGE_ROW.test(tail[i]) && !(offset + i > 0 && isTopRuleRow(lines[offset + i - 1]))
+  // Ink on a row of the live box after its prompt's row: a draft wrapped onto
+  // it (the styled read's non-dim cells; with none, any text: fail closed).
+  const wrappedRowHasInk = (i: number): boolean => /\S/.test(nonDimTail ? (nonDimTail[i] ?? '') : tail[i])
+
   let numberRows = 0
   let caretRowsRaw = 0
   let caretRowsInk = 0
   for (let i = 0; i < tail.length; i++) {
     const l = tail[i]
     if (MENU_NUMBER_ROW.test(l)) numberRows++
-    if (CARET_TEXT_ROW.test(l)) {
+    if (CARET_TEXT_ROW.test(l) && !sentMessage(i)) {
       caretRowsRaw++
       if (contentHasInk(i, 'caret')) caretRowsInk++
     }
@@ -738,6 +912,20 @@ export function canSendNow(text: string, nonDimText?: string): SendGateResult {
   // render puts a bottom rule and a footer BELOW it, so it is never the last
   // line (the bug F1 exposed). Reported as 'draft' (the commoner case).
   if (caretRowsInk >= 1) return { ok: false, reason: 'draft' }
+
+  // The live input box (PR 763 fix round 9): its ASCII prompt's row with ink
+  // after the glyph, as Claude Code draws a draft on Windows, or ink on a row
+  // a draft wraps onto, under either glyph. Without this a Windows draft was
+  // never read (the bare ASCII rule below needs the last line, which the
+  // footer always is), and the retry was typed onto it and sent with it.
+  if (liveInputTop >= 0) {
+    const first = liveInputTop + 1
+    const l = tail[first]
+    if (BARE_ASCII_DRAFT_ROW.test(l) && contentHasInk(first, 'bare') && !isWorkingLine(l)) return { ok: false, reason: 'draft' }
+    for (let i = first + 1; i < liveInputBottom; i++) {
+      if (wrappedRowHasInk(i)) return { ok: false, reason: 'draft' }
+    }
+  }
 
   // The boxed form, anywhere in the window.
   for (let i = 0; i < tail.length; i++) {
@@ -762,7 +950,32 @@ export function canSendNow(text: string, nonDimText?: string): SendGateResult {
       return { ok: false, reason: 'draft' }
     }
   }
-  return { ok: true }
+  return screenReaderGate(tail, nonDimTail)
+}
+
+// 2.1.3-beta.43 (FLT43 PR 6): the screen Claude Code draws for a screen reader: flat text with no input box, the input
+// row "$" and a no-break space with the draft after it (recorded by probe P19), and a question answered by letter
+// ("y. Yes", "n. No", "Enter y/n:"). Both are read only where no input row or rule follows: a question takes the
+// input's place, and on an ordinary screen the input box and its rules are below anything that looks like either.
+const LETTER_ANSWER_ROW = /^[a-z]\. \S/
+const YES_NO_ROW = /^(?:[yn]\. \S|Enter y\/n\b)/
+
+function screenReaderGate(tail: readonly string[], nonDimTail: readonly string[] | null): SendGateResult {
+  const last = (test: (l: string) => boolean): number => {
+    for (let i = tail.length - 1; i >= 0; i--) if (test(tail[i])) return i
+    return -1
+  }
+  const answered = last((l) => YES_NO_ROW.test(l))
+  const lettered = tail.filter((l) => LETTER_ANSWER_ROW.test(l)).length >= 2
+  const question = answered >= 0 ? answered : lettered ? last((l) => LETTER_ANSWER_ROW.test(l)) : -1
+  const after = (i: number) => tail.slice(i + 1)
+  if (question >= 0 && !after(question).some((l) => READER_PROMPT_ROW.test(l) || isTopRuleRow(l))) return { ok: false, reason: 'menu' }
+  const prompt = last((l) => READER_PROMPT_ROW.test(l))
+  if (prompt < 0 || after(prompt).some(isTopRuleRow)) return { ok: true }
+  // What is typed: the prompt's row after its "$", and the rows under it. With the styled read, a placeholder is dim.
+  const styled = nonDimTail ?? tail
+  const typed = [(styled[prompt] ?? '').slice(1), ...styled.slice(prompt + 1)]
+  return typed.some((l) => /\S/.test(l)) ? { ok: false, reason: 'draft' } : { ok: true }
 }
 
 // Claude Code pins its FOOTER as the bottom-most line of the pane in every
@@ -790,6 +1003,7 @@ export function canSendNow(text: string, nonDimText?: string): SendGateResult {
 // own shell); the cases this closes are the accidental ones.
 const CLAUDE_FOOTER_SIGNALS: RegExp[] = [
   /^\s*⏵⏵/, // the mode footer ("⏵⏵ accept edits on …")
+  MODE_FOOTER_PAUSED, // the footer outside auto mode ("⏸ manual mode on", "⏸ plan mode on")
   /^\s*\?\s+for\s+shortcuts\b/i, // the shortcuts footer hint — line-anchored (as
   // CHROME_LINE has it) so a `git show`/`rg` line that merely CONTAINS the phrase
   // mid-line does not vouch (adversarial pass, final round MINOR).

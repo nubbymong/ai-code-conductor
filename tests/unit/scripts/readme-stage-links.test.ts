@@ -1,12 +1,13 @@
 // HOST QUARANTINE: plants directory links (junctions on Windows). CI and the test VM only; never on the owner's
 // workstation (the host test rules). P4.11 review C-1, C-2: the README staging guard refuses a staging root, a
 // staging folder or a project folder reached through a link, and its remover takes a link away as a link.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * [CI] [VM] Every link points at a decoy folder of this file's own mkdtemp
  * folder (its own prefix, directly in the temp folder), removed by that
  * prefix and parent alone; a link is removed as a link before the tree.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, existsSync, readdirSync, unlinkSync, rmdirSync, lstatSync, realpathSync } from 'fs'
 import { basename, dirname, join, resolve } from 'path'
 import { tmpdir } from 'os'

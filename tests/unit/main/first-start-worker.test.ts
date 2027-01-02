@@ -5,11 +5,12 @@
 // process's environment).
 //
 // The text is the one the app runs (src/main/first-start-worker.cjs, read
-// through first-start-warmup.ts). The test isolation guard refuses an eval
-// worker thread (a worker gets builtins the guard has not wrapped), so the
-// body runs on this thread here, with the guarded child_process and a stand-in
-// for its worker_threads port; the thread itself, the message plumbing and the
-// quit's stop are first-start-worker-thread.test.ts's.
+// through first-start-warmup.ts). Most cases run the body on this thread, with
+// the guarded child_process and a stand-in for its worker_threads port. The
+// last ones start the real worker thread, exactly as main does: the test
+// isolation guard refuses any other eval worker, and starts this one text
+// guarded (home-guard-core.mjs APP_EVAL_WORKERS). The options main hands the
+// thread are first-start-worker-thread.test.ts's.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 // The module itself, not tests/unit/setup.ts's default fake of its warmFirstStart.
 vi.unmock('../../../src/main/first-start-warmup')
@@ -17,7 +18,9 @@ import { mkdtempSync, rmSync, readFileSync, existsSync, realpathSync } from 'nod
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { FIRST_START_WORKER_SOURCE } from '../../../src/main/first-start-warmup'
+import { EventEmitter } from 'node:events'
+import { pidAnswers, writtenPid } from '../../helpers/started-processes'
+import { FIRST_START_WORKER_SOURCE, startFirstStartWorker } from '../../../src/main/first-start-warmup'
 import type { FirstStartRequest, FirstStartRun } from '../../../src/main/first-start-warmup'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -30,8 +33,9 @@ afterEach(() => {
 })
 
 /** Runs the worker's text as the worker would, on this thread: `workerData`
- *  and `parentPort` are the stand-in's, everything else is the real module. */
-function runBody(request: unknown, state?: Int32Array) {
+ *  and `parentPort` are the stand-in's, everything else is the real module,
+ *  but for `childProcess` when a case gives one. */
+function runBody(request: unknown, state?: Int32Array, childProcess?: unknown) {
   const listeners: Array<(m: unknown) => void> = []
   let resolveAnswer!: (r: FirstStartRun) => void
   const answer = new Promise<FirstStartRun>((r) => { resolveAnswer = r })
@@ -42,7 +46,8 @@ function runBody(request: unknown, state?: Int32Array) {
     postMessage: (m: unknown) => { answers.push(m); resolveAnswer(m as FirstStartRun) },
     close: () => { closed = true },
   }
-  const fakeRequire = (id: string) => (id === 'node:worker_threads' ? { workerData: { request, ...(state ? { state } : {}) }, parentPort } : nodeRequire(id))
+  const fakeRequire = (id: string) => (id === 'node:worker_threads' ? { workerData: { request, ...(state ? { state } : {}) }, parentPort }
+    : id === 'node:child_process' && childProcess ? childProcess : nodeRequire(id))
   new Function('require', FIRST_START_WORKER_SOURCE)(fakeRequire)
   return { answer, answers, send: (m: unknown) => { for (const l of listeners) l(m) }, closed: () => closed }
 }
@@ -58,9 +63,9 @@ const request = (script: string, over: Partial<FirstStartRequest> = {}): FirstSt
   maxOutput: 4_096,
   ...over,
 })
-const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 const pidFile = () => join(dir, 'pid')
-const HANG = "require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000)"
+// The line end says the number is all there (writtenPid waits for it).
+const HANG = "require('fs').writeFileSync('pid', String(process.pid) + '\\n'); setInterval(() => {}, 1000)"
 
 describe('the first-start worker (ADR-025)', () => {
   it('is the text of src/main/first-start-worker.cjs', () => {
@@ -87,6 +92,29 @@ describe('the first-start worker (ADR-025)', () => {
     expect(run.closed()).toBe(true)
   })
 
+  it('gives the program no input: its standard input ends at once', async () => {
+    const script = "process.stdin.on('data', () => {}); process.stdin.on('end', () => process.stdout.write('ended', () => process.exit(0)))"
+    const r = await runBody(request(script, { timeoutMs: 5_000 })).answer
+    expect(r).toMatchObject({ exitCode: 0, timedOut: false, stdout: 'ended' })
+  })
+
+  it('the wait after a program is ended ends by itself: one that never reports its exit is answered at the grace, and not before', async () => {
+    vi.useFakeTimers()
+    try {
+      const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, stdout: null, kill: vi.fn() })
+      const run = runBody(request('', { timeoutMs: 1_000, killGraceMs: 500 }), undefined, { spawn: () => child })
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(child.kill).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(499)
+      expect(run.answers).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(run.answers).toHaveLength(1)
+      expect(await run.answer).toMatchObject({ exitCode: null, timedOut: true })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps no more output than the cap', async () => {
     const r = await runBody(request("process.stdout.write('x'.repeat(100000))", { maxOutput: 1000 })).answer
     expect(r.exitCode).toBe(0)
@@ -96,9 +124,8 @@ describe('the first-start worker (ADR-025)', () => {
   it('ends a program that runs past its time limit and answers timedOut', async () => {
     const r = await runBody(request(HANG, { timeoutMs: 1_500 })).answer
     expect(r).toMatchObject({ exitCode: null, timedOut: true })
-    const pid = Number(readFileSync(pidFile(), 'utf8'))
-    expect(pid).toBeGreaterThan(0)
-    await expect.poll(() => alive(pid), { timeout: 5_000 }).toBe(false)
+    const pid = await writtenPid(pidFile())
+    await expect.poll(() => pidAnswers(pid), { timeout: 5_000 }).toBe(false)
   })
 
   it('answers a program that cannot be started with its error code, never throwing', async () => {
@@ -117,11 +144,10 @@ describe('the first-start worker (ADR-025)', () => {
     const state = new Int32Array(new SharedArrayBuffer(4))
     const run = runBody(request(HANG), state)
     expect(Atomics.load(state, 0)).toBe(1)
-    await expect.poll(() => existsSync(pidFile()), { timeout: 10_000 }).toBe(true)
-    const pid = Number(readFileSync(pidFile(), 'utf8'))
+    const pid = await writtenPid(pidFile())
     run.send('stop')
     expect(Atomics.load(state, 0)).toBe(2)
-    await expect.poll(() => alive(pid), { timeout: 5_000 }).toBe(false)
+    await expect.poll(() => pidAnswers(pid), { timeout: 5_000 }).toBe(false)
     expect((await run.answer).exitCode).toBeNull()
 
     rmSync(pidFile(), { force: true })
@@ -129,6 +155,37 @@ describe('the first-start worker (ADR-025)', () => {
     Atomics.store(stopped, 0, 3)
     expect(await runBody(request(HANG), stopped).answer).toMatchObject({ spawnError: 'stopped' })
     await new Promise((res) => setTimeout(res, 300))
+    expect(existsSync(pidFile())).toBe(false)
+  })
+})
+
+describe('the real worker thread, started as main starts it (ADR-025)', () => {
+  /** The id the hanging program wrote, once it has. */
+  const started = (): Promise<number> => writtenPid(pidFile())
+
+  it('runs the program from its own thread, with only the variables given, and answers with its exit code and output', async () => {
+    process.env.FIRST_START_TEST_LEAK = 'this process only'
+    const script = "process.stdout.write(JSON.stringify({ mark: process.env.FIRST_START_MARK ?? null, leak: process.env.FIRST_START_TEST_LEAK ?? null }), () => process.exit(7))"
+    const r = await startFirstStartWorker(request(script, { env: { ...request('').env, FIRST_START_MARK: 'given' } })).result
+    expect(r).toMatchObject({ exitCode: 7, timedOut: false })
+    expect(r.spawnError).toBeUndefined()
+    expect(typeof r.startMs).toBe('number')
+    expect(JSON.parse(r.stdout ?? '')).toEqual({ mark: 'given', leak: null })
+  })
+
+  it('the quit\'s stop ends a program that is still running', async () => {
+    const run = startFirstStartWorker(request(HANG))
+    const pid = await started()
+    expect(pidAnswers(pid)).toBe(true)
+    run.stop()
+    await vi.waitFor(() => expect(pidAnswers(pid)).toBe(false), { timeout: 10_000 })
+    expect((await run.result).spawnError).toBeUndefined()
+  })
+
+  it('a stop before the thread has started the program: it is never started', async () => {
+    const run = startFirstStartWorker(request(HANG))
+    run.stop()
+    expect(await run.result).toMatchObject({ exitCode: null, timedOut: false, spawnError: 'stopped' })
     expect(existsSync(pidFile())).toBe(false)
   })
 })

@@ -12,6 +12,7 @@ const FALLBACK_DARK = {
   background: TERMINAL_DEFAULT_COLORS.dark.background,
   foreground: TERMINAL_DEFAULT_COLORS.dark.foreground,
   surface2: '#1c2430',
+  selection: '#386ca9',
   red: '#f08a8a',
   green: '#7bd88f',
   yellow: '#ecc14e',
@@ -37,7 +38,8 @@ export function getTerminalTheme(userBackgroundOverride?: string) {
     foreground: readVar('--terminal-foreground', FALLBACK_DARK.foreground),
     cursor: readVar('--terminal-foreground', FALLBACK_DARK.foreground),
     cursorAccent: userBackgroundOverride || readVar('--surface-stage', FALLBACK_DARK.background),
-    selectionBackground: readVar('--surface-raised', FALLBACK_DARK.surface2),
+    // Its own token (2.1.3-beta.43): 3:1 against the terminal, and the text on it reads (token-contrast.test.ts).
+    selectionBackground: readVar('--terminal-selection', FALLBACK_DARK.selection),
     selectionForeground: readVar('--terminal-foreground', FALLBACK_DARK.foreground),
     black: readVar('--surface-raised', FALLBACK_DARK.surface2),
     red: readVar('--status-danger', FALLBACK_DARK.red),
@@ -64,20 +66,9 @@ export function getTerminalTheme(userBackgroundOverride?: string) {
 // each time they re-render.
 export const THEME = getTerminalTheme()
 
-// Cursor visibility for `.claude-session` panes — xterm's DOM
-// renderer creates the cursor as a positioned `<div class="xterm-cursor
-// xterm-cursor-bar">` (or -block/-underline/-outline) inside .xterm-screen.
-// During Claude's thinking animation the cursor is repositioned at the
-// "end of last write" of every redrawn region, which is what the user
-// has been seeing as a rogue yellow square jumping around the screen.
-// We nuke every conceivable cursor variant with a wide net of !important
-// declarations because:
-//   * xterm sets the cursor colour via the `--cursor-color` CSS var
-//     (and may override at runtime if the TUI sends an OSC 12)
-//   * xterm may toggle inline styles on the cursor element across
-//     focus / animation frames
-//   * we don't want to depend on which specific modifier class is
-//     active in any given xterm release
+// Whether a terminal draws a cursor at all is no rule of this stylesheet: an agent session's terminal holds its own
+// cursor-hidden state on (terminalLooks.ts keepAgentCursorHidden). xterm puts the character under its cursor inside the
+// cursor's element, so a rule that hides that element takes the letter with it.
 //
 // `caret-color: transparent` on the helper-textarea stays
 // unconditional — that textarea is xterm's offscreen keyboard input
@@ -116,49 +107,9 @@ const STYLE_TEXT = `
     color: transparent !important;
   }
 
-  /* Full-nuke for the xterm cursor in Claude sessions. Covers DOM
-     renderer (.xterm-cursor + modifier classes), canvas renderer
-     (.xterm-cursor-layer canvas) and any future variant whose
-     class contains "xterm-cursor". */
-  .claude-session .xterm-cursor,
-  .claude-session .xterm-cursor-blink,
-  .claude-session .xterm-cursor-bar,
-  .claude-session .xterm-cursor-block,
-  .claude-session .xterm-cursor-underline,
-  .claude-session .xterm-cursor-outline,
-  .claude-session .xterm-cursor-pointer,
-  .claude-session .xterm-cursor-layer,
-  .claude-session [class*="xterm-cursor"] {
-    display: none !important;
-    visibility: hidden !important;
-    opacity: 0 !important;
-    width: 0 !important;
-    height: 0 !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    background: transparent !important;
-    background-color: transparent !important;
-    color: transparent !important;
-    border: 0 !important;
-    outline: 0 !important;
-    box-shadow: none !important;
-    pointer-events: none !important;
-    transform: scale(0) !important;
-  }
-
-  /* xterm DOM renderer reads its cursor colour from a CSS var; force
-     it transparent at the .claude-session level so even if the
-     element happens to render, it draws nothing. Belt + braces. */
-  .claude-session {
-    --cursor-color: transparent !important;
-    --xterm-cursor-color: transparent !important;
-  }
-
   /* Link hover hand cursor (2026-09-02 flicker fix). ${LINK_HOVER_CLASS} is
-     the APP-OWNED class LinkHoverControl toggles on the terminal root: it must
-     never be xterm's own xterm-cursor-pointer, because the full-nuke net above
-     ([class*="xterm-cursor"]) display:nones any element wearing that — which is
-     exactly what made xterm's per-render class strobe flicker the whole screen.
+     the APP-OWNED class LinkHoverControl toggles on the terminal root, never
+     xterm's own xterm-cursor-pointer, which xterm strobes at render cadence.
      !important beats xterm.css's own '.xterm { cursor: text }'. */
   .${LINK_HOVER_CLASS},
   .${LINK_HOVER_CLASS} .xterm-screen {

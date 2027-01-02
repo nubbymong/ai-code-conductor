@@ -24,20 +24,26 @@
 // silent pass. The probe runs at boot, and again on demand when something asks
 // and the answer is still unknown.
 import { execFile, type ChildProcess } from 'node:child_process'
-import fs from 'node:fs'
 import path from 'node:path'
 import { logInfo, logWarn } from './debug-logger'
 import { CLAUDE_PROFILE_PROBE, claudeFromPowerShellProfile, probeClaudeCli, setClaudeProfileLookupAllowed, type ClaudeCliProbe } from './claude-cli-probe'
 import { windowsFolderAsRun, windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
+import { pathWalkDeadline, sharedFileLook } from './windows-programs'
 import { claudeVersionRunEnv } from './providers/review-support'
 import { warmFirstStart } from './first-start-warmup'
 import { timedStart } from './main-thread-ops'
+import { withLoginShellFolders, programAShellNamed } from './login-shell'
 
-/** Extract the semver from `claude --version` output ("2.1.278 (Claude Code)").
- *  Exported for the test: the shape of that line is the CLI's to change. */
+/** The version on Claude Code's own line of `claude --version`: "2.1.278
+ *  (Claude Code)", whole, alone on its line. A version on any other line is
+ *  another program's (a version manager's banner, a wrapper's notice), and it
+ *  would decide the form of the session's hook entries (helper-hook-commands.ts
+ *  claudeStartsHookWithArgs). No such line, or two that name different
+ *  versions: null, not known. Exported for the test: the shape of that line is
+ *  the CLI's to change. */
 export function parseClaudeCliVersion(raw: string): string | null {
-  const m = /(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/.exec(raw ?? '')
-  return m ? m[1] : null
+  const own = new Set(Array.from((raw ?? '').matchAll(/^[ \t]*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?) \(Claude Code\)[ \t\r]*$/gm), (m) => m[1]))
+  return own.size === 1 ? [...own][0] : null
 }
 
 let cached: string | null = null
@@ -69,11 +75,13 @@ export function claudeCliProbeAllowed(): boolean {
 /** How long after a FAILED probe `ensureClaudeCliVersion` declines to try again.
  *
  *  `probeClaudeCli()` coalesces only while a probe is in flight, and every
- *  other call runs a fresh probe: the path it keeps between calls for a
- *  headless run (claude-cli-probe.ts claudeFoundByLastProbe) is never an
+ *  other call runs a fresh probe: the path it keeps between calls for the runs
+ *  off Windows (claude-cli-probe.ts claudeFoundByLastProbe) is never an
  *  answer to it. Without a floor, a user with no resolvable CLI would
  *  start a fresh resolution chain on every managed spawn -- and on POSIX that
- *  chain spawns a LOGIN SHELL (`$SHELL -lc 'command -v claude'`, 8s timeout).
+ *  chain spawns a LOGIN SHELL asked `command -v claude`, and on a miss an
+ *  interactive one too (8s between them, login-shell.ts findInLoginShell),
+ *  then `which`.
  *  It is bounded by user-initiated spawns and never blocks a launch, so this is
  *  a floor on wasted work rather than a fix for a hang. */
 const FAILED_PROBE_BACKOFF_MS = 60_000
@@ -114,7 +122,15 @@ function isWindowsAbsolute(p: string | undefined): p is string {
  *  ASYNC, one stat at a time: a PATH entry on a dead network share can hold a
  *  stat for tens of seconds, which must not be the main process's event loop;
  *  and a folder that could not be reached at all is not asked again for the
- *  next name.
+ *  next name. The probe's own file test is the shared one, read as a walk
+ *  with a loop of its own reads it (windows-programs.ts sharedFileLook), so
+ *  it keeps to one test at a time in a folder with every other walk.
+ *
+ *  A file that cannot be read ranks exactly as one that is not there, in a
+ *  later folder too: with claude.bat alone in the first folder, and a
+ *  claude.exe that cannot be read beside a claude.cmd in the second, the
+ *  second folder's claude.cmd is the answer, as when that folder has no
+ *  claude.exe at all (windows-programs.ts findOnWindowsPath).
  *
  *  Exported for the test. */
 export async function findClaudeOnWindowsPath(
@@ -137,18 +153,6 @@ export async function findClaudeOnWindowsPath(
     }
   }
   return null
-}
-
-/** `none` for an answer that says the file is not there (or is not a file);
- *  `unreachable` for anything else -- a share that did not answer, a denied
- *  folder -- so the walk stops asking that folder. */
-async function statRegularFile(p: string): Promise<'file' | 'none' | 'unreachable'> {
-  try {
-    return (await fs.promises.stat(p)).isFile() ? 'file' : 'none'
-  } catch (e) {
-    const code = (e as NodeJS.ErrnoException)?.code
-    return code === 'ENOENT' || code === 'ENOTDIR' ? 'none' : 'unreachable'
-  }
 }
 
 /** How to run `<resolved> --version`, or why it will not be run.
@@ -180,6 +184,9 @@ async function statRegularFile(p: string): Promise<'file' | 'none' | 'unreachabl
  *  cmd.exe" test before using these switches, which mean something else to
  *  any other shell).
  *
+ *  Off Windows the path is a shell's answer, and only a full one is run
+ *  (login-shell.ts programAShellNamed, the one check).
+ *
  *  Exported for the test. */
 export function versionProbeCommand(
   resolved: string,
@@ -188,6 +195,7 @@ export function versionProbeCommand(
 ):
   | { file: string; args: string[]; verbatim: boolean; viaCmd: boolean; cwd?: string; env?: Record<string, string> }
   | { refused: string } {
+  if (platform !== 'win32' && programAShellNamed(resolved) !== resolved) return { refused: 'the path is not a full path' }
   if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(resolved)) {
     return { file: resolved, args: ['--version'], verbatim: false, viaCmd: false }
   }
@@ -246,7 +254,14 @@ function abandonProbe(child: ChildProcess | undefined, exited: boolean, viaCmd: 
  *  shares), so the version is known for the Claude Code a session runs. */
 async function resolveForVersionProbe(): Promise<ClaudeCliProbe> {
   if (process.platform !== 'win32') return probeClaudeCli()
-  const found = await findClaudeOnWindowsPath(process.env.PATH, statRegularFile)
+  const deadline = pathWalkDeadline()
+  let found: string | null
+  try {
+    found = await findClaudeOnWindowsPath(process.env.PATH, sharedFileLook(deadline))
+  } finally {
+    // The walk has ended: its timer is dropped with it.
+    deadline.clear()
+  }
   const probe = 'PATH walk (claude.exe, claude.cmd, claude.bat)'
   if (found) return { installed: true, path: found, probe }
   const viaProfile = await claudeFromPowerShellProfile()
@@ -290,6 +305,17 @@ function runVersionProbe(): Promise<string | null | undefined> {
   })
 }
 
+/** The variables a version run is given beyond the app's own, or none to
+ *  change: the shim run's own (Windows), else off Windows the folders the
+ *  login shell gave behind the app's PATH, so an npm Claude Code finds its
+ *  node in an app opened from the Dock. */
+function versionRunEnv(extra: Record<string, string> | undefined): { env?: NodeJS.ProcessEnv } {
+  if (extra) return { env: { ...process.env, ...extra } }
+  const own = process.env as Record<string, string>
+  const added = withLoginShellFolders(own)
+  return added === own ? {} : { env: added }
+}
+
 /** One `--version` run of the resolved CLI; settles exactly once. */
 function startVersionProbe(
   probePath: string,
@@ -317,7 +343,7 @@ function startVersionProbe(
           windowsHide: true,
           windowsVerbatimArguments: command.verbatim,
           ...(command.cwd ? { cwd: command.cwd } : {}),
-          ...(command.env ? { env: { ...process.env, ...command.env } } : {}),
+          ...versionRunEnv(command.env),
         },
         (err, stdout) => {
           if (settled) return

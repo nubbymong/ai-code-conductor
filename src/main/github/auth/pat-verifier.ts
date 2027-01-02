@@ -1,4 +1,5 @@
 import { GITHUB_API_BASE } from '../../../shared/github-constants'
+import { REQUEST_NAME } from '../../../shared/app-name'
 
 export interface VerifyResult {
   username: string
@@ -37,7 +38,7 @@ export class VerifyTransientError extends Error {
   }
 }
 
-const UA = 'ClaudeCommandCenter'
+const UA = REQUEST_NAME
 
 /**
  * Verifies a PAT by hitting /user.

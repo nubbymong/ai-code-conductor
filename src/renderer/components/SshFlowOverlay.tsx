@@ -4,8 +4,10 @@ import { parseDockerPostCommand, isContainerRuntime } from '../../shared/contain
 import { SSH_ENTRY } from '../../shared/ssh-entry'
 import { useSessionStore } from '../stores/sessionStore'
 import { DialogButton } from './ui/Dialog'
+import { WaitCover } from './ui/Waiting'
 import { CLAUDE_OFF, useClaudeOff } from '../lib/claudeOff'
 import { launchRefusalOf } from '../../shared/providers'
+import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 
 interface Props {
   sessionId: string
@@ -21,7 +23,7 @@ interface Props {
 }
 
 /** Main's reason string for a failed container entry (pty-manager, rc.14 review
- *  F1, aicc_planning#45). The overlay keys the Run again button on it. */
+ *  F1). The overlay keys the Run again button on it. */
 export const CONTAINER_ENTRY_FAILED = SSH_ENTRY.FAILED
 /** Main's reason when a PROVEN container entry was lost again (rc.15 review
  *  R1): the container shell exited (an `exit` in an rc file, the user leaving)
@@ -58,6 +60,7 @@ type FlowState =
   | 'shell-only'
   | 'skipped'
   | 'failed'
+  | typeof SSH_THROUGH_HELPER
 
 /**
  * In-pane overlay shown over an SSH terminal pane while in manual flow.
@@ -161,14 +164,22 @@ export default function SshFlowOverlay({ sessionId, hasPostCommand, shellOnly, e
 
   if (!enabled) return null
 
-  // Hide overlay once we're past the user-action stages.
+  // Hide overlay once we're past the user-action stages, and for a tab that
+  // runs through the session helper on its machine (2.1.3-beta.17 A2): it has
+  // no setup or launch steps, so main reports no SSH flow for it.
   if (
     state === 'claude-running'
     || state === 'shell-only'
     || state === 'skipped'
+    || state === SSH_THROUGH_HELPER
   ) {
     return null
   }
+  // A Terminal only tab is a terminal while its post-connect command runs too:
+  // the command and its output are on screen, and nothing follows it to wait
+  // for. A command that attaches to something busy (a tmux session with work
+  // in progress) never goes quiet, so a "Running..." card would sit over it.
+  if (shellOnly && state === 'running-postcommand') return null
 
   const isRunning = state === 'running-postcommand' || state === 'running-setup' || state === 'running-claude'
   const isAwaitingPostCommand = state === 'awaiting-postcommand'
@@ -198,16 +209,19 @@ export default function SshFlowOverlay({ sessionId, hasPostCommand, shellOnly, e
   // item 1/2 honesty: a tmux stage/push IS an install on the host -- say so
   // plainly rather than the cryptic "Injecting statusline (tmux-stage)".
   const isTmuxInstall = state === 'running-setup' && (info === 'tmux-stage' || info === 'tmux-push' || (typeof info === 'string' && info.startsWith('staging tmux')))
+  // The step the flow is on while it works (the waiting part's word), or none while it asks or has failed.
+  const waitWord =
+    state === 'connecting' ? 'Connecting' :
+    state === 'running-postcommand' ? 'Running post-connect command' :
+    isTmuxInstall ? 'Installing a lightweight tmux' :
+    state === 'running-setup' && info === SSH_ENTRY.VERIFYING ? 'Checking the container shell' :
+    state === 'running-setup' ? `Injecting statusline (${info || 'host'})` :
+    // item 7: distinguish a reconnect-reattach from a first launch.
+    state === 'running-claude' ? (info === 'reattach' ? 'Reconnecting to your session' : 'Launching Claude') :
+    null
   const headline =
-    state === 'connecting' ? 'Connecting…' :
     isAwaitingPostCommand ? (hasPostCommand ? 'Run post-connect command?' : 'Launch Claude?') :
     isAwaitingClaude ? (info === SSH_ENTRY.INNER ? 'Inner shell ready — launch Claude?' : info === ENTRY_UNVERIFIED ? 'Couldn’t verify where that landed — launch anyway?' : 'Launch Claude?') :
-    state === 'running-postcommand' ? 'Running post-connect command…' :
-    isTmuxInstall ? 'Installing a lightweight tmux…' :
-    state === 'running-setup' && info === SSH_ENTRY.VERIFYING ? 'Checking the container shell…' :
-    state === 'running-setup' ? `Injecting statusline (${info || 'host'})…` :
-    // item 7: distinguish a reconnect-reattach from a first launch.
-    state === 'running-claude' ? (info === 'reattach' ? 'Reconnecting to your session…' : 'Launching Claude…') :
     state === 'failed' ? (info === 'connection' ? 'Couldn’t reach the host' : 'Setup failed') :
     ''
 
@@ -225,14 +239,13 @@ export default function SshFlowOverlay({ sessionId, hasPostCommand, shellOnly, e
         color: 'var(--text-primary)',
       }}
     >
-      <div className="flex items-center gap-2 mb-1.5">
-        <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{headline}</span>
-        {isRunning && (
-          <span className="inline-block w-2 h-2 rounded-full animate-pulse" style={{ background: 'var(--brand)' }} aria-hidden />
-        )}
-      </div>
-      {state === 'connecting' && (
-        <div className="text-[11px]" style={mutedStyle}>Waiting for SSH login.</div>
+      {waitWord !== null ? (
+        // The flow works: the part's cover inside this pane, with the step it is on.
+        <div className="mb-3 mt-1"><WaitCover word={waitWord} step={state === 'connecting' ? 'Waiting for SSH login' : undefined} testId="ssh-flow-wait" /></div>
+      ) : (
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{headline}</span>
+        </div>
       )}
       {isAwaitingPostCommand && (
         <div className="space-y-1.5">

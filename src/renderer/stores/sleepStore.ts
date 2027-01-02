@@ -18,6 +18,9 @@ import type { DiagnosticsSnapshot } from '../../shared/service-health'
  *  - MONITOR sessions never sleep (RC8): a session advertising active
  *    monitors in its mode footer is quiet between triggers by design; the
  *    Watchdog flags it (`hasMonitors`) and the moon skips it.
+ *  - SESSIONS WITH WORK RUNNING never sleep (2.1.3-beta.44): agents, shells
+ *    or watchers still at work after a turn's end (stores/activeStore.ts
+ *    `running`; `isAsleep` takes it).
  *  - ATTENTION always outranks the moon (enforced where the moon renders:
  *    `isAsleep` takes needsAttention). A session that stalled WITH a question
  *    shows attention, never sleep.
@@ -52,11 +55,13 @@ export function isAsleep(input: {
   silentSince: number | undefined
   dismissedAt: number | undefined
   needsAttention: boolean
+  /** The session has work running (stores/activeStore.ts `running`): it is quiet, not asleep. */
+  running?: boolean
   now: number
 }): boolean {
-  const { silentSince, dismissedAt, needsAttention, now } = input
+  const { silentSince, dismissedAt, needsAttention, running, now } = input
   if (silentSince == null) return false
-  if (needsAttention) return false
+  if (needsAttention || running) return false
   if (dismissedAt != null && now - dismissedAt < ATTENTION_DISMISS_GRACE_MS) return false
   return true
 }

@@ -1,6 +1,6 @@
 /**
  * The SSH flow's container-entry outcomes, as they cross the main -> renderer
- * seam on `ssh:flowState:<sessionId>` (rc.15 review R1, aicc_planning#45).
+ * seam on `ssh:flowState:<sessionId>` (rc.15 review R1).
  *
  * One module for both processes so the overlay's copy and buttons can never
  * drift from what main emits (quality review: three literals in main and three

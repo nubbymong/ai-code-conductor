@@ -1,3 +1,4 @@
+// HOST QUARANTINE: starts python (python3 or python, its tomllib reading the hook values as TOML). [CI] [VM] only -- never run on the owner's machine.
 // P3.10 (rows 43, 46, 47, 63): the Codex hooks the app gives a launch, and the
 // per-launch hook file that hands the forwarder the gateway's port and token.
 // Evidence: the P3.10 VM probe of the real 0.153.4 and 0.155.1 TUIs (the P3.1
@@ -12,7 +13,9 @@
 // the app keeps under the user's local app data folder, checked before each
 // use (V3). Round 4: the hook folders are prepared asynchronously, once, by one
 // call of the owner-only rule, before anything is written in them.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, afterEach, vi } from 'vitest'
+import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import nodeFs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
@@ -39,6 +42,7 @@ import {
   CODEX_HOOK_PLAIN_BASE,
   CODEX_HOOK_FOLDERS_RETRY_MS,
 } from '../../../../src/main/providers/codex/hooks'
+import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } from '../../../../src/main/script-folders'
 
 /** A spy on one fs function that the code under test sees: it imports fs as a
  *  module namespace, whose bindings follow the fs object only once synced. */
@@ -65,6 +69,7 @@ function tmp(): string {
 // link cases are hooks-links.test.ts, quarantined from the host (CI and VM).
 afterEach(() => {
   __resetCodexHookFoldersForTests()
+  __resetScriptFoldersForTests()
   // TEST CLEANUP GUARD: only the folders this test made, by their own prefix, under the temp folder.
   for (const d of made.splice(0)) {
     if (!path.basename(d).startsWith(TEST_PREFIX) || path.dirname(d) !== fs.realpathSync.native(os.tmpdir())) continue
@@ -190,9 +195,45 @@ describe('codexHookConfigArgs', () => {
     for (const a of codexHookConfigArgs('C:\\Res\\scripts\\ccc-codex-hook.cmd')) expect(CMD_UNSAFE_ARG_RE.test(a), a).toBe(false)
   })
 
-  it('a command holding a single quote is a TOML basic string with \\ and " escaped', () => {
+  it('a command that starts or ends with a single quote, or holds three in a row, is a TOML basic string with \\ and " escaped', () => {
     const args = codexHookConfigArgs("& 'C:\\My Res\\x.cmd'")
     expect(args[1]).toBe(`hooks.SessionStart=[{hooks=[{type='command',command="& 'C:\\\\My Res\\\\x.cmd'",timeout=10,async=true}]}]`)
+    expect(codexHookConfigArgs("'/home/me/aicc-helper' hook")[1]).toContain(`command="'/home/me/aicc-helper' hook",`)
+    expect(codexHookConfigArgs("C:/a'''b hook")[1]).toContain(`command="C:/a'''b hook",`)
+  })
+
+  // 2.1.3-beta.30 (lane L6's step L6.3, carried by lane L7 part 2e): a remote
+  // Windows host's hook command names the helper's drive path with its runs
+  // outside `[A-Za-z0-9._/:-]` single-quoted (a space or a letter outside
+  // ASCII in the profile). Its TOML value is a multi-line literal string: no
+  // double quote and no escape, so the npm shim's cmd.exe line carries it.
+  it('a command holding single quotes inside it (none at its ends, never three in a row) is a TOML multi-line literal string: no double quote, no escape', () => {
+    const command = "C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/d/helper/f/aicc-helper.exe hook"
+    const args = codexHookConfigArgs(command)
+    expect(args[1]).toBe(`hooks.SessionStart=[{hooks=[{type='command',command='''${command}''',timeout=10,async=true}]}]`)
+    for (const a of args) expect(a, a).not.toMatch(/["\\]/)
+    expect(codexHookConfigArgs("C:/a''b hook")[1]).toContain(`command='''C:/a''b hook''',`)
+  })
+
+  // A real TOML reader, Python's tomllib (TOML 1.0), given each value as the
+  // CLI reads a `-c` value (`_x_ = <value>`): the command it reads back is
+  // the one written, in every form. Skipped only where no Python 3.11 or
+  // later is found (this PC and the Linux runners have one).
+  const tomlPython = ['python3', 'python'].find((p) => spawnSync(p, ['-c', 'import tomllib'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 }).status === 0)
+  it.skipIf(!tomlPython)('a TOML reader reads each written value back to the exact command: a literal, a multi-line literal and a basic string', () => {
+    const commands = [
+      'C:\\Res\\scripts\\ccc-codex-hook.cmd',
+      "C:/Users/aicc' 'sp/AppData/Local/aicc/d/helper/f/aicc-helper.exe hook",
+      "C:/Users/b'\u00e9'b'\u00e9 'ok/AppData/Local/aicc/d/helper/f/aicc-helper.exe hook",
+      "C:/a''b hook",
+      "& 'C:\\My Res\\x.cmd'",
+      "'/home/me/My Res/aicc-helper' hook",
+      "C:/a'''b \"q\" \\ hook",
+    ]
+    const values = commands.map((c) => codexHookConfigArgs(c)[1].replace(/^hooks\.SessionStart=/, ''))
+    const read = spawnSync(tomlPython!, ['-c', 'import json,sys,tomllib\nout=[]\nfor v in json.loads(sys.stdin.buffer.read().decode("utf-8")):\n    out.append(tomllib.loads("_x_ = " + v)["_x_"][0]["hooks"][0]["command"])\nsys.stdout.buffer.write(json.dumps(out).encode("utf-8"))'], { input: JSON.stringify(values), encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+    expect(read.status, read.stderr).toBe(0)
+    expect(JSON.parse(read.stdout)).toEqual(commands)
   })
 
   it('never names the session: the same command for every session (Codex keeps the trust while it is unchanged)', () => {
@@ -276,8 +317,28 @@ describe('sweepStaleCodexHookFolders', () => {
 })
 
 describe('deployCodexHookScripts', () => {
-  it('copies the forwarder and its Windows wrapper into <resourcesDir>/scripts', async () => {
+  /** A resources folder as a start leaves it before the deploys: the scripts folder there, and passed by the check. */
+  function passedResources(): string {
     const res = tmp()
+    fs.mkdirSync(path.join(res, 'scripts'), { mode: 0o700 })
+    __markScriptFoldersCheckedForTests(res)
+    return res
+  }
+
+  it('a scripts folder that did not pass the check gets no file, and a missing one is not made', async () => {
+    const res = tmp()
+    const src = tmp()
+    fs.mkdirSync(path.join(src, 'scripts'))
+    for (const name of ['ccc-codex-hook.js', 'ccc-codex-hook.cmd']) fs.writeFileSync(path.join(src, 'scripts', name), name)
+    await deployCodexHookScripts(res, src)
+    expect(fs.existsSync(path.join(res, 'scripts'))).toBe(false)
+    fs.mkdirSync(path.join(res, 'scripts'))
+    await deployCodexHookScripts(res, src)
+    expect(fs.readdirSync(path.join(res, 'scripts'))).toEqual([])
+  })
+
+  it('copies the forwarder and its Windows wrapper into <resourcesDir>/scripts', async () => {
+    const res = passedResources()
     await deployCodexHookScripts(res, path.resolve(__dirname, '../../../..'))
     expect(fs.existsSync(path.join(res, 'scripts', 'ccc-codex-hook.js'))).toBe(true)
     expect(fs.existsSync(path.join(res, 'scripts', 'ccc-codex-hook.cmd'))).toBe(true)
@@ -299,7 +360,7 @@ describe('deployCodexHookScripts', () => {
 
   it('F14: the deployed copies are the shipped bytes exactly (the wrapper keeps its line endings)', async () => {
     const repo = path.resolve(__dirname, '../../../..')
-    const res = tmp()
+    const res = passedResources()
     await deployCodexHookScripts(res, repo)
     for (const name of NAMES) {
       expect(fs.readFileSync(path.join(res, 'scripts', name)).equals(fs.readFileSync(path.join(repo, 'scripts', name))), name).toBe(true)
@@ -308,7 +369,7 @@ describe('deployCodexHookScripts', () => {
 
   it('F14: never calls copyFileSync on the deploy path', async () => {
     const src = hookSource('// forwarder v1', 'rem wrapper v1\r\n')
-    const res = tmp()
+    const res = passedResources()
     const copy = spyOnFs('copyFileSync')
     try {
       await deployCodexHookScripts(res, src)
@@ -321,7 +382,7 @@ describe('deployCodexHookScripts', () => {
 
   it('F14: identical bytes: neither copy is written again (the .cmd wrapper included)', async () => {
     const src = hookSource('// forwarder v1', 'rem wrapper v1\r\n')
-    const res = tmp()
+    const res = passedResources()
     await deployCodexHookScripts(res, src)
     const old = new Date('2001-02-03T04:05:06Z')
     for (const name of NAMES) fs.utimesSync(path.join(res, 'scripts', name), old, old)
@@ -340,7 +401,7 @@ describe('deployCodexHookScripts', () => {
 
   it('F14: changed bytes: only the changed copy is rewritten, with the source bytes', async () => {
     const src = hookSource('// forwarder v1', 'rem wrapper v1\r\n')
-    const res = tmp()
+    const res = passedResources()
     await deployCodexHookScripts(res, src)
     const old = new Date('2001-02-03T04:05:06Z')
     fs.utimesSync(path.join(res, 'scripts', 'ccc-codex-hook.js'), old, old)
@@ -352,7 +413,7 @@ describe('deployCodexHookScripts', () => {
 
   it('F14: the plain-copy byte check still runs after a write: an update makes the staged copy stale until prepared again', async () => {
     const src = hookSource('// forwarder v1', 'rem wrapper v1\r\n')
-    const res = tmp()
+    const res = passedResources()
     const scriptsDir = path.join(res, 'scripts')
     await deployCodexHookScripts(res, src)
     const plain = path.join(tmp(), CODEX_HOOK_PLAIN_BASE, 'codex-hooks-abcdef012345')

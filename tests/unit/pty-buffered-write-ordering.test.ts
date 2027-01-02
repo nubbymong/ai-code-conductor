@@ -6,8 +6,9 @@
 // still starting got executed by PowerShell instead of asked of Claude.
 //
 // Note the window that matters is AFTER spawn, not before it: spawnPty calls
-// killPty(sessionId) on entry, which drops any pre-spawn `pendingWrites`, so a
-// write buffered before the spawn is discarded rather than replayed.
+// killPty(sessionId) on entry, and a write before the spawn finds no run (main
+// holds writes only on a run, while its launch line is pending), so it is discarded rather than replayed.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { putFakeClaudeOnPath } from '../helpers/fake-claude-on-path'
 
@@ -34,9 +35,12 @@ vi.mock('electron', () => ({
 }))
 
 const { spawnPty, writePty, killPty } = await import('../../src/main/pty-manager')
-const { registerProvider } = await import('../../src/main/providers')
-const { ClaudeProvider } = await import('../../src/main/providers/claude')
-registerProvider(new ClaudeProvider())
+// The Claude Code package as the app registers it (the same session provider,
+// with what the package declares): a local launch asks the registry whether
+// its provider starts sessions before it starts one.
+const { registerProviderPackage } = await import('../../src/main/providers/core')
+const { createClaudePackage } = await import('../../src/main/providers/claude')
+registerProviderPackage(createClaudePackage())
 // On Windows the launch names Claude Code by the full path its PATH walk finds,
 // and starts nothing without one: a stand-in it finds (tests/helpers).
 const fakeClaude = putFakeClaudeOnPath()

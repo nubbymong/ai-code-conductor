@@ -3,7 +3,7 @@
 // #242 finding F2 (MAJOR, adversarial review round 5): sessionIdSchema had
 // no charset regex, unlike every neighbouring field on this IPC surface
 // (effortLevel, model -- see pty-handlers-effort.test.ts). sessionId reaches
-// ssh-shim.ts's statusLine.command, a string Claude Code runs via `sh -c` on
+// the status line command, a string Claude Code runs via `sh -c` on
 // every statusline refresh -- an unsanitised value there is shell-
 // interpolated, so even a value with no quote character (e.g. `x;id`) is
 // enough to inject. Real ids are randomId()'s 24 lowercase-hex chars

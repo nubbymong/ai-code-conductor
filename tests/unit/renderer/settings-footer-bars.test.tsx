@@ -34,7 +34,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   useSettingsStore.getState = () => state()
   return {
     DEFAULT_STATUS_LINE,
-    DEFAULT_CONDUCTOR_TOOLS: { vision: true, codexReview: true, claudeReview: true, hostTransfer: true, canvas: true },
+    DEFAULT_CONDUCTOR_TOOLS: { vision: true, codexReview: true, claudeReview: true },
     useSettingsStore,
   }
 })
@@ -42,13 +42,13 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 const knownLabels = vi.fn(async () => ['5h', 'Weekly', 'Fable'])
 const fetchAll = vi.fn(async () => [])
 ;(window as any).electronAPI = {
-  debug: { isEnabled: vi.fn().mockResolvedValue(false) },
   accountProfiles: { globalEmail: vi.fn().mockResolvedValue(null) },
   accountUsage: { knownLabels, fetchAll },
 }
 
 const { default: SettingsPage } = await import('../../../src/renderer/components/SettingsPage')
-const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
+/** The two switches of Settings for the assistants in use. */
+const choiceSettings = (choice: 'claude' | 'codex' | 'both') => ({ claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' })
 
 let container: HTMLDivElement
 let root: Root
@@ -124,6 +124,16 @@ describe('Status Line tab, usage bar toggles (usage track MP6)', () => {
     await open('both')
     expect(labelsOf('usage-bars-footer-claude')).toEqual(['5h', 'Weekly'])
     expect(labelsOf('usage-bars-footer-codex')).toEqual(['5h', 'Weekly'])
+  })
+
+  it('the labels still on their way: the waiting part, a column that says Loading your current usage limits, in place of the toggles', async () => {
+    knownLabels.mockImplementationOnce(() => new Promise(() => {}))
+    await open('claude')
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    const wait = card('settings-limits-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('column')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Loading your current usage limits')
   })
 
   it('Codex alone (Claude Code off): only the Codex card, and nothing of Claude Code is asked for', async () => {

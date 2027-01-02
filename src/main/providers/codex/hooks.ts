@@ -32,12 +32,22 @@
  *
  * `--dangerously-bypass-hook-trust` is never used: it would run every hook
  * unreviewed, a repository's own included, for the whole session.
+ *
+ * 2.1.3-beta.18 (ADR-030 S12): a session the session helper holds sends its
+ * hook events through its holder instead, so an app update loses none. Its
+ * command stays this same one (the trust above holds); the launch its holder
+ * runs names the helper's hook mode in its environment (the session helper's
+ * HOOK_MODE_ENV), and the forwarder then runs that program with the event on
+ * its standard input and posts nothing. The kinds its holder takes are these
+ * six, which the package declares (its provider's heldHookKinds, index.ts).
  */
 import * as fs from 'fs'
 import * as path from 'path'
 import { createHash } from 'crypto'
 import { atomicWriteFileSync } from '../../atomic-write'
+import { logWarn } from '../../debug-logger'
 import { deployScriptFile } from '../../script-deploy'
+import { scriptFolderPassed } from '../../script-folders'
 import { codexFolderIdentity } from './rollout-lookup'
 import { CMD_UNSAFE_PATH_RE } from './cli-runner'
 import type { PickFolderIdentity } from '../types'
@@ -47,6 +57,26 @@ import type { PickFolderIdentity } from '../types'
  *  approval asked for, and a turn's end. */
 export const CODEX_HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Stop'] as const
 export type CodexHookEvent = typeof CODEX_HOOK_EVENTS[number]
+
+/** #855: the tool by which Codex asks the user a question and waits for the
+ *  answer, as its PreToolUse and PostToolUse name it: `request_user_input` in
+ *  codex-rs at 0.153.4, 0.155.1, 0.177.1 and 0.179.0 (a namespaced name keeps
+ *  this plain one in hook events). Its `request_user_input_async` does not
+ *  wait for the answer and is not here. */
+export const CODEX_QUESTION_TOOLS: readonly string[] = Object.freeze(['request_user_input'])
+
+/** #861: Codex does not wait for the app's hooks (they run async), and fires
+ *  PreToolUse and PermissionRequest for one call at the same moment, so an
+ *  approval's request may come first, and its other calls run on beside a
+ *  waiting one. A PreToolUse this close before the request is the call's own
+ *  (VM timings: a shell command's pair within 13 ms in either order, an
+ *  apply_patch's PreToolUse 131 to 2156 ms before; the model's next call about
+ *  7 s after the previous one). */
+export const CODEX_OWN_PRE_WINDOW_MS = 3000
+
+/** #861: Codex says nothing of its own when a finished turn waits for the next
+ *  prompt, so the app marks it after the wait Claude Code's idle_prompt makes. */
+export const CODEX_IDLE_ATTENTION_MS = 60_000
 
 /** Seconds Codex gives one hook run before it stops it. */
 export const CODEX_HOOK_TIMEOUT_SEC = 10
@@ -65,12 +95,6 @@ export const CODEX_HOOK_FILE_NAME = 'hook.json'
  *  a project folder). The forwarder
  *  checks the same layout (scripts/ccc-codex-hook.js ROOT_NAME). */
 export const CODEX_HOOK_ROOT_NAME = 'codex-hooks'
-/** The header the forwarder sends so the gateway never holds a Codex
- *  request open (a Claude PermissionRequest is held for a decision; Codex's
- *  hook is async and its answer is never read). Lowers what a request may
- *  do; it grants nothing. */
-export const CODEX_HOOK_CLIENT_HEADER = 'x-ccc-hook-client'
-export const CODEX_HOOK_CLIENT = 'codex'
 
 /** A session id as the gateway routes it (its URL pattern). */
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
@@ -126,11 +150,25 @@ export function codexHookCommand(scriptsDir: string, platform: NodeJS.Platform, 
 }
 
 /** A TOML string holding `s`: a literal string (no escapes, no double quote)
- *  when `s` holds no single quote, else a basic string with `\` and `"`
- *  escaped. A hook command holds no control character (codexHookCommand
- *  gives none for a path holding one). */
+ *  when `s` holds no single quote; a multi-line literal string (`'''..'''`,
+ *  no escapes, no double quote either) when its single quotes are inside it,
+ *  none at its ends and never three in a row; else a basic string with `\`
+ *  and `"` escaped. A hook command holds no control character
+ *  (codexHookCommand gives none for a path holding one, nor does the
+ *  helper's word for a remote host).
+ *
+ *  2.1.3-beta.30 (lane L6's step L6.3, carried by lane L7 part 2e): a remote
+ *  Windows host's hook command is the helper's drive path with its runs
+ *  outside `[A-Za-z0-9._/:-]` single-quoted where they are (a profile with
+ *  a space or a letter outside ASCII). As a basic string its double quotes
+ *  made the npm shim's cmd.exe line refuse the launch (session.ts
+ *  WINDOWS_LINE_VALUE_REFUSED); the multi-line literal carries it with none.
+ *  A command this app writes on this computer takes the same form it did:
+ *  a plain path, `& '<wrapper>'` and `node '<script>'` each start or end
+ *  with a quote or hold none. */
 function tomlString(s: string): string {
   if (!s.includes("'")) return `'${s}'`
+  if (!s.includes("'''") && !s.startsWith("'") && !s.endsWith("'")) return `'''${s}'''`
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 }
 
@@ -184,7 +222,7 @@ export function realFolderChainBelow(top: string, dir: string): boolean {
  *  accepted; owned by the user; nothing inherited from above). Asynchronous:
  *  on Windows one Windows PowerShell call for every folder, never on the main
  *  thread's path; never at a launch (see preparedCodexHookRoot). */
-export type SecureHookFolders = (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string }>>
+export type SecureHookFolders = (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string; timedOut?: boolean }>>
 
 /** What a preparation works on: the app's data folder (for `codex-hooks`),
  *  the resources folder's scripts (the source of the plain copies) and, when
@@ -197,12 +235,30 @@ export interface CodexHookFolderPlan {
 
 /** A preparation's outcome: the hook root ready or not; the plain copy
  *  staged, not, or not asked for (null); `ran`, whether the rule was asked
- *  (false: still ready from before); `detail`, the rule's reasons. */
+ *  (false: still ready from before); `detail`, the rule's reasons.
+ *  beta.35 (CXSB round 5): `askedAgain`, the rule's first call was ended by
+ *  its time limit and was asked once more; `timedOut`, the second call was
+ *  too, so nothing was read of the folders (no verdict on their rights). */
 export interface CodexHookFolderOutcome {
   root: boolean
   plain: boolean | null
   ran: boolean
   detail: string[]
+  askedAgain?: true
+  timedOut?: true
+}
+
+/** beta.35 (CXSB round 5, NIT 3): whether the owner-only rule's answer `out`
+ *  for `dirs` is a call ended by its time limit (a slow start of Windows
+ *  PowerShell, 30 s and more on a CI runner: run 48822382732): one answer per
+ *  folder, each for its own folder in its place, none a pass, every one
+ *  `timedOut`. Such a call read nothing, so it says nothing of the folders'
+ *  rights. */
+function ruleTimedOut(out: unknown, dirs: readonly string[]): boolean {
+  return Array.isArray(out) && out.length === dirs.length && out.every((r, i) => {
+    const a = r as { dir?: unknown; ok?: unknown; timedOut?: unknown } | null
+    return !!a && typeof a === 'object' && a.dir === dirs[i] && a.ok !== true && a.timedOut === true
+  })
 }
 
 /** A folder's identity (its volume and file index), or null when the file
@@ -312,9 +368,10 @@ function quickAnswer(plan: CodexHookFolderPlan, key: string): CodexHookFolderOut
  * so nothing is made or written through a link), and only then are the two
  * files written into the plain-copy folder; verifyPlainCodexHookWrapper
  * checks them before each use. Left-behind hook folders are swept once the
- * root is ready. Never throws.
+ * root is ready, all but the ones `kept` names then (2.1.3-beta.14, S16 step
+ * 4: the folders of sessions an app update kept running). Never throws.
  */
-export function prepareCodexHookFolders(plan: CodexHookFolderPlan, secure: SecureHookFolders): Promise<CodexHookFolderOutcome> {
+export function prepareCodexHookFolders(plan: CodexHookFolderPlan, secure: SecureHookFolders, kept?: () => readonly string[]): Promise<CodexHookFolderOutcome> {
   const key = planKey(plan)
   if (inFlight && inFlight.key === key) return inFlight.promise
   const quick = inFlight ? null : quickAnswer(plan, key)
@@ -325,7 +382,7 @@ export function prepareCodexHookFolders(plan: CodexHookFolderPlan, secure: Secur
     const answer = quickAnswer(plan, key)
     if (answer) return answer
     try {
-      return await runPreparation(plan, secure, key)
+      return await runPreparation(plan, secure, key, kept)
     } catch (err) {
       prepared = { key, root: null, rootId: null, plainDir: plan.plainDir, plainOk: plan.plainDir === null ? null : false, failedAt: Date.now() }
       return { root: false, plain: plan.plainDir === null ? null : false, ran: true, detail: [String((err as Error)?.message ?? err)] }
@@ -337,7 +394,7 @@ export function prepareCodexHookFolders(plan: CodexHookFolderPlan, secure: Secur
   return promise
 }
 
-async function runPreparation(plan: CodexHookFolderPlan, secure: SecureHookFolders, key: string): Promise<CodexHookFolderOutcome> {
+async function runPreparation(plan: CodexHookFolderPlan, secure: SecureHookFolders, key: string, kept?: () => readonly string[]): Promise<CodexHookFolderOutcome> {
   const { dataDir, scriptsDir, plainDir } = plan
   prepared = null
   if (plainDir) stagedPlainDirs.delete(plainDir)
@@ -360,18 +417,32 @@ async function runPreparation(plan: CodexHookFolderPlan, secure: SecureHookFolde
     if (real(base) && real(plainDir)) dirs.push(base, plainDir)
     else detail.push(`${plainDir}: not a real folder`)
   }
-  let results: ReadonlyArray<{ dir: string; ok: boolean; detail?: string }> = []
+  let results: Awaited<ReturnType<SecureHookFolders>> = []
+  let askedAgain = false
+  let timedOut = false
   if (dirs.length > 0) {
     try {
-      const r = await secure(dirs)
-      results = Array.isArray(r) ? r : []
+      const ask = async (): Promise<Awaited<ReturnType<SecureHookFolders>>> => {
+        const r = await secure(dirs)
+        return Array.isArray(r) ? r : []
+      }
+      results = await ask()
+      // A call the rule ended at its time limit read nothing: asked once more
+      // (the next start is no cold one, and the rule writes the same rights
+      // again), and a second such answer is no verdict on the folders either.
+      if (ruleTimedOut(results, dirs)) {
+        askedAgain = true
+        results = await ask()
+        timedOut = ruleTimedOut(results, dirs)
+      }
     } catch (err) {
       detail.push(`the owner-only rule failed: ${(err as Error)?.message ?? err}`)
       results = []
     }
   }
   const passed = (d: string): boolean => dirs.includes(d) && results.some((r) => r && r.dir === d && r.ok === true)
-  for (const r of results) if (r && r.ok !== true) detail.push(`${r.dir}: ${r.detail ?? 'refused'}`)
+  if (timedOut) detail.push('the owner-only check ran past its time limit twice, so it read nothing of the folders')
+  else for (const r of results) if (r && r.ok !== true) detail.push(`${r.dir}: ${r.detail ?? 'refused'}`)
   // The root: passed, and after the rule still a real folder in its chain.
   const rootOk = passed(root) && realFolderChainBelow(dataDir, root) && ownerOnlyPosix(root)
   // The plain copy: both levels passed and are still real folders; only then the files.
@@ -381,9 +452,9 @@ async function runPreparation(plan: CodexHookFolderPlan, secure: SecureHookFolde
   }
   prepared = { key, root: rootOk ? root : null, rootId: rootOk ? folderIdentity(root) : null, plainDir, plainOk, failedAt: rootOk ? null : Date.now() }
   if (rootOk) {
-    try { sweepStaleCodexHookFolders(root) } catch { /* best-effort */ }
+    try { sweepStaleCodexHookFolders(root, Date.now(), CODEX_HOOK_STALE_MS, kept?.() ?? []) } catch { /* best-effort */ }
   }
-  return { root: rootOk, plain: plainOk, ran: true, detail }
+  return { root: rootOk, plain: plainOk, ran: true, detail, ...(askedAgain ? { askedAgain: true as const } : {}), ...(timedOut ? { timedOut: true as const } : {}) }
 }
 
 /** A launch's hook file: where it is, and its folder as made. */
@@ -458,16 +529,21 @@ export const CODEX_HOOK_STALE_MS = 24 * 3600 * 1000
 /** Remove hook folders a crash or a quit left behind in `root` (this install's
  *  own hook root, preparedCodexHookRoot, and nowhere else): its own prefix,
  *  real folders only (never a link or junction), older than
- *  CODEX_HOOK_STALE_MS, emptied as removeCodexHookFile does. Returns how
- *  many were removed. */
-export function sweepStaleCodexHookFolders(root: string, now: number = Date.now(), maxAgeMs: number = CODEX_HOOK_STALE_MS): number {
+ *  CODEX_HOOK_STALE_MS, emptied as removeCodexHookFile does. A folder `kept`
+ *  names (2.1.3-beta.14, S16 step 4: a session an app
+ *  update kept running still reads its hook file) stays, whatever its age.
+ *  Returns how many were removed. */
+export function sweepStaleCodexHookFolders(root: string, now: number = Date.now(), maxAgeMs: number = CODEX_HOOK_STALE_MS, kept: Iterable<string> = []): number {
   let removed = 0
   if (typeof root !== 'string' || !root || path.basename(root) !== CODEX_HOOK_ROOT_NAME) return 0
   let entries: fs.Dirent[]
   try { entries = fs.readdirSync(root, { withFileTypes: true }) } catch { return 0 }
+  const keep = new Set<string>()
+  for (const k of kept) if (typeof k === 'string' && k) keep.add(foldedPath(k))
   for (const e of entries) {
     if (!e.isDirectory() || !e.name.startsWith(CODEX_HOOK_DIR_PREFIX)) continue
     const dir = path.join(root, e.name)
+    if (keep.has(foldedPath(dir))) continue
     let st: fs.Stats
     try { st = fs.lstatSync(dir) } catch { continue }
     if (!st.isDirectory() || st.isSymbolicLink()) continue
@@ -478,6 +554,33 @@ export function sweepStaleCodexHookFolders(root: string, now: number = Date.now(
   return removed
 }
 
+/** A path as the platform's file system compares it, made absolute. */
+function foldedPath(p: string): string {
+  const abs = path.resolve(p)
+  return FOLD_CASE ? abs.toLowerCase() : abs
+}
+
+/**
+ * Remove the hook folder of a session an app update kept running, once that
+ * session is no longer kept (2.1.3-beta.14, S16 step 4): `dir` is the folder
+ * the session helper's record names. Only a per-launch folder directly inside
+ * this install's own hook root (`<dataDir>/codex-hooks`, its own prefix), a
+ * real folder in its chain (never a link or junction), emptied of the hook
+ * file and its staging leftovers alone and removed only when nothing else is
+ * left in it, as the sweep removes a left-behind one. Any other path is left
+ * as it is. True when it was removed.
+ */
+export function removeKeptCodexHookFolder(dir: string, dataDir: string | null): boolean {
+  if (typeof dir !== 'string' || !dir || !path.isAbsolute(dir) || CONTROL_RE.test(dir)) return false
+  if (typeof dataDir !== 'string' || !dataDir || !path.isAbsolute(dataDir)) return false
+  const root = path.join(dataDir, CODEX_HOOK_ROOT_NAME)
+  if (foldedPath(path.dirname(dir)) !== foldedPath(root)) return false
+  if (!path.basename(dir).startsWith(CODEX_HOOK_DIR_PREFIX)) return false
+  if (!realFolderChainBelow(dataDir, dir)) return false
+  emptyHookFolder(dir)
+  try { fs.rmdirSync(dir); return true } catch { return false }
+}
+
 /** Put the forwarder and its Windows wrapper in `<resourcesDir>/scripts/`
  *  (packaged beside the resume picker; see resume-picker.ts for the source
  *  root). F14: each is read and compared, and written only when its bytes
@@ -486,8 +589,12 @@ export function sweepStaleCodexHookFolders(root: string, now: number = Date.now(
  *  still checked against these bytes before each use
  *  (verifyPlainCodexHookWrapper). */
 export async function deployCodexHookScripts(resourcesDir: string, sourceRoot?: string): Promise<void> {
+  // Written only into a scripts folder that passed the check in this run (script-folders.ts).
   const scriptsDir = path.join(resourcesDir, 'scripts')
-  if (!fs.existsSync(scriptsDir)) fs.mkdirSync(scriptsDir, { recursive: true, mode: 0o700 })
+  if (!scriptFolderPassed(scriptsDir)) {
+    logWarn('[scripts] the scripts folder in the resources folder did not pass the check in this run, so the Codex hook scripts are not deployed')
+    return
+  }
   for (const name of [CODEX_HOOK_SCRIPT, CODEX_HOOK_WRAPPER]) {
     const src = sourceRoot ? path.join(sourceRoot, 'scripts', name) : path.join(__dirname, '../../scripts', name)
     deployScriptFile(src, path.join(scriptsDir, name))

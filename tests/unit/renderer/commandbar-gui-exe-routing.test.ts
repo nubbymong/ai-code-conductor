@@ -4,7 +4,8 @@
  *
  * The bar's job is to decide, not to detect. These pin the decision table:
  *
- *   prompt button              -> type it, never probe (no program is started)
+ *   prompt button              -> main types it (pty.submitPrompt, #333), never
+ *                                 probe (no program is started)
  *   shell + console/unresolved -> type it, exactly as before
  *   shell + GUI, no policy     -> ask; type NOTHING until the user answers
  *   shell + GUI, policy capture-> run console-less, show the log
@@ -12,6 +13,9 @@
  *   probe unavailable/throws   -> type it (the warning is never a precondition)
  *   shell on another machine   -> type it, never probe (#86: an SSH tab's partner
  *                                 runs on the host; the probe looks at this PC)
+ *   this computer's partner of -> probe it, and capture it, in this computer's
+ *   a session on another          home folder, never the session's folder on
+ *   machine (Command buttons v1)  the machine; no home folder known -> type it
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -50,7 +54,6 @@ vi.mock('../../../src/renderer/components/ScreenshotButton', () => ({ default: (
 vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 
 const scheduleBleedRepaints = vi.fn(() => 1)
 vi.mock('../../../src/renderer/components/terminal/repaintRegistry', () => ({
@@ -58,6 +61,7 @@ vi.mock('../../../src/renderer/components/terminal/repaintRegistry', () => ({
 }))
 
 const ptyWrite = vi.fn()
+const submitPrompt = vi.fn(async () => ({ outcome: 'sent' }))
 const probe = vi.fn()
 const runCaptured = vi.fn()
 const releaseRun = vi.fn(async () => true)
@@ -65,7 +69,7 @@ const cancelRun = vi.fn(async () => true)
 const exeApi = { probe, runCaptured, releaseRun, cancelRun, onRunData: () => () => {}, onRunExit: () => () => {} }
 ;(globalThis as any).window = (globalThis as any).window ?? {}
 ;(globalThis as any).window.electronAPI = {
-  pty: { write: ptyWrite },
+  pty: { write: ptyWrite, submitPrompt },
   credentials: { save: vi.fn(), delete: vi.fn() },
   exe: exeApi,
   // #86: an SSH partner is typed into only once main reports it at its shell.
@@ -75,6 +79,7 @@ const exeApi = { probe, runCaptured, releaseRun, cancelRun, onRunData: () => () 
 
 const { default: CommandBar } = await import('../../../src/renderer/components/CommandBar')
 const { __clearProbeCache } = await import('../../../src/renderer/lib/gui-exe-probe-cache')
+const { _resetHomeFolderForTest } = await import('../../../src/renderer/utils/homeFolder')
 
 let container: HTMLDivElement
 let root: Root
@@ -104,7 +109,7 @@ const click = (label: string) => {
 const settle = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve() }) }
 
 beforeEach(() => {
-  ptyWrite.mockClear(); probe.mockReset(); runCaptured.mockReset()
+  ptyWrite.mockClear(); submitPrompt.mockClear(); probe.mockReset(); runCaptured.mockReset()
   releaseRun.mockClear(); cancelRun.mockClear()
   updateCommand.mockClear(); scheduleBleedRepaints.mockClear()
   SESSION = {}
@@ -112,15 +117,39 @@ beforeEach(() => {
   // The cache would otherwise carry a previous test's answer into this one and
   // make the decision synchronously — a false green for the async cases.
   ;(globalThis as any).window.electronAPI.exe = exeApi
+  delete (globalThis as any).window.electronAPI.appHomeDir
+  _resetHomeFolderForTest()
 })
 afterEach(() => { act(() => { root.unmount() }); container.remove() })
 
 describe('a prompt button is never probed', () => {
-  it('types straight into the agent — no program is being started', async () => {
+  it('goes straight to the agent — no program is being started', async () => {
     mount([{ id: 'p1', label: 'Explain', prompt: 'explain this', scope: 'global', target: 'claude', kind: 'prompt' }])
     click('Explain')
-    expect(ptyWrite).toHaveBeenCalledTimes(1)
+    // #333: main types it, by one rule; the bar passes the text and no Enter.
+    expect(submitPrompt).toHaveBeenCalledTimes(1)
+    expect(submitPrompt).toHaveBeenCalledWith({ sessionId: 's-1', text: 'explain this' }, expect.any(Function))
+    expect(ptyWrite).not.toHaveBeenCalled()
     expect(probe).not.toHaveBeenCalled()
+  })
+
+  it('a Terminal only tab\'s own shell line (aimed at the main pane, no agent) still writes its line and Enter through pty.write', async () => {
+    SESSION = { shellOnly: true }
+    probe.mockResolvedValue({ status: 'console', token: 'make', exePath: 'C:\\bin\\make.exe' })
+    mount([{ id: 'm1', label: 'Build', prompt: 'make', scope: 'global', target: 'claude', kind: 'shell' }])
+    click('Build')
+    await settle()
+    expect(ptyWrite.mock.calls).toEqual([['s-1', 'make\r']])
+    expect(submitPrompt).not.toHaveBeenCalled()
+  })
+
+  it('a shell line button still writes its line and Enter through pty.write (#333 leaves it alone)', async () => {
+    probe.mockResolvedValue({ status: 'console', token: 'git', exePath: 'C:\\bin\\git.exe' })
+    mount([shellCmd({ prompt: 'git', defaultArgs: ['status'] })])
+    click('Slice')
+    await settle()
+    expect(ptyWrite.mock.calls).toEqual([['s-1-partner', 'git status\r']])
+    expect(submitPrompt).not.toHaveBeenCalled()
   })
 })
 
@@ -379,5 +408,64 @@ describe('a remembered policy skips the question', () => {
     expect(container.querySelector('[data-ux-id="gui-exe-dialog"]')).toBeNull()
     expect(runCaptured).toHaveBeenCalledTimes(1)
     expect(ptyWrite).not.toHaveBeenCalled()
+  })
+})
+
+describe('this computer\'s partner of a session on another machine (Command buttons v1)', () => {
+  const SSH = { sessionType: 'ssh', sshConfig: { host: 'box', port: 22, username: 'u', remotePath: '/srv/app' } }
+  const homeDir = vi.fn(async (): Promise<string | null> => 'C:\\Users\\me')
+  const pastTheSwitch = () => act(async () => { await new Promise((r) => setTimeout(r, 150)) })
+  beforeEach(() => { homeDir.mockClear() })
+
+  it('is probed in this computer\'s home folder, never the session\'s folder on the machine, and typed into this computer\'s partner', async () => {
+    SESSION = SSH
+    ;(globalThis as any).window.electronAPI.appHomeDir = homeDir
+    probe.mockResolvedValue({ status: 'console', token: 'git', exePath: 'C:\\bin\\git.exe' })
+    mount([shellCmd({ place: 'here' })])
+    await settle()
+    click('Slice')
+    await settle(); await settle()
+    expect(homeDir).toHaveBeenCalledTimes(1)
+    expect(probe).toHaveBeenCalledWith({ command: 'bambu-studio --debug 2', cwd: 'C:\\Users\\me' })
+    await pastTheSwitch()
+    expect(ptyWrite.mock.calls.map((c) => c[0])).toEqual(['s-1-partner-here'])
+  })
+
+  it('a GUI program set to capture runs captured in the home folder', async () => {
+    SESSION = SSH
+    ;(globalThis as any).window.electronAPI.appHomeDir = homeDir
+    probe.mockResolvedValue({ status: 'gui', token: 'bambu-studio', exePath: 'C:\\tools\\bambu-studio.exe' })
+    runCaptured.mockResolvedValue({ runId: 'run-1', exePath: 'C:\\tools\\bambu-studio.exe' })
+    mount([shellCmd({ place: 'here', guiExePolicy: 'capture' })])
+    await settle()
+    click('Slice')
+    await settle(); await settle(); await settle()
+    expect(runCaptured).toHaveBeenCalledWith({ command: 'bambu-studio --debug 2', cwd: 'C:\\Users\\me' })
+    expect(ptyWrite).not.toHaveBeenCalled()
+  })
+
+  it('with no home folder from main it is typed, unprobed: never run in the session\'s folder on the machine', async () => {
+    SESSION = SSH
+    ;(globalThis as any).window.electronAPI.appHomeDir = vi.fn(async () => null)
+    probe.mockResolvedValue({ status: 'gui', token: 'bambu-studio', exePath: 'C:\\tools\\bambu-studio.exe' })
+    mount([shellCmd({ place: 'here', guiExePolicy: 'capture' })])
+    await settle()
+    click('Slice')
+    await settle(); await settle()
+    expect(probe).not.toHaveBeenCalled()
+    expect(runCaptured).not.toHaveBeenCalled()
+    await pastTheSwitch()
+    expect(ptyWrite.mock.calls.map((c) => c[0])).toEqual(['s-1-partner-here'])
+  })
+
+  it('on a tab on this computer a here button is the session\'s own partner, probed in the session\'s folder', async () => {
+    ;(globalThis as any).window.electronAPI.appHomeDir = homeDir
+    probe.mockResolvedValue({ status: 'console', token: 'git', exePath: 'C:\\bin\\git.exe' })
+    mount([shellCmd({ place: 'here' })])
+    click('Slice')
+    await settle()
+    expect(homeDir).not.toHaveBeenCalled()
+    expect(probe).toHaveBeenCalledWith({ command: 'bambu-studio --debug 2', cwd: 'C:\\work' })
+    expect(ptyWrite.mock.calls.map((c) => c[0])).toEqual(['s-1-partner'])
   })
 })

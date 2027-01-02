@@ -1,12 +1,16 @@
 // src/main/account-profiles.ts
-// Per-session multi-account via per-process CLAUDE_CONFIG_DIR. Identity files
-// are private per profile; projects/memory/etc are junctioned back to the shared
-// ~/.claude. SAFETY: this module only ever copies into / links from the shared
+// Per-session multi-account: each account has its own profile home. A managed
+// launch removes any CLAUDE_CONFIG_DIR it inherited and makes the profile home
+// Claude Code's home (USERPROFILE on Windows, HOME on Linux; not on macOS,
+// where HOME stays the real home), so on Windows and Linux Claude Code's config
+// folder is <profile home>/.claude (profileClaudeConfigDir). Identity
+// files are private per profile; projects/memory/etc are junctioned back to the
+// shared ~/.claude. SAFETY: this module only ever copies into / links from the shared
 // root; it never moves or recursive-deletes through a junction. All path roots
 // are injectable so tests never touch the live ~/.claude. Profile metadata is
 // persisted as an atomic profiles.json under the profiles root (NOT via
 // config-manager) so _setRootsForTest is a total seam.
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -14,25 +18,38 @@ import path from 'node:path'
 import { getResourcesDirectory } from './ipc/setup-handlers'
 import { isValidProfileId, profileIdFromHome, PROFILES_ROOT_DIRNAME } from './profile-id'
 import { atomicWriteFileSync } from './atomic-write'
-import { secureSignInFoldersWindows, OWNER_ONLY_INSIDE_REASONS, OWNER_ONLY_INSIDE_FAILED_REASONS } from './owner-only-folders'
+import { secureSignInFoldersWindows, OWNER_ONLY_INSIDE_REASONS, OWNER_ONLY_INSIDE_FAILED_REASONS, SDDL_WELL_KNOWN, sddlMayNameUserLA, sidFromWhoami } from './owner-only-folders'
 import type { OwnerOnlyFolderResult } from './owner-only-folders'
 import { logInfo, logWarn } from './debug-logger'
-import { recordSettingsSanitise, recordAmbientStrip, clearSettingsSanitise } from './managed-launch-state'
+import { noteMainThreadOp } from './main-thread-ops'
+import { startWorkOffThreadOnly } from './start-off-thread'
+import { recordAmbientStrip, clearSettingsSanitise } from './managed-launch-state'
 import { recordManagedLaunchPreflight } from './managed-launch-diagnostics'
-import { decodeSettingsText } from './settings-text'
+import { samePath, isSelfReferentialLink, resolvesInsideDir, isLink } from './path-checks'
+import { bringAccountSettings } from './account-settings'
+import { createOffThreadSaver, type SaveRequest } from './offthread-save'
+import { defaultFileThreads, driveDidNotAnswer, type FileAnswer, type FileThreads } from './file-thread'
+import { startProgramOnFileThread } from './run-on-file-thread'
 // Via the neutral barrel, never a package entry point: the dependency boundary
 // (tests/wp1/dependency-boundaries.test.ts, R3/R4) keeps provider knowledge
 // behind the registry so a launch path cannot opt out of a provider's policy.
-import { realmEnvForProvider, ambientAuthVariablesForProvider, sanitizeManagedSettingsFor } from './providers'
+import { realmEnvForProvider, ambientAuthVariablesForProvider, settingsPartFor, homeLeftoverNames } from './providers'
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import { lowerAsciiLetters } from '../shared/profile-id'
-import type { AccountProfile, AccountProfilesConfig } from '../shared/account-types'
+import type { AccountProfile } from '../shared/account-types'
+import { isAccountActive, defaultAccountName, isCalendarDay, localDay, throwawayDayLifted, withActive, withPassedDayApplied, ACCOUNT_NAME_MAX } from '../shared/account-types'
+import { MANAGED_LAUNCH_REFUSAL, launchRefusalText, refusalSentenceOrMessage } from './launch-refusal'
 import type { ProjectGateResult } from '../shared/providers'
+import { logNamesChanged } from './log-facts'
+import { errorKind } from './log-marks'
 
 // Shared-directory names junctioned from a profile back to the shared root.
 // Identity files (.credentials.json, .claude.json, statsig, telemetry, caches)
-// are deliberately NOT here -- they stay private per profile.
-export const SHARED_DIR_NAMES = ['projects', 'memory', 'agents', 'skills', 'commands', 'plugins'] as const
+// are deliberately NOT here -- they stay private per profile. One list for
+// this computer and for the machines an account signs in on (2.1.3-beta.20
+// section 3.1.3): it lives in shared/account-folder.ts.
+import { SHARED_DIR_NAMES } from '../shared/account-folder'
+export { SHARED_DIR_NAMES }
 
 // Profile ids are CCC-generated, lowercase-alphanumeric + hyphen. Validating is
 // the primary defense against a malicious/buggy renderer-supplied id (e.g.
@@ -66,6 +83,10 @@ export function getProfilesRoot(): string { return path.join(resourcesDir(), PRO
 // caller either passes an id from listProfiles()/createProfile() (always
 // `profile-<base36>-<hex>`) or validates first. A future unguarded caller gets a
 // loud failure instead of a silent traversal.
+//
+// Despite its name, this returns the profile HOME, not Claude Code's config
+// folder: the files Claude Code reads (keybindings.json, settings.json) are in
+// the folder profileClaudeConfigDir(id) names.
 export function getProfileConfigDir(id: string): string {
   if (!isValidProfileId(id)) throw new Error('invalid profile id')
   return path.join(getProfilesRoot(), id)
@@ -73,17 +94,11 @@ export function getProfileConfigDir(id: string): string {
 
 // ── Credential file permissions (POSIX hardening) ──────────────────────────
 // `.credentials.json` holds live OAuth access/refresh tokens. Claude Code's own
-// copy is 0o600; CCC re-writes/copies it into the canonical identity dir, each
-// per-account home, and back to global. With the default umask (0o022) on macOS/
+// copy is 0o600; CCC re-writes/copies it into each per-account home, and back to
+// global. With the default umask (0o022) on macOS/
 // Linux those copies would land 0o644 (world-readable), letting any other local
 // user read the tokens. We chmod them to 0o600 (and credential dirs to 0o700).
 // On Windows fs mode bits are ignored, so these are cheap no-ops there.
-/** The largest shared `settings.json` this app will read and copy, matching the
- *  cap the project-settings scan already uses. Both sit on the launch path, and
- *  this one is SYNCHRONOUS, so the bound is on blocked main-thread time rather
- *  than on disk. See writeSanitisedSettingsCopy. */
-const MAX_SHARED_SETTINGS_BYTES = 128 * 1024
-
 const IS_POSIX = process.platform !== 'win32'
 const CRED_FILE_MODE = 0o600
 const CRED_DIR_MODE = 0o700
@@ -98,9 +113,19 @@ const CRED_DIR_MODE = 0o700
  * Kept as a named export because the config/hooks credential writers and
  * `usage/account-usage.ts` import it, and because the name states the intent at
  * a credential call site.
+ *
+ * A write that fails forgets what was remembered about its folder's access
+ * list (`forgetHardenedDir`), so the folder is read again before the next
+ * write into it. Every writer that goes through here gets that; the error
+ * goes on to the caller unchanged.
  */
-export function atomicWriteSecure(file: string, data: string | Uint8Array, mode?: number): void {
-  atomicWriteFileSync(file, data, mode != null ? { mode } : undefined)
+export function atomicWriteSecure(file: string, data: string | Uint8Array, mode?: number, stillWanted?: () => boolean): boolean {
+  try {
+    return atomicWriteFileSync(file, data, { ...(mode != null ? { mode } : {}), ...(stillWanted ? { stillWanted } : {}) })
+  } catch (e) {
+    forgetHardenedDir(path.dirname(file))
+    throw e
+  }
 }
 
 /** chmod a just-written/copied credential FILE to 0o600 on POSIX (no-op on Win). */
@@ -137,12 +162,12 @@ export function hardenCredentialFile(file: string): void {
 //     afterwards, alongside the two ACEs we had just added. That is the whole
 //     ACE this change exists to remove, so the DACL is now REPLACED, not added
 //     to: every principal currently on it is `/remove`d in the same invocation,
-//     ahead of the grants -- except the two being granted wherever their
-//     printed names are known: `/grant:r` replaces their entries that carry
-//     the grant's own flags, so those are not removed; a deny entry of theirs
-//     is (`/remove:d`), and so are their allow entries when one of them
-//     carries other flags, which `/grant:r` leaves in place (`/remove:g`,
-//     only in a write that grants them, ahead of the grants; aicc_planning#103,
+//     ahead of the grants -- except the two being granted, known by the SIDs
+//     a read names them by (aclEntriesFromSddl): `/grant:r` replaces their
+//     entries that carry the grant's own flags, so those are not removed; a
+//     deny entry of theirs is (`/remove:d`), and so are their allow entries
+//     when one of them carries other flags, which `/grant:r` leaves in place
+//     (`/remove:g`, only in a write that grants them, ahead of the grants;
 //     2.1.1-beta.3; see `hardenDirAclWindows`).
 //   * `/grant:r` replaces only the principal's entries with the same
 //     inheritance flags as the grant. Measured on a Windows 11 VM
@@ -183,13 +208,18 @@ export function hardenCredentialFile(file: string): void {
 //     debounced UI save.
 //   * A correctly hardened directory does NOT necessarily read back as two
 //     entries, and assuming it does is what broke the saving above. Measured
-//     2026-08-16: this box's creator-token default DACL carries
-//     `NT AUTHORITY\LogonSessionId_0_411756:(RX)`, which no `/remove` can take
-//     off (exit 1332 every time), so a fully hardened directory reads back as
-//     THREE. At the other end, a process running as SYSTEM settles on ONE:
-//     granting `S-1-5-18` twice in a single `/grant:r` yields one ACE
-//     (measured). Recognition is therefore "the learned principals, discounting
-//     the ones proven un-removable" -- never a count.
+//     2026-08-16, while reads still gave icacls' printed names: this box's
+//     creator-token default DACL carries
+//     `NT AUTHORITY\LogonSessionId_0_411756:(RX)`, and no `/remove` of that
+//     printed name could take it off (exit 1332 every time), so a fully
+//     hardened directory read back as THREE. A read now names that entry by
+//     its SID, which icacls takes back (measured with
+//     `/findsid` on a VM, 2026-12-01), so the single replace may remove it and
+//     the folder settle at two; the un-removable memo still covers any SID
+//     icacls refuses with 1332. At the other end, a process running as SYSTEM
+//     settles on ONE: granting `S-1-5-18` twice in a single `/grant:r` yields
+//     one ACE (measured). Recognition is therefore "the learned principals,
+//     discounting the ones proven un-removable" -- never a count.
 //
 // Which is why the DACL is READ first and the write is skipped when it already
 // says exactly what we would write. The steady state -- every call after the
@@ -212,24 +242,55 @@ export function hardenCredentialFile(file: string): void {
 // directory, and an owner can re-grant themselves the instant any write of ours
 // returns. Hardening is not a defence against the owner of the directory.
 //
-// Unmemoised is a DECISION, not an oversight. A path-keyed memo would be wrong
-// twice over: `ensureCanvasPlugin` deletes and recreates its tree, so a
-// recreated directory is back on its parent's ACL while the memo still calls it
-// done -- and re-asserting on every call is the whole reason the POSIX branch
-// repairs installs made by older builds. The read-first skip gets the same
-// saving that a memo was tempting for, without a cache to invalidate: it asks
-// the filesystem rather than remembering, so a recreated directory reads as
-// unhardened and is repaired.
+// The read itself is remembered, narrowly. The read-first skip still started
+// icacls on every call, and under scanner load one start can take seconds: on
+// `ensureConfigDir` that froze the window 1-5s at a time. So a folder a read
+// PROVED owner-only is not read again for ten minutes (see
+// `rememberedDirs`). A plain path-keyed memo would be wrong:
+// `ensureCanvasPlugin` deletes and recreates its tree, so a recreated
+// directory is back on its parent's ACL while the memo still calls it done.
+// This one is tied to the folder's file identity, so a recreated directory is
+// another folder, reads as unhardened and is repaired; only a read enters it
+// (the owner-only list, or the pair with an entry that stays), never a write; it
+// expires, so a list changed from outside is found again within those
+// minutes; and a failed write into the folder drops it at once.
 //   * Children need no pass of their own. Windows resolves inheritance live, so
 //     existing and future subdirectories/files reflect the new DACL at once.
+//
+// Every read names its principals by SID. The read used
+// to be icacls' printed list, and icacls prints in the console's OEM code
+// page, which cannot hold most names. Measured on a Windows 11 VM (OEM code
+// page 437, 2026-12-01), for a folder named with an e-acute, an L-stroke, a
+// z-acute and two Japanese characters: the e-acute came out as byte 0x82,
+// which a UTF-8 read turns into U+FFFD; the L-stroke and the z-acute came out
+// as a plain L and z; the Japanese characters as `??`. Changing the console's
+// code page first changed nothing. No decoder can bring those back, so an
+// account or folder named with such a character never matched: not the
+// user's own entry, not the path icacls echoes ahead of the first entry. So a
+// read is `icacls <folder> /save <file>`, which writes the list as SDDL in
+// UTF-16 (measured: the folder's name exactly, then `D:` and its entries),
+// read back and deleted; the user's own entries are found by the SID
+// whoami.exe gives (userSidStep; or by LA, which SDDL writes for the
+// computer's built-in Administrator: userAclPrincipals), SYSTEM's by its
+// fixed SID, and every principal is handed back to icacls with the `*` that
+// makes it read a SID (measured: `*SY`, `*BA` and `*LA` are read as SYSTEM,
+// the Administrators group and the built-in Administrator; a SID no account
+// answers to is refused with 1332, as an unknown name was).
 const IS_WINDOWS = process.platform === 'win32'
 /** Absolute by intent. A step whose whole job is to REMOVE access must not be
  *  resolvable through PATH, where anything earlier on it would run instead. */
 const ICACLS = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe')
+/** whoami.exe, absolute for the same reason: it says which entries are the
+ *  user's own (userSidStep). */
+const WHOAMI = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe')
 /** SYSTEM by SID: the account NAME is localized, the SID never is. */
 const SYSTEM_SID = '*S-1-5-18'
-/** Best-effort has to mean bounded -- the resources dir may be a network share. */
-const ICACLS_TIMEOUT_MS = 5000
+/** SYSTEM as a read names it (aclEntriesFromSddl). */
+const SYSTEM_SID_READ = SYSTEM_SID.slice(1)
+/** Best-effort has to mean bounded -- the resources dir may be a network share.
+ *  Every icacls run has this limit, on the main thread or off it; a session
+ *  start's wait for its folders is bounded from it (spawn-folders-ahead.ts). */
+export const ICACLS_TIMEOUT_MS = 5000
 /**
  * Every icacls invocation this module makes, reads included.
  *
@@ -241,6 +302,12 @@ const ICACLS_TIMEOUT_MS = 5000
  */
 let icaclsCallsMade = 0
 export function _icaclsCallsForTest(): number { return icaclsCallsMade }
+/** What the `[jank]` line calls a folder being made owner-only
+ *  (main-thread-ops.ts): the program, never the folder. One operation per
+ *  `hardenDirAclWindows` call that starts icacls, however many runs it
+ *  takes, so a session start that hardens several folders does not push the
+ *  other tracked operations out of the detector's short list. */
+const ICACLS_OP_LABEL = 'icacls.exe on one folder'
 /** Characters that would change what icacls PARSES rather than merely fail to
  *  resolve: `:` and `()` are grant syntax, `,`/`;` separate entries, `/` starts
  *  an option, `*` marks a literal SID, `\` splits domain from account, and
@@ -268,14 +335,13 @@ function currentUserName(): string {
 }
 
 /**
- * How to spell the current user for icacls, best spelling first: `DOMAIN\user`
- * (unambiguous on a domain-joined machine), then the bare account name for when
- * the domain half will not resolve (offline domain member, renamed machine).
+ * The current user's account name as icacls would be given it: `DOMAIN\user`,
+ * then the bare name. EMPTY when the name cannot be established or will not
+ * survive icacls' own parsing (a parenthesis in it, for one).
  *
- * EMPTY when the identity cannot be established or will not survive icacls'
- * own parsing -- and empty means NOTHING is applied, deliberately: an
- * `/inheritance:r` whose companion grant we cannot name would lock the app out
- * of its own data.
+ * No write is made by these: the grants name the user by SID
+ * (readThenHardenDirAcl). An empty answer says that the account name is one
+ * icacls cannot take, which proveFolderOffThread treats on its own.
  *
  * `user`/`domain` are parameters rather than reads baked into the body so this
  * guard is exercised on every leg of the CI matrix instead of only the Windows
@@ -286,27 +352,181 @@ export function windowsAclPrincipals(user: string = currentUserName(), domain: s
   return isAclPrincipalPart(domain) ? [`${domain}\\${user}`, user] : [user]
 }
 
-/** The DACL entries icacls reports for `target`, one `principal:(flags)` per
- *  entry. Empty when the DACL cannot be read at all, which is a fallback
- *  signal and not an "it is empty" claim -- see `hardenDirAclWindows`.
+/** The DACL entries of `target`, one `principal:(flags)` per entry, every
+ *  principal by SID (aclEntriesFromSddl), telling a read that FAILED (null: the
+ *  run did not end on its own with success, as when the drive does not answer
+ *  or the time limit comes, or the file that holds its answer could not be
+ *  read) from one that succeeded and gave no usable list ([]: no access list,
+ *  one that cannot be read, a file that is not one read's answer). A null is a
+ *  fallback signal and not an "it is empty" claim -- see `hardenDirAclWindows`.
+ *  This is the one read (2.1.3-beta.40: there was a second, that answered [] for
+ *  both, which only a test used).
  *
- *  icacls echoes the path on the first line, immediately followed by that
- *  line's ACE; later ACEs are indented. `:(` appears in every ACE and in
- *  neither the echoed path nor the trailing "Successfully processed" summary. */
-export function windowsAclEntries(target: string): string[] {
-  let out: string
+ *  icacls writes the list to a save file (aclReadArgs), not to what it
+ *  prints: what it prints is in the console's OEM code page, which cannot
+ *  hold most names (see the notes above). The file is read once and deleted
+ *  whatever happened (takeAclSaveFile). */
+export function windowsAclEntries(target: string): string[] | null {
   icaclsCallsMade++
+  const saveFile = aclSaveFile()
+  let ran = false
   try {
-    // stdout captured, stderr discarded: an unreadable directory is a normal
+    // Nothing it prints is needed: an unreadable directory is a normal
     // outcome here (it falls back), not something to print on every config write.
-    out = execFileSync(ICACLS, [target], {
-      encoding: 'utf8', windowsHide: true, timeout: ICACLS_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'],
-    })
-  } catch { return [] }
-  return out
-    .split(/\r?\n/)
-    .map((line) => (line.startsWith(target) ? line.slice(target.length) : line).trim())
-    .filter((line) => line.includes(':('))
+    execFileSync(ICACLS, aclReadArgs(target, saveFile), { windowsHide: true, timeout: ICACLS_TIMEOUT_MS, stdio: 'ignore' })
+    ran = true
+  } catch { /* no entries: takeAclSaveFile reads nothing */ }
+  return takeAclSaveFile(saveFile, ran)
+}
+
+/** A save file larger than this is not one read's answer: an access list is
+ *  at most 64 KiB, which SDDL writes in well under this. */
+const ACL_SAVE_MAX_BYTES = 1024 * 1024
+
+/** The entries in a read's save file, read once and deleted, for both ways a
+ *  read is started (windowsAclEntries, windowsAclEntriesOffThread). Read only
+ *  when that read `succeeded`; deleted whatever happened. A small file in
+ *  this user's temp folder, read in one go. Three answers, which the callers
+ *  treat differently (2.1.3-beta.40, FRZ40 pull request 2):
+ *   - the entries, when the read succeeded and the file is a list;
+ *   - none ([]), when it succeeded and the file gave no usable list: too big
+ *     to be one, or not the shape of one. That is "the list is not usable",
+ *     which the sequence reads as another list;
+ *   - null, when the read did not succeed, or the file that should hold its
+ *     answer could not be looked at or read. That is a failed read: a
+ *     fallback signal, never a claim that the list is empty (it answered []
+ *     for a file it could not read, which the sequence acted on as a list
+ *     with no entries).
+ *  Never throws. */
+export function takeAclSaveFile(saveFile: string, succeeded: boolean): string[] | null {
+  try {
+    if (!succeeded) return null
+    if (fs.statSync(saveFile).size > ACL_SAVE_MAX_BYTES) return []
+    const saved = fs.readFileSync(saveFile)
+    try { return aclEntriesInSave(saved) } catch { return [] }
+  } catch {
+    return null
+  } finally {
+    try { fs.rmSync(saveFile, { force: true }) } catch { /* in this user's temp folder: nothing to report */ }
+  }
+}
+
+/** Where one read's save file goes: this user's temp folder, under a name no
+ *  other read uses. */
+function aclSaveFile(): string {
+  return path.join(os.tmpdir(), `aicc-acl-${process.pid}-${randomBytes(8).toString('hex')}.txt`)
+}
+
+/** The icacls arguments of a read of `target`: its list saved to `saveFile`
+ *  (UTF-16 text: the folder's name, then the list as SDDL), quietly. The same
+ *  on the main thread and off it. */
+function aclReadArgs(target: string, saveFile: string): string[] {
+  return [target, '/save', saveFile, '/Q']
+}
+
+/** The entries in a read's save file (windowsAclEntries), however the read
+ *  was started: its second and last line is the list. None when the file is
+ *  not that shape. */
+function aclEntriesInSave(saved: Buffer): string[] {
+  let text = saved.toString('utf16le')
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
+  const lines = text.split(/\r?\n/)
+  if (lines[lines.length - 1] === '') lines.pop()
+  return lines.length === 2 ? aclEntriesFromSddl(lines[1]) : []
+}
+
+/** icacls' own markers for SDDL's entry flags, in the order it prints them. */
+const SDDL_ENTRY_FLAGS: ReadonlyArray<readonly [string, string]> = [['ID', '(I)'], ['OI', '(OI)'], ['CI', '(CI)'], ['IO', '(IO)'], ['NP', '(NP)']]
+/** The SDDL entry flags icacls has a marker of its own for (SDDL_ENTRY_FLAGS). */
+const SDDL_MARKED_FLAGS: ReadonlySet<string> = new Set(SDDL_ENTRY_FLAGS.map(([k]) => k))
+
+/**
+ * An SDDL access list (`D:`, its flags, its entries; anything from `S:` on
+ * is not read) as the entries the rest of this module reads, each written
+ * the way icacls prints one: `principal:` then `(DENY)` for a deny entry,
+ * `(I)` for an inherited one, how it is passed down (`(OI)(CI)`, `(IO)`,
+ * `(NP)`), then its rights, `(F)` for full control. The principal is the SID,
+ * or, for an account SDDL writes as an abbreviation relative to this machine
+ * or its domain (`LA`, `DU`, ...), that abbreviation, which icacls also
+ * reads after a `*`. An entry of another kind (a conditional or object
+ * entry) keeps its account and carries its kind in place of `(DENY)`, so it
+ * is named back like any other and is never read as the owner-only shape.
+ *
+ * None at all, as for a read that failed, when the text is not that shape or
+ * any entry cannot be read: an access list with no entries, or none at all
+ * (`D:NO_ACCESS_CONTROL`), reads the same way, and the caller writes.
+ *
+ * Exported so the parsing runs on every leg of the CI matrix.
+ */
+export function aclEntriesFromSddl(sddl: string): string[] {
+  const aces = sddlAccessListEntries(String(sddl))
+  if (!aces) return []
+  const entries: string[] = []
+  for (const ace of aces) {
+    const entry = aclEntryFromSddl(ace)
+    if (entry === null) return []
+    entries.push(entry)
+  }
+  return entries
+}
+
+/** The text inside each top-level `(...)` of an SDDL access list, in order;
+ *  null when it is not one. A conditional entry's condition may hold
+ *  parentheses and quoted text, so the scan counts both. */
+function sddlAccessListEntries(sddl: string): string[] | null {
+  const head = /^D:[A-Z]*/.exec(sddl)
+  if (!head) return null
+  const aces: string[] = []
+  let i = head[0].length
+  while (i < sddl.length && sddl[i] === '(') {
+    let depth = 0
+    let quoted = false
+    let end = i
+    for (; end < sddl.length; end++) {
+      const c = sddl[end]
+      if (quoted) {
+        if (c === '"') quoted = false
+      } else if (c === '"') {
+        quoted = true
+      } else if (c === '(') {
+        depth++
+      } else if (c === ')' && --depth === 0) {
+        break
+      }
+    }
+    if (end >= sddl.length) return null
+    aces.push(sddl.slice(i + 1, end))
+    i = end + 1
+  }
+  return i === sddl.length || sddl.startsWith('S:', i) ? aces : null
+}
+
+/** The rights SDDL writes as two letters each (generic, standard, file,
+ *  directory-service, registry and label rights). Only these are read, so
+ *  no rights text can spell one of icacls' markers, such as `(DENY)`. */
+const SDDL_RIGHT_TOKENS = new Set([
+  'GA', 'GR', 'GW', 'GX', 'RC', 'SD', 'WD', 'WO', 'RP', 'WP', 'CC', 'DC', 'LC', 'SW', 'LO', 'DT', 'CR',
+  'FA', 'FR', 'FW', 'FX', 'KA', 'KR', 'KW', 'KX', 'NR', 'NW', 'NX',
+])
+
+/** One SDDL entry (`type;flags;rights;object;inherited object;account[;...]`)
+ *  as aclEntriesFromSddl writes it; null when it cannot be read. */
+function aclEntryFromSddl(ace: string): string | null {
+  const [type, flagText, rights, objectType, inheritedType, account, ...rest] = ace.split(';')
+  if (account === undefined || !/^(?:A|D|[A-Z]{2})$/.test(type) || !/^(?:[A-Z]{2})*$/.test(flagText)) return null
+  const rightTokens: string[] = /^(?:[A-Z]{2})+$/.test(rights) ? rights.match(/[A-Z]{2}/g) ?? [] : []
+  if (!/^0x[0-9A-Fa-f]{1,8}$/.test(rights) && (rightTokens.length === 0 || !rightTokens.every((t) => SDDL_RIGHT_TOKENS.has(t)))) return null
+  let principal: string
+  if (/^S-1-\d+(?:-\d+)+$/.test(account)) principal = account
+  else if (/^[A-Z]{2}$/.test(account)) principal = SDDL_WELL_KNOWN[account] ?? account
+  else return null
+  const flags: string[] = flagText.match(/[A-Z]{2}/g) ?? []
+  const passed = SDDL_ENTRY_FLAGS.filter(([k]) => flags.includes(k)).map(([, t]) => t).join('')
+    + flags.filter((k) => !SDDL_MARKED_FLAGS.has(k)).map((k) => `(${k})`).join('')
+  const plain = (type === 'A' || type === 'D') && objectType === '' && inheritedType === '' && rest.length === 0
+  const kind = !plain ? `(${type})` : type === 'D' ? '(DENY)' : ''
+  const full = rights === 'FA' || /^0x0*1f01ff$/i.test(rights)
+  return `${principal}:${kind}${passed}(${full ? 'F' : rights})`
 }
 
 /** An ACE's principal is everything ahead of its first `:(`. */
@@ -322,8 +542,12 @@ function aclEntryPrincipal(entry: string): string {
 const ACL_MAX_REMOVALS = 32
 
 /**
- * `/remove <principal>` arguments for every principal on `entries`, spelled the
- * way icacls printed them -- which is the spelling it accepts back.
+ * `/remove <principal>` arguments for every principal on `entries`, each as a
+ * read names it: a SID, or SDDL's two-letter abbreviation for an account
+ * (aclEntriesFromSddl), handed back with the `*` prefix
+ * that makes icacls read it as a SID instead of a name. icacls takes both
+ * back that way (measured: `*SY`, `*BA` and `*LA` are read as their accounts;
+ * a SID or abbreviation no account answers to is refused with 1332).
  *
  * Exported (with `windowsAclPrincipals`) so the parsing runs on every leg of the
  * CI matrix, not only the Windows one.
@@ -332,16 +556,14 @@ const ACL_MAX_REMOVALS = 32
  * batch: removing the other principals is still an improvement, and the caller
  * treats a partial result as a partial result. The rejects are the ones that
  * would be READ AS SOMETHING ELSE rather than merely fail to resolve -- a
- * leading `/` is an icacls option, `*` marks a literal SID, and `"` and control
- * bytes have no business in an account name. `\` and spaces are NOT rejected:
- * `NT AUTHORITY\SYSTEM` and `BUILTIN\Administrators` are the two most common
- * entries there are. A bare SID (an ACE whose account no longer resolves, which
- * icacls prints unadorned) is handed back with the `*` prefix that makes icacls
- * read it as a SID instead of a name.
+ * leading `/` is an icacls option, a leading `*` makes icacls read what
+ * follows as a SID, and `"` and control bytes have no business in a
+ * principal. A principal that is neither a SID nor an abbreviation (none a
+ * read gives) is handed back as it is, as an account name.
  *
- * `granted` names the principals the same call grants (upper-cased, in the
- * spelling icacls prints; aclPrincipalKey): those are not removed outright
- * (aicc_planning#103, 2.1.1-beta.3). `/grant:r` replaces their entries that
+ * `granted` names the principals the same call grants (upper-cased, as a
+ * read names them; aclPrincipalKey): those are not removed outright
+ * (2.1.1-beta.3). `/grant:r` replaces their entries that
  * carry the grant's flags, so all a removal of those could add is a moment
  * with no entry of theirs. A deny entry of theirs is still taken off, alone
  * (`/remove:d`). With `takeLeftInPlace`, an allow entry of theirs that
@@ -364,10 +586,10 @@ export function windowsAclRemovalArgs(
     const raw = aclEntryPrincipal(entry)
     if (raw.length === 0 || raw.length > 256) continue
     if (/^[/*]/.test(raw) || raw.includes(String.fromCharCode(34)) || hasControlChar(raw)) continue
-    // `ignorable` is keyed on the spelling icacls PRINTS (`raw`), not the one it
-    // is handed back (`principal`, which stars a bare SID) -- the two differ for
+    // `ignorable` is keyed on the principal as a read NAMES it (`raw`), not as
+    // it is handed back (`principal`, which stars it) -- the two differ for
     // exactly the orphaned-SID case the memo exists to remember.
-    const principal = /^S-1-[\d-]+$/.test(raw) ? `*${raw}` : raw
+    const principal = /^(?:S-1-[\d-]+|[A-Z]{2})$/.test(raw) ? `*${raw}` : raw
     if (seen.has(principal) || ignorable?.has(raw)) continue
     seen.add(principal)
     const key = aclPrincipalKey(raw)
@@ -382,19 +604,13 @@ export function windowsAclRemovalArgs(
   return args
 }
 
-/** A principal as icacls prints it, compared as Windows compares account
- *  names: in any letter case. */
-function aclPrincipalKey(printed: string): string {
-  return printed.toUpperCase()
+/** A principal as a read names it (a SID or an SDDL abbreviation), compared
+ *  in any letter case, as Windows compares them. */
+function aclPrincipalKey(named: string): string {
+  return named.toUpperCase()
 }
 
-/** The account half of a principal (after its last `\`), compared as
- *  aclPrincipalKey compares: what a bare account-name spelling can match. */
-function aclAccountKey(printed: string): string {
-  return aclPrincipalKey(printed.slice(printed.lastIndexOf('\\') + 1))
-}
-
-/** An entry icacls prints as explicit Full Control passed to what is inside,
+/** An entry a read gives as explicit Full Control passed to what is inside,
  *  allow, not inherited: exactly what `/grant:r <who>:(OI)(CI)F` writes. */
 function isExplicitFullControl(entry: string): boolean {
   return entry === `${aclEntryPrincipal(entry)}:(OI)(CI)(F)`
@@ -432,10 +648,10 @@ function entryGrantLeaves(entry: string): boolean {
  * earlier version of this tried to recognise the pair by shape instead: two
  * full-control entries, one of whose ACCOUNT name matched the current user. An
  * adversarial pass showed on a real machine that a DACL of
- * `[Everyone:(OI)(CI)(F), NICK_DESKTOP\nicho:(OI)(CI)(F)]` satisfies that and
+ * `[Everyone:(OI)(CI)(F), DEV_DESKTOP\dev:(OI)(CI)(F)]` satisfies that and
  * was reported hardened with the write skipped -- leaving Everyone in Full
  * Control of a credential directory, which is the exposure this whole branch
- * exists to remove. `[EVILPC\nicho:(OI)(CI)(F), EVILPC\bob:(OI)(CI)(F)]` passed
+ * exists to remove. `[EVILPC\dev:(OI)(CI)(F), EVILPC\bob:(OI)(CI)(F)]` passed
  * it too: the account half is compared without its domain, so a same-named
  * principal from another machine (the resources dir is allowed to be a network
  * share) read as the current user. Nothing about the second entry was checked
@@ -484,8 +700,225 @@ function icaclsStatus(args: string[]): number | null {
   }
 }
 
-function icacls(args: string[]): boolean {
-  return icaclsStatus(args) === 0 /* else a principal did not resolve, or icacls is unavailable */
+// ── One sequence, two ways to start icacls ─────────────
+// The hardening below is written ONCE, as a sequence that asks for icacls
+// runs (AclStep) and is handed back what each one answered. hardenDirAclWindows
+// runs it on the main thread with execFileSync, exactly as it always ran.
+// hardenCredentialDirOffThread runs the SAME sequence with each run started by
+// execFile and awaited, so the main thread is free while icacls runs: a
+// session start used to hold it for fifteen runs back to back, 1.15-1.36 s
+// under load. What is run, in what order, and what each answer means are the
+// sequence's, so the two cannot drift apart; only how a run is started and
+// waited for differs.
+
+/** One run the sequence asks for: an icacls read of a folder's list, an
+ *  icacls run whose exit code is the answer, or whoami.exe for the user's
+ *  SID (userSidStep). */
+type AclStep = { read: string } | { run: string[] } | { who: true }
+/** The answer to a step: the entries of a read (null where it failed, [] where
+ *  it gave no usable list), the exit code of a run (null where the run was
+ *  ended), or the line of whoami.exe ('' for none). */
+type AclAnswer = string[] | number | string | null
+type AclSteps<T> = Generator<AclStep, T, AclAnswer>
+
+/** The current user's SID, once whoami.exe gave it (userSidStep). Per
+ *  process: it is the process's own account, which cannot change. */
+let currentUserSid: string | null = null
+
+/** What localAccountDomainFromWhoami read when currentUserSid was set: the
+ *  account domain of this computer's own accounts, or null. Kept for the
+ *  process. */
+let localAccountDomain: string | null = null
+
+/** The user's SID, which tells the user's entries in a read from any other:
+ *  asked of whoami.exe until one answer holds it, then kept, with
+ *  localAccountDomain from that same line. Null while there is none. */
+function* userSidStep(): AclSteps<string | null> {
+  if (currentUserSid !== null) return currentUserSid
+  const answer = yield { who: true }
+  const line = typeof answer === 'string' ? answer : ''
+  const sid = sidFromWhoami(line)
+  if (currentUserSid === null && sid !== '') {
+    currentUserSid = sid
+    localAccountDomain = localAccountDomainFromWhoami(line, process.env.COMPUTERNAME)
+  }
+  return currentUserSid
+}
+
+/** The names compared below: printable ASCII with no space. */
+const PLAIN_ASCII_NAME_RE = /^[!-~]+$/
+
+/** The account domain, `S-1-5-21-<a>-<b>-<c>`, of the SID in whoami.exe's user
+ *  line `"<domain>\<name>","<SID>"` when <domain> is `computerName`, in any
+ *  letter case, and both are plain ASCII; null otherwise. */
+export function localAccountDomainFromWhoami(stdout: string, computerName: string | undefined): string | null {
+  const lines = String(stdout).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  if (lines.length !== 1 || typeof computerName !== 'string') return null
+  const m = /^"([^"\\]+)\\[^"]*","(S-1-5-21-\d+-\d+-\d+)-\d+"$/.exec(lines[0])
+  if (!m || !PLAIN_ASCII_NAME_RE.test(m[1]) || !PLAIN_ASCII_NAME_RE.test(computerName)) return null
+  return lowerAsciiLetters(m[1]) === lowerAsciiLetters(computerName) ? m[2] : null
+}
+
+/** Every principal a read may name the user's own entries by: the user's
+ *  SID, and LA when the user is the computer's built-in Administrator, whose
+ *  entries SDDL writes as LA rather than by SID (sddlMayNameUserLA, the rule
+ *  owner-only-folders reads LA by too). The step grants, strips and proves
+ *  the user's entries by these alone. */
+function userAclPrincipals(userSid: string): string[] {
+  return sddlMayNameUserLA(userSid) ? [userSid, 'LA'] : [userSid]
+}
+
+/**
+ * What hardenDirAclWindows logs when whoami.exe gave no SID for the user, so
+ * the call changed nothing: fixed words, never a path or a SID. Once per
+ * process (logNoUserSid): every config and session folder asks, and a
+ * machine where whoami.exe gives no answer gives none to any of them.
+ */
+export const ACL_NO_USER_SID_LOG =
+  '[acl] folders were not narrowed to you alone: whoami.exe did not say which account the app runs as, so no folder\'s rights were changed'
+
+/** Whether ACL_NO_USER_SID_LOG was written in this process. */
+let noUserSidLogged = false
+
+/** ACL_NO_USER_SID_LOG, at most once per process. */
+function logNoUserSid(): void {
+  if (noUserSidLogged) return
+  noUserSidLogged = true
+  logWarn(ACL_NO_USER_SID_LOG)
+}
+
+/** What makes whoami.exe print the user's name and SID as one quoted CSV
+ *  line. The SID is plain ASCII (sidFromWhoami); the name is in the OEM code
+ *  page, and only its domain half is read, where it is plain ASCII
+ *  (localAccountDomainFromWhoami). */
+const WHOAMI_ARGS = ['/user', '/fo', 'csv', '/nh']
+
+/** The line whoami.exe prints for the user, by a run that holds this thread;
+ *  '' where it failed. For userSidStep; never throws. */
+function whoamiUserLine(): string {
+  try {
+    return String(execFileSync(WHOAMI, WHOAMI_ARGS, {
+      encoding: 'latin1', windowsHide: true, timeout: ICACLS_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'],
+    }))
+  } catch { return '' }
+}
+
+/** whoamiUserLine with whoami.exe started on the file thread (2.1.3-beta.40:
+ *  the start is not made on the main thread) and awaited: the same program,
+ *  arguments, time limit and answer. When the thread cannot take the run it is
+ *  started by execFile on this one, as it always was. Never rejects. */
+async function whoamiUserLineOffThread(): Promise<string> {
+  const taken = startProgramOnFileThread({ program: WHOAMI, args: WHOAMI_ARGS, at: WHOAMI, timeoutMs: ICACLS_TIMEOUT_MS, capture: 'latin1' })
+  const ran = taken ? await taken : null
+  if (ran) return ran.code === 0 ? String(ran.stdout) : ''
+  return whoamiUserLineByExecFile()
+}
+
+function whoamiUserLineByExecFile(): Promise<string> {
+  return new Promise((resolve) => {
+    try {
+      execFile(WHOAMI, WHOAMI_ARGS, { encoding: 'latin1', windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err, stdout) => {
+        resolve(err ? '' : String(stdout))
+      })
+    } catch { resolve('') }
+  })
+}
+
+/** A read of `target`'s list, as the sequence asks for it. */
+function* readAclStep(target: string): AclSteps<string[]> {
+  return (yield* readAclStepOrNull(target)) ?? []
+}
+
+/** readAclStep, telling a run that FAILED (null) from a read that succeeded
+ *  and gave no usable list ([]): see windowsAclEntries. */
+function* readAclStepOrNull(target: string): AclSteps<string[] | null> {
+  const answer = yield { read: target }
+  return Array.isArray(answer) ? answer : null
+}
+
+/** An icacls run with `args`, as the sequence asks for it: its exit code. */
+function* runAclStep(args: string[]): AclSteps<number | null> {
+  const answer = yield { run: args }
+  return typeof answer === 'number' ? answer : null
+}
+
+/** Run `steps` on this thread: each run holds it (execFileSync). */
+function runAclStepsHere<T>(steps: AclSteps<T>): T {
+  let r = steps.next()
+  while (!r.done) {
+    const step = r.value
+    r = steps.next('read' in step ? windowsAclEntries(step.read) : 'run' in step ? icaclsStatus(step.run) : whoamiUserLine())
+  }
+  return r.value
+}
+
+/** Run `steps` with each run started on the file thread and awaited (by
+ *  execFile here when that thread cannot take it): the main thread neither
+ *  WAITS while one runs nor, since 2.1.3-beta.40, makes its start (see
+ *  hardenCredentialDirOffThread). Rejects only if the sequence itself
+ *  throws, which it does not. */
+async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
+  let r = steps.next()
+  while (!r.done) {
+    const step = r.value
+    r = steps.next('read' in step ? await windowsAclEntriesOffThread(step.read) : 'run' in step ? await icaclsStatusOffThread(step.run) : await whoamiUserLineOffThread())
+  }
+  return r.value
+}
+
+/** windowsAclEntries with icacls started on the file thread (2.1.3-beta.40:
+ *  the start is not made on the main thread) and awaited: the same program,
+ *  arguments and time limit, the same save file taken the same way
+ *  (takeAclSaveFile, once the run has ended), and the same answer (null when
+ *  the read failed in any way: a run that did not end on its own with success
+ *  is never read, whatever its file holds). What it prints is one summary
+ *  line, never near Node's limit. When the thread cannot take the run it is
+ *  started by execFile on this one, as it always was. Never rejects. */
+async function windowsAclEntriesOffThread(target: string): Promise<string[] | null> {
+  icaclsCallsMade++
+  const saveFile = aclSaveFile()
+  const taken = startProgramOnFileThread({ program: ICACLS, args: aclReadArgs(target, saveFile), at: target, timeoutMs: ICACLS_TIMEOUT_MS, capture: null })
+  const ran = taken ? await taken : null
+  if (ran) return takeAclSaveFile(saveFile, ran.code === 0)
+  return new Promise((resolve) => {
+    try {
+      execFile(ICACLS, aclReadArgs(target, saveFile), { windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err) => {
+        resolve(takeAclSaveFile(saveFile, !err))
+      })
+    } catch { resolve(takeAclSaveFile(saveFile, false)) }
+  })
+}
+
+/** icaclsStatus with icacls started on the file thread (2.1.3-beta.40: the
+ *  start is not made on the main thread) and awaited: 0 when it succeeded,
+ *  its exit code when it exited on its own with another, and null when it
+ *  never got that far (killed on the time limit, failed to start). The same
+ *  program, arguments and time limit; the thread drops what icacls prints,
+ *  as icaclsStatus does. When the thread cannot take the run it is started by
+ *  execFile on this one, as it always was, and one difference remains there:
+ *  execFile always pipes what icacls prints, where icaclsStatus discards it,
+ *  and kills a run that prints past its limit. A write killed part-way would
+ *  stop icacls part-way through its list of changes, so a run's output has
+ *  no size limit there (`maxBuffer: Infinity`); the time limit bounds it, as
+ *  it bounds the synchronous run. Never rejects. */
+async function icaclsStatusOffThread(args: string[]): Promise<number | null> {
+  icaclsCallsMade++
+  const taken = startProgramOnFileThread({ program: ICACLS, args, at: typeof args[0] === 'string' && path.isAbsolute(args[0]) ? args[0] : ICACLS, timeoutMs: ICACLS_TIMEOUT_MS, capture: null })
+  const ran = taken ? await taken : null
+  if (ran) return ran.code
+  return new Promise((resolve) => {
+    try {
+      execFile(ICACLS, args, { windowsHide: true, timeout: ICACLS_TIMEOUT_MS, maxBuffer: Infinity }, (err) => {
+        if (!err) { resolve(0); return }
+        // `code` is the exit code only for a process that exited on its own;
+        // a kill on the time limit sets `killed`/`signal`, and a failed start
+        // sets `code` to a string such as ENOENT. Read through `?.`, as
+        // icaclsStatus does, for a mocked child_process.
+        const e = err as { code?: unknown; killed?: unknown; signal?: unknown } | null | undefined
+        resolve(e?.killed === true || (e?.signal ?? null) !== null || typeof e?.code !== 'number' ? null : e.code)
+      })
+    } catch { resolve(null) }
+  })
 }
 
 /**
@@ -499,12 +932,10 @@ function icacls(args: string[]): boolean {
 const ERROR_NONE_MAPPED = 1332
 
 /**
- * Principals this machine's DACLs NAME but icacls cannot resolve back, learned
- * by trying. Per-process and never invalidated, which is safe because it is a
- * property of the machine and the logon session rather than of any directory:
- * a name that will not resolve now will not resolve later in the same session,
- * and a wrong entry here can only cost one un-removed principal that a removal
- * had already failed on.
+ * The accounts a removal of one alone showed icacls cannot name, kept for the
+ * life of the process: their entries are left in place and count for nothing in
+ * the owner-only check. Only one that can stand for no account that signs in
+ * enters (aclRemovalProvesUnnameable).
  *
  * Only a SINGLE-principal removal failure adds to it. A failed BATCH proves
  * nothing about which of its principals was at fault, and memoising on that
@@ -528,13 +959,14 @@ const UNREMOVABLE_MEMO_MAX = 64
  * them -- the grants this hardening exists to REMOVE.
  *
  * A principal is only reliably identified by SID: the display names are
- * localized (`Everyone` is `Jeder`, `Todos`, ...) and icacls prints names, not
- * SIDs. But it prints a SID exactly when it could not resolve one, which is
- * exactly the case where a removal fails with `ERROR_NONE_MAPPED` and the memo
- * would otherwise swallow it -- so in the one case that is reachable, the SID
- * is right there to be checked. The reachable one is a DOMAIN group on a
- * machine that has lost contact with its DC: `S-1-5-21-<domain>-513`
- * (Domain Users) and friends print bare and fail to resolve back.
+ * localized (`Everyone` is `Jeder`, `Todos`, ...). A read names every
+ * principal by SID (aclEntriesFromSddl), or by SDDL's abbreviation for an
+ * account relative to this computer or its domain (`DU` for Domain Users,
+ * ...), which never enters the memo (mayStandForAnotherAccount). The reachable
+ * case of a SID is a DOMAIN group on a machine that has lost contact with its
+ * DC: `S-1-5-21-<domain>-513` (Domain Users) and friends fail to resolve back.
+ * mayStandForAnotherAccount refuses every SID of another domain; these RIDs
+ * are refused in this computer's own as well.
  *
  * Local well-known SIDs (`S-1-1-0`, `S-1-5-11`, `S-1-5-32-545`) resolve in both
  * directions without a DC -- measured, `/remove *S-1-5-11` exits 0 even on a
@@ -562,54 +994,85 @@ const BROAD_WELL_KNOWN_SIDS = new Set([
 const BROAD_DOMAIN_RID_RE = /^S-1-5-21-[\d-]+-(512|513|514|515|516|518|519|520)$/
 
 /**
- * Whether a single `/remove` of `printed` that exited `status` PROVES the
- * principal cannot be named back -- the only thing that may enter the memo.
+ * Whether `named`, as a read names it, may be an account that signs in, so
+ * that it is never set aside: yes for an account or group of a domain other
+ * than this computer's own (`localDomain`, null where whoami.exe shows none),
+ * of Entra ID (`S-1-12-`), for a Microsoft account (`S-1-11-`) and for one a
+ * read gives by its SDDL abbreviation. No for any other.
+ */
+function mayStandForAnotherAccount(named: string, localDomain: string | null): boolean {
+  if (/^[A-Z]{2}$/.test(named) || named.startsWith('S-1-11-') || named.startsWith('S-1-12-')) return true
+  if (!named.startsWith('S-1-5-21-')) return false
+  if (localDomain === null || !named.startsWith(`${localDomain}-`)) return true
+  return !/^\d+$/.test(named.slice(localDomain.length + 1))
+}
+
+/** The abbreviations SDDL writes for the broad groups of a domain (BROAD_DOMAIN_RID_RE). */
+const BROAD_DOMAIN_ABBREVIATIONS = new Set(['DA', 'DU', 'DG', 'DC', 'DD', 'SA', 'EA', 'PA'])
+
+/** Whether `named`, as a read names it, is a group of many: a broad well-known
+ *  SID, or a broad group of a domain. */
+function isBroadPrincipal(named: string): boolean {
+  return BROAD_WELL_KNOWN_SIDS.has(named) || BROAD_DOMAIN_RID_RE.test(named) || BROAD_DOMAIN_ABBREVIATIONS.has(named)
+}
+
+/**
+ * Whether the entry of `named` stays: a single `/remove` of it answered 1332,
+ * it is no group of many, and it may stand for an account that signs in, so it
+ * is not set aside either (mayStandForAnotherAccount).
+ */
+function aclEntryStays(named: string, status: number | null, localDomain: string | null): boolean {
+  return status === ERROR_NONE_MAPPED && !isBroadPrincipal(named) && mayStandForAnotherAccount(named, localDomain)
+}
+
+/**
+ * Whether a single `/remove` of `named` that exited `status` PROVES the
+ * principal cannot be named back, and `named` can stand for no account that
+ * signs in (mayStandForAnotherAccount, with `localDomain` this computer's own
+ * account domain, or null) -- the only thing that may enter the memo.
  *
  * Exported (with the parsing above) so it runs on every leg of the CI matrix
  * rather than only the Windows one; nothing else calls it.
  */
-export function aclRemovalProvesUnnameable(printed: string, status: number | null): boolean {
+export function aclRemovalProvesUnnameable(named: string, status: number | null, localDomain: string | null): boolean {
   // Anything else is a failure of the CALL, not a fact about the principal: a
   // timeout (status null, the process was killed), a directory that went away
   // (2), access denied. Those used to memoise, which turned one blip into a
   // principal never removed again and discounted by the skip check for the life
   // of the process.
   if (status !== ERROR_NONE_MAPPED) return false
-  return !(BROAD_WELL_KNOWN_SIDS.has(printed) || BROAD_DOMAIN_RID_RE.test(printed))
+  if (isBroadPrincipal(named)) return false
+  return !mayStandForAnotherAccount(named, localDomain)
 }
 
 /**
- * Record that a single `/remove` of `printed` failed with `status`. Returns
+ * Record that a single `/remove` of `named` failed with `status`. Returns
  * whether the principal is now memoised as un-removable -- which is also the
  * answer to "will the skip check discount it", and so to "could a read-back of
- * this directory recognise anything".
+ * this directory recognise anything". It is judged with
+ * localAccountDomain, which userSidStep has set by the first removal.
  */
-function noteUnremovableAclPrincipal(printed: string, status: number | null): boolean {
-  if (unremovableAclPrincipals.has(printed)) return true
-  if (!aclRemovalProvesUnnameable(printed, status)) return false
+function noteUnremovableAclPrincipal(named: string, status: number | null): boolean {
+  if (unremovableAclPrincipals.has(named)) return true
+  if (!aclRemovalProvesUnnameable(named, status, localAccountDomain)) return false
   if (unremovableAclPrincipals.size >= UNREMOVABLE_MEMO_MAX) return false
-  unremovableAclPrincipals.add(printed)
+  unremovableAclPrincipals.add(named)
   return true
 }
 
 /**
- * The principals icacls PRINTS for the pair this module grants -- two of them,
+ * The principals a read gives for the pair this module grants -- two of them,
  * or one where both collapse to the same SID -- learned by reading a directory
  * back after a write that succeeded, and reused for every directory after that:
  * they are a property of the machine (this user, this machine's SYSTEM), not of
  * any one directory.
  *
- * It has to be LEARNED, and specifically read back rather than taken from the
- * grant arguments, because neither half is the string that was granted. SYSTEM
- * is granted as `*S-1-5-18` exactly because its display name is localized, and
- * comes back as that localized name; the user is granted `DOMAIN\user` or a
- * bare account name and comes back in whichever spelling icacls RESOLVED, which
- * is not necessarily either. Mapping a granted SID to its printed name needs the
- * lookup only icacls itself can do here, i.e. another process spawn on a path
- * that runs on every config write -- which is the read-back, with extra steps.
- * Until a write has been read back, nothing is recognised and every call writes
- * -- the same cost the single strip-and-grant always paid, so the unlearned
- * state is never worse than what shipped.
+ * It is LEARNED, read back rather than taken from the grant arguments: the
+ * user is granted by SID, and a read gives that SID, or LA for the computer's
+ * built-in Administrator (aclEntriesFromSddl). Until a write
+ * has been read back, nothing is recognised and every call writes -- the
+ * same cost the single strip-and-grant always paid, so the unlearned state
+ * is never worse than what shipped.
  *
  * RESIDUAL: an attacker who can rewrite the DACL between our write and the read
  * back could teach this the wrong pair, and it is never re-learned. That takes
@@ -620,17 +1083,7 @@ function noteUnremovableAclPrincipal(printed: string, status: number | null): bo
  */
 let hardenedPrincipals: ReadonlySet<string> | null = null
 
-/**
- * How many read-backs may be spent trying to learn the pair before the module
- * stops asking.
- *
- * The callers below decline the read-back whenever they can already see it
- * cannot match, which covers the case that actually turned up. This bounds
- * what is left -- an unreadable DACL, a directory something else keeps
- * re-granting -- so no configuration can make the module pay a THIRD icacls
- * call on every config write for the life of the process. Giving up costs the
- * skip, i.e. exactly the cost that shipped before the skip existed.
- */
+/** The most read-backs one process spends on learning the pair. */
 const LEARN_ATTEMPT_MAX = 4
 let learnAttemptsLeft = LEARN_ATTEMPT_MAX
 
@@ -650,101 +1103,360 @@ let learnAttemptsLeft = LEARN_ATTEMPT_MAX
  * Only ever called after a write of OURS returned success, which is what makes
  * observing safe: an unhardened DACL is never a template, so the shape-matching
  * this replaced -- which read `[Everyone:(OI)(CI)(F), <user>:(OI)(CI)(F)]` as
- * hardened -- cannot come back through here.
+ * hardened -- cannot come back through here. A write made with no list to name
+ * removals from (finishFromReadBack) teaches nothing: that folder is judged by
+ * what is read after it.
+ *
+ * A step of the hardening sequence (runAclStepsHere / runAclStepsOffThread).
+ * Run off the thread, another sequence can learn the pair while this read
+ * runs; the pair is then kept as learned, never learned a second time.
  */
-function learnHardenedPrincipals(dir: string): void {
+function* learnHardenedPrincipals(dir: string): AclSteps<void> {
   if (hardenedPrincipals || learnAttemptsLeft <= 0) return
   learnAttemptsLeft--
-  const entries = windowsAclEntries(dir).filter((e) => !unremovableAclPrincipals.has(aclEntryPrincipal(e)))
+  const read = yield* readAclStep(dir)
+  if (hardenedPrincipals) return
+  const entries = read.filter((e) => !unremovableAclPrincipals.has(aclEntryPrincipal(e)))
   if (entries.length < 1 || entries.length > 2) return
   if (!entries.every((e) => !e.includes('(I)') && e.endsWith(':(OI)(CI)(F)'))) return
   const principals = new Set(entries.map(aclEntryPrincipal))
   if (principals.size === entries.length) hardenedPrincipals = principals
 }
 
-/** Test seam: the learned pair, the un-removable memo and the learn budget are
- *  per-PROCESS machine state, so a test that wants to watch LEARNING happen has
- *  to be able to put the module back to its unlearned state. */
+/** Test seam: clears what the module keeps for a process: the learned pair,
+ *  the accounts set aside, the read-backs left for learning, the user's SID and
+ *  this computer's account domain, the folders remembered and the log lines
+ *  already written. */
 export function _resetAclStateForTest(): void {
   hardenedPrincipals = null
+  currentUserSid = null
+  localAccountDomain = null
+  noUserSidLogged = false
   unremovableAclPrincipals.clear()
   learnAttemptsLeft = LEARN_ATTEMPT_MAX
   fallbackUnprovenLogged.clear()
+  readBackUnprovenLogged.clear()
+  entryStaysLogged.clear()
+  notShownForSuchName.clear()
+  rememberedDirs.clear()
+  hardeningOffThread.clear()
+  reproofFailedLogged = false
+}
+
+/** How long a folder stays remembered (`rememberedDirs`). */
+const HARDENED_DIR_TTL_MS = 10 * 60 * 1000
+/** From this age a folder proven in this run is proved again, off the main
+ *  thread, by the next write that asks (hardenCredentialDirForWrite): 8 of the
+ *  10 minutes, so that write meets a proof that has not lapsed yet. */
+const HARDENED_DIR_REPROVE_MS = 8 * 60 * 1000
+/** How many proofs made again may get NO list back (the drive did not answer)
+ *  before a write stops leaving the folder to a proof beside it and hardens it
+ *  as it always did: the folder's `failed` count in the memo. */
+const REPROOF_TRIES = 3
+/** Past this many folders the one remembered longest ago goes: a long run
+ *  hardens a few folders per session, and none of them needs to stay. */
+const HARDENED_DIR_MEMO_MAX = 512
+/**
+ * The folders this run remembers, so the next call for one of them starts no
+ * icacls at all: a folder's key (`folderKey`) -> its file identity when it was
+ * read, when that was, and `staying`. `staying` is null for a folder a read
+ * showed owner-only, and otherwise the accounts whose entries are written
+ * beside the pair and stay (aclEntryStays). Such a folder is not owner-only:
+ * the step answers for it that the grants were applied, and the proven answer
+ * is no.
+ *
+ * `hardenCredentialDir` runs on every config write (`ensureConfigDir`), at
+ * every session start and for each session's settings, MCP config and hooks,
+ * and every one of those calls began with an icacls read. That read is a
+ * program start on the main thread: 12-25ms idle, seconds while a scanner is
+ * busy, which froze the window for 1-5s at a time.
+ *
+ * What may enter, and how it leaves:
+ *   * One way in: an icacls read of the folder, that showed the owner-only list,
+ *     or, after a removal alone answered 1332, the pair with nothing beside it
+ *     but entries that stay. A write is never remembered, nor a `false` or any
+ *     fallback outcome: the next call reads, and that read decides. So a folder
+ *     that needed hardening costs a read and a write, then one read, then
+ *     nothing. A read started off the main thread
+ *     (hardenCredentialDirOffThread) is the same read and counts the same,
+ *     except that one during which any folder was forgotten
+ *     (`forgetHardenedDir`) is not remembered: the main thread runs on while
+ *     it waits, and the write that failed may have been into this folder.
+ *   * Keyed by the resolved path, compared as the file system compares names
+ *     (`folderKey`), and tied to the folder's file identity (`realFolderId`,
+ *     taken BEFORE the read that proves it and checked again after, so a
+ *     folder swapped in during the read is not remembered). A folder removed
+ *     and made again under the same name (`ensureCanvasPlugin` does that on
+ *     every rebuild) is another folder, back on its parent's list: its file
+ *     id differs, so it is read again and repaired. Checking the identity is
+ *     one lstat, never a program start. A folder with no identity to read (a
+ *     link, not a folder, or not there) is never remembered.
+ *   * For ten minutes, counted on a clock that only moves forward
+ *     (`performance.now()`), so a system clock set back cannot keep an entry
+ *     longer. After that the next call reads again, so a list changed from
+ *     outside is found within that time. Until then it is not seen; changing
+ *     it takes the right to write the folder's list, which is its owner's or
+ *     an administrator's, and this hardening is no defence against either
+ *     (see the note on the skip above). A writer that goes on while the proof
+ *     is made (hardenCredentialDirForWrite, the CONFIG folder's) does not wait
+ *     for the lapse: from the 8th minute it proves the folder again off the
+ *     main thread, and past the ten, for the SAME folder (its file identity
+ *     unchanged) it lets the write go on and proves it beside the write. That
+ *     is the only way an entry answers after its ten minutes; every other
+ *     call reads again. A folder whose entry stays keeps what stays past them,
+ *     so that read knows the list and no write is made (rememberedStaying).
+ *   * A proof made again that gets NO list back (the read did not end: the
+ *     drive did not answer, or the time limit came) says nothing about the
+ *     folder's rights. The entry stays, with its `failed` count up by one, so
+ *     the next write asks again beside itself, REPROOF_TRIES times in all;
+ *     after that the next write hardens the folder on the main thread as it
+ *     always did (inside the ten minutes the entry still answers, as it always
+ *     did). A read that DOES end with a list, whatever it shows (another list, or
+ *     none at all: D:NO_ACCESS_CONTROL gives everyone full access), ends the
+ *     entry at once.
+ *   * `forgetHardenedDir` drops one folder at once. `atomicWriteSecure` calls
+ *     it for a write that failed, as do the two config writers that do not go
+ *     through it (the session state and the saved price lists).
+ */
+const rememberedDirs = new Map<string, { id: string; at: number; failed: number; staying: ReadonlySet<string> | null }>()
+
+/** How many times forgetHardenedDir has run: a read that began before the
+ *  last one is not remembered (readAndProve). */
+let forgetsSoFar = 0
+
+/** What is remembered for `dir`, the same folder still and read within the last
+ *  ten minutes: 'owner-only', or 'entry-stays' for one written where an entry
+ *  stays; null for neither. Never throws. */
+function rememberedAs(dir: string): 'owner-only' | 'entry-stays' | null {
+  let key: string
+  try { key = folderKey(dir) } catch { return null }
+  const known = rememberedDirs.get(key)
+  if (!known) return null
+  const age = performance.now() - known.at
+  const same = realFolderId(dir) === known.id
+  if (same && age >= 0 && age < HARDENED_DIR_TTL_MS) return known.staying === null ? 'owner-only' : 'entry-stays'
+  if (!same || known.staying === null) rememberedDirs.delete(key)
+  return null
+}
+
+/** Whether a read showed `dir` owner-only within the last ten minutes. */
+function isProvenOwnerOnly(dir: string): boolean {
+  return rememberedAs(dir) === 'owner-only'
+}
+
+/** The accounts remembered as staying on `dir`, the folder of identity `id`,
+ *  however long ago; null for none. Never throws. */
+function rememberedStaying(dir: string, id: string | null): ReadonlySet<string> | null {
+  try {
+    const known = rememberedDirs.get(folderKey(dir))
+    return known && known.id === id ? known.staying : null
+  } catch { return null }
+}
+
+/** Remember what a read of `dir` has just shown: owner-only (`staying` null),
+ *  or the pair and the entries of `staying`. `idBefore` is the folder's
+ *  identity as taken before that read, and nothing is remembered unless it has
+ *  one and still has the same one. Never throws. */
+function remember(dir: string, idBefore: string | null, staying: ReadonlySet<string> | null): void {
+  let key: string
+  try { key = folderKey(dir) } catch { return }
+  rememberedDirs.delete(key)
+  if (idBefore === null || realFolderId(dir) !== idBefore) return
+  notShownForSuchName.delete(key)
+  if (rememberedDirs.size >= HARDENED_DIR_MEMO_MAX) {
+    const oldest = rememberedDirs.keys().next()
+    if (!oldest.done) rememberedDirs.delete(oldest.value)
+  }
+  rememberedDirs.set(key, { id: idBefore, at: performance.now(), failed: 0, staying })
+}
+
+/** Whether `entries` holds the user's and SYSTEM's explicit full control, and
+ *  beside them at least one entry of an account of `staying` and no other
+ *  entry but those set aside. */
+function showsPairAndStaying(entries: readonly string[], staying: ReadonlySet<string>): boolean {
+  if (currentUserSid === null) return false
+  const mine = new Set(userAclPrincipals(currentUserSid).map(aclPrincipalKey))
+  const system = aclPrincipalKey(SYSTEM_SID_READ)
+  let holdsUser = false
+  let holdsSystem = false
+  let holdsStaying = false
+  for (const e of entries) {
+    const p = aclEntryPrincipal(e)
+    if (unremovableAclPrincipals.has(p)) continue
+    if (staying.has(p)) { holdsStaying = true; continue }
+    const key = aclPrincipalKey(p)
+    if (!isExplicitFullControl(e) || (!mine.has(key) && key !== system)) return false
+    if (mine.has(key)) holdsUser = true
+    if (key === system) holdsSystem = true
+  }
+  return holdsUser && holdsSystem && holdsStaying
+}
+
+/**
+ * Forget what is remembered of `dir` this run, so the next
+ * `hardenCredentialDir` / `hardenDirAclWindows` call for it reads its access
+ * list again. For a write INTO a hardened folder that just failed: whatever
+ * was proven about the folder, it is not serving the app now. The path is
+ * taken as the hardening takes it (resolved, compared as the file system
+ * compares names). Never throws.
+ */
+export function forgetHardenedDir(dir: string): void {
+  forgetsSoFar++
+  posixHardenedDirs.delete(dir)
+  try {
+    rememberedDirs.delete(folderKey(dir))
+    notShownForSuchName.delete(folderKey(dir))
+  } catch { /* not a path: nothing was remembered for it */ }
+}
+
+/** A read of `dir` whose run did not end with success, counted against the proof still remembered
+ *  for it, if any (proofOfFolderForWrite stops leaving the folder to a proof
+ *  beside the write after REPROOF_TRIES of them). Never throws. */
+function noteProofReadFailed(dir: string): void {
+  try {
+    const known = rememberedDirs.get(folderKey(dir))
+    if (known) known.failed++
+  } catch { /* not a path: nothing was remembered for it */ }
+}
+
+/**
+ * The read of `dir` that begins a hardening, and the one that shows what a
+ * write left: its entries, null when it gave none to name (it did not end with
+ * success, or its list holds no entry this module can read), whether they are
+ * the owner-only list, and whether they are the pair with only entries that
+ * stay: those of `found`, where the removals before this read answered so, or
+ * those remembered for the folder. Either way the folder is remembered
+ * (`rememberedDirs`) if it is still the folder the read began on and no folder
+ * was forgotten while the read ran (the second can only happen to a read
+ * started off the main thread).
+ */
+function* readAndProve(dir: string, found: ReadonlySet<string> | null = null): AclSteps<{ entries: string[] | null; ownerOnly: boolean; entryStays: boolean }> {
+  // Before the read, so what is remembered is the folder the read saw.
+  const idBefore = realFolderId(dir)
+  const forgetsBefore = forgetsSoFar
+  const read = yield* readAclStepOrNull(dir)
+  const entries = read !== null && read.length > 0 ? read : null
+  if (entries === null || !windowsAclIsOwnerOnly(entries, hardenedPrincipals, unremovableAclPrincipals)) {
+    const staying = found ?? rememberedStaying(dir, idBefore)
+    if (entries !== null && staying !== null && showsPairAndStaying(entries, staying)) {
+      if (firstForFolder(entryStaysLogged, dir)) logWarn(ACL_ENTRY_STAYS_LOG)
+      if (forgetsSoFar === forgetsBefore) remember(dir, idBefore, staying)
+      return { entries, ownerOnly: false, entryStays: true }
+    }
+    if (read === null) {
+      // The run did not end on its own with success (the drive did not answer,
+      // the time limit): no list came back at all. That is not a list that
+      // shows other rights, and it says nothing against a proof remembered for
+      // the folder: it is counted against it (noteProofReadFailed) and the
+      // folder stays remembered as due. Only this counts as a miss: a read that
+      // SUCCEEDED and gave no usable list (no access list at all,
+      // D:NO_ACCESS_CONTROL, which gives everyone full access, or one that
+      // cannot be parsed) shows rights that are not owner-only, and ends the
+      // proof like any other list below.
+      noteProofReadFailed(dir)
+    } else {
+      // A read that shows another list ends any proof still remembered for the
+      // folder (a proof made again before its ten minutes, hardenCredentialDirForWrite,
+      // reads one that is): it holds again only after the read that shows the
+      // owner-only list, as a folder that needed writing always did.
+      try { rememberedDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
+    }
+    return { entries, ownerOnly: false, entryStays: false }
+  }
+  if (forgetsSoFar === forgetsBefore) remember(dir, idBefore, null)
+  return { entries, ownerOnly: true, entryStays: false }
 }
 
 /**
  * What `hardenDirAclWindows` logs when its fallback stops before removing
- * anything (aicc_planning#103, 2.1.1-beta.3): fixed words, never a path. Once
+ * anything (2.1.1-beta.3): fixed words, never a path. Once
  * per folder per process (logFallbackUnproven): the step runs on every config
  * write, and a folder that answers so once answers so every time.
  */
 export const ACL_FALLBACK_UNPROVEN_LOG =
   "[acl] a folder was not narrowed to you alone: after granting you full control the app could not read that grant back as yours, so it removed no other entry and left the folder usable"
 
+/**
+ * What `hardenDirAclWindows` logs when it wrote a folder with no list to name
+ * removals from and no read after that write showed it owner-only
+ * (finishFromReadBack): fixed words, never a path. Once per folder per process
+ * (logReadBackUnproven).
+ */
+export const ACL_READ_BACK_UNPROVEN_LOG =
+  "[acl] a folder was not narrowed to you alone: the app granted you full control of it, and the app could not confirm from a read that it is yours alone, so it stays usable and is read again at its next write"
+
+/**
+ * What is logged when a folder was written and an entry stays on it
+ * (aclEntryStays): fixed words, never a path or an account. Once per folder per
+ * process.
+ */
+export const ACL_ENTRY_STAYS_LOG =
+  '[acl] a folder is not shown as yours alone: the app granted you full control of it, and an entry Windows could not name for removal stays on it'
+
 /** The folders ACL_FALLBACK_UNPROVEN_LOG was written for in this process, by
  *  their resolved path in lower case (only ever compared, never logged). */
 const fallbackUnprovenLogged = new Set<string>()
+/** The same for ACL_READ_BACK_UNPROVEN_LOG. */
+const readBackUnprovenLogged = new Set<string>()
+/** The same for ACL_ENTRY_STAYS_LOG. */
+const entryStaysLogged = new Set<string>()
 const FALLBACK_LOG_MEMO_MAX = 64
 
-/** ACL_FALLBACK_UNPROVEN_LOG, at most once per folder per process, and for at
- *  most FALLBACK_LOG_MEMO_MAX folders: past that the log already says it. */
-function logFallbackUnproven(dir: string): void {
+/** Whether a line is still to be written for `dir`: true once per folder per
+ *  process (`logged` holds the folders it was written for), and for at most
+ *  FALLBACK_LOG_MEMO_MAX folders: past that the log already says it. */
+function firstForFolder(logged: Set<string>, dir: string): boolean {
   let key: string
   try { key = path.resolve(dir).toLowerCase() } catch { key = dir.toLowerCase() }
-  if (fallbackUnprovenLogged.has(key) || fallbackUnprovenLogged.size >= FALLBACK_LOG_MEMO_MAX) return
-  fallbackUnprovenLogged.add(key)
-  logWarn(ACL_FALLBACK_UNPROVEN_LOG)
+  if (logged.has(key) || logged.size >= FALLBACK_LOG_MEMO_MAX) return false
+  logged.add(key)
+  return true
+}
+
+/** ACL_FALLBACK_UNPROVEN_LOG, once per folder. */
+function logFallbackUnproven(dir: string): void {
+  if (firstForFolder(fallbackUnprovenLogged, dir)) logWarn(ACL_FALLBACK_UNPROVEN_LOG)
+}
+
+/** ACL_READ_BACK_UNPROVEN_LOG, once per folder. */
+function logReadBackUnproven(dir: string): void {
+  if (firstForFolder(readBackUnprovenLogged, dir)) logWarn(ACL_READ_BACK_UNPROVEN_LOG)
 }
 
 /**
- * The principal, as icacls prints it, of the user's own explicit full-control
- * entry in `now` -- a read-back taken just after a strip-and-grant that granted
- * `spelling` -- or null when it cannot be told apart. `before` is the read
- * taken ahead of that write.
- *
- * A `DOMAIN\user` spelling is matched in full, in any letter case. A bare
- * account name is matched against the account half (after the last `\`) of
- * each entry, because icacls prints a user with the domain it resolved, never
- * bare: of the entries that match, the one the grant just made (in `now`, not
- * in `before`), else the only one there is. Two candidates are no answer, and
- * neither is an inherited, deny or narrower entry.
+ * The principal, as a read names it, of the user's own explicit full-control
+ * entry in `now` -- a read-back taken just after a strip-and-grant that
+ * granted the user -- or null when `now` holds none. The user is `userSid`
+ * (userSidStep), and whatever else a read may name the user's entries by
+ * (userAclPrincipals: LA, for the computer's built-in Administrator). Only
+ * the entry the grant writes counts: an inherited, deny or narrower entry of
+ * the user's does not, nor anyone else's.
  *
  * Exported so the matching runs on every leg of the CI matrix.
  */
-export function grantedUserEntryPrincipal(now: readonly string[], before: readonly string[], spelling: string): string | null {
-  const full = now.filter(isExplicitFullControl)
-  const key = aclPrincipalKey(spelling)
-  if (spelling.includes('\\')) {
-    const hit = full.find((e) => aclPrincipalKey(aclEntryPrincipal(e)) === key)
-    return hit ? aclEntryPrincipal(hit) : null
-  }
-  const matching = full.filter((e) => aclAccountKey(aclEntryPrincipal(e)) === key)
-  const made = matching.filter((e) => !before.includes(e))
-  const pick = new Set((made.length > 0 ? made : matching).map(aclEntryPrincipal))
-  return pick.size === 1 ? [...pick][0] : null
+export function grantedUserEntryPrincipal(now: readonly string[], userSid: string): string | null {
+  const mine = new Set(userAclPrincipals(userSid).map(aclPrincipalKey))
+  const hit = now.find((e) => isExplicitFullControl(e) && mine.has(aclPrincipalKey(aclEntryPrincipal(e))))
+  return hit ? aclEntryPrincipal(hit) : null
 }
 
 /**
- * What the strip-and-grant that grants `spelling` writes ahead of its grants,
- * read from the first read (`entries`): `/remove:g` of each granted principal
- * that may hold an allow entry the grants leave in place (entryGrantLeaves),
- * so that write leaves each of them with the grant's entry alone.
+ * What the strip-and-grant writes ahead of its grants, read from the first
+ * read (`entries`): `/remove:g` of each granted principal that may hold an
+ * allow entry the grants leave in place (entryGrantLeaves), so that write
+ * leaves each of them with the grant's entry alone.
  *
- * Each is named as the grants name it -- the user by `spelling`, SYSTEM by
- * its SID -- so each resolves exactly when its grant does, and none adds a
- * way for that write to fail. The user's is written when such an entry's
- * account half is the spelling's; SYSTEM's, whose printed name is localized
- * and may not be learned yet, when any other principal has one. Either may be
- * written where it takes nothing (a same-named account of another domain, an
- * entry of a third principal), which costs nothing: it takes only the named
- * principal's entries, in the write that grants that principal again.
+ * Each is named as the grants name it, by SID, so none adds a way for that
+ * write to fail. Which entries are whose is read by SID too: the user's by
+ * `userSid` (userSidStep) and whatever else a read may name the user by
+ * (userAclPrincipals), SYSTEM's by its own.
  */
-function stripAndGrantRemovals(entries: readonly string[], spelling: string): string[] {
-  const user = aclAccountKey(spelling)
-  const left = entries.filter(entryGrantLeaves)
+function stripAndGrantRemovals(entries: readonly string[], userSid: string): string[] {
+  const left = new Set(entries.filter(entryGrantLeaves).map((e) => aclPrincipalKey(aclEntryPrincipal(e))))
+  const mine = userAclPrincipals(userSid).map(aclPrincipalKey)
   const out: string[] = []
-  if (left.some((e) => aclAccountKey(aclEntryPrincipal(e)) === user)) out.push('/remove:g', spelling)
-  if (left.some((e) => aclAccountKey(aclEntryPrincipal(e)) !== user)) out.push('/remove:g', SYSTEM_SID)
+  if (mine.some((p) => left.has(p))) out.push('/remove:g', `*${userSid}`)
+  if (left.has(aclPrincipalKey(SYSTEM_SID_READ)) && !mine.includes(aclPrincipalKey(SYSTEM_SID_READ))) out.push('/remove:g', SYSTEM_SID)
   return out
 }
 
@@ -765,9 +1477,9 @@ function strandedPrincipals(entries: string[], removals: string[], granted: Read
   const namedBack = new Set<string>()
   const allowNamedBack = new Set<string>()
   for (let i = 1; i < removals.length; i += 2) {
-    const printed = removals[i].startsWith('*') ? removals[i].slice(1) : removals[i]
-    namedBack.add(printed)
-    if (removals[i - 1] !== '/remove:d') allowNamedBack.add(printed)
+    const named = removals[i].startsWith('*') ? removals[i].slice(1) : removals[i]
+    namedBack.add(named)
+    if (removals[i - 1] !== '/remove:d') allowNamedBack.add(named)
   }
   return new Set(entries
     .filter((e) => {
@@ -784,12 +1496,20 @@ function strandedPrincipals(entries: string[], removals: string[], granted: Read
  * inherited ACE, remove every explicit one, grant those two. Returns whether it
  * was applied.
  *
+ * The grants name both by SID (the user's from whoami.exe, SYSTEM's fixed), as
+ * nativeRightsArgs does (owner-only-folders.ts): no account name takes part in
+ * a write, so a name icacls cannot take, or one two accounts share, makes no
+ * difference to who is granted.
+ *
  * Never an empty DACL, and never one without the user's own full control
- * (aicc_planning#103, 2.1.1-beta.3). Every removal is written in the same
+ * (2.1.1-beta.3). Every removal is written in the same
  * invocation as the grants (remove, then grant). A principal the call grants
- * is not removed outright where its printed name is known: the user as
- * spelled or as learned, and SYSTEM once learned. A deny entry of its is
- * removed alone (`/remove:d`). Its allow entries are taken (`/remove:g`) only
+ * is not removed outright: the user and SYSTEM, each by SID (a read names
+ * every principal by SID; the user's comes from whoami.exe,
+ * and also by LA for the computer's built-in Administrator, userAclPrincipals).
+ * Without the user's SID nothing is written: the call logs
+ * ACL_NO_USER_SID_LOG (once per process) and answers false. A deny entry of
+ * its is removed alone (`/remove:d`). Its allow entries are taken (`/remove:g`) only
  * by the two writes that grant it -- the single replace and the
  * strip-and-grant -- and only when one of them is an entry `/grant:r` leaves
  * in place (entryGrantLeaves); the one-at-a-time fallback never names a
@@ -801,118 +1521,246 @@ function strandedPrincipals(entries: string[], removals: string[], granted: Read
  * ACL_FALLBACK_UNPROVEN_LOG (once per folder) and answers false; the folder
  * keeps the grants just written, and stays usable.
  *
+ * Removals are named from the first read. When it gave no list (readAndProve),
+ * the strip-and-grant is followed by a read, the rest is named from that one in
+ * the same call, and the answer is true only when a read after the last write
+ * shows the owner-only list, or the pair with only entries that stay
+ * (finishFromReadBack).
+ *
+ * A folder this run remembers (`rememberedDirs`), the same folder still and
+ * within the last ten minutes, is answered true with no icacls started at all. The first call for a
+ * folder, and every call that is not such a hit, runs exactly the sequence
+ * above, noted as one main-thread operation for the jank detector
+ * (`execFileSync` holds the thread for every run of it).
+ * hardenCredentialDirOffThread runs the same sequence without holding it.
+ *
+ * The answer is true when the grants were applied: a write that was made from a
+ * list the first read gave is not read again here. hardenCredentialDirProven
+ * asks the other question, whether a read showed the folder owner-only.
+ *
  * Never throws. Every caller sits on a session-spawn or config-write path where
  * a permissions failure must not be fatal -- including the case where a mocked
  * or absent `child_process` makes `execFileSync` unusable.
  */
 export function hardenDirAclWindows(dir: string): boolean {
+  return hardenDirAclHere(dir, false)
+}
+
+/** Whether the account name is one icacls cannot take (windowsAclPrincipals). */
+function nameIcaclsCannotTake(): boolean {
+  return windowsAclPrincipals().length === 0
+}
+
+/**
+ * For an account name icacls cannot take: the folders, by key (`folderKey`),
+ * that a hardening off the main thread did not leave remembered, and when that
+ * last was. For these the form on the main thread starts nothing and answers
+ * false, and credentialDirHardeningStartsIcacls says so, so a writer that asks
+ * first goes on to its own check of the folder. A later write asks the
+ * off-thread hardening again beside itself (askAgainForSuchName), and
+ * remembering the folder (remember) ends the note. Empty for every other name.
+ */
+const notShownForSuchName = new Map<string, number>()
+
+/** Notes a folder, by key, that was not left remembered, where the account name
+ *  is one icacls cannot take. */
+function noteNotShownForSuchName(key: string): void {
+  if (nameIcaclsCannotTake()) notShownForSuchName.set(key, performance.now())
+}
+
+/** Whether `dir` is noted in notShownForSuchName. Never throws. */
+function isNotShownForSuchName(dir: string): boolean {
+  try { return notShownForSuchName.size > 0 && notShownForSuchName.has(folderKey(dir)) } catch { return false }
+}
+
+/** For a noted folder, at a write: the off-thread hardening started beside it,
+ *  no sooner than 8 minutes after the last one. Never throws. */
+function askAgainForSuchName(dir: string): void {
+  let key: string
+  try { key = folderKey(dir) } catch { return }
+  const last = notShownForSuchName.get(key)
+  if (last === undefined || performance.now() - last < HARDENED_DIR_REPROVE_MS) return
+  notShownForSuchName.set(key, performance.now())
+  void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
+}
+
+/** hardenDirAclWindows, and with `proven` the answer is proveAfterHardening's. */
+function hardenDirAclHere(dir: string, proven: boolean): boolean {
   if (!IS_WINDOWS) return false
-  const spellings = windowsAclPrincipals()
-  if (spellings.length === 0) return false
+  const known = rememberedAs(dir)
+  if (known !== null) return known === 'owner-only' || !proven
+  if (isNotShownForSuchName(dir)) return false
+  const end = noteMainThreadOp(ICACLS_OP_LABEL)
+  try {
+    const steps = readThenHardenDirAcl(dir)
+    return runAclStepsHere(proven ? proveAfterHardening(dir, steps) : steps)
+  } finally { end() }
+}
 
-  const entries = windowsAclEntries(dir)
-  if (windowsAclIsOwnerOnly(entries, hardenedPrincipals, unremovableAclPrincipals)) return true
+/** The hardening `steps` of `dir`, answered by what a read showed: true only
+ *  when the folder is remembered as owner-only at the end. A folder the steps
+ *  wrote and did not read again is read once more for it. */
+function* proveAfterHardening(dir: string, steps: AclSteps<boolean>): AclSteps<boolean> {
+  if (!(yield* steps)) return false
+  if (rememberedAs(dir) === null) yield* readAndProve(dir)
+  return isProvenOwnerOnly(dir)
+}
 
-  for (const principal of spellings) {
-    const grants = ['/inheritance:r', '/grant:r', `${principal}:(OI)(CI)F`, `${SYSTEM_SID}:(OI)(CI)F`]
-    // The principals this call grants, in the spelling icacls prints: the user
-    // as spelled here, and the pair a write already read back (SYSTEM's
-    // printed name is localized, so it is known only once learned).
-    const granted = new Set<string>([aclPrincipalKey(principal), ...[...(hardenedPrincipals ?? [])].map(aclPrincipalKey)])
-    const removals = windowsAclRemovalArgs(entries, unremovableAclPrincipals, granted, true)
-    const strandedAtStart = strandedPrincipals(entries, removals, granted)
-
-    // The replace, in one invocation: nothing is stripped unless every name in
-    // it resolved, so there is no window in which the app has no access. A
-    // granted principal's allow entry that `/grant:r` leaves in place is taken
-    // here too (`/remove:g`), ahead of the grant that writes its entry again.
-    if (removals.length > 0 && icacls([dir, ...removals, ...grants])) {
-      if (strandedAtStart === 0) learnHardenedPrincipals(dir)
-      return true
-    }
-
-    // It did not. Either this spelling of the user does not resolve -- the next
-    // one is tried below -- or one of the removals does not, and the exit code
-    // does not say which. Establish the app's own access FIRST, with the
-    // strip-and-grant that shipped: if this fails it is the spelling, nothing
-    // has been removed, and the next spelling gets its turn. An allow entry of
-    // the user's or SYSTEM's that `/grant:r` leaves in place goes in this same
-    // write (`/remove:g`, then the grants; stripAndGrantRemovals), so the
-    // fallback below never has to name either. Those removals name the two as
-    // the grants do, so they add no way for this write to fail.
-    if (!icacls([dir, ...stripAndGrantRemovals(entries, principal), ...grants])) continue
-    if (removals.length === 0) {
-      if (strandedAtStart === 0) learnHardenedPrincipals(dir)
-      return true
-    }
-
-    // Before anything is removed one at a time (aicc_planning#103): the user's
-    // own explicit full-control entry, read back, in the spelling icacls
-    // prints (which for a bare spelling carries a domain). None of the calls
-    // below removes it, so through it the process keeps the right to write
-    // this DACL (WRITE_DAC) for every one of them, whoever owns the folder.
-    // Without that read-back nothing more is removed.
-    const now = windowsAclEntries(dir)
-    const own = grantedUserEntryPrincipal(now, entries, principal)
-    if (!own) {
-      logFallbackUnproven(dir)
-      return false
-    }
-    granted.add(aclPrincipalKey(own))
-    // The other principal granted is SYSTEM, whose printed name is localized.
-    // An explicit full-control entry the write above just made (in the
-    // read-back, not in the first read), other than the user's, is taken as
-    // SYSTEM's -- but only when there is exactly one; with more than one,
-    // none is, and the grants every removal carries put SYSTEM back in the
-    // same write that names it.
-    const madeOthers = new Set(now
-      .filter((e) => isExplicitFullControl(e) && !entries.includes(e))
-      .map((e) => aclPrincipalKey(aclEntryPrincipal(e)))
-      .filter((k) => !granted.has(k)))
-    if (madeOthers.size === 1) granted.add([...madeOthers][0])
-
-    // Remove the rest one at a time -- each is independent, and a failure
-    // names the principal that caused it. Doing this rather than giving up on
-    // the removals is the difference between an explicit `Authenticated
-    // Users` being removed on such a machine and surviving. Each removal
-    // carries the grants in the same invocation (remove, then grant), so no
-    // write leaves the folder without them: a granted principal whose printed
-    // name is not known is put back in the same write that removed it. A
-    // granted principal's allow entries are never named here, only a deny
-    // entry of its; one that `/grant:r` leaves in place and that turned up
-    // after the strip-and-grant stays, counted as stranded, for the next
-    // call's single replace. The list is the read-back's, so what is removed
-    // and what counts as left is what the folder holds now (the inherited
-    // entries are already gone, and an entry that turned up since the first
-    // read is not passed over).
-    const oneByOne = windowsAclRemovalArgs(now, unremovableAclPrincipals, granted)
-    let stranded = strandedPrincipals(now, oneByOne, granted)
-    for (let i = 1; i < oneByOne.length; i += 2) {
-      const option = oneByOne[i - 1]
-      const target = oneByOne[i]
-      const status = icaclsStatus([dir, option, target, ...grants])
-      if (status === 0) continue
-      // Memoised in the spelling icacls PRINTS, which is what both the removal
-      // builder and the skip check compare against -- a bare SID is handed to
-      // `/remove` with a `*` prefix, and remembering that starred form instead
-      // matched neither, so the memo silently did nothing and the directory
-      // could never settle. `noteUnremovableAclPrincipal` refuses everything
-      // that is not a proven name-resolution failure, and everything too broad
-      // to give up on whatever the exit code says. A granted principal's deny
-      // entry that stays is never memoised: it is no name the app cannot say.
-      const printed = target.startsWith('*') ? target.slice(1) : target
-      if (option !== '/remove' || !noteUnremovableAclPrincipal(printed, status)) stranded++
-    }
-    // The grants once more. Every call above carried them, so this repairs
-    // nothing it did; its result is the answer -- reporting success after a
-    // grant that did not land would report a folder the app cannot use as
-    // hardened.
-    const regranted = icacls([dir, ...grants])
-    // A principal still on the DACL that the memo does not discount makes the
-    // read-back unable to match, so it is not paid for.
-    if (regranted && stranded === 0) learnHardenedPrincipals(dir)
-    return regranted
+/** `hardenDirAclWindows` past its remembered-folder answer: the read, and the
+ *  writes when the read does not show the owner-only list. The steps of one
+ *  sequence, run here or off the thread (runAclStepsHere,
+ *  runAclStepsOffThread). */
+function* readThenHardenDirAcl(dir: string): AclSteps<boolean> {
+  const first = yield* readAndProve(dir)
+  if (first.ownerOnly || first.entryStays) return true
+  const listed = first.entries !== null
+  const entries = first.entries ?? []
+  // Which entries are the user's: a read names them by SID, so the user's own
+  // is needed before anything is written. Without it nothing is: a removal
+  // could then name the user's own entry. Said once per process, in fixed
+  // words, as every folder after this one meets the same.
+  const userSid = yield* userSidStep()
+  if (userSid === null) {
+    logNoUserSid()
+    return false
   }
+
+  const grants = ['/inheritance:r', '/grant:r', `*${userSid}:(OI)(CI)F`, `${SYSTEM_SID}:(OI)(CI)F`]
+  // The principals this call grants, as a read names them: the user (by
+  // SID, and by LA for the built-in Administrator; userAclPrincipals),
+  // SYSTEM by SID, and the pair a write already read back.
+  const granted = new Set<string>([...userAclPrincipals(userSid), SYSTEM_SID_READ, ...(hardenedPrincipals ?? [])].map(aclPrincipalKey))
+  const removals = windowsAclRemovalArgs(entries, unremovableAclPrincipals, granted, true)
+  const strandedAtStart = strandedPrincipals(entries, removals, granted)
+
+  // The replace, in one invocation: nothing is stripped unless every name in
+  // it resolved, so there is no window in which the app has no access. A
+  // granted principal's allow entry that `/grant:r` leaves in place is taken
+  // here too (`/remove:g`), ahead of the grant that writes its entry again.
+  if (removals.length > 0 && (yield* runAclStep([dir, ...removals, ...grants])) === 0) {
+    if (strandedAtStart === 0) yield* learnHardenedPrincipals(dir)
+    return true
+  }
+
+  // It did not: one of the removals does not resolve, or the run itself did
+  // not end with success, and the exit code does not say which. Establish
+  // the app's own access FIRST, with the strip-and-grant: if this fails too,
+  // nothing has been removed. An allow entry of the user's
+  // or SYSTEM's that `/grant:r` leaves in place goes in this same write
+  // (`/remove:g`, then the grants; stripAndGrantRemovals), so the fallback
+  // below never has to name either. Those removals name the two as the
+  // grants do, so they add no way for this write to fail.
+  if ((yield* runAclStep([dir, ...stripAndGrantRemovals(entries, userSid), ...grants])) !== 0) return false
+  // With no first list nothing was named for removal: the folder is read
+  // again, and both the rest and the answer come from what that read shows.
+  if (!listed) return yield* finishFromReadBack(dir, userSid, granted, grants)
+  if (removals.length === 0) {
+    if (strandedAtStart === 0) yield* learnHardenedPrincipals(dir)
+    return true
+  }
+
+  // Before anything is removed one at a time: the user's
+  // own explicit full-control entry, read back, by the principals a read
+  // names the user by (already in `granted`). None of the calls below
+  // removes it, so through it the process keeps the right to write this
+  // DACL (WRITE_DAC) for every one of them, whoever owns the folder. Without
+  // that read-back nothing more is removed. SYSTEM's SID is fixed, so its
+  // entries are known without one (when reads gave printed names, its
+  // localized name had to be guessed from what this write made).
+  const now = yield* readAclStep(dir)
+  if (grantedUserEntryPrincipal(now, userSid) === null) {
+    logFallbackUnproven(dir)
+    return false
+  }
+
+  const { regranted, stranded, staying } = yield* removeEachAlone(dir, now, granted, grants)
+  // A principal still on the DACL that the memo does not discount makes the
+  // read-back unable to match, so it is not paid for.
+  if (regranted && stranded === 0) yield* learnHardenedPrincipals(dir)
+  // Where all that is left answered 1332 and is not set aside, the folder is
+  // read once more, and remembered as written with an entry that stays.
+  else if (regranted && staying !== null) yield* readAndProve(dir, staying)
+  return regranted
+}
+
+/**
+ * Removes from `dir`, one run each, what the read back `now` holds beside the
+ * pair (with the user's own full control in it, grantedUserEntryPrincipal),
+ * every run carrying `grants`, then writes the grants once more. Answers
+ * whether those took (`regranted`), how many accounts that count remain
+ * (`stranded`), and their names where each of them is an entry that stays
+ * (`staying`, else null: aclEntryStays). A granted account is named only to
+ * take off a deny entry of its.
+ */
+function* removeEachAlone(dir: string, now: string[], granted: ReadonlySet<string>, grants: string[]): AclSteps<{ regranted: boolean; stranded: number; staying: ReadonlySet<string> | null }> {
+  // Remove the rest one at a time -- each is independent, and a failure
+  // names the principal that caused it. Doing this rather than giving up on
+  // the removals is the difference between an explicit `Authenticated
+  // Users` being removed on such a machine and surviving. Each removal
+  // carries the grants in the same invocation (remove, then grant), so no
+  // write leaves the folder without them. A granted principal's allow
+  // entries are never named here, only a deny entry of its; one that
+  // `/grant:r` leaves in place and that turned up
+  // after the strip-and-grant stays, counted as stranded, for the next
+  // call's single replace. The list is the read-back's, so what is removed
+  // and what counts as left is what the folder holds now (the inherited
+  // entries are already gone, and an entry that turned up since the first
+  // read is not passed over).
+  const oneByOne = windowsAclRemovalArgs(now, unremovableAclPrincipals, granted)
+  let stranded = strandedPrincipals(now, oneByOne, granted)
+  const staying = new Set<string>()
+  for (let i = 1; i < oneByOne.length; i += 2) {
+    const option = oneByOne[i - 1]
+    const target = oneByOne[i]
+    const status = yield* runAclStep([dir, option, target, ...grants])
+    if (status === 0) continue
+    // Memoised as a read names it, which is what both the removal
+    // builder and the skip check compare against -- a bare SID is handed to
+    // `/remove` with a `*` prefix, and remembering that starred form instead
+    // matched neither, so the memo silently did nothing and the directory
+    // could never settle. `noteUnremovableAclPrincipal` refuses everything
+    // that is not a proven name-resolution failure, and everything too broad
+    // to give up on whatever the exit code says. A granted principal's deny
+    // entry that stays is never memoised: it is no name the app cannot say.
+    const named = target.startsWith('*') ? target.slice(1) : target
+    if (option !== '/remove' || !noteUnremovableAclPrincipal(named, status)) {
+      stranded++
+      if (option === '/remove' && aclEntryStays(named, status, localAccountDomain)) staying.add(named)
+    }
+  }
+  // The grants once more. Every call above carried them, so this repairs
+  // nothing it did; its result is the answer -- reporting success after a
+  // grant that did not land would report a folder the app cannot use as
+  // hardened.
+  const regranted = (yield* runAclStep([dir, ...grants])) === 0
+  return { regranted, stranded, staying: staying.size > 0 && staying.size === stranded ? staying : null }
+}
+
+/**
+ * Finishes a hardening of `dir` whose first read gave no list, after the grants
+ * took: the folder is read, what that read names is removed where it holds the
+ * user's own full control (all at once, else one at a time), and read again.
+ * True when a read shows the owner-only list, or the pair with only entries that
+ * stay; else false, with ACL_READ_BACK_UNPROVEN_LOG once per folder, and the
+ * grants stay on the folder. Nothing is learned here.
+ */
+function* finishFromReadBack(dir: string, userSid: string, granted: ReadonlySet<string>, grants: string[]): AclSteps<boolean> {
+  const back = yield* readAndProve(dir)
+  if (back.ownerOnly || back.entryStays) return true
+  const now = back.entries
+  if (now !== null && grantedUserEntryPrincipal(now, userSid) !== null) {
+    const removals = windowsAclRemovalArgs(now, unremovableAclPrincipals, granted, true)
+    if (removals.length > 0) {
+      let written: { regranted: boolean; stranded: number; staying: ReadonlySet<string> | null }
+      if ((yield* runAclStep([dir, ...removals, ...grants])) === 0) written = { regranted: true, stranded: strandedPrincipals(now, removals, granted), staying: null }
+      else written = yield* removeEachAlone(dir, now, granted, grants)
+      if (written.regranted && (written.stranded === 0 || written.staying !== null)) {
+        const last = yield* readAndProve(dir, written.staying)
+        if (last.ownerOnly || last.entryStays) return true
+      }
+    }
+  }
+  logReadBackUnproven(dir)
   return false
 }
 
@@ -922,8 +1770,470 @@ export function hardenDirAclWindows(dir: string): boolean {
  *  before and stay best-effort. */
 export function hardenCredentialDir(dir: string): boolean {
   if (!IS_POSIX) return hardenDirAclWindows(dir)
-  try { fs.chmodSync(dir, CRED_DIR_MODE) } catch { /* best-effort */ return false }
+  try { fs.chmodSync(dir, CRED_DIR_MODE) } catch { /* best-effort */ posixHardenedDirs.delete(dir); return false }
+  // Newest last; one folder takes one place, and a full set lets its oldest go (that folder is simply
+  // hardened again at its next use: the answer for a folder not here is "not proved", the main-thread path).
+  posixHardenedDirs.delete(dir)
+  while (posixHardenedDirs.size >= POSIX_HARDENED_DIRS_MAX) {
+    const oldest = posixHardenedDirs.values().next()
+    if (oldest.done) break
+    posixHardenedDirs.delete(oldest.value)
+  }
+  posixHardenedDirs.add(dir)
   return true
+}
+
+/**
+ * hardenCredentialDir for a caller that goes on by what the folder's list
+ * shows, not by what was written: true on Windows only when a read showed the
+ * owner-only list, in this call or remembered from one (proveAfterHardening),
+ * so false where an entry stays; on POSIX the chmod having taken.
+ */
+export function hardenCredentialDirProven(dir: string): boolean {
+  return IS_POSIX ? hardenCredentialDir(dir) : hardenDirAclHere(dir, true)
+}
+
+/** hardenCredentialDirProven without waiting on the main thread
+ *  (hardenCredentialDirOffThread, with the read that proves a folder it
+ *  wrote). Never rejects. */
+export async function hardenCredentialDirProvenOffThread(dir: string): Promise<boolean> {
+  const hardened = await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
+  return hardened && (IS_POSIX || isProvenOwnerOnly(dir))
+}
+
+/** The folders this run has made owner-only by chmod (POSIX), by path: what a save on the file
+ *  thread needs before it may write there (provenFolderForOffThreadSave). Every hardenCredentialDir
+ *  call adds one (each profile's .claude folder, each identity folder), so it is capped at
+ *  POSIX_HARDENED_DIRS_MAX, and forgetHardenedDir deletes a folder from it as it does from the
+ *  Windows proofs. */
+const posixHardenedDirs = new Set<string>()
+/** The most folders posixHardenedDirs holds: far more than a person has accounts and machines. */
+export const POSIX_HARDENED_DIRS_MAX = 256
+
+/** The folders being hardened off the main thread now, by key (`folderKey`),
+ *  and whether that run ends with the read that proves a folder it wrote: a
+ *  second call for one of them joins the first rather than running the
+ *  sequence again beside it. */
+const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: boolean }>()
+
+/**
+ * hardenCredentialDir without WAITING on the main thread: on
+ * Windows the same sequence hardenDirAclWindows runs, with every icacls run
+ * started by execFile and awaited (runAclStepsOffThread), the same answer and
+ * the same memo; on POSIX the same chmod, which starts nothing.
+ *
+ * What leaves the main thread is the wait for each run to END and, since
+ * 2.1.3-beta.40, its START: execFile makes the process on the calling thread
+ * (8.4 ms in the middle on a Windows 2025 CI runner, 13.1 ms on an arm one, 21
+ * runs each), so each run is started by the file thread (run-on-file-thread.ts,
+ * on a thread of its own per drive), and by execFile here only when that thread
+ * cannot take it (a thread that is down), as every beta before this one did.
+ *
+ * For the work a caller does AHEAD of a step that asks the memo, so that the
+ * step finds the folder proven: the config folder's last writes at an exit
+ * (hardenDirsAheadOfExit), the Ask Conductor mod's and help folders, a
+ * profile's folders at a session start, and the folder of the app's own that a
+ * session's token files are made in (hooks/session-token-files.ts, which reads
+ * the memo through credentialDirHardeningStartsIcacls and runs no icacls
+ * itself). Since 2.1.3-beta.35 a session start's steps, once
+ * main has armed them (start-off-thread.ts), never harden a folder on the main
+ * thread: one this could not prove is not written through (the token files),
+ * or goes without what it was for this once (the plugin, the mod), or is
+ * hardened off the thread while the start goes on (a profile's folders,
+ * hardenProfileFolder). ~/.claude itself is not made owner-only by anyone.
+ * Nothing here writes into the folder.
+ *
+ * A write is not remembered (see `rememberedDirs`). With `readBackAfterWrite`,
+ * which every caller in the app passes, a read follows here once the sequence
+ * answered true and left the folder unremembered; without it, this asks icacls
+ * exactly what hardenDirAclWindows asks.
+ *
+ * A call that joins one without the read, and wants it, waits for that run
+ * and then makes the read itself; a later call joins the read too.
+ *
+ * With `again` a folder the memo still holds is proved once more rather than
+ * answered true at once (hardenCredentialDirForWrite, from the 8th minute of
+ * its ten): the sequence starts with the read, and if it does not end proven a
+ * line says so (once per process). A read that ended with a list, whatever it
+ * showed (another list, or none at all), has ended the memo's entry, so the
+ * next write hardens the folder as it always did; a run that did not end on its
+ * own with success leaves the entry, counted, and the next write asks again
+ * (REPROOF_TRIES in all). Without it, a remembered folder is answered true.
+ *
+ * Never rejects.
+ */
+export function hardenCredentialDirOffThread(dir: string, opts: { readBackAfterWrite: boolean; again?: boolean }): Promise<boolean> {
+  if (IS_POSIX) return Promise.resolve(hardenCredentialDir(dir))
+  const again = opts.again === true
+  if (!again && rememberedAs(dir) !== null) return Promise.resolve(true)
+  let key: string
+  try { key = folderKey(dir) } catch { return Promise.resolve(false) }
+  const readBack = opts.readBackAfterWrite === true
+  const running = hardeningOffThread.get(key)
+  if (running && (running.readBack || !readBack)) return running.run
+  const run = (async (): Promise<boolean> => {
+    try {
+      const hardened = running ? await running.run : await runAclStepsOffThread(readThenHardenDirAcl(dir))
+      if (readBack && hardened && rememberedAs(dir) === null) await runAclStepsOffThread(readAndProve(dir))
+      const remembered = hardened && rememberedAs(dir) !== null
+      if (readBack && !remembered) noteNotShownForSuchName(key)
+      // Said when the proof did not end remembered: the sequence answered false,
+      // or it wrote and the read after the write showed neither list.
+      if (again && !remembered) noteReproofFailed()
+      return hardened
+    } catch {
+      if (again) noteReproofFailed()
+      return false
+    }
+  })()
+  const entry = { run, readBack }
+  hardeningOffThread.set(key, entry)
+  void run.then(() => { if (hardeningOffThread.get(key) === entry) hardeningOffThread.delete(key) })
+  return run
+}
+
+/** Whether REPROOF_FAILED_LOG was written in this process. */
+let reproofFailedLogged = false
+/** What is logged when a folder proved owner-only earlier could not be proved
+ *  again off the main thread: fixed words, never a path. Once per process: a
+ *  folder that fails so fails at every write. */
+export const REPROOF_FAILED_LOG =
+  "[acl] a folder that was owner-only earlier could not be shown to be so again; the writes that follow ask again, and a folder that keeps failing is checked before its write"
+
+/** A proof made again (hardenCredentialDirOffThread with `again`) that did not
+ *  end proven: the line is written once. What the next write does depends on
+ *  why (readAndProve): a read that ended with a list, whatever it showed (also
+ *  none at all), ended the memo's entry, so it hardens the folder as it always
+ *  did; a run that did not end on its own with success left the entry, counted,
+ *  so it asks again beside itself until the count reaches REPROOF_TRIES. */
+function noteReproofFailed(): void {
+  if (reproofFailedLogged) return
+  reproofFailedLogged = true
+  logWarn(REPROOF_FAILED_LOG)
+}
+
+/**
+ * hardenCredentialDir for a writer that goes on while the proof is made
+ * (ensureConfigDir, before every config write). On Windows, by what the memo
+ * holds for the folder:
+ *   - proven in this run, still the same folder (one lstat, never a program
+ *     start) and proved less than 8 minutes ago: nothing is started;
+ *   - proven in this run, still the same folder, and 8 minutes or more ago
+ *     (inside the ten, or past them): nothing is started on this thread and
+ *     the write goes on; the folder is proved again off the thread beside it
+ *     (hardenCredentialDirOffThread with `again`), so the writes that follow
+ *     meet a fresh proof. A list loosened from outside in that time (it takes
+ *     the owner's or an administrator's right) is seen just after the write,
+ *     not before it;
+ *   - never proven in this run, or another folder at the path now (removed
+ *     and made again, a link): hardenCredentialDir, exactly as before, on
+ *     this thread, before the write;
+ *   - noted for an account name icacls cannot take (notShownForSuchName):
+ *     false, nothing on this thread, and the off-thread hardening asked again
+ *     beside the write.
+ * A proof that does not end proven is said once (noteReproofFailed). If a read
+ * ended with a list that is not owner-only (another list, or none at all) the
+ * memo has dropped the folder, so at the next write it is hardened before the
+ * write. If the run did not end on its own with success (the drive did not
+ * answer) the folder stays, counted, and the next write is in the second case
+ * again: it asks again beside itself, REPROOF_TRIES times in all, and only
+ * after that is the folder hardened before the write, so a stall does not turn
+ * each write into a wait on this thread while it lasts. Elsewhere (POSIX),
+ * hardenCredentialDir: a chmod starts nothing. Never throws.
+ *
+ * The folder's proof is not limited in age by this: a write after a long quiet
+ * goes on and proves beside itself, and a list loosened from outside in that
+ * time is seen just after the write. That covers every file written to CONFIG,
+ * the two secret ones among them (the Conductor's secret and the saved SSH
+ * credentials).
+ */
+export function hardenCredentialDirForWrite(dir: string): boolean {
+  const proof = IS_POSIX ? 'none' : proofOfFolderForWrite(dir)
+  if (proof === 'fresh') return true
+  if (proof === 'again') {
+    void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true, again: true })
+    return true
+  }
+  if (!IS_POSIX && isNotShownForSuchName(dir)) {
+    askAgainForSuchName(dir)
+    return false
+  }
+  return hardenCredentialDir(dir)
+}
+
+/** What the memo holds for `dir`, as a write that goes on beside the proof
+ *  needs it (hardenCredentialDirForWrite): 'fresh', remembered in this run and
+ *  less than 8 minutes ago; 'again', remembered in this run, the same folder
+ *  still, 8 minutes ago or more, inside the ten or past them, and fewer than
+ *  REPROOF_TRIES proofs made again got no list back; else 'none'. A folder is
+ *  the same one by its file identity (one lstat). Starts nothing. */
+function proofOfFolderForWrite(dir: string): 'fresh' | 'again' | 'none' {
+  let key: string
+  try { key = folderKey(dir) } catch { return 'none' }
+  const known = rememberedDirs.get(key)
+  if (!known || realFolderId(dir) !== known.id) return 'none'
+  const age = performance.now() - known.at
+  if (age >= 0 && age < HARDENED_DIR_REPROVE_MS) return 'fresh'
+  return known.failed >= REPROOF_TRIES ? 'none' : 'again'
+}
+
+/**
+ * What a save made on the file thread (offthread-save.ts) needs to know of `dir`, taken from this
+ * run's memory ALONE: no file call and no program start on the calling thread (2.1.3-beta.40, FRZ40
+ * pull request 2). On Windows: the file identity recorded when a read last remembered the folder
+ * (one never remembered in this run, or one whose proofs made again got no list back
+ * REPROOF_TRIES times, has none: null, so the save takes today's path, which proves it). The thread
+ * checks that identity against the folder at the path at the moment it writes, so another folder
+ * there refuses the save. From the 8th minute the folder is proved again off the thread beside the
+ * save (as a config write does: hardenCredentialDirForWrite), so the memo does not lapse under
+ * writes that never go through it. On POSIX the memo is the folders this run has chmodded owner-only
+ * (a chmod is not a program start), and the thread checks that the folder is a plain folder of ours
+ * with no group or other bit.
+ * Never throws.
+ */
+export function provenFolderForOffThreadSave(dir: string): { identity: string | null; ownerOnly: boolean } | null {
+  try {
+    if (IS_POSIX) return posixHardenedDirs.has(dir) ? { identity: null, ownerOnly: true } : null
+    const known = rememberedDirs.get(folderKey(dir))
+    if (!known || known.failed >= REPROOF_TRIES) return null
+    const age = performance.now() - known.at
+    if (!(age >= 0 && age < HARDENED_DIR_REPROVE_MS)) void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true, again: true })
+    return { identity: known.id, ownerOnly: false }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The account's identity folder (`getAccountIdentityDir`), made and proved
+ * owner-only off the main thread, for the backup that follows to write into:
+ * writeCanonicalIdentity then finds the folder proven and starts no icacls
+ * (claude-account-identity's rotation follower, a timer's work). True when
+ * the folder is owner-only now: on Windows the same read-back that proves it
+ * (hardenCredentialDirOffThread), elsewhere the chmod having taken. True on
+ * Windows too for a folder written where an entry stays (rememberedAs). Nothing is
+ * written INTO the folder here, and a folder that cannot be made (a link
+ * where it should be) is not proven. Never rejects.
+ *
+ * Also true: on Windows, for an account name icacls cannot take
+ * (windowsAclPrincipals is empty: a parenthesis in the name, for one), the
+ * folder is hardened by SID like any other, and the answer is true whether or
+ * not a read could then show it owner-only. The backup that follows writes
+ * only if the separate owner-only check every write into a sign-in folder
+ * passes (guardCredentialFolder) allows it; a false here would stop the kept
+ * copy of the sign-in state for such a name.
+ */
+export async function proveAccountIdentityFolder(id: string): Promise<boolean> {
+  try {
+    return isValidProfileId(id) && await proveFolderOffThread(getAccountIdentityDir(id))
+  } catch {
+    return false
+  }
+}
+
+/** `dir` made owner-only and proven off the main thread, as proveAccountIdentityFolder
+ *  says of an identity folder; also the one-time snapshot's folder (claude-backup.ts).
+ *  Never rejects. */
+export async function proveFolderOffThread(dir: string): Promise<boolean> {
+  try {
+    mkdirSecure(dir)
+    const proven = await hardenCredentialDirProvenOffThread(dir)
+    return proven || (!IS_POSIX && (rememberedAs(dir) === 'entry-stays' || nameIcaclsCannotTake()))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 2.1.3-beta.34 (freeze tracking, stall fix): `dirs` hardened ahead and off
+ * the main thread (hardenCredentialDirOffThread, with the read that proves
+ * a folder it wrote), for the last writes of an update's install and of a
+ * quit: those writes run on the main thread and each harden their folder
+ * first (config-manager ensureConfigDir), and a folder not proven within
+ * the last ten minutes made them start icacls there, holding the window
+ * while it closed. With the folders proven ahead they start nothing. Waits
+ * at most `timeoutMs` ('late' then: what is still running goes on, and a
+ * writer that comes first hardens its folder itself, as before). Never
+ * rejects; nothing here writes into a folder.
+ */
+export async function hardenDirsAheadOfExit(
+  dirs: readonly string[],
+  timeoutMs: number,
+  harden: (dir: string, opts: { readBackAfterWrite: boolean }) => Promise<boolean> = hardenCredentialDirOffThread,
+): Promise<'done' | 'late'> {
+  const runs = dirs.map((d) => {
+    try { return harden(d, { readBackAfterWrite: true }).catch(() => false) } catch { return Promise.resolve(false) }
+  })
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const late = new Promise<'late'>((resolve) => {
+    timer = setTimeout(() => resolve('late'), timeoutMs)
+    ;(timer as { unref?: () => void }).unref?.()
+  })
+  try {
+    return await Promise.race([Promise.all(runs).then(() => 'done' as const), late])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/** Whether hardenCredentialDir(dir) would start icacls on the main thread
+ *  if it ran now: on Windows, for a folder not remembered within the last ten
+ *  minutes (rememberedAs), and not one isNotShownForSuchName answers for.
+ *  Starts nothing. */
+export function credentialDirHardeningStartsIcacls(dir: string): boolean {
+  if (IS_POSIX) return false
+  return rememberedAs(dir) === null && !isNotShownForSuchName(dir)
+}
+
+// ── Files with an access list of their own (2.1.3-beta.35) ──
+// A session's token-bearing files sit in ~/.claude, the user's own Claude
+// Code folder, whose access list the app no longer sets. A file there that
+// takes its list from its folder takes whatever another tool later passes
+// down from it (a sandbox's setup granting its group read on ~/.claude, with
+// inheritance, rewrites the list of every file below that takes it). So each
+// token file is written into a file that already has a list of its own, the
+// user and SYSTEM, explicit and no longer passed down from any folder
+// (protected): such a list stays as it is through a move within the volume
+// and through any later grant passed down from the folder it is moved into
+// (measured on Windows 11, 2026-12-11). Those files are made empty, ahead and
+// off the main thread (hooks/session-token-files.ts), in a folder of the
+// app's own already proven owner-only, so what they inherit is exactly that
+// pair; icacls /inheritance:d then makes it their own, and a read of each
+// proves it.
+
+/** The entries of a list a read of a FILE gives when it is the user's and
+ *  SYSTEM's alone: each exactly `<principal>:(F)` (allow, full control, not
+ *  inherited, nothing passed down), its principal the user's (by SID, or LA
+ *  for the computer's built-in Administrator) or SYSTEM's, the user's among
+ *  them. */
+function fileEntriesAreOwnerOnly(entries: readonly string[], userSid: string): boolean {
+  if (entries.length === 0) return false
+  const mine = new Set(userAclPrincipals(userSid).map(aclPrincipalKey))
+  const allowed = new Set([...mine, aclPrincipalKey(SYSTEM_SID_READ)])
+  let hasMine = false
+  for (const e of entries) {
+    const p = aclEntryPrincipal(e)
+    if (e !== `${p}:(F)` || !allowed.has(aclPrincipalKey(p))) return false
+    if (mine.has(aclPrincipalKey(p))) hasMine = true
+  }
+  return hasMine
+}
+
+/**
+ * Whether `sddl`, a FILE's list as an icacls read saves it, is protected (its
+ * `D:` flags hold P: nothing is passed down to it from its folder, now or
+ * later) and holds the user's and SYSTEM's full control alone, explicit
+ * (fileEntriesAreOwnerOnly). Anything else, a list that does not read
+ * included, is false.
+ *
+ * Exported so the parsing runs on every leg of the CI matrix.
+ */
+export function fileAclIsOwnerOnlyProtected(sddl: string, userSid: string): boolean {
+  const head = /^D:([A-Z]*)\(/.exec(String(sddl))
+  if (!head) return false
+  let flags = head[1]
+  let isProtected = false
+  while (flags.length > 0) {
+    if (flags.startsWith('AI') || flags.startsWith('AR')) flags = flags.slice(2)
+    else if (flags.startsWith('P')) { isProtected = true; flags = flags.slice(1) }
+    else return false
+  }
+  return isProtected && fileEntriesAreOwnerOnly(aclEntriesFromSddl(sddl), userSid)
+}
+
+/** A read of several files' lists in one run saves, for each file, its name
+ *  (no folder) on one line and its list on the next. The pairs, by name in
+ *  lower case (as Windows compares names); null when the file is not that
+ *  shape. */
+function aclListingInSave(saved: Buffer): Map<string, string> | null {
+  let text = saved.toString('utf16le')
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
+  const lines = text.split(/\r?\n/)
+  if (lines[lines.length - 1] === '') lines.pop()
+  if (lines.length === 0 || lines.length % 2 !== 0) return null
+  const out = new Map<string, string>()
+  for (let i = 0; i < lines.length; i += 2) out.set(lowerAsciiLetters(lines[i]), lines[i + 1])
+  return out
+}
+
+/** A read of the lists of every file `pattern` names (a folder, and a name
+ *  with `*` in it), started on the file thread and awaited (by execFile on
+ *  this one when the thread cannot take it): the same program, save file and
+ *  time limit as windowsAclEntriesOffThread. Null when the read did not end
+ *  on its own with success, or its file is not that shape. Never rejects. */
+async function windowsAclListingOffThread(pattern: string): Promise<Map<string, string> | null> {
+  icaclsCallsMade++
+  const saveFile = aclSaveFile()
+  const taken = startProgramOnFileThread({ program: ICACLS, args: aclReadArgs(pattern, saveFile), at: pattern, timeoutMs: ICACLS_TIMEOUT_MS, capture: null })
+  const ran = taken ? await taken : null
+  return new Promise((resolve) => {
+    const take = (succeeded: boolean): void => {
+      try {
+        resolve(succeeded && fs.statSync(saveFile).size <= ACL_SAVE_MAX_BYTES ? aclListingInSave(fs.readFileSync(saveFile)) : null)
+      } catch {
+        resolve(null)
+      } finally {
+        try { fs.rmSync(saveFile, { force: true }) } catch { /* in this user's temp folder: nothing to report */ }
+      }
+    }
+    if (ran) { take(ran.code === 0); return }
+    try {
+      execFile(ICACLS, aclReadArgs(pattern, saveFile), { windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err) => { take(!err) })
+    } catch { take(false) }
+  })
+}
+
+/**
+ * Give the files `pattern` names (a folder, and a name with `*` in it) a list
+ * of their own, off the main thread: what each inherits made explicit and no
+ * longer passed down from its folder (icacls /inheritance:d, one run for all
+ * of them), then one read of them all. Answers the names (the file's name,
+ * lower case) read back as the user's and SYSTEM's alone, protected
+ * (fileAclIsOwnerOnlyProtected); none when the user's SID is not known, the
+ * write did not end on its own with success, or the read did not. For files
+ * the caller made empty in a folder proven owner-only, so what they inherit
+ * is that pair. Windows only: elsewhere none. Never rejects.
+ */
+export async function protectFilesOwnerOnlyOffThread(pattern: string): Promise<Set<string>> {
+  const out = new Set<string>()
+  if (IS_POSIX) return out
+  try {
+    const userSid = await runAclStepsOffThread(userSidStep())
+    if (userSid === null) { logNoUserSid(); return out }
+    if ((await icaclsStatusOffThread([pattern, '/inheritance:d', '/Q'])) !== 0) return out
+    const listing = await windowsAclListingOffThread(pattern)
+    if (!listing) return out
+    for (const [name, sddl] of listing) if (fileAclIsOwnerOnlyProtected(sddl, userSid)) out.add(name)
+  } catch { /* none proven */ }
+  return out
+}
+
+/** Whether `dir` has a passing verdict of the sign-in folder rule this run,
+ *  for the folder it is now (credentialFoldersVerdict). Never throws. */
+function hasPassingVerdict(dir: string): boolean {
+  try {
+    const id = realFolderId(dir)
+    const v = id === null ? undefined : credentialFolderVerdicts.get(folderKey(dir))
+    return v !== undefined && v.id === id && v.ok
+  } catch { return false }
+}
+
+/**
+ * hardenCredentialDir for a profile's own folders as a session start
+ * refreshes them (setupProfileLinks, buildHomeLinks), with no icacls run on
+ * the main thread once main has armed it (start-off-thread.ts, Windows).
+ * A folder this run already knows owner-only (a passing
+ * verdict of the sign-in folder rule, which a launch in the profile is gated
+ * on, or the ten-minute memo) needs nothing; any other is made owner-only off
+ * the thread (hardenCredentialDirOffThread, with its proving read), and the
+ * refresh goes on meanwhile. Nothing it writes there carries a credential:
+ * those writes are gated on the rule's verdict (guardCredentialFolder).
+ * Unarmed, and off Windows, as hardenCredentialDir.
+ */
+export function hardenProfileFolder(dir: string): void {
+  if (IS_POSIX || !startWorkOffThreadOnly()) { hardenCredentialDir(dir); return }
+  if (hasPassingVerdict(dir) || !credentialDirHardeningStartsIcacls(dir)) return
+  void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
 }
 
 /** The app-managed roots below which every credential/identity/backup directory
@@ -988,6 +2298,22 @@ export function mkdirSecure(dir: string): void {
     cur = parent
   }
 }
+
+/**
+ * Make `dir` itself, once: not its parents (a parent that is not there fails,
+ * it is not made from here) and not over anything already there (that fails
+ * too). For a tree made folder by folder, each under a parent the caller made
+ * itself, once that parent's hardening has answered (the canvas plugin's
+ * rebuild). Returns the new folder's file identity (`realFolderId`), for the
+ * caller to ask later whether the folder at that path is still this one;
+ * throws when it is not a real folder once made.
+ */
+export function mkdirOnce(dir: string): string {
+  fs.mkdirSync(dir)
+  const id = realFolderId(dir)
+  if (id === null) throw new Error(`${dir} is not a folder once made`)
+  return id
+}
 /** Atomic write of a credential file with a restrictive 0o600 mode (POSIX),
  *  creating parent dirs (subsumes the old plain atomicWriteFile). Into a
  *  profile's sign-in folder only once that folder is checked owner-only in
@@ -1000,26 +2326,29 @@ function writeCredentialFile(file: string, data: string, opts?: { holdsNoCredent
   atomicWriteSecure(file, data, IS_POSIX ? CRED_FILE_MODE : undefined)
   hardenCredentialFile(file)   // rename preserves the tmp's mode; re-assert to be safe
 }
-/** Copy a credential file to `dest` SAFELY. Plain copyFileSync opens the
- *  destination THROUGH a link planted there and writes the token into it
- *  (COPYFILE_EXCL is not set), and the follow-up chmod then hardens the
- *  attacker's file -- the exact write-through this module exists to stop, one
- *  copy away from writeCredentialFile. Route the bytes through the same
- *  exclusive-create staging instead, then re-assert 0o600. Exported for tests. */
-export function copyCredentialFile(src: string, dest: string): void {
-  mkdirSecure(path.dirname(dest))
-  guardCredentialFolder(path.dirname(dest))
-  atomicWriteSecure(dest, fs.readFileSync(src), IS_POSIX ? CRED_FILE_MODE : undefined)
-  hardenCredentialFile(dest)
-}
-
 /** A profile home's `.claude.json` (the CLI's identity file, which can carry a
  *  token), owner-only on POSIX and, on Windows, only into a home checked
  *  owner-only in this run (as writeCredentialFile). */
-function writeProfileHomeIdentity(home: string, data: string | Uint8Array): void {
+function writeProfileHomeIdentity(home: string, data: string | Uint8Array, stillWanted?: () => boolean): boolean {
   mkdirSecure(home)
   guardCredentialFolder(home)
-  atomicWriteSecure(path.join(home, '.claude.json'), data, IS_POSIX ? CRED_FILE_MODE : undefined)
+  return atomicWriteSecure(path.join(home, '.claude.json'), data, IS_POSIX ? CRED_FILE_MODE : undefined, stillWanted)
+}
+
+/** An account's own settings file here (`<home>/.claude.json`), as text; null when it has none. Throws when it cannot be read. */
+export function readProfileSettingsText(id: string): string | null {
+  try {
+    // UTF-8 only, a byte order mark let go: other bytes throw, so a file that is not JSON is never read as one.
+    return new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(path.join(getProfileConfigDir(id), '.claude.json')))
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw e
+  }
+}
+
+/** Writes that file as this module writes it (owner only, whole, then renamed), and only while it still holds `was`. False: it changed, and nothing was written. */
+export function writeProfileSettingsText(id: string, text: string, was: string | null): boolean {
+  return writeProfileHomeIdentity(getProfileConfigDir(id), text, () => readProfileSettingsText(id) === was)
 }
 
 // ── Owner-only sign-in folders (Windows) ────────────────────────────────────
@@ -1093,16 +2422,16 @@ function writeProfileHomeIdentity(home: string, data: string | Uint8Array): void
  *  AND of everything in it (2.1.1-beta.3, F7: owning the top folder alone
  *  leaves the folders inside it as they were). */
 export const CREDENTIAL_FOLDER_REFUSAL =
-  "Windows did not let AI Code Conductor make this account's sign-in folders readable by you alone, so nothing was written there " +
-  "and the account cannot be used until they are. Make your Windows user the owner of AI Code Conductor's resources folder (the folder chosen for its data when it was set up) " +
-  'and of everything in it, or move that folder to an NTFS disk, then restart AI Code Conductor.'
+  "Windows did not let the app make this account's sign-in folders readable by you alone, so nothing was written there " +
+  "and the account cannot be used until they are. Make your Windows user the owner of the app's resources folder (the folder chosen for its data when it was set up) " +
+  'and of everything in it, or move that folder to an NTFS disk, then restart the app.'
 /** What a launch or a write is told while its folders have no verdict yet. */
 export const CREDENTIAL_FOLDER_PENDING =
-  "AI Code Conductor is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
+  "The app is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
 /** What a launch or a write is told when the last check of its folders gave no read (it could not run or end). */
 export const CREDENTIAL_FOLDER_UNCHECKED =
-  "AI Code Conductor could not check this account's sign-in folders just now, so nothing was written there. " +
-  'Try again in a moment; if this keeps happening, restart AI Code Conductor.'
+  "The app could not check this account's sign-in folders just now, so nothing was written there. " +
+  'Try again in a moment; if this keeps happening, restart the app.'
 /** The sign-in folders inside a profile home. */
 const SIGN_IN_FOLDER_NAMES = ['.claude', 'identity'] as const
 /** The sign-in files: an old copy's go first, and are the ones copied again. */
@@ -1125,6 +2454,17 @@ const credentialFolderVerdicts = new Map<string, { id: string; ok: boolean }>()
 const credentialFolderChecks = new Map<string, Promise<void>>()
 /** Homes whose last check gave no read for some folder: a home's key. */
 const credentialChecksUnanswered = new Set<string>()
+/** Profile homes removed this run: a home's key, recorded before the folder
+ *  goes (removeProfileFolder). A check that began before the removal has the
+ *  rule make the missing home again, and the folder it makes can report the
+ *  file identity of the one removed (ext4 gives a freed inode number to the
+ *  next folder made), so a removal is recorded here, never inferred from the
+ *  identity alone. A key leaves when makeProfileHome makes a home there: a
+ *  home just made is a new account's, not the removed one's (an id is new
+ *  each time, so in practice none leaves). One short string per account
+ *  removed this run; a listed account's home is never dropped whatever is
+ *  recorded here (profileRemoved). */
+const removedProfileHomes = new Set<string>()
 let readyHomeCheck: Promise<void> | null = null
 /** The start's profile steps while they are still to run. */
 let startStepsPending: Promise<void> | null = null
@@ -1155,11 +2495,18 @@ function homeMirrorLinks(dirs: readonly string[]): string[] {
 }
 
 /** Start (main process): turns the owner-only rule on for the sign-in folders
- *  (Windows), checks every profile's folders and makes a checked home ready
- *  for the next new profile, THEN runs `steps` -- the start's profile steps
- *  that write a sign-in. The steps run once the check has ended, whatever it
- *  found: each write reads its own folder's verdict. `rule` is the app's own
- *  owner-only rule unless a test brings one. */
+ *  (Windows), checks every profile's folders, THEN runs `steps` -- the
+ *  start's profile steps that write a sign-in. The steps run once the check
+ *  has ended, whatever it found: each write reads its own folder's verdict.
+ *  The home kept ready for the next new profile is made and checked before
+ *  the steps only when they may make an account (startStepsMayMakeAccount:
+ *  the first-run capture writes the first account's sign-in into it), and
+ *  otherwise once they have run, so what waits for the steps (a tab started
+ *  at start, the account list) never waits for a check it does not use: on
+ *  the GitHub Windows runner that check's Windows PowerShell call took 8.4 s
+ *  and, in run 46028075097, ran to its 30 s limit and was asked once more,
+ *  and the Snap check's first Claude Code tab, started on no account, waited
+ *  for it. `rule` is the app's own owner-only rule unless a test brings one. */
 export async function startOwnerOnlyCredentialFolders(
   steps: () => void | Promise<void>,
   rule: CredentialFolderRule = signInFolderRule,
@@ -1168,13 +2515,71 @@ export async function startOwnerOnlyCredentialFolders(
   let settle!: () => void
   const settled = new Promise<void>((resolve) => { settle = resolve })
   startStepsPending = settled
+  let readyAfterSteps: CredentialFolderRule | null = null
   try {
-    try { await checkEveryProfileCredentialFolders() } catch { /* no verdict: every write refuses as pending */ }
+    try { readyAfterSteps = await checkFoldersBeforeSteps() } catch { /* no verdict: every write refuses as pending */ }
     await steps()
   } finally {
     if (startStepsPending === settled) startStepsPending = null
     settle()
+    // Started after the wait has settled, so nothing waits for it; kept only
+    // so a test can wait for it to end (_readyHomeAfterStepsSettledForTest).
+    if (readyAfterSteps) {
+      const after = readyAfterSteps
+      const run = (async () => { try { await prepareReadyHome(after) } catch { /* no home ready: a new profile is checked after it is made */ } })()
+      readyHomeAfterSteps = run
+      void run.then(() => { if (readyHomeAfterSteps === run) readyHomeAfterSteps = null })
+    }
   }
+}
+
+/** The start's checks before its profile steps: every listed profile's
+ *  sign-in folders, and the ready home too when the steps may make an
+ *  account. Answers the rule to check the ready home with after the steps,
+ *  or null (no rule on, or the ready home already checked). An async
+ *  function, so the steps always run after the start call has returned, also
+ *  with no rule on (macOS, Linux), as they did when the start awaited the
+ *  check of every profile and the ready home in one call
+ *  (_checkEveryProfileCredentialFoldersForTest now). */
+async function checkFoldersBeforeSteps(): Promise<CredentialFolderRule | null> {
+  const active = credentialFolderRule()
+  if (!active) return null
+  await checkListedProfileHomes(active)
+  if (startStepsMayMakeAccount()) { await prepareReadyHome(active); return null }
+  return active
+}
+
+/** The start's check of the ready home made after its profile steps, while it runs. */
+let readyHomeAfterSteps: Promise<void> | null = null
+
+/** Test seam: resolves once the start's check of the ready home that runs
+ *  after its profile steps has ended; at once when none runs. Never rejects.
+ *  A suite whose next test reads every Windows PowerShell call waits for it,
+ *  so none of that check's calls is read as the next test's. */
+export function _readyHomeAfterStepsSettledForTest(): Promise<void> {
+  return readyHomeAfterSteps ?? Promise.resolve()
+}
+
+/** Whether the start's profile steps may make an account: the first-run
+ *  capture (first-run-accounts.ts runFirstRunCapture) makes one only when the
+ *  account list reads, names no primary account (the first entry marked
+ *  primary has an id, read as the capture reads it), and this computer's own
+ *  sign-in names an account (readOwnSignIn, as captureGlobalLogin reads it).
+ *  A list that does not read counts as may, so the home is made ready first
+ *  as before: the capture then does nothing, so this only keeps the older,
+ *  slower order for that rare start. */
+function startStepsMayMakeAccount(): boolean {
+  const top = readProfilesFile()
+  if (!top) return true
+  if (top.profiles.filter(isProfileRecord).find((p) => p.isPrimary)?.id) return false
+  return readOwnSignIn() !== null
+}
+
+/** Every listed profile's sign-in folders checked (those without a verdict). */
+async function checkListedProfileHomes(rule: CredentialFolderRule): Promise<void> {
+  const homes: string[] = []
+  try { for (const p of listProfiles()) if (isValidProfileId(p.id)) homes.push(getProfileConfigDir(p.id)) } catch { /* none listed */ }
+  await checkHomesAnswering(homes, rule)
 }
 
 /** Resolves once the start's profile steps have run (or failed); at once when
@@ -1193,14 +2598,18 @@ export function startProfileStepsPending(): boolean {
   return startStepsPending !== null
 }
 
-/** Every listed profile's sign-in folders checked (those without a verdict),
- *  then a checked home made ready for the next new profile. Never rejects. */
-export async function checkEveryProfileCredentialFolders(): Promise<void> {
+/** Test seam: every listed profile's sign-in folders checked (those without
+ *  a verdict), then a checked home made ready for the next new profile.
+ *  Never rejects. Nothing in the app calls it: the start checks the ready
+ *  home after its profile steps when they make no account, and before them
+ *  only when they may make one (startOwnerOnlyCredentialFolders), so a start
+ *  path wired to this instead would hold a first tab for the ready home
+ *  again. The tests that check every profile and the ready home in one call
+ *  use it. */
+export async function _checkEveryProfileCredentialFoldersForTest(): Promise<void> {
   const rule = credentialFolderRule()
   if (!rule) return
-  const homes: string[] = []
-  try { for (const p of listProfiles()) if (isValidProfileId(p.id)) homes.push(getProfileConfigDir(p.id)) } catch { /* none listed */ }
-  await checkHomesAnswering(homes, rule)
+  await checkListedProfileHomes(rule)
   await prepareReadyHome(rule)
 }
 
@@ -1240,6 +2649,7 @@ export function _setCredentialFolderRuleForTest(rule: CredentialFolderRule | nul
   credentialFolderVerdicts.clear()
   credentialFolderChecks.clear()
   credentialChecksUnanswered.clear()
+  removedProfileHomes.clear()
   readyHomeCheck = null
   startStepsPending = null
 }
@@ -1253,7 +2663,7 @@ const CASE_FOLDING_PATHS = IS_WINDOWS || process.platform === 'darwin'
 const folderKey = (dir: string): string => { const r = path.resolve(dir); return CASE_FOLDING_PATHS ? lowerAsciiLetters(r) : r }
 
 /** The folder's file identity when it is a real folder (never a link), else null. */
-function realFolderId(dir: string): string | null {
+export function realFolderId(dir: string): string | null {
   try {
     const st = fs.lstatSync(dir, { bigint: true })
     return !st.isSymbolicLink() && st.isDirectory() ? `${st.dev}:${st.ino}` : null
@@ -1447,10 +2857,11 @@ function profileRemoved(home: string): boolean {
   })
 }
 
-/** An account removed while its folders were checked: the folder now in its
- *  home's place, made after the check began (by the check, as the account's
- *  own was removed), goes -- links as links, never followed -- and nothing
- *  there keeps a verdict. */
+/** An account removed while its folders were checked (its removal recorded
+ *  in removedProfileHomes, or its home another folder or none now): the folder
+ *  now in its home's place, made after the check began (by the check, as the
+ *  account's own was removed), goes -- links as links, never followed -- and
+ *  nothing there keeps a verdict. */
 function dropRemovedProfileHome(home: string): void {
   for (const dir of signInFoldersOf(home)) credentialFolderVerdicts.delete(folderKey(dir))
   credentialChecksUnanswered.delete(folderKey(home))
@@ -1517,9 +2928,11 @@ async function checkFolders(homes: readonly string[], rule: CredentialFolderRule
   const answers = await askRule(rule, ask)
   const again: string[] = []
   for (const { home, homeId, set } of checks) {
-    // The home is another folder (or none) now and its account was removed
-    // meanwhile: what is in its place was made after the check began.
-    if (realFolderId(home) !== homeId && profileRemoved(home)) { dropRemovedProfileHome(home); continue }
+    // The home was removed this run (recorded: the folder made in its place
+    // can report the removed one's file identity) or is another folder (or
+    // none) now, and its account is not listed: what is in its place was made
+    // after the check began.
+    if ((removedProfileHomes.has(folderKey(home)) || realFolderId(home) !== homeId) && profileRemoved(home)) { dropRemovedProfileHome(home); continue }
     await askAgainWhereInsideFailed(rule, set, answers)
     for (const dir of set) {
       if (!isProfileHome(dir)) { await settleOne(dir, answers, rule, refused, unanswered); continue }
@@ -1584,18 +2997,27 @@ function signInFilesOf(dir: string): string[] {
 const inRealFolder = (root: string, rel: string): boolean =>
   path.dirname(rel) === '.' || realFolderId(path.join(root, path.dirname(rel))) !== null
 
+/** The sign-in file an earlier version kept in the identity folder, by its path
+ *  inside `dir` (null: `dir` holds no identity folder). The app keeps none, so an
+ *  old folder's is removed with it and never carried back. */
+function copyNotCarried(dir: string): string | null {
+  if (isProfileHome(dir)) return path.join('identity', '.credentials.json')
+  return folderLabel(dir) === 'identity' ? '.credentials.json' : null
+}
+
 /** The old folder's copy after a swap: every sign-in file in it first (the
  *  folder's own and, for a profile folder, those of the folders inside it) --
  *  one newer than the copy now in place is carried into the place first, so a
- *  sign-in is never lost -- so none is left in it should the rest not go;
- *  then the rest (links removed as links, never followed). */
+ *  sign-in is never lost (copyNotCarried's excepted) -- so none is left in it
+ *  should the rest not go; then the rest (links removed as links, never followed). */
 function clearOldCopy(aside: string, dir: string): void {
+  const notCarried = copyNotCarried(dir)
   for (const rel of signInFilesOf(dir)) {
     if (!inRealFolder(aside, rel)) continue
     const old = path.join(aside, rel)
     let st: fs.Stats
     try { st = fs.lstatSync(old) } catch { continue }
-    if (st.isFile()) {
+    if (st.isFile() && rel !== notCarried) {
       if (!inRealFolder(dir, rel)) throw new Error('the folder for the sign-in in place is not a folder')
       const cur = path.join(dir, rel)
       let now: fs.Stats | null = null
@@ -1613,13 +3035,17 @@ function clearOldCopy(aside: string, dir: string): void {
 
 /** What an earlier remake that a quit interrupted left beside `dir`: between
  *  the two renames the new folder (its copy complete) goes into place, else the
- *  old one goes back; a new folder never swapped in goes. An old copy beside a
- *  folder in place is cleared once that folder passes (clearAside). Throws
- *  when it cannot settle. */
+ *  old one goes back, either without the identity folder's sign-in file, which
+ *  the app no longer keeps; a new folder never swapped in goes. An old copy
+ *  beside a folder in place is cleared once that folder passes (clearAside).
+ *  Throws when it cannot settle. */
 function settleInterruptedRemake(dir: string): void {
   const staged = dir + STAGED_SUFFIX
   const aside = dir + ASIDE_SUFFIX
-  if (realFolderId(aside) !== null && !existsAtAll(dir)) fs.renameSync(realFolderId(staged) !== null ? staged : aside, dir)
+  if (realFolderId(aside) !== null && !existsAtAll(dir)) {
+    fs.renameSync(realFolderId(staged) !== null ? staged : aside, dir)
+    removeProfileIdentityCredentials(profileOfFolder(dir), { quiet: true })
+  }
   if (realFolderId(staged) !== null && realFolderId(dir) !== null) safeTeardown(staged)
 }
 
@@ -1815,59 +3241,132 @@ function takeReadyHome(home: string): boolean {
 
 function profilesMetaFile(): string { return path.join(getProfilesRoot(), 'profiles.json') }
 
-export function listProfiles(): AccountProfile[] {
-  try {
-    const raw = fs.readFileSync(profilesMetaFile(), 'utf8')
-    return (JSON.parse(raw) as AccountProfilesConfig)?.profiles ?? []
-  } catch { return [] }
+/** What the user is told when the accounts list did not read: the file's
+ *  name, never its path. */
+export const PROFILES_UNREADABLE = 'The accounts list (profiles.json) could not be read, so nothing was changed.'
+
+/**
+ * profiles.json is there but did not read completely (it could not be opened,
+ * is not JSON, or holds no profiles list), so nothing was written.
+ *
+ * `listProfiles` answers such a read with an empty list, and the three writers
+ * (upsertProfile, deleteProfileMeta, setPrimaryProfile) used to save what it
+ * gave them: one read that failed while another program held the file, and
+ * the next account edit replaced every saved account with the one being
+ * edited. The account handlers answer a user's action with its sentence; a
+ * start-up step skips its work for that start and logs it.
+ */
+export class ProfilesUnreadableError extends Error {
+  constructor() { super(PROFILES_UNREADABLE) }
 }
 
-function saveProfiles(profiles: AccountProfile[]): void {
-  const file = profilesMetaFile()
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  atomicWriteSecure(file, JSON.stringify({ profiles } satisfies AccountProfilesConfig, null, 2))
-}
-export function upsertProfile(p: AccountProfile): void {
-  const all = listProfiles().filter((x) => x.id !== p.id)
-  all.push(p)
-  saveProfiles(all)
-}
-export function deleteProfileMeta(id: string): void {
-  saveProfiles(listProfiles().filter((x) => x.id !== id))
-}
+const isProfileRecord = (v: unknown): v is AccountProfile => !!v && typeof v === 'object' && !Array.isArray(v)
 
-/** profiles.json read strictly, for the provider account registry (WP2): no
- *  file is an empty list, and ANY other failure -- unreadable, not JSON, no
- *  profiles array -- is null. Never the `[]` listProfiles returns, which the
- *  registry would read as "every account was removed". */
-export function readProfilesStrict(): AccountProfile[] | null {
+/** profiles.json's top level as it parsed: the list, and every other key. */
+type ProfilesFile = Record<string, unknown> & { profiles: unknown[] }
+
+/**
+ * The one read of profiles.json, which every reader and writer below goes
+ * through: its whole top level, or null when it did not read completely
+ * (unreadable, not JSON, no profiles list). No file reads as `whenMissing`,
+ * an empty list unless the caller says otherwise (the first write makes the
+ * file). A byte-order mark an editor put before the text is passed over. An
+ * entry of the list may be anything; only the list itself is checked.
+ */
+function readProfilesFile(whenMissing: ProfilesFile | null = { profiles: [] }): ProfilesFile | null {
   let raw: string
   try { raw = fs.readFileSync(profilesMetaFile(), 'utf8') } catch (e) {
-    return (e as NodeJS.ErrnoException)?.code === 'ENOENT' ? [] : null
+    return (e as NodeJS.ErrnoException)?.code === 'ENOENT' ? whenMissing : null
   }
   try {
-    const parsed = JSON.parse(raw) as Partial<AccountProfilesConfig> | null
-    return Array.isArray(parsed?.profiles) ? parsed.profiles : null
+    const parsed = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray((parsed as { profiles?: unknown }).profiles)) return null
+    return parsed as ProfilesFile
   } catch { return null }
+}
+
+/** The saved accounts, for callers that only READ: the entries of the list
+ *  that are profile objects, and a file that did not read completely is an
+ *  empty list here. A writer never saves this list back; it edits the file as
+ *  `readProfilesFile` gave it, every other entry included. */
+export function listProfiles(): AccountProfile[] {
+  return (readProfilesFile()?.profiles ?? []).filter(isProfileRecord)
+}
+
+/** The file as a write would use it, or ProfilesUnreadableError. A caller
+ *  with a step it could not take back (making an account's folder, removing
+ *  one) asks this first and hands the answer to its write, so the list is
+ *  read once and nothing can stop reading between the step and the write. */
+function assertProfilesReadable(): ProfilesFile {
+  const top = readProfilesFile()
+  if (!top) throw new ProfilesUnreadableError()
+  return top
+}
+
+/** The one write every edit of the list shares: the list is edited only when
+ *  the file read completely (or is not there yet), every other top-level key
+ *  and every entry that is not a profile object goes back exactly as it was,
+ *  and a file that did not read is left untouched (ProfilesUnreadableError).
+ *  `top` is the file a caller already read; the file as written is returned,
+ *  for a caller with another edit to make from it. */
+function rewriteProfiles(edit: (entries: unknown[]) => unknown[], top: ProfilesFile = assertProfilesReadable()): ProfilesFile {
+  const next = { ...top, profiles: edit(top.profiles) }
+  const file = profilesMetaFile()
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  atomicWriteSecure(file, JSON.stringify(next, null, 2))
+  logNamesChanged()
+  return next
+}
+
+/** The list with `p` in it. An account that is listed already is replaced
+ *  where it stands, so an edit (made inactive or active, renamed, a sign-in
+ *  refreshed) never moves it; one that is not listed goes on the end. A second
+ *  record with the same id (a hand-edited file) is dropped, so one is left,
+ *  at the first one's place. Entries that are not profile objects stay where
+ *  they were. */
+const withProfile = (p: AccountProfile) => (all: unknown[]): unknown[] => {
+  const next: unknown[] = []
+  let placed = false
+  for (const x of all) {
+    if (!(isProfileRecord(x) && x.id === p.id)) next.push(x)
+    else if (!placed) { next.push(p); placed = true }
+  }
+  if (!placed) next.push(p)
+  return next
+}
+const withoutProfile = (id: string) => (all: unknown[]): unknown[] => all.filter((x) => !(isProfileRecord(x) && x.id === id))
+
+/** Write one account's record where it stands (withProfile). 2.1.3-beta.31
+ *  (#534): a record whose name changes (a rename, ACCOUNT_PROFILES_RENAME) is
+ *  no longer marked `nameIsDefault`: the mark holds only for the name the
+ *  app gave the account. */
+export function upsertProfile(p: AccountProfile): void {
+  rewriteProfiles((entries) => {
+    const was = entries.find((x): x is AccountProfile => isProfileRecord(x) && x.id === p.id)
+    return withProfile(was && p.nameIsDefault !== undefined && was.name !== p.name ? renamedProfile(p, p.name) : p)(entries)
+  })
+}
+export function deleteProfileMeta(id: string): void { rewriteProfiles(withoutProfile(id)) }
+
+/** profiles.json read strictly: no file is an empty list, and a file that did
+ *  not read completely is null. Never the `[]` listProfiles returns, which a
+ *  caller would read as "every account was removed". */
+export function readProfilesStrict(): AccountProfile[] | null {
+  return (readProfilesFile()?.profiles as AccountProfile[] | undefined) ?? null
 }
 
 /** Edit profiles.json in place, and only when it read completely. `edit`
  *  gets copies of the profile OBJECTS and returns whether it changed any;
  *  anything else in the list, and every other key of the file, is written
- *  back exactly as it was. Returns false when the file could not be read
- *  (nothing is written then). */
+ *  back exactly as it was. Returns false when there is no file or it could
+ *  not be read (nothing is written then). */
 export function updateProfilesStrict(edit: (profiles: AccountProfile[]) => boolean): boolean {
-  const file = profilesMetaFile()
-  let top: Record<string, unknown>
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray((parsed as { profiles?: unknown }).profiles)) return false
-    top = parsed as Record<string, unknown>
-  } catch { return false }
-  const isRecord = (v: unknown): v is AccountProfile => !!v && typeof v === 'object' && !Array.isArray(v)
-  const entries = (top.profiles as unknown[]).map((v) => (isRecord(v) ? { ...v } : v))
-  if (!edit(entries.filter(isRecord))) return true
-  atomicWriteSecure(file, JSON.stringify({ ...top, profiles: entries }, null, 2))
+  const top = readProfilesFile(null)
+  if (!top) return false
+  const entries = top.profiles.map((v) => (isProfileRecord(v) ? { ...v } : v))
+  if (!edit(entries.filter(isProfileRecord))) return true
+  atomicWriteSecure(profilesMetaFile(), JSON.stringify({ ...top, profiles: entries }, null, 2))
+  logNamesChanged()
   return true
 }
 
@@ -1878,8 +3377,7 @@ export function getPrimaryProfileId(): string | null {
 
 /** Mark exactly one profile as primary (clears the flag on all others). */
 export function setPrimaryProfile(id: string): void {
-  const all = listProfiles().map((p) => ({ ...p, isPrimary: p.id === id }))
-  saveProfiles(all)
+  rewriteProfiles((all) => all.map((x) => (isProfileRecord(x) ? { ...x, isPrimary: x.id === id } : x)))
 }
 
 /**
@@ -1923,12 +3421,13 @@ export function resolveHeadlessProfileHome(preferredProfileId?: string | null): 
   return { home: getProfileConfigDir(id), profileId: id }
 }
 
-/** Create a fresh, EMPTY profile dir + shared junctions + metadata. The account
- *  email is filled in later by readProfileAccountEmail once the user runs /login
- *  under this profile's CLAUDE_CONFIG_DIR. Never copies credentials; never
- *  touches the default ~/.claude. */
-export function createProfile(name?: string): AccountProfile {
+/** A new account's folder and shared junctions, and the record for it. The
+ *  record is not on the list yet: the caller writes it. */
+function makeProfileHome(name?: string): AccountProfile {
   const id = `profile-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
+  // The home made here is a new account's, whatever was removed at its path
+  // this run: a check never drops it as a removed one (removedProfileHomes).
+  removedProfileHomes.delete(folderKey(getProfileConfigDir(id)))
   // Windows: a new profile takes the home kept ready, made and checked
   // owner-only, so its first sign-in can be written at once; without one its
   // folders are checked now (a write before that ends is refused as pending).
@@ -1941,105 +3440,109 @@ export function createProfile(name?: string): AccountProfile {
     void prepareReadyHome(rule)
   }
   const trimmed = name?.trim()
-  const profile: AccountProfile = {
+  return {
     id,
-    // No auto-name: an account is identified by its email once /login resolves
-    // it; the friendly name stays blank until the user sets one (user request
-    // 2026-07-03 — don't default to "New account").
-    name: trimmed ? trimmed.slice(0, 120) : '',
+    // The name given, or none here. An account the user ADDS takes the
+    // default name when it is given none (withDefaultName, createProfile and
+    // captureDetectedAccount; 2.1.3-beta.31, #534). That reverses the
+    // 2026-07-03 request ("no auto-name", the email shown until a name is
+    // set): the owner's note of 6 Dec 2026 is the newer word. The user's own
+    // sign-in taken in at start (captureGlobalLogin) keeps no name, and so
+    // does every account that has none today: its email shows.
+    name: trimmed ? trimmed.slice(0, ACCOUNT_NAME_MAX) : '',
     accountEmail: '',
     createdAt: Date.now(),
   }
-  upsertProfile(profile)
+}
+
+/** The name the app's own accounts take when added with none: their
+ *  provider's name (#534), as "Claude Code 10". */
+export const PROFILES_PROVIDER_NAME = 'Claude Code'
+
+/**
+ * A new account (#534): given no name, or the default name itself unchanged
+ * (the Add bar fills it in for the user to replace), it takes the default
+ * name, the provider's name and the next number among the accounts listed in
+ * `top`, marked `nameIsDefault` so the details bar can ask for a better one.
+ * A name of the user's own is kept as it is.
+ */
+export function withDefaultName(profile: AccountProfile, top: { profiles: unknown[] }): AccountProfile {
+  const fallback = defaultAccountName(PROFILES_PROVIDER_NAME, top.profiles.filter(isProfileRecord).map((p) => p.name))
+  if (profile.name && profile.name !== fallback) return profile
+  return { ...profile, name: fallback, nameIsDefault: true }
+}
+
+/** Create a fresh, EMPTY profile dir + shared junctions + metadata. The account
+ *  email is filled in later by readProfileAccountEmail once the user runs /login
+ *  in a session on this profile (the profile is its home on Windows and Linux;
+ *  no CLAUDE_CONFIG_DIR is set). Never copies credentials; never touches the
+ *  default ~/.claude. Given no name, it takes the default one (withDefaultName). */
+export function createProfile(name?: string): AccountProfile {
+  // The list is read before anything is made, and the write uses that read:
+  // with a list that cannot be read no folder is made for the account.
+  const top = assertProfilesReadable()
+  const profile = withDefaultName(makeProfileHome(name), top)
+  rewriteProfiles(withProfile(profile), top)
   return profile
 }
 
+/** What ACCOUNTS_SET_THROWAWAY writes on an account: a throwaway, with the
+ *  day it drops to the free plan when one is entered, or not one. */
+export type ThrowawayMark = { throwaway: true; throwawayUntil?: string } | { throwaway: false }
+
+/**
+ * Mark one of the app's own accounts a throwaway, with its day, or clear the
+ * mark (2.1.3-beta.31, #534), written beside the rename and the active
+ * switch: the list read strictly, the account's record replaced where it
+ * stands, every other entry and key as it was. A day must be a calendar day
+ * (isCalendarDay) and goes only with `throwaway`; clearing the mark clears
+ * the day too. Once the day no longer stands (#910, throwawayDayLifted) the
+ * applied day is dropped and an account it made inactive is active again, in
+ * the same write; one the user made inactive stays so. False when there is no
+ * such account (nothing is written); ProfilesUnreadableError when the list
+ * cannot be read.
+ */
+export function setProfileThrowaway(id: string, mark: ThrowawayMark, today: string = localDay(Date.now())): boolean {
+  if (!isValidProfileId(id)) return false
+  if (mark.throwaway && mark.throwawayUntil !== undefined && !isCalendarDay(mark.throwawayUntil)) return false
+  const top = assertProfilesReadable()
+  const prof = top.profiles.find((x): x is AccountProfile => isProfileRecord(x) && x.id === id)
+  if (!prof) return false
+  const { throwaway: _t, throwawayUntil: _u, ...rest } = prof
+  const next: AccountProfile = mark.throwaway
+    ? { ...rest, throwaway: true, ...(mark.throwawayUntil !== undefined ? { throwawayUntil: mark.throwawayUntil } : {}) }
+    : rest
+  const lifted = throwawayDayLifted(prof, mark, today)
+  if (lifted) delete next.throwawayExpiredOn
+  rewriteProfiles(withProfile(lifted && !isAccountActive(prof) ? withActive(next, true) : next), top)
+  return true
+}
+
+/** Make one of the app's own accounts active where its record stands (#910, a
+ *  sign-in to it). True when it was inactive and is active now. One that is
+ *  active and whose throwaway day has passed keeps that day as applied, so the
+ *  next pass leaves it active; the answer is false, as when there was nothing
+ *  to change. ProfilesUnreadableError when the list cannot be read. */
+export function makeProfileActive(id: string, today: string = localDay(Date.now())): boolean {
+  if (!isValidProfileId(id)) return false
+  const top = assertProfilesReadable()
+  const prof = top.profiles.find((x): x is AccountProfile => isProfileRecord(x) && x.id === id)
+  if (!prof) return false
+  const made = !isAccountActive(prof)
+  const next = withPassedDayApplied(made ? withActive(prof, true) : prof, today)
+  if (next !== prof) rewriteProfiles(withProfile(next), top)
+  return made
+}
+
+/** The account's record after a rename (#534): the new name, and no longer
+ *  marked as the default one (a rename clears `nameIsDefault`). */
+export function renamedProfile(prof: AccountProfile, name: string): AccountProfile {
+  const { nameIsDefault: _d, ...rest } = prof
+  return { ...rest, name }
+}
+
+
 const isWin = process.platform === 'win32'
-
-/**
- * Path equality that folds case on the case-insensitive filesystems (Windows,
- * macOS) and is exact elsewhere; both inputs are resolved to absolute first. Used
- * to detect a would-be SELF-REFERENTIAL junction (`target === link`), which is
- * catastrophic and must never be created.
- */
-function samePath(a: string, b: string): boolean {
-  const norm = (p: string): string => {
-    const r = path.resolve(p)
-    return isWin || process.platform === 'darwin' ? r.toLowerCase() : r
-  }
-  return norm(a) === norm(b)
-}
-
-/**
- * Would junctioning `link` -> `target` create a SELF-REFERENCE (link resolving to
- * itself)? Checks the plain resolved strings first -- catches the reachable field
- * case, where CCC sets USERPROFILE to `getProfileConfigDir(id)` verbatim so
- * `sharedRoot()` yields a byte-identical `<profileDir>/.claude`. Then, best-effort,
- * canonicalises both so an ALTERNATE SPELLING cannot fool it: an 8.3 short name, a
- * `\\?\` extended prefix, or INDIRECTION (a symlinked shared root that resolves
- * back into the profile). Each side is realpath'd via its PARENT + basename -- the
- * leaf (`target`/`link`) usually does NOT exist yet (a junction about to be
- * created) or may loop, but its parent dir does. If a parent can't be resolved the
- * string check stands. realpath can only add TRUE positives here -- two paths that
- * canonicalise to one location genuinely are a loop -- so this never wrongly
- * refuses a valid, distinct junction.
- */
-function isSelfReferentialLink(target: string, link: string): boolean {
-  if (samePath(target, link)) return true
-  try {
-    const canon = (p: string): string => path.join(fs.realpathSync.native(path.dirname(p)), path.basename(p))
-    return samePath(canon(target), canon(link))
-  } catch {
-    return false // a parent isn't resolvable -> rely on the string check above
-  }
-}
-
-/**
- * Does `child` resolve INSIDE `dir`?
- *
- * Both sides are canonicalised before comparing, so a junctioned profiles root
- * (which this app supports -- the resources directory is user-chosen and may
- * itself be a link) stays inside itself, while a link planted at
- * `<home>/.claude` that points somewhere else does not. The comparison folds
- * case exactly where the filesystem does, and appends a separator so
- * `<...>/profiles/ab` is not read as inside `<...>/profiles/a`.
- *
- * `child` is resolved through its PARENT plus its basename: the leaf is usually
- * a file about to be written and may not exist yet. An unresolvable path falls
- * back to its textual resolution, which can only make the check STRICTER.
- */
-function resolvesInsideDir(dir: string, child: string): boolean {
-  const canon = (p: string): string => {
-    try { return fs.realpathSync.native(p) } catch { return path.resolve(p) }
-  }
-  const fold = (p: string): string => (isWin || process.platform === 'darwin' ? p.toLowerCase() : p)
-  const root = fold(canon(dir))
-  const leaf = fold(path.join(canon(path.dirname(child)), path.basename(child)))
-  return leaf === root || leaf.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
-}
-
-/**
- * Is `p` itself a link?
- *
- * Both path guards canonicalise through the PARENT and re-append the basename,
- * because the leaf is usually a file about to be created. That is right for the
- * case they were written for and blind to one they were not: a leaf that
- * ALREADY exists as a symlink, in an otherwise ordinary directory, resolves
- * "inside" and "not self-referential" on the strength of its parent alone. The
- * write is then a rename-over, which replaces the directory entry rather than
- * following the link -- but that is a property of the write, argued for POSIX,
- * and the adversarial pass could not verify it for a Windows symlink because
- * creating one needs a privilege the sandbox did not have (PLAUSIBLE, not
- * confirmed).
- *
- * So do not rely on rename semantics for it. A leaf this app owns is never a
- * link; if it is one, something else planted it, and refusing costs a settings
- * copy while accepting could cost whatever the link points at. Never throws: an
- * absent leaf is not a link.
- */
-function isLink(p: string): boolean {
-  try { return fs.lstatSync(p).isSymbolicLink() } catch { return false }
-}
 
 /** The real user home (parent of the shared ~/.claude). Test-overridable seam. */
 function realHomeDir(): string {
@@ -2176,6 +3679,13 @@ function ensureHardLink(target: string, link: string): void {
   }
 }
 
+/** Whether an entry of the real home belongs in an account home: a dot entry (that is where tools keep their settings)
+ *  that is not one of Claude's private two, and not a file a program left there when a write of its own did not finish
+ *  (2.1.3-beta.43: each would be linked, or across drives copied, into every account home). */
+export function mirrorsHomeEntry(name: string): boolean {
+  return name.startsWith('.') && !HOME_PRIVATE.has(name) && !homeLeftoverNames().some((re) => re.test(name))
+}
+
 /**
  * Mirror every DOT-entry of the real home into the fake home so git, ssh, npm,
  * gh and friends resolve to the real config: directories via junctions, files
@@ -2189,8 +3699,7 @@ function mirrorRealHome(home: string): void {
   let entries: fs.Dirent[]
   try { entries = fs.readdirSync(real, { withFileTypes: true }) } catch { return }
   for (const e of entries) {
-    if (!e.name.startsWith('.')) continue       // only dot-entries hold tool config
-    if (HOME_PRIVATE.has(e.name)) continue       // .claude + .claude.json stay private
+    if (!mirrorsHomeEntry(e.name)) continue
     const target = path.join(real, e.name)
     const link = path.join(home, e.name)
     try {
@@ -2295,201 +3804,6 @@ function writeUserScopeClaudeMd(claudeDir: string, shared: string): void {
 // importing this module back (see that file's header).
 export { lastSettingsSanitiseFor, lastAmbientStripFor } from './managed-launch-state'
 
-/**
- * Write the APP-OWNED copy of the shared user-scope settings into a managed
- * profile home, with the provider's authority entries removed.
- *
- * The source file is the one the USER edits and is never touched: it is read,
- * and a separate destination is written. That separation is the whole point of
- * the copy -- the user keeps their `env` block and their helpers on their own
- * machine; the managed realm gets a copy that cannot redirect the account.
- *
- * Two fail-closed behaviours, both deliberate:
- *   - an unreadable or unparseable source writes NOTHING and leaves no stale
- *     copy behind. A session then starts without the shared settings, which is
- *     visible and recoverable; copying a file we could not inspect is neither.
- *   - the write goes through `atomicWriteFileSync`, which stages under a random
- *     name with `wx` and RENAMES over the destination. Rename-over replaces the
- *     directory entry rather than the inode, so it breaks a pre-existing
- *     hardlink -- the hazard `writeUserScopeClaudeMd` documents for CLAUDE.md,
- *     where a plain write would edit the user's own settings.json THROUGH the
- *     link, turning a sanitiser into a mutation of the file it protects. The
- *     earlier unlink-then-write did break the link, but it also left a window
- *     on EVERY spawn (`setupProfileLinks` runs per spawn) in which the copy did
- *     not exist, so a concurrent second session of the same account could start
- *     with no shared settings at all. Rename has no such window.
- */
-/**
- * Remove the app-written settings copy at `dest` because its source is gone.
- * Returns false, with the refusal RECORDED for the panel, when the location
- * fails the same containment and leaf-link guards the write path applies --
- * a `.claude` junction into another profile's realm, or a settings.json
- * planted as a link. Never touches anything but the app-written copy.
- */
-function removeStaleSettingsCopy(home: string, dest: string): boolean {
-  if (!resolvesInsideDir(home, dest)) {
-    recordSettingsSanitise(home, {
-      removed: [],
-      refused: 'the settings location for this account resolves outside its own home, so the stale copy was left in place',
-    })
-    logWarn(`[profiles] the settings copy path for ${path.basename(home)} resolves outside that profile home; refusing to remove it`)
-    return false
-  }
-  if (isLink(dest)) {
-    recordSettingsSanitise(home, {
-      removed: [],
-      refused: 'the settings file for this account is a link to somewhere else, so it was left in place',
-    })
-    logWarn(`[profiles] the settings copy path for ${path.basename(home)} is a symbolic link; refusing to remove it`)
-    return false
-  }
-  try { fs.rmSync(dest, { force: true }) } catch { /* absent */ }
-  return true
-}
-
-function writeSanitisedSettingsCopy(src: string, dest: string): void {
-  // `<profileHome>/.claude/settings.json` -> `<profileHome>`. Both call sites
-  // build `dest` as `path.join(<profile home>, '.claude', 'settings.json')`, so
-  // this is the same string the launch path passes to the preflight.
-  const home = path.dirname(path.dirname(dest))
-
-  // SELF-REFERENCE GUARD -- FIRST, before any read, delete or write.
-  //
-  // Mirrors the guard `writeUserScopeClaudeMd` already carries, for the same
-  // REACHABLE case: `sharedRoot()` is `os.homedir()`-derived, `os.homedir()`
-  // reads USERPROFILE, and a CCC launched from INSIDE a CCC session inherits
-  // USERPROFILE=<profileDir> -- so `src` and `dest` become ONE file.
-  //
-  // Both outcomes destroy the very file this function exists to protect:
-  //   - valid JSON: the source is REWRITTEN, silently and permanently stripping
-  //     the user's own `apiKeyHelper` and `env` authority entries from their
-  //     real settings.json;
-  //   - malformed JSON: the refusal path's `fs.rmSync(dest, { force: true })`
-  //     DELETES it outright.
-  // `atomicWriteFileSync` does not save us -- it breaks a hardlink AT the
-  // destination, so when the destination IS the source the rename-over lands
-  // back on the source. Use the canonicalising check rather than a bare string
-  // compare, so an 8.3 short name, a `\\?\` prefix or a symlinked shared root
-  // cannot spell its way around it. (adversarial review, MAJOR 4)
-  if (isSelfReferentialLink(src, dest)) {
-    recordSettingsSanitise(home, {
-      removed: [],
-      refused: 'the profile home resolves to the shared settings location, so no copy was written',
-    })
-    logWarn(`[profiles] shared settings.json and the profile copy for ${path.basename(home)} resolve to one file; leaving it untouched`)
-    return
-  }
-
-  // CONTAINMENT GUARD. The self-reference check above catches the destination
-  // resolving back onto the SOURCE. This catches it resolving anywhere else
-  // outside the account home it is supposed to be inside -- a `.claude`
-  // junction pointing at another profile, so one account's copy lands in
-  // another's realm. Same-OS-user, so it is not a privilege boundary (D17), but
-  // writing an account's settings into a directory this app did not resolve is
-  // not something to do silently: refuse, and say so on the panel.
-  if (!resolvesInsideDir(home, dest)) {
-    recordSettingsSanitise(home, {
-      removed: [],
-      refused: 'the settings location for this account resolves outside its own home, so no copy was written',
-    })
-    logWarn(`[profiles] the settings copy path for ${path.basename(home)} resolves outside that profile home; refusing to write it`)
-    return
-  }
-
-  // ...and the LEAF itself, which neither guard above canonicalises: both
-  // resolve the parent and re-append the basename, so a settings.json planted
-  // as a symlink inside an ordinary `.claude` passes both. The app never
-  // creates this file as a link, so one here was planted by something else.
-  if (isLink(dest)) {
-    recordSettingsSanitise(home, {
-      removed: [],
-      refused: 'the settings file for this account is a link to somewhere else, so no copy was written',
-    })
-    logWarn(`[profiles] the settings copy path for ${path.basename(home)} is a symbolic link; refusing to write through it`)
-    return
-  }
-
-  let raw: string
-  try {
-    // SIZE-GATE BEFORE READ. This function is on the SYNCHRONOUS spawn path --
-    // all five launch paths plus the boot-time junction repair -- so everything
-    // it does blocks the Electron main thread before the PTY exists.
-    //
-    // The project-settings scan got this cap when a pretty-printed stringify was
-    // measured at O(depth^2) in output size; this path kept an uncapped
-    // `readFileSync` and an unguarded stringify, one function away. Measured on
-    // this machine: a 128 KB shared settings.json nested 4000 deep produced a
-    // 512 MB string, 734 ms of blocked main thread and +533 MB RSS on EVERY
-    // spawn; at 136 KB it threw `RangeError: Invalid string length`, which every
-    // caller swallows into a single warn line -- so the home build aborted
-    // before the CLAUDE.md regeneration and the dot-entry mirror, and the
-    // session lost its git/ssh/npm config with no other trace (adversarial
-    // round 4).
-    //
-    // THE BUFFER IS THE BOUND, not a stat. The first version of this gate was
-    // `statSync(src).size` followed by an unconditional `readFileSync(src)`, so a
-    // file that grew between the two was read in full anyway -- the same
-    // advisory-cap defect the project scan had, restated one function away
-    // (adversarial round 5). One descriptor, one read of at most cap+1 bytes:
-    // a byte past the cap IS the refusal, whatever any stat said. Read-only, so
-    // the source is never opened for writing on any path through here.
-    const fd = fs.openSync(src, 'r')
-    let bytesRead: number
-    const buf = Buffer.allocUnsafe(MAX_SHARED_SETTINGS_BYTES + 1)
-    try {
-      bytesRead = fs.readSync(fd, buf, 0, MAX_SHARED_SETTINGS_BYTES + 1, 0)
-    } finally {
-      fs.closeSync(fd)
-    }
-    if (bytesRead > MAX_SHARED_SETTINGS_BYTES) {
-      recordSettingsSanitise(home, {
-        removed: [],
-        refused: `shared settings.json is larger than ${Math.floor(MAX_SHARED_SETTINGS_BYTES / 1024)} KB, so no copy was written`,
-      })
-      logWarn(`[profiles] shared settings.json is over the ${MAX_SHARED_SETTINGS_BYTES}-byte cap; not copying it into profile ${path.basename(home)}`)
-      try { fs.rmSync(dest, { force: true }) } catch { /* absent */ }
-      return
-    }
-    // Decoded as the CLI decodes it (BOM-aware, UTF-16LE recognised), so a
-    // file the CLI applies is one the copy carries: a BOM-prefixed source used
-    // to be refused here as invalid JSON (adversarial review, design lens).
-    raw = decodeSettingsText(buf, bytesRead)
-  } catch (e) {
-    // The errno ONLY, never the message: a Node fs error message embeds the
-    // absolute path, and therefore the OS username, and this string now reaches
-    // a renderer surface. The path is not what the user needs here anyway --
-    // they know where their own shared settings live.
-    const code = (e as NodeJS.ErrnoException)?.code ?? 'unknown error'
-    recordSettingsSanitise(home, { removed: [], refused: `shared settings.json could not be read (${code})` })
-    try { fs.rmSync(dest, { force: true }) } catch { /* absent */ }
-    return
-  }
-  const result = sanitizeManagedSettingsFor('claude', raw)
-  if (result.text === null) {
-    recordSettingsSanitise(home, { removed: result.removed, refused: result.refused })
-    // A refusal IS a warning: the user's shared settings silently stop applying
-    // to this account until they fix the file.
-    logWarn(`[profiles] not copying shared settings.json into profile ${path.basename(home)}: ${result.refused ?? 'sanitiser refused it'}`)
-    try { fs.rmSync(dest, { force: true }) } catch { /* absent */ }
-    return
-  }
-  // Staged `wx` write + rename-over: atomic, and the rename replaces the
-  // directory entry rather than the inode, so a pre-existing hardlink back to
-  // the shared file is broken instead of written through (see the header).
-  //
-  // The record is written AFTER this, not before: a failed write (ENOSPC, or a
-  // rename that never wins its retry budget) otherwise left a report claiming
-  // removals that are not in the copy on disk (adversarial round 4).
-  atomicWriteFileSync(dest, result.text)
-  recordSettingsSanitise(home, { removed: result.removed, refused: result.refused })
-  if (result.removed.length) {
-    // Routine, not a fault: this fires on every spawn for a user who keeps an
-    // `env` block in their shared settings, and the profile ID is the useful
-    // part -- the absolute path just puts their directory layout in the log.
-    logInfo(`[profiles] sanitised the settings copy for profile ${path.basename(home)}: removed ${result.removed.join(', ')}`)
-  }
-}
-
 /** A config folder's shared folders, each linked to the shared one. */
 function linkSharedDirs(claudeDir: string): void {
   const shared = sharedRoot()
@@ -2502,6 +3816,21 @@ function linkSharedDirs(claudeDir: string): void {
     // MEMORY.md index that is NOT union-safe, and the rest are synced config.
     ensureLink(target, path.join(claudeDir, name), name === 'projects')
   }
+}
+
+/** The standard folders of a Windows profile folder: programs expect them. */
+const WINDOWS_PROFILE_FOLDERS = ['AppData/Roaming', 'AppData/Local'] as const
+
+/** Make the ones an account home is missing (Windows only): real folders, with
+ *  nothing copied or linked into them and no rights changed. An error never
+ *  stops a start: one line with its code. */
+export function makeStandardProfileFolders(home: string, platform: NodeJS.Platform = process.platform): void {
+  if (platform !== 'win32') return
+  let failed: string | null = null
+  for (const folder of WINDOWS_PROFILE_FOLDERS) {
+    try { fs.mkdirSync(path.join(home, folder), { recursive: true }) } catch (e) { failed ??= errorKind(e) }
+  }
+  if (failed !== null) logWarn(`[profiles] a standard folder of an account home could not be made (${failed})`)
 }
 
 function buildHomeLinks(home: string): void {
@@ -2517,7 +3846,9 @@ function buildHomeLinks(home: string): void {
   fs.mkdirSync(claudeDir, { recursive: true })
   // 0700 (POSIX): it holds .credentials.json + the settings copy; the umask
   // default (0755) left the credential filenames enumerable by other local users.
-  hardenCredentialDir(claudeDir)
+  // On Windows, once main has armed it, never on the main thread at a session
+  // start (hardenProfileFolder).
+  hardenProfileFolder(claudeDir)
   // The per-realm Anthropic profile store (profileRealmConfigRoot). Created
   // eagerly, and AFTER the harden above, for one reason: it then sits under a
   // 0700 .claude from the moment it exists, rather than being created later by
@@ -2529,36 +3860,14 @@ function buildHomeLinks(home: string): void {
   if (realmConfigRoot) fs.mkdirSync(realmConfigRoot, { recursive: true })
   const shared = sharedRoot()
   linkSharedDirs(claudeDir)
-  const srcSettings = path.join(shared, 'settings.json')
-  if (fs.existsSync(srcSettings)) {
-    writeSanitisedSettingsCopy(srcSettings, path.join(claudeDir, 'settings.json'))
-  } else {
-    // The source is GONE, so the copy goes too. Every refusal path already
-    // removes it; this one did not, so a user who deleted their shared
-    // settings.json kept the last copy applying to the account indefinitely
-    // while the panel reported there was nothing to sanitise (adversarial
-    // round 5). Only ever the app-written COPY: the source is never touched.
-    //
-    // ...under the same two guards the write path carries for this location
-    // (code-quality review, MINOR): a `.claude` junction into another profile
-    // would otherwise make this line delete THAT account's copy, and a leaf
-    // link here was planted by something other than this app. Delete is the
-    // more destructive of the two operations; it is not the less guarded. A
-    // refusal is recorded and the rest of the home is still built.
-    if (removeStaleSettingsCopy(home, path.join(claudeDir, 'settings.json'))) {
-      // NOTHING TO COPY is a RESULT, not the absence of one. A user with no
-      // shared settings.json is an ordinary, healthy install -- this app
-      // deliberately stopped writing that file -- and leaving no record made
-      // every launch report "this launch did not check the settings copy", which
-      // put a permanent notice on every account and told the user to do something
-      // that could not change it (adversarial re-attack, MAJOR). The home WAS
-      // built; there was simply nothing to sanitise.
-      recordSettingsSanitise(home, { removed: [] })
-    }
-  }
+  // The user's own settings, as this account takes them (account-settings.ts): the account's program says which
+  // file and what it holds.
+  bringAccountSettings(settingsPartFor('claude'), shared, home)
 
   // #170: user-scope CLAUDE.md, generated beside the settings copy.
   writeUserScopeClaudeMd(claudeDir, shared)
+
+  makeStandardProfileFolders(home)
 
   // Seamless tool state: mirror the real home's dot-entries (git/ssh/npm/...).
   mirrorRealHome(home)
@@ -2574,8 +3883,10 @@ export function setupProfileLinks(id: string): void {
   const home = getProfileConfigDir(id)
   fs.mkdirSync(home, { recursive: true })
   // The per-account fake HOME holds the token-bearing .claude.json; keep it
-  // owner-only (POSIX) rather than the 0755 umask default.
-  hardenCredentialDir(home)
+  // owner-only (POSIX) rather than the 0755 umask default. On Windows, once
+  // main has armed it, never on the main thread at a session start
+  // (hardenProfileFolder).
+  hardenProfileFolder(home)
   buildHomeLinks(home)
 }
 
@@ -2602,7 +3913,10 @@ export function setupProfileLinks(id: string): void {
 export function repairSharedProjectJunctions(): void {
   for (const p of listProfiles()) {
     if (!isValidProfileId(p.id)) continue
-    const claudeDir = path.join(getProfileConfigDir(p.id), '.claude')
+    const home = getProfileConfigDir(p.id)
+    // A home that is there also gets the standard folders it is missing; a missing one is not made here.
+    if (realFolderId(home) !== null) makeStandardProfileFolders(home)
+    const claudeDir = path.join(home, '.claude')
     for (const name of SHARED_DIR_NAMES) {
       const link = path.join(claudeDir, name)
       const target = path.join(sharedRoot(), name)
@@ -2638,24 +3952,6 @@ export function repairSharedProjectJunctions(): void {
   }
 }
 
-/** Re-copy settings.json from shared -> profile's `.claude/` (after shared edits).
- *  Sanitised on the same terms as the build-time copy -- both writers go
- *  through writeSanitisedSettingsCopy, so they cannot diverge.
- *
- *  No production caller today: `buildHomeLinks` re-runs on every spawn and
- *  re-copies there, which covers the shared-edit case in practice. Kept as the
- *  named resync entry point (and exercised by the suite) because a settings
- *  copy that is only ever refreshed as a side effect of spawning is a fragile
- *  contract to rely on silently. */
-export function resyncProfileSettings(id: string): void {
-  const src = path.join(sharedRoot(), 'settings.json')
-  if (fs.existsSync(src)) {
-    const claudeDir = path.join(getProfileConfigDir(id), '.claude')
-    fs.mkdirSync(claudeDir, { recursive: true })
-    writeSanitisedSettingsCopy(src, path.join(claudeDir, 'settings.json'))
-  }
-}
-
 /**
  * One-time migration to the USERPROFILE fake-home layout. A profile is on the OLD
  * layout when it has no `<home>/.claude/` dir. For each such profile we drop the
@@ -2664,8 +3960,17 @@ export function resyncProfileSettings(id: string): void {
  * re-runs /login once. Only ever touches files UNDER the profile dir.
  */
 export function migrateProfilesToHomeLayout(): void {
-  for (const p of listProfiles()) {
-    if (!isValidProfileId(p.id)) continue
+  // The list is read once, before any sign-in file is removed, and every
+  // email reset below is written from that read. With a list that cannot be
+  // read nothing is migrated: every profile keeps its old layout for this
+  // start and the next start migrates it.
+  let top = readProfilesFile()
+  if (!top) {
+    logWarn(`[profiles] home-layout migration skipped: ${PROFILES_UNREADABLE}`)
+    return
+  }
+  for (const p of top.profiles as AccountProfile[]) {
+    if (!isValidProfileId(p?.id)) continue // also an entry that is not a profile object
     const home = getProfileConfigDir(p.id)
     if (!fs.existsSync(home)) continue
     if (fs.existsSync(path.join(home, '.claude'))) continue // already new layout
@@ -2674,7 +3979,7 @@ export function migrateProfilesToHomeLayout(): void {
       try { fs.unlinkSync(path.join(home, f)) } catch { /* absent */ }
     }
     try { setupProfileLinks(p.id) } catch { /* best-effort; leaves it setup-incomplete */ }
-    upsertProfile({ ...p, accountEmail: '' })
+    top = rewriteProfiles(withProfile({ ...p, accountEmail: '' }), top)
   }
 }
 
@@ -2695,7 +4000,8 @@ function safeTeardown(dir: string): void {
   fs.rmdirSync(dir)
 }
 
-export function safeTeardownProfile(id: string): void {
+/** One account's folder, checked: exactly <profilesRoot>/<id>, or a throw. */
+function profileDirForTeardown(id: string): string {
   if (!isValidProfileId(id)) throw new Error(`refusing teardown: invalid profile id ${JSON.stringify(id)}`)
   const dir = getProfileConfigDir(id)
   // Defense-in-depth: the dir MUST be exactly <profilesRoot>/<id>. A validated
@@ -2703,12 +4009,32 @@ export function safeTeardownProfile(id: string): void {
   if (path.resolve(dir) !== path.resolve(getProfilesRoot(), id)) {
     throw new Error('refusing teardown: path escapes the profiles root')
   }
-  if (fs.existsSync(dir)) {
-    // Never recurse a reparse point AS THE ROOT (would walk into a junction target).
-    if (fs.lstatSync(dir).isSymbolicLink()) throw new Error('refusing teardown: profile dir is a reparse point')
-    safeTeardown(dir)
-  }
-  deleteProfileMeta(id)
+  return dir
+}
+
+/** Remove an account's folder (junction links only, never their targets).
+ *  The list is not touched. The removal is recorded first, so a check of the
+ *  folder that is running now drops whatever it makes in its place
+ *  (removedProfileHomes). */
+function removeProfileFolder(dir: string): void {
+  removedProfileHomes.add(folderKey(dir))
+  // A backup save still out on the file thread must not be replayed into the folder (it is refused there
+  // once the folder is gone; nothing of it is kept either way).
+  forgetIdentitySavesIn(path.join(dir, 'identity'))
+  if (!fs.existsSync(dir)) return
+  // Never recurse a reparse point AS THE ROOT (would walk into a junction target).
+  if (fs.lstatSync(dir).isSymbolicLink()) throw new Error('refusing teardown: profile dir is a reparse point')
+  safeTeardown(dir)
+}
+
+export function safeTeardownProfile(id: string): void {
+  const dir = profileDirForTeardown(id)
+  // The list is read before the folder is removed, and the write uses that
+  // read: with a list that cannot be read the account stays whole, folder and
+  // entry, to be removed again.
+  const top = assertProfilesReadable()
+  removeProfileFolder(dir)
+  rewriteProfiles(withoutProfile(id), top)
 }
 
 // ---------------------------------------------------------------------------
@@ -2735,9 +4061,10 @@ function credentialExpiry(raw: string | undefined): number {
  * session to refresh invalidates every other copy), which forced a re-auth on resume.
  * Every session of an account now shares the account's profile home instead.
  *
- * We SALVAGE the freshest live token for each account (the profile home + canonical
- * seed are typically the stale, dead seed) into the profile home + canonical, so the
- * user does not re-auth even once after upgrading. Then -- crucially -- we do NOT
+ * We SALVAGE the freshest live token for each account (the profile home's is
+ * typically the stale, dead seed) into the profile home, so the user does not
+ * re-auth even once after upgrading; the account's identity copy takes its
+ * `.claude.json` too. Then -- crucially -- we do NOT
  * delete the retired session homes: a long-running or later-resumed session may still
  * name an `account-homes\<sessionId>` path in its durable transcript. We strip the
  * private credential copies and re-point each home's shared dirs (projects/memory/...)
@@ -2784,7 +4111,7 @@ export function cleanupSessionHomes(): void {
     if (!cand.fromSession) continue
     // Per-item: a reparse-point plant (or any fs error) on ONE profile's dir must
     // not abort salvaging the others, nor the shared-dir repair pass further down.
-    try { writeCanonicalIdentity(profileId, { claudeJson: cand.claudeJson, credentials: cand.credentials }) } catch { /* best-effort */ }
+    try { writeCanonicalIdentity(profileId, { claudeJson: cand.claudeJson }) } catch { /* best-effort */ }
     const home = getProfileConfigDir(profileId)
     let landed = true
     // Token-bearing .claude.json — owner-only atomic write, not a bare 0644 one,
@@ -2814,7 +4141,7 @@ export function cleanupSessionHomes(): void {
     const home = path.join(root, e.name)
     try {
       // Drop the private per-session identity copies (freshest token already
-      // salvaged into the profile + canonical above) -- unless that salvage did
+      // salvaged into the profile home above) -- unless that salvage did
       // not land, when they stay for the next start.
       const claudeDir = path.join(home, '.claude')
       if (!unsalvaged.has(path.resolve(home))) {
@@ -2833,43 +4160,46 @@ export function cleanupSessionHomes(): void {
   // NOTE: intentionally NOT removing the account-homes root -- see UPGRADE GUARD above.
 }
 
-/** The authoritative, protected credential copy for an account. This dir is the source of truth; it is never used directly as a process HOME/CLAUDE_CONFIG_DIR. */
+/** The account's identity folder: its name, email and Claude Code state, kept inside the account's folder. It holds no sign-in; it is never used directly as a process HOME/CLAUDE_CONFIG_DIR. */
 export function getAccountIdentityDir(id: string): string {
   return path.join(getProfileConfigDir(id), 'identity')
 }
 
-/** Write the canonical identity files (atomic-ish: write then rename). */
+/** Write the identity copy (atomic-ish: write then rename): the account's
+ *  `.claude.json` with every token field removed (stripIdentityTokens). The
+ *  sign-in is not copied: Claude Code keeps it in the account's own folder. */
 export function writeCanonicalIdentity(
   id: string,
-  files: { claudeJson?: string; credentials?: string },
+  files: { claudeJson?: string },
 ): void {
   const dir = getAccountIdentityDir(id)
-  // mkdirSecure, not a bare mkdir: this directory holds .credentials.json, and a
+  // mkdirSecure, not a bare mkdir: this folder is restored from, and a
   // symlink/junction pre-planted on it (or an ancestor) would redirect that
   // write into attacker space before the leaf-file O_EXCL guard ever applied.
   mkdirSecure(dir)
-  // It was also being created at the umask default (0755 observed), leaving the
-  // credential filenames enumerable by any other local user even though their
-  // contents are 0600.
+  // It was also being created at the umask default (0755 observed), leaving its
+  // file names enumerable by any other local user even though their contents
+  // are 0600.
   hardenCredentialDir(dir)
   // Windows: nothing is written here until the folder is checked owner-only.
   guardCredentialFolder(dir)
   if (files.claudeJson != null) {
     const f = path.join(dir, '.claude.json')
-    // .claude.json carries the account's OAuth token; write it owner-only, not at
-    // the umask default (0644 observed) which left the token world-readable even
-    // though the containing dir is 0700.
-    atomicWriteSecure(f, files.claudeJson, IS_POSIX ? CRED_FILE_MODE : undefined)
-  }
-  if (files.credentials != null) {
-    writeCredentialFile(path.join(dir, '.credentials.json'), files.credentials)
+    const text = stripIdentityTokens(files.claudeJson)
+    const mode = IS_POSIX ? CRED_FILE_MODE : undefined
+    // A rotation's backup may have a save of this file out on the file thread (identitySaves): what is
+    // written here is the newer text, so nothing it holds is replayed, and a job that lands after this
+    // write is followed by this write again (an older text must never be the last one on the disk).
+    forgetIdentitySave(f, () => atomicWriteSecure(f, text, mode))
+    // Owner-only, not at the umask default (0644 observed): it names the account.
+    atomicWriteSecure(f, text, mode)
   }
 }
 
-/** Capture the CURRENT global login (~/.claude.json + ~/.claude/.credentials.json)
- *  into a fresh canonical profile. Read-only on the real home. Returns the new
- *  profile, or null if there is no global login to capture. */
-export function captureGlobalLogin(name?: string): AccountProfile | null {
+/** This computer's own sign-in, as the first-run capture reads it: the home
+ *  root's .claude.json and the account it names; null when the file does not
+ *  read or names no account. */
+function readOwnSignIn(): { claudeJson: string; email: string } | null {
   const homeRoot = path.dirname(sharedRoot())
   let claudeJson: string
   try { claudeJson = fs.readFileSync(path.join(homeRoot, '.claude.json'), 'utf8') } catch { return null }
@@ -2878,12 +4208,26 @@ export function captureGlobalLogin(name?: string): AccountProfile | null {
     catch { return undefined }
   })()
   if (typeof email !== 'string' || !email) return null
+  return { claudeJson, email }
+}
+
+/** Capture the CURRENT global login (~/.claude.json + ~/.claude/.credentials.json)
+ *  into a fresh canonical profile. Read-only on the real home. Returns the new
+ *  profile, or null if there is no global login to capture. */
+export function captureGlobalLogin(name?: string): AccountProfile | null {
+  const own = readOwnSignIn()
+  if (!own) return null
+  const { claudeJson, email } = own
   let credentials: string | undefined
   try { credentials = fs.readFileSync(path.join(sharedRoot(), '.credentials.json'), 'utf8') } catch { credentials = undefined }
 
-  const profile = createProfile(name)
+  // The folder and the copies first, the list once at the end, written from
+  // the read made here. A list that cannot be read throws before anything is
+  // made (ProfilesUnreadableError).
+  const top = assertProfilesReadable()
+  const profile = makeProfileHome(name)
   try {
-    writeCanonicalIdentity(profile.id, { claudeJson, credentials })
+    writeCanonicalIdentity(profile.id, { claudeJson })
     // Also seed the per-account-home layout the spawn reads (USERPROFILE=<profileDir>):
     const home = getProfileConfigDir(profile.id)
     writeProfileHomeIdentity(home, claudeJson)
@@ -2894,11 +4238,12 @@ export function captureGlobalLogin(name?: string): AccountProfile | null {
       writeCredentialFile(path.join(claudeDir, '.credentials.json'), credentials)
     }
     const updated: AccountProfile = { ...profile, accountEmail: email, name: name?.trim() || '' }
-    upsertProfile(updated)
+    rewriteProfiles(withProfile(updated), top)
     return updated
   } catch {
-    // capture failed mid-write: don't leave a dangling empty profile
-    try { safeTeardownProfile(profile.id) } catch { /* best-effort */ }
+    // The account never reached the list, so only the folder made above (and
+    // the copy of the sign-in in it) is removed.
+    try { removeProfileFolder(profileDirForTeardown(profile.id)) } catch { /* best-effort */ }
     return null
   }
 }
@@ -2914,11 +4259,9 @@ export function migrateProfilesToCanonicalLayout(): void {
     const home = getProfileConfigDir(p.id)
     let claudeJson: string | undefined
     try { claudeJson = fs.readFileSync(path.join(home, '.claude.json'), 'utf8') } catch { /* none */ }
-    let credentials: string | undefined
-    try { credentials = fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8') } catch { /* none */ }
     // Per-item: one profile throwing must not halt migration of the rest.
-    if (claudeJson || credentials) {
-      try { writeCanonicalIdentity(p.id, { claudeJson, credentials }) } catch { /* best-effort */ }
+    if (claudeJson) {
+      try { writeCanonicalIdentity(p.id, { claudeJson }) } catch { /* best-effort */ }
     }
   }
 }
@@ -2927,8 +4270,12 @@ export function migrateProfilesToCanonicalLayout(): void {
  *  should display its email instead. Clears that placeholder on profiles that
  *  have a real account email (an in-progress add-account with no email keeps it). */
 export function healPlaceholderNames(): void {
-  for (const p of listProfiles()) {
-    if (p.accountEmail && p.name === 'New account') upsertProfile({ ...p, name: '' })
+  // Read once, and each heal is written from that read. A list that cannot
+  // be read is left alone; a later start heals the names.
+  let top = readProfilesFile()
+  if (!top) return
+  for (const p of top.profiles as AccountProfile[]) {
+    if (p?.accountEmail && p.name === 'New account') top = rewriteProfiles(withProfile({ ...p, name: '' }), top)
   }
 }
 
@@ -2952,42 +4299,6 @@ function normEmail(email: string): string { return email.toLowerCase().trim() }
  *  (The v1.5.9 alias attempt failed because it read the GLOBAL last-login.) */
 export function readProfileAccountEmail(id: string): string | null {
   return readEmailFromFile(path.join(getProfileConfigDir(id), '.claude.json'))
-}
-
-/** Restore a profile's per-account-home identity AND credentials from its
- *  canonical backup. Returns false if there is no canonical backup to restore
- *  from. rc.15 review R4: no production caller -- canonical is the last SETTLED
- *  observation, and only a caller that can prove it holds the account's CURRENT
- *  credential generation may reinstall a token from it (none exists today; the
- *  capture path uses restoreProfileIdentityFromCanonical). Kept for the tests
- *  that pin the follower's backup contents. */
-export function restoreProfileHomeFromCanonical(id: string): boolean {
-  const idDir = getAccountIdentityDir(id)
-  // Read side: if the identity dir is a reparse point, readFileSync below would
-  // follow it and restore an ATTACKER-chosen token into the live home (account
-  // fixation). The dir is always app-created (writeCanonicalIdentity), so a link
-  // here is a plant, not a legitimate layout — refuse.
-  try {
-    if (fs.lstatSync(idDir).isSymbolicLink()) throw new Error(`refusing restore: ${idDir} is a reparse point`)
-  } catch (e) {
-    if (e instanceof Error && e.message.includes('reparse point')) throw e
-    return false // idDir absent -> nothing to restore
-  }
-  const srcJson = path.join(idDir, '.claude.json')
-  if (!fs.existsSync(srcJson)) return false
-  const home = getProfileConfigDir(id)
-  // .claude.json can carry OAuth tokens, so restore it through the same
-  // link-safe path as the credential file rather than a plain copyFileSync
-  // (and, on Windows, only into a home checked owner-only).
-  writeProfileHomeIdentity(home, fs.readFileSync(srcJson))
-  const srcCred = path.join(idDir, '.credentials.json')
-  if (fs.existsSync(srcCred)) {
-    const claudeDir = path.join(home, '.claude')
-    mkdirSecure(claudeDir)
-    hardenCredentialDir(claudeDir)
-    copyCredentialFile(srcCred, path.join(claudeDir, '.credentials.json'))
-  }
-  return true
 }
 
 /** The keys of a `.claude.json` that can carry a credential. The CLI's identity
@@ -3039,11 +4350,8 @@ export function stripIdentityTokens(claudeJson: string): string {
 /**
  * rc.15 review R4: the restore the CAPTURE path runs after
  * another account was captured out of this profile's shared home. IDENTITY
- * ONLY. Canonical is the last SETTLED observation of this account; a token
- * that rotated after it and was then overwritten by the /login (a rotation and
- * a login inside one unobserved poll cannot be told apart from outside) is
- * spent by the time it would be reinstalled, and restoring it strands the
- * account silently. So nothing token-bearing goes back: the canonical
+ * ONLY: the app keeps no copy of a sign-in, and nothing token-bearing goes
+ * back: the identity copy's
  * `.claude.json` is written with its token keys stripped, and the home's
  * `.credentials.json` is removed (or, if it cannot be removed, emptied). The
  * account then reads as Sign in -- needs-login, no usable credentials at all --
@@ -3064,7 +4372,7 @@ export function restoreProfileIdentityFromCanonical(id: string): boolean {
   mkdirSecure(home)
   // Credentials FIRST (review): if the token file cannot be cleared, nothing
   // is written -- writing A's identity over B's token would pass the backup's
-  // email guard and copy B's token into A's canonical store on the next poll.
+  // email guard, and A would show as signed in on B's token.
   // rmSync on a symlink removes the link itself, never its target.
   const cred = path.join(home, '.claude', '.credentials.json')
   // `recursive` so a DIRECTORY planted at the credentials path (ADR-009 Lens B:
@@ -3100,15 +4408,17 @@ export function restoreProfileIdentityFromCanonical(id: string): boolean {
   return true
 }
 
-/** Remove the credential copy in a profile's canonical identity folder
- *  (`<profile>/identity/.credentials.json`), after a sign-out of the profile
- *  ran (WP2 PR 4): a signed-out account keeps no copy of its tokens. The rest
- *  of the identity (its `.claude.json`) stays, so the account's name and email
- *  still show. Link-safe, as restoreProfileIdentityFromCanonical is: the
- *  profile folder and the identity folder are app-created, so a link or
- *  junction at either is refused and nothing is removed; a link AT the file
- *  is removed as the link, never its target. True when no copy is left. */
-export function removeProfileIdentityCredentials(id: string): boolean {
+/** Remove the sign-in copy an earlier version kept in a profile's identity
+ *  folder (`<profile>/identity/.credentials.json`): after a sign-out of the
+ *  profile ran (WP2 PR 4), for every account at start (removeStoredSignInCopies)
+ *  and when a folder a quit left behind goes back. The rest of the identity
+ *  (its `.claude.json`) stays, so the account's name and email still show. Link-safe, as
+ *  restoreProfileIdentityFromCanonical is: the profile folder and the identity
+ *  folder are app-created, so a link or junction at either is refused and
+ *  nothing is removed; a link AT the file is removed as the link, never its
+ *  target. True when no copy is left. `quiet`: no line of its own (the caller
+ *  says one for all). */
+export function removeProfileIdentityCredentials(id: string, opts?: { quiet?: boolean }): boolean {
   if (!isValidProfileId(id)) return false
   const home = getProfileConfigDir(id)
   const idDir = getAccountIdentityDir(id)
@@ -3116,18 +4426,133 @@ export function removeProfileIdentityCredentials(id: string): boolean {
     let st: fs.Stats
     try { st = fs.lstatSync(dir) } catch { return true } // absent: no copy to remove
     if (st.isSymbolicLink() || !st.isDirectory()) {
-      logWarn(`[profiles] ${id}: the identity folder is not a plain folder; its credential copy was left in place`)
+      if (!opts?.quiet) logWarn(`[profiles] ${id}: the identity folder is not a plain folder; its credential copy was left in place`)
       return false
     }
   }
   const cred = path.join(idDir, '.credentials.json')
-  // `recursive` so a folder planted at the file's name goes too; rmSync on a
-  // link removes the link itself.
+  // `recursive` so a folder planted at the file's name goes too; rmSync on a link removes the link itself.
   try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* reported below */ }
   let left = false
   try { fs.lstatSync(cred); left = true } catch { left = false }
-  if (left) logWarn(`[profiles] ${id}: the identity credential copy could not be removed`)
+  if (left && !opts?.quiet) logWarn(`[profiles] ${id}: the identity credential copy could not be removed`)
   return !left
+}
+
+/** What to write an identity copy again as, when it still holds a token field (an
+ *  earlier version kept the file as Claude Code had it): stripIdentityTokens' text,
+ *  else null. Read off the calling thread and never through a link (a plain folder,
+ *  a plain file). A file that is not JSON is written again as `{}`. */
+async function identityCopyToRewrite(dir: string): Promise<string | null> {
+  const file = path.join(dir, '.claude.json')
+  let text: string
+  try {
+    if (!(await fs.promises.lstat(dir)).isDirectory() || !(await fs.promises.lstat(file)).isFile()) return null
+    text = await fs.promises.readFile(file, 'utf8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw e
+  }
+  let held = ''
+  try { held = JSON.stringify(JSON.parse(text)) } catch { /* not JSON */ }
+  const kept = stripIdentityTokens(text)
+  return held === kept ? null : kept
+}
+
+/** Dependencies of the start's removal; a test passes its own. */
+export interface StoredSignInCleanup {
+  /** The identity folder made owner-only and proven, off the main thread. */
+  prove?: (id: string) => Promise<boolean>
+  /** Hands a file to be saved: true once written or handed on. */
+  save?: (request: SaveRequest) => boolean
+  /** What else kept a sign-in: the one-time snapshot (claude-backup.ts). */
+  alsoRemove?: () => Promise<{ removed: number; rewritten: number; left: number }>
+}
+
+/** The `.claude.json` in `dir` written again without its token fields, where it holds
+ *  one: an account's identity copy, and the one-time snapshot's (claude-backup.ts).
+ *  Nothing is proven or written for one that holds none, and nothing goes through a
+ *  link at the folder or the file. `prove` makes the folder owner-only off the main
+ *  thread and the write is a job of the file thread; `now` is the write on this
+ *  thread, taken only where no proof can be had. */
+export async function rewriteWithoutTokenFields(dir: string, steps: {
+  prove: () => Promise<boolean>
+  now: (text: string) => void
+  save?: (request: SaveRequest) => boolean
+}): Promise<'none' | 'rewritten' | 'left'> {
+  const save = steps.save ?? ((r: SaveRequest) => identitySaves.save(r))
+  try {
+    if ((await identityCopyToRewrite(dir)) === null) return 'none'
+    if (!(await steps.prove())) return 'left'
+    // Read again: the file may have been written while the folder was proven (a session's backup).
+    const text = await identityCopyToRewrite(dir)
+    if (text === null) return 'none'
+    let taken = true
+    const written = save({
+      file: path.join(dir, '.claude.json'), text, mode: IS_POSIX ? CRED_FILE_MODE : null, keep: false,
+      lost: () => { taken = false },
+      now: (t) => { steps.now(t); return true },
+    })
+    return written && taken ? 'rewritten' : 'left'
+  } catch {
+    return 'left'
+  }
+}
+
+/** One account's identity copy (rewriteWithoutTokenFields). */
+async function rewriteIdentityCopy(id: string, prove: (id: string) => Promise<boolean>, save?: (r: SaveRequest) => boolean): Promise<'none' | 'rewritten' | 'left'> {
+  return rewriteWithoutTokenFields(getAccountIdentityDir(id), {
+    save,
+    prove: async () => {
+      // The folder's own check (Windows), as before any write into it. Asked straight:
+      // checkProfileCredentialFolders waits for the start's steps, which this runs among.
+      const rule = credentialFolderRule()
+      if (rule) await checkHomesAnswering([getProfileConfigDir(id)], rule)
+      return prove(id)
+    },
+    now: (claudeJson) => writeCanonicalIdentity(id, { claudeJson }),
+  })
+}
+
+/** At start, after the folder checks: what earlier versions kept of a sign-in in
+ *  the identity folders goes. The app keeps no second copy: Claude Code keeps each
+ *  account's sign-in in the account's own folder. Every account folder under the
+ *  profiles root is looked at, listed or not (a link in the place of one is passed
+ *  over):
+ *   - the sign-in file is removed (removeProfileIdentityCredentials), every one
+ *     before anything here waits;
+ *   - an identity `.claude.json` that still holds a token field is written again
+ *     without it (rewriteIdentityCopy);
+ *   - what else kept a sign-in (`alsoRemove`) has it taken out.
+ *  What cannot be done is tried again at the next start. One log line, with counts
+ *  only. The start does not wait for it. */
+export async function removeStoredSignInCopies(opts: StoredSignInCleanup = {}): Promise<{ removed: number; rewritten: number; left: number }> {
+  const prove = opts.prove ?? proveAccountIdentityFolder
+  let removed = 0
+  let rewritten = 0
+  let left = 0
+  let entries: fs.Dirent[] = []
+  try { entries = fs.readdirSync(getProfilesRoot(), { withFileTypes: true }) } catch { /* no accounts folder yet */ }
+  const ids = entries.filter((e) => e.isDirectory() && isValidProfileId(e.name)).map((e) => e.name)
+  for (const id of ids) {
+    try { fs.lstatSync(path.join(getAccountIdentityDir(id), '.credentials.json')) } catch { continue }
+    if (removeProfileIdentityCredentials(id, { quiet: true })) removed++
+    else left++
+  }
+  for (const id of ids) {
+    const done = await rewriteIdentityCopy(id, prove, opts.save)
+    if (done === 'rewritten') rewritten++
+    else if (done === 'left') left++
+  }
+  const other = await opts.alsoRemove?.()
+  removed += other?.removed ?? 0
+  rewritten += other?.rewritten ?? 0
+  left += other?.left ?? 0
+  if (removed > 0 || rewritten > 0 || left > 0) {
+    const log = left > 0 ? logWarn : logInfo
+    log(`[profiles] removed ${removed} stored sign-in copies the app no longer keeps and rewrote ${rewritten} identity files without token fields; ${left} could not be done and will be tried at the next start`)
+  }
+  return { removed, rewritten, left }
 }
 
 /** Snapshot a profile's CURRENT per-account-home identity into its canonical
@@ -3150,9 +4575,206 @@ export function backupProfileHomeToCanonical(id: string): void {
   const homeEmail = readEmailFromFile(path.join(home, '.claude.json'))
   const prof = listProfiles().find((p) => p.id === id)
   if (prof?.accountEmail && canonicaliseEmail(prof.accountEmail) !== canonicaliseEmail(homeEmail ?? '')) return
-  let credentials: string | undefined
-  try { credentials = fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8') } catch { credentials = undefined }
-  writeCanonicalIdentity(id, { claudeJson, credentials })
+  writeCanonicalIdentity(id, { claudeJson })
+}
+
+// ── The rotation backup, off the main thread (2.1.3-beta.40, FRZ40 pull request 2) ──
+// The follower of a credential rotation (claude-account-identity.ts followCredentialRotation) runs
+// from a 5 s poll. Its backup read the profile's .claude.json twice and the accounts list, then
+// wrote into the identity folder, every call on the main thread; one poll waited 22.9 s on 15 Dec
+// 2026 for that folder's rights check, which has been off the thread since, and these calls were
+// what was left. backupProfileHomeToCanonicalOffThread makes the same backup with the same rules:
+// its reads are read jobs of the file thread, its write is a save job (offthread-save.ts: staged
+// beside the file, exclusive, owner-only, renamed; the newest text of a file wins), into the
+// identity folder the main process proved, whose file identity the thread checks again at the
+// moment it writes.
+
+/** The identity copy is saved by its own saver: the proof it asks is the identity folder's. */
+let identityProofForTest: ((dir: string) => { identity: string | null; ownerOnly: boolean } | null) | null = null
+const identitySaves = createOffThreadSaver({
+  proof: (dir) => (identityProofForTest ?? provenIdentityFolderForOffThreadSave)(dir),
+})
+
+/**
+ * The saves of this file are READINGS (SaveRequest.keep false): the exit-time backup, a capture and a
+ * refresh of the identity write the same file on this thread, and the saver holds nothing it could put
+ * over them. A synchronous writer calls forgetIdentitySave, so what the saver holds is dropped and a job
+ * already on the thread is followed by the writer's own write again.
+ */
+function forgetIdentitySave(file: string, after?: () => void): void {
+  try {
+    identitySaves.forget(file, after ? (landed: FileAnswer) => { if (landed.kind === 'saved') after() } : undefined)
+  } catch { /* never stops the writer */ }
+}
+function forgetIdentitySavesIn(identityDir: string): void {
+  forgetIdentitySave(path.join(identityDir, '.claude.json'))
+}
+
+/** The quit: nothing of a backup's reading is written (the exit-time backups run from the current files); it is dropped. */
+export function flushIdentitySavesAtQuit(): number {
+  return identitySaves.quit()
+}
+
+/** Test seam: the identity saver forgets everything. */
+export function _resetIdentitySavesForTest(): void {
+  identitySaves.reset()
+  identityProofForTest = null
+}
+
+/** Test seam: what the identity saver may rely on, in place of the memory of proofs (null: the real one). */
+export function _setIdentityProofForTest(proof: ((dir: string) => { identity: string | null; ownerOnly: boolean } | null) | null): void {
+  identityProofForTest = proof
+}
+
+/**
+ * What a save into an account's identity folder may rely on, from this run's memory alone: the
+ * folder's proof (provenFolderForOffThreadSave) and, where the owner-only folder rule is on, a
+ * passing verdict for the same folder (the one guardCredentialFolder asks before a write). No proof,
+ * or no verdict (none yet, one that refused, or one for another folder), gives null: the save takes
+ * today's path, which starts the check or refuses as it always did.
+ */
+function provenIdentityFolderForOffThreadSave(dir: string): { identity: string | null; ownerOnly: boolean } | null {
+  try {
+    const proof = provenFolderForOffThreadSave(dir)
+    if (!proof) return null
+    if (credentialFolderRule() && isProfileCredentialFolder(dir)) {
+      const verdict = credentialFolderVerdicts.get(folderKey(dir))
+      if (!verdict || !verdict.ok || verdict.id === '') return null
+      if (proof.identity !== null && verdict.id !== proof.identity) return null
+    }
+    return proof
+  } catch {
+    return null
+  }
+}
+
+const BACKUP_READ_MAX_BYTES = 8 * 1024 * 1024
+const BACKUP_READ_TIMEOUT_MS = 30_000
+
+/**
+ * One read of the backup: its text; absent (the drive ANSWERED and the file cannot be given: not there,
+ * not a file, not ours to read, a name that is none; `name` is the errno it said); too long (the drive
+ * answered and the file is bigger than the backup takes); or unknown (the thread did not take the job, an
+ * I/O error, no answer in time: the drive or the thread did not answer, which says nothing about the file).
+ * Only a missing file (ENOENT) says the file is not there: any other absent says something is there that
+ * this app cannot read, and a caller that needs the file asks again rather than go on without it.
+ */
+type BackupRead = { kind: 'text'; text: string } | { kind: 'absent'; name: string } | { kind: 'toolong' } | { kind: 'unknown' }
+
+/** One whole small file read on the file thread (see BackupRead). Never rejects. */
+function readOnFileThread(file: string, threads: () => FileThreads): Promise<BackupRead> {
+  return new Promise<BackupRead>((resolve) => {
+    let done = false
+    const finish = (r: BackupRead): void => { if (done) return; done = true; clearTimeout(timer); resolve(r) }
+    const timer = setTimeout(() => finish({ kind: 'unknown' }), BACKUP_READ_TIMEOUT_MS)
+    ;(timer as { unref?: () => void }).unref?.()
+    try {
+      const sent = threads().submit({ kind: 'read', file, max: BACKUP_READ_MAX_BYTES }, (a) => {
+        if (a.kind === 'text') finish({ kind: 'text', text: a.bytes.toString('utf8') })
+        else if (a.kind === 'toolong') finish({ kind: 'toolong' })
+        else if (a.kind === 'error' && !driveDidNotAnswer(a.name)) finish({ kind: 'absent', name: a.name })
+        else finish({ kind: 'unknown' })
+      })
+      if (!sent) finish({ kind: 'unknown' })
+    } catch {
+      finish({ kind: 'unknown' })
+    }
+  })
+}
+
+/** What the backup says once about a file it will not take (one line per process; fixed words, no path). */
+let backupTooLongSaid = false
+
+/** Dependencies of the off-thread backup; a test passes its own. */
+export interface RotationBackupDeps {
+  /** Whether hardening the identity folder would start a program now (a proof that lapsed). */
+  startsIcacls?: (dir: string) => boolean
+  /** Hands a file to be saved: true once written or handed on. */
+  save?: (request: SaveRequest) => boolean
+  /**
+   * Asked once, after the reads and before anything is handed over: does the watch that asked still
+   * go on? Answers false when it has ended (an account removed meanwhile is not written back); the
+   * backup then writes nothing and answers 'later'.
+   */
+  confirm?: () => Promise<boolean>
+  /** A save of the backup ended without being written (not taken, an error, a refusal, no answer, the quit): the caller asks again. */
+  lost?: () => void
+  threads?: () => FileThreads
+}
+
+/**
+ * backupProfileHomeToCanonical with no file call on the calling thread. Answers 'done' (handed to be
+ * written), 'nothing' (the home has no identity, or names another account than the profile's: the email
+ * guard; or a file the backup will not take), 'later' (the watch ended while the files were read, or
+ * the identity folder's proof lapsed: nothing was written and the caller asks again at its next poll) or
+ * 'unanswered' (the drive or the thread did not answer a read, or answered that the accounts list could
+ * not be read: nothing was written, and NOTHING was done the old way on this thread, which would only
+ * have waited for the drive: the caller asks again, not at the poll's own pace).
+ *
+ * The email guard is the one of backupProfileHomeToCanonical: a home that names another account than the
+ * profile's is never backed up, an identity-less home never overwrites a profile that has an account, a
+ * profile with no account yet is a first capture. The identity file is read ONCE, and its text and its
+ * email are the same read. An accounts list that is not there (ENOENT), or whose text does not parse,
+ * names no profile (listProfiles reads it so). One that is there and cannot be read (denied, a folder, a
+ * loop) is not that: the guard cannot be applied, so the answer is 'unanswered'.
+ *
+ * The reads are separate jobs and can be a stall apart, so the caller is asked again after them
+ * (`confirm`: has the watch ended?), and nothing awaits between that answer and the hand-over.
+ */
+export async function backupProfileHomeToCanonicalOffThread(id: string, deps: RotationBackupDeps = {}): Promise<'done' | 'nothing' | 'later' | 'unanswered'> {
+  if (!isValidProfileId(id)) return 'nothing'
+  const threads = deps.threads ?? defaultFileThreads
+  const save = deps.save ?? ((r: SaveRequest) => identitySaves.save(r))
+  const startsAProgram = deps.startsIcacls ?? credentialDirHardeningStartsIcacls
+  const tooLong = (): 'nothing' => {
+    if (!backupTooLongSaid) {
+      backupTooLongSaid = true
+      logWarn('[profiles] the backup of a signed-in account was not made: one of its files is larger than the backup takes')
+    }
+    return 'nothing'
+  }
+  const home = getProfileConfigDir(id)
+  const identityRead = await readOnFileThread(path.join(home, '.claude.json'), threads)
+  if (identityRead.kind === 'absent') return 'nothing'
+  if (identityRead.kind === 'toolong') return tooLong()
+  if (identityRead.kind === 'unknown') return 'unanswered'
+  const claudeJson = identityRead.text
+  // A null homeEmail (no parseable oauthAccount: a corrupt or in-progress login) counts as "does not
+  // match", so an identity-less home never overwrites a profile that already has a known account.
+  const homeEmail = (() => {
+    try {
+      const email = (JSON.parse(claudeJson) as { oauthAccount?: { emailAddress?: unknown } })?.oauthAccount?.emailAddress
+      return typeof email === 'string' && email ? email : null
+    } catch { return null }
+  })()
+  const listRead = await readOnFileThread(profilesMetaFile(), threads)
+  if (listRead.kind === 'unknown') return 'unanswered'
+  if (listRead.kind === 'toolong') return tooLong()
+  // Only a list that is not there names no profile. One the drive answered about with anything else
+  // (EACCES, EPERM, a loop, a folder) leaves the email guard with nothing to go on: a home that was
+  // switched to another account would be saved into this profile's identity folder. Asked again.
+  if (listRead.kind === 'absent' && listRead.name !== 'ENOENT') return 'unanswered'
+  let profile: AccountProfile | undefined
+  if (listRead.kind === 'text') {
+    try {
+      const parsed = JSON.parse(listRead.text.charCodeAt(0) === 0xfeff ? listRead.text.slice(1) : listRead.text) as { profiles?: unknown }
+      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.profiles)) {
+        profile = (parsed.profiles.filter(isProfileRecord) as AccountProfile[]).find((p) => p.id === id)
+      }
+    } catch { /* a list that did not parse names no profile, as listProfiles reads it */ }
+  }
+  if (profile?.accountEmail && canonicaliseEmail(profile.accountEmail) !== canonicaliseEmail(homeEmail ?? '')) return 'nothing'
+  // The files were read a stall apart: the watch is checked again.
+  if (deps.confirm && !(await deps.confirm())) return 'later'
+  // The proof is good for ten minutes and the reads above can last as long as a stall does: a proof that
+  // lapsed meanwhile would make the write start a program and wait for it. Nothing awaits between this
+  // look and the hand-over below.
+  const dir = getAccountIdentityDir(id)
+  if (startsAProgram(dir)) return 'later'
+  const mode = IS_POSIX ? CRED_FILE_MODE : null
+  // A reading, not kept: see forgetIdentitySave.
+  save({ file: path.join(dir, '.claude.json'), text: stripIdentityTokens(claudeJson), mode, keep: false, lost: deps.lost, now: (text) => { writeCanonicalIdentity(id, { claudeJson: text }); return true } })
+  return 'done'
 }
 
 export type PrimaryCredentialSyncResult = 'none' | 'profile->global' | 'global->profile'
@@ -3178,30 +4800,34 @@ function readFileMaybe(file: string): string | undefined {
  *    must CURRENTLY be the primary account. A `/login` to a DIFFERENT account on
  *    either side aborts the sync, so a wrong account's token can never be written
  *    across. Primary-only; no-op without a captured primary profile + email.
- *  - Atomic write; best-effort; never throws. The one-time backupRealClaudeOnce
- *    snapshot of the real `~/.claude` is the recovery net.
+ *  - Atomic write; best-effort; never throws.
  *
  * Returns what it did (for logging/tests).
  */
 /**
  * A profile's credential GENERATION, for the re-auth poll (rc.14 review F7):
  * `stamp` changes whenever `.credentials.json` is rewritten (a /login, a
- * rotation), `signedIn` says whether it currently holds an access or refresh
- * token. Deliberately stat + presence only -- no token, expiry or email leaves
- * this function, so it is safe to expose over IPC. Absent file: null stamp,
- * not signed in.
+ * rotation, another entry saved beside the sign-in), `signedIn` says whether
+ * it currently holds an access or refresh token, and `expiresAt` is when that
+ * sign-in lapses (ms; null when the file gives none), which tells a new
+ * sign-in from a rewrite around the one it held. A time is no secret; no
+ * token, email or other value of the file leaves this function, so it is safe
+ * to expose over IPC. Absent file: null stamp, not signed in.
  */
-export function readProfileCredentialStamp(id: string): { stamp: string | null; signedIn: boolean } {
+export function readProfileCredentialStamp(id: string): { stamp: string | null; signedIn: boolean; expiresAt: number | null } {
   const file = path.join(getProfileConfigDir(id), '.claude', '.credentials.json')
   let st: fs.Stats
-  try { st = fs.statSync(file) } catch { return { stamp: null, signedIn: false } }
+  try { st = fs.statSync(file) } catch { return { stamp: null, signedIn: false, expiresAt: null } }
   let signedIn = false
+  let expiresAt: number | null = null
   try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth?: { accessToken?: unknown; refreshToken?: unknown } }
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth?: { accessToken?: unknown; refreshToken?: unknown; expiresAt?: unknown } }
     const o = raw?.claudeAiOauth
     signedIn = !!(o && ((typeof o.accessToken === 'string' && o.accessToken) || (typeof o.refreshToken === 'string' && o.refreshToken)))
+    // Only a number is answered: whatever else the file holds there stays in it.
+    if (signedIn && typeof o?.expiresAt === 'number' && Number.isFinite(o.expiresAt)) expiresAt = o.expiresAt
   } catch { signedIn = false }
-  return { stamp: `${Math.round(st.mtimeMs)}:${st.size}`, signedIn }
+  return { stamp: `${Math.round(st.mtimeMs)}:${st.size}`, signedIn, expiresAt }
 }
 
 export function syncPrimaryCredentialsWithGlobal(): PrimaryCredentialSyncResult {
@@ -3233,8 +4859,6 @@ export function syncPrimaryCredentialsWithGlobal(): PrimaryCredentialSyncResult 
     }
     if (globalCred != null && globalExp > profExp) {
       writeCredentialFile(profCredPath, globalCred)
-      // Keep canonical in lockstep with the externally-refreshed token.
-      try { writeCanonicalIdentity(primaryId, { credentials: globalCred }) } catch { /* best-effort */ }
       return 'global->profile'
     }
     return 'none'
@@ -3255,9 +4879,12 @@ export function captureDetectedAccount(profileId: string, name?: string): Accoun
   if (!email) return null
   let credentials: string | undefined
   try { credentials = fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8') } catch { credentials = undefined }
-  const np = createProfile(name)
+  // As captureGlobalLogin: folder and copies first, the list once at the end.
+  // An account added this way is named as createProfile names one (#534).
+  const top = assertProfilesReadable()
+  const np = withDefaultName(makeProfileHome(name), top)
   try {
-    writeCanonicalIdentity(np.id, { claudeJson, credentials })
+    writeCanonicalIdentity(np.id, { claudeJson })
     const npHome = getProfileConfigDir(np.id)
     writeProfileHomeIdentity(npHome, claudeJson)
     if (credentials != null) {
@@ -3266,10 +4893,11 @@ export function captureDetectedAccount(profileId: string, name?: string): Accoun
       writeCredentialFile(path.join(cd, '.credentials.json'), credentials)
     }
     const updated: AccountProfile = { ...np, accountEmail: email }
-    upsertProfile(updated)
+    rewriteProfiles(withProfile(updated), top)
     return updated
   } catch {
-    try { safeTeardownProfile(np.id) } catch { /* best-effort */ }
+    // Never listed, so only the folder made above is removed.
+    try { removeProfileFolder(profileDirForTeardown(np.id)) } catch { /* best-effort */ }
     return null
   }
 }
@@ -3317,10 +4945,10 @@ export function captureDetectedAccount(profileId: string, name?: string): Accoun
  * choke point makes "every managed launch is reported" the same kind of fact as
  * "every managed launch is hardened".
  */
-/** Prefix every managed-launch refusal carries, so a caller can tell an
- *  ISOLATION FAULT apart from an ordinary failure (a missing CLI, a timeout)
- *  instead of swallowing both in one bare catch (adversarial review, MAJOR 7). */
-export const MANAGED_LAUNCH_REFUSAL = '[profiles] refusing a managed Claude launch'
+/** MANAGED_LAUNCH_REFUSAL, the prefix every managed-launch refusal carries, and
+ *  launchRefusalText and refusalSentenceOrMessage live in launch-refusal.ts (no
+ *  imports, so claude-headless can use them too). */
+export { MANAGED_LAUNCH_REFUSAL, launchRefusalText, refusalSentenceOrMessage }
 
 /** Who is launching, for the preflight report.
  *
@@ -3445,6 +5073,63 @@ export function profileSecureStorageRoot(home: string): string | null {
   return path.join(home, '.claude')
 }
 
+/**
+ * The git and npm config files a managed launch pins to the REAL home, so a
+ * profile home cannot hide the user's own settings.
+ *
+ * Git ignores the XDG file (`$XDG_CONFIG_HOME/git/config`, or
+ * `~/.config/git/config`) whenever GIT_CONFIG_GLOBAL is set, so a pin to
+ * `~/.gitconfig` hid a config kept only in the XDG place. The pin is made
+ * only when `~/.gitconfig` is there and no XDG git config is: with neither
+ * file, or only the XDG one, or both, the variable is left alone and git reads
+ * what a normal terminal reads (through the profile home's mirror of the real
+ * home, or the real home itself). The npm pin follows the same existence rule
+ * for `~/.npmrc`, which is the one place npm looks.
+ *
+ * One layout needs more. `mirrorRealHome` skips a symlink at the root of the
+ * real home, so when `~/.gitconfig` is a symlink AND an XDG git config exists,
+ * the profile home has no `.gitconfig` and git would read only the XDG file.
+ * Git's per-process config variables (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`,
+ * `GIT_CONFIG_VALUE_n`) add an include of the real `~/.gitconfig` on top, and
+ * leave the XDG lookup alone, so both files are read. An existing count in
+ * `source` is continued, not replaced. A regular `~/.gitconfig` needs none of
+ * this: the mirror hard-links it, and an include would read it twice.
+ *
+ * A pure function over `existsFile` and `isLink`, so it tests with a temp
+ * home. `source` is the environment the child will have (XDG_CONFIG_HOME and
+ * GIT_CONFIG_COUNT are read from it).
+ */
+export function sharedConfigPins(
+  realHome: string,
+  source: Readonly<Record<string, string | undefined>> = process.env,
+  existsFile: (p: string) => boolean = (p) => fs.existsSync(p),
+  isLink: (p: string) => boolean = (p) => fs.lstatSync(p).isSymbolicLink(),
+): Record<string, string> {
+  const exists = (p: string): boolean => { try { return existsFile(p) } catch { return false } }
+  const linked = (p: string): boolean => { try { return isLink(p) } catch { return false } }
+  const pins: Record<string, string> = {}
+  const gitrc = path.join(realHome, '.gitconfig')
+  const xdgBase = source.XDG_CONFIG_HOME
+  const xdgFiles = [path.join(realHome, '.config', 'git', 'config')]
+  if (xdgBase) xdgFiles.unshift(path.join(xdgBase, 'git', 'config'))
+  if (exists(gitrc)) {
+    if (!xdgFiles.some((p) => exists(p))) pins.GIT_CONFIG_GLOBAL = gitrc
+    else if (linked(gitrc)) {
+      const raw = source.GIT_CONFIG_COUNT
+      const count = raw === undefined || raw === '' ? 0 : /^\d+$/.test(raw) ? Number(raw) : -1
+      // An unreadable count is left alone: appending to it could hide the user's own entries.
+      if (count >= 0) {
+        pins.GIT_CONFIG_COUNT = String(count + 1)
+        pins[`GIT_CONFIG_KEY_${count}`] = 'include.path'
+        pins[`GIT_CONFIG_VALUE_${count}`] = gitrc
+      }
+    }
+  }
+  const npmrc = path.join(realHome, '.npmrc')
+  if (exists(npmrc)) pins.npm_config_userconfig = npmrc
+  return pins
+}
+
 /** What a profile-home launch composes BEFORE its realm patch, for a session
  *  (withProfileHome) and a reviewer (profileRealmLaunch) alike. */
 function profileHomeLaunchBase(env: Record<string, string>, home: string): Record<string, string> {
@@ -3453,8 +5138,8 @@ function profileHomeLaunchBase(env: Record<string, string>, home: string): Recor
     ...env,
     // Belt-and-suspenders: keep git/npm reading the real shared config even if a
     // hard-linked dotfile ever desyncs (the mirror also links these through).
-    GIT_CONFIG_GLOBAL: path.join(realHome, '.gitconfig'),
-    npm_config_userconfig: path.join(realHome, '.npmrc'),
+    // Only where it does not hide a config the user keeps elsewhere.
+    ...sharedConfigPins(realHome, env),
   }
   // Claude's native install lives at `$HOME/.local/bin`. With the home redirected,
   // CC computes that as `<home>/.local/bin` (a junction to the real ~/.local) but
@@ -3482,6 +5167,37 @@ function profileRealmSet(home: string): Record<string, string> {
   return realmSet
 }
 
+/**
+ * The folder Claude Code reads its own files from (keybindings.json,
+ * settings.json) under the variables a launch sets, as Claude Code finds it:
+ * CLAUDE_CONFIG_DIR when the launch sets one, else `.claude` in the home the
+ * launch gives it (USERPROFILE on Windows, HOME elsewhere), else in this
+ * computer's own home when the launch leaves that variable as it was.
+ */
+export function claudeConfigDirOfLaunch(
+  set: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const configDir = set.CLAUDE_CONFIG_DIR
+  if (configDir && configDir.trim() !== '') return configDir
+  const home = platform === 'win32' ? set.USERPROFILE : set.HOME
+  return path.join(home && home.trim() !== '' ? home : os.homedir(), '.claude')
+}
+
+/**
+ * The folder Claude Code reads its own files from in a session on this
+ * profile: `<profile home>/.claude` on Windows and Linux,
+ * the real `~/.claude` on macOS, where HOME is not redirected. It is worked
+ * out from the realm selector a launch under the profile applies last
+ * (profileRealmSet, through withProfileHome and profileRealmLaunch), after
+ * the launch has removed any CLAUDE_CONFIG_DIR it inherited, so it follows
+ * the launch rather than a second copy of its rule. Not the profile home
+ * itself: Claude Code reads no keybindings or settings file there.
+ */
+export function profileClaudeConfigDir(profileId: string): string {
+  return claudeConfigDirOfLaunch(profileRealmSet(getProfileConfigDir(profileId)))
+}
+
 /** A reviewer launch in a Claude account's home (WP2 commit 5b). */
 export interface ProfileRealmLaunch {
   /** The profile home; on macOS the real home (the normal sign-in). */
@@ -3507,13 +5223,121 @@ export interface ProfileRealmLaunch {
  *  recorded): a caller must not read that as "not the primary" -- nothing is
  *  offered on it, and nothing already chosen is cleared because of it. */
 export function profileReviewRefusal(profileId: string, platform: NodeJS.Platform = process.platform): string | null {
-  if (platform !== 'darwin') return null
-  const all = readProfilesStrict()
+  return macNotPrimary(profileId, platform, readProfilesStrict) ? 'On macOS only your normal Claude sign-in can run Claude reviews.' : null
+}
+
+/** The macOS rule both refusals share: true when this profile is not the
+ *  primary one. False off macOS. THROWS when it cannot tell (see
+ *  profileReviewRefusal). `read` is the strict profile list, a parameter so
+ *  the rule tests on any OS without a profiles file. */
+function macNotPrimary(
+  profileId: string,
+  platform: NodeJS.Platform,
+  read: () => AccountProfile[] | null,
+  whenNoPrimary: 'throw' | 'allow' = 'throw',
+): boolean {
+  if (platform !== 'darwin') return false
+  const all = read()
   if (all === null) throw new Error('the profile list could not be read')
   const primary = all.find((p) => p && p.isPrimary)?.id
-  if (!primary) throw new Error('no primary profile is recorded')
-  if (primary === profileId) return null
-  return 'On macOS only your normal Claude sign-in can run Claude reviews.'
+  if (!primary) {
+    if (whenNoPrimary === 'throw') throw new Error('no primary profile is recorded')
+    noteMacNoPrimary()
+    return false
+  }
+  return primary !== profileId
+}
+
+let macNoPrimaryLogged = false
+/** A readable list with no primary recorded is a normal state (first-run
+ *  capture only marks one when a normal sign-in exists, and an older or fresh
+ *  install may have none), so a launch there goes on as it did before the
+ *  rule. Said once per run, so a busy launcher does not repeat it. */
+function noteMacNoPrimary(): void {
+  if (macNoPrimaryLogged) return
+  macNoPrimaryLogged = true
+  logWarn('[profiles] no account is marked as the normal sign-in on this Mac, so launches on Claude accounts are not restricted to it')
+}
+/** Test hook: say the no-primary notice again. */
+export function _resetMacNoPrimaryLogForTest(): void { macNoPrimaryLogged = false }
+
+/** What a macOS session on a Claude account other than the primary one is
+ *  told. A session cannot run as that account there (the login keychain is
+ *  found through $HOME and is shared, so the CLI would run as the Mac's own
+ *  sign-in under the other account's name), so it starts nothing. */
+export const MAC_NON_PRIMARY_REFUSAL = 'On a Mac, only your normal Claude sign-in can be used, so this account cannot start it. Choose your primary account and try again.'
+
+/** What the account's sign-in check says on a Mac for an account other than
+ *  the primary one: an expected state, not a fault and not "signed out". */
+export const MAC_NOT_CHECKABLE = 'On a Mac, only your normal Claude sign-in can be checked here, so this account is not checked.'
+
+/** What a macOS launch is told when it cannot tell which account is the
+ *  normal sign-in because profiles.json could not be read. */
+export const MAC_PRIMARY_UNKNOWN_REFUSAL = 'This app could not tell which Claude account is your normal sign-in on this Mac, so it did not start. Check the Accounts page, then try again.'
+
+/** Why a session in this profile home must not start on this platform, or
+ *  null when it may. The launch counterpart of profileReviewRefusal, reading
+ *  the same rule (`macNotPrimary`): on macOS a session on a profile that is
+ *  definitely not the primary account is refused. A list that cannot be read
+ *  is a refusal too (a session on the wrong account is the harm; a refused one
+ *  only waits). A readable list with NO primary recorded is not: that is a
+ *  real state (no normal sign-in was there to capture, an older config, a
+ *  single account), and refusing there would stop every account's launch, so
+ *  the launch goes on as it did before the rule, and says so once in the log. */
+export function profileLaunchRefusal(
+  profileId: string,
+  platform: NodeJS.Platform = process.platform,
+  read: () => AccountProfile[] | null = readProfilesStrict,
+): string | null {
+  try {
+    return macNotPrimary(profileId, platform, read, 'allow') ? MAC_NON_PRIMARY_REFUSAL : null
+  } catch {
+    return MAC_PRIMARY_UNKNOWN_REFUSAL
+  }
+}
+
+/** Why a Claude session may not start on this account because it has been
+ *  switched off, or null when it may. The picker already hides an inactive
+ *  account; this is the main-side check for an id that arrives some other
+ *  way (a restored tab or a saved session that names an account switched off
+ *  since). It names the account and how to move the tab to another. An
+ *  account that is not in the list, or a list that did not read, is not
+ *  refused here (the missing-account refusal and the launch checks cover
+ *  those): only an account that is there and switched off is. */
+export function inactiveAccountRefusal(profileId: string, list: () => AccountProfile[] = listProfiles): string | null {
+  const w = inactiveAccountWords(profileId, list)
+  if (w === null) return null
+  return `${w.opening} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch account in its right-click menu), or use Make active on ${w.name} on the Accounts page.`
+}
+
+/** How a refusal names an account that is in the list and switched off:
+ *  `opening` starts the sentence and `name` is the account later in it.
+ *  The account is called what its row in Settings, Accounts is titled: its
+ *  name, else its email (a new account has no name until one is set, by
+ *  design: makeProfileHome), in quotes. With neither, the sentence opens
+ *  "This Claude account" and calls it "this account". Null when it is not
+ *  refused: it is active (the primary always is), or it is not in the list.
+ *  The one rule behind a Claude session's refusal (inactiveAccountRefusal)
+ *  and a sign-in tab's (local-sign-in-tab.ts signInTabInactiveRefusal). */
+export function inactiveAccountWords(profileId: string, list: () => AccountProfile[] = listProfiles): { opening: string; name: string } | null {
+  const p = list().find((x) => x && x.id === profileId)
+  if (!p || isAccountActive(p)) return null
+  const named = typeof p.name === 'string' ? p.name.trim() : ''
+  const shown = named || (typeof p.accountEmail === 'string' ? p.accountEmail.trim() : '')
+  if (!shown) return { opening: 'This Claude account', name: 'this account' }
+  return { opening: `The Claude account "${shown}"`, name: `"${shown}"` }
+}
+
+/** The one call a launch makes to refuse a switched-off account: logs the
+ *  refusal and throws the sentence. Applies to a Claude session wherever its
+ *  account id arrives from (a restored tab, a saved session; the picker only
+ *  hides the account). A launch that names no account session has nothing to
+ *  refuse, so its caller does not ask. */
+export function assertAccountActive(profileId: string, sessionId: string): void {
+  const why = inactiveAccountRefusal(profileId)
+  if (!why) return
+  logWarn(`[profiles] session ${sessionId}: the account it names is switched off; the session is not started`)
+  throw new Error(why)
 }
 
 /** The profile-home composition of withProfileHome, for a reviewer launch the
@@ -3587,8 +5411,32 @@ export function withProfileHome(
   env: Record<string, string>,
   home: string | null,
   context?: ManagedLaunchContext,
+  platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
   if (!home) return env
+  // macOS: only the primary account can run a session there. HOME stays the
+  // real home (the login keychain is found through it), so any other
+  // profile's session would run as the Mac's own sign-in under that
+  // account's name. Refused before anything else is composed. The profile is
+  // the one this home belongs to; a home outside the profiles root has no
+  // account to judge.
+  // Only macOS has a rule to apply, so only there is the id derived at all: on
+  // any other platform nothing here can refuse, and a failing derivation must
+  // never reach a launch that is already hardened (it is a diagnostic helper
+  // everywhere but here). On macOS an id that cannot be derived is "cannot
+  // tell", which is a refusal (the same stance as an unreadable profile list).
+  if (platform === 'darwin') {
+    let launchProfileId: string | null
+    try {
+      launchProfileId = profileIdFromHome(home)
+    } catch {
+      throw new Error(`${MANAGED_LAUNCH_REFUSAL}: ${MAC_PRIMARY_UNKNOWN_REFUSAL}`)
+    }
+    if (launchProfileId) {
+      const macRefusal = profileLaunchRefusal(launchProfileId, platform)
+      if (macRefusal) throw new Error(`${MANAGED_LAUNCH_REFUSAL}: ${macRefusal}`)
+    }
+  }
   // Windows: the account's sign-in folders are checked owner-only before
   // anything runs in them -- the CLI writes its sign-in into the home and its
   // config folder (see credentialFoldersVerdict). Refused, as an isolation
@@ -3600,7 +5448,7 @@ export function withProfileHome(
   // Pointing HOME at the fake profile home — which mirrors only dot-entries, never
   // ~/Library (see mirrorRealHome) — leaves the spawned `claude` with no keychain to
   // resolve, surfacing the macOS "A keychain cannot be found to store ..." dialog (#117).
-  // Multi-account is disabled on macOS anyway (see AccountsPanel), so HOME-based identity
+  // Multi-account is disabled on macOS anyway (see the Accounts page), so HOME-based identity
   // isolation buys nothing there; leaving HOME at the real home restores keychain access
   // and resolves the single global account correctly. Linux keychains (Secret Service /
   // D-Bus) are not HOME-path-based, so keep the redirect there for multi-account isolation.
@@ -3703,7 +5551,7 @@ export function withProfileHome(
   if (context?.projectGate?.status === 'refused') {
     throw new Error(
       `${MANAGED_LAUNCH_REFUSAL}: the project's own settings could redirect this account -- ${context.projectGate.keys.join(', ')}. ` +
-      'Remove those keys from .claude/settings.json or settings.local.json in that directory (AI Code Conductor never edits them), then start the session again.',
+      'Remove those keys from .claude/settings.json or settings.local.json in that directory (the app never edits them), then start the session again.',
     )
   }
   return hardened

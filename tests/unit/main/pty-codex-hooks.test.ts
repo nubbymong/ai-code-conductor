@@ -37,7 +37,7 @@ const h = vi.hoisted(() => ({
   prepareNull: false,
   disposed: [] as string[],
   hooksInstalled: true,
-  exactResult: null as null | { id: string; cwd: string },
+  exactResult: null as null | 'not-the-users' | { id: string; cwd: string },
   refuted: false,
   wdStarts: [] as Array<{ sid: string; info: Record<string, unknown> }>,
   wdFeeds: [] as string[],
@@ -46,6 +46,7 @@ const h = vi.hoisted(() => ({
   failTelemetry: false,
   failSpawn: false,
   warns: [] as string[],
+  infos: [] as string[],
   removedFiles: [] as string[],
   clearedAccounts: [] as string[],
 }))
@@ -68,7 +69,7 @@ vi.mock('node-pty', () => ({
     }
   },
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {} }))
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), on: () => {}, quit: () => {} },
   ipcMain: { handle: () => {}, on: () => {} },
@@ -80,6 +81,7 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/debug-logger')>()),
   logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')) },
+  logInfo: (...a: unknown[]) => { h.infos.push(a.map(String).join(' ')) },
 }))
 // [host] The real logger kept above keeps its log inside the test's own folder, never
 // the installed app's (tests/helpers/test-data-dir.ts).
@@ -94,7 +96,8 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
   releaseMcpSessionProvider: () => {},
   disposeCodexReviewUsage: () => {},
 }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: (id: string) => ({
     resolveBinary: () => ({ cmd: 'claude', source: 'system' }), // WP2 PR 4: the local launch resolves Claude through the provider
     buildSpawnCommand: (opts: Record<string, any>) => {
@@ -118,7 +121,8 @@ vi.mock('../../../src/main/providers', () => ({
       return src
     },
   }),
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
@@ -130,7 +134,7 @@ vi.mock('../../../src/main/hooks', () => ({
   }),
   isExactBindSourceActive: () => true,
 }))
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionSettings: () => '/nonexistent/settings.json',
   removeLocalSessionSettings: (sid: string) => { h.removedFiles.push(`settings:${sid}`) },
@@ -177,8 +181,9 @@ vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => nul
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))
 
 const pm = await import('../../../src/main/pty-manager')
-const { spawnPty, killPty, noteCodexHookTranscript, noteCodexHookEvent, routeHookTranscriptPath, getKeptCodexConversationSource, rememberUncertainCodexConversationsFrom, isCodexPtySession } = pm
-const { codexIdleMarks } = await import('../../../src/main/codex-idle-attention')
+const { spawnPty, killPty, killAllPty, gracefulExitPty, noteCodexHookTranscript, noteCodexHookEvent, routeHookTranscriptPath, getKeptCodexConversationSource, rememberUncertainCodexConversationsFrom, isCodexPtySession } = pm
+const { idleMarks } = await import('../../../src/main/attention-state')
+const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 
 const SID = 'cx0000000000000000000001'
 const SID2 = 'cx0000000000000000000002'
@@ -206,7 +211,7 @@ beforeEach(() => {
   exitAll()
   h.ptys = []; h.built = []; h.sources = []; h.registered = []; h.unregistered = []; h.prepared = []; h.disposed = []
   h.gatewayListening = true; h.hooksInstalled = true; h.exactResult = null; h.refuted = false; h.wdStarts = []; h.wdFeeds = []; h.failCapture = false
-  h.failBuild = false; h.failTelemetry = false; h.failSpawn = false; h.prepareNull = false; h.warns = []; h.removedFiles = []; h.clearedAccounts = []
+  h.failBuild = false; h.failTelemetry = false; h.failSpawn = false; h.prepareNull = false; h.infos = []; h.warns = []; h.removedFiles = []; h.clearedAccounts = []
 })
 
 describe('a Codex launch and its hooks (rows 43, 46, 47, 63)', () => {
@@ -297,14 +302,19 @@ describe('a Codex launch and its hooks (rows 43, 46, 47, 63)', () => {
   it('round 1 (Q1): a turn\'s pending idle mark goes with the run it was for (a kill, a Restart)', () => {
     start(SID)
     const clear = vi.fn()
-    codexIdleMarks.set(SID, { handle: 1 as unknown as ReturnType<typeof setTimeout>, clear })
+    // The mark is armed through the attention source's door, which says the tab holds it (S2.9: the idleMarks row).
+    const turnEnds = (handle: number): void => routeAttentionEvent({ event: 'Stop', sessionId: SID, ts: Date.now(), payload: {} } as never, {
+      assistantOf: () => ({ attentionHooks: { waitingMarkAfterTurnMs: 60_000 } }), push: () => {}, setTimer: () => handle as unknown as ReturnType<typeof setTimeout>, clearTimer: clear,
+    })
+    turnEnds(1)
+    expect(idleMarks.has(SID)).toBe(true)
     start(SID)
     expect(clear).toHaveBeenCalledTimes(1)
-    expect(codexIdleMarks.has(SID)).toBe(false)
-    codexIdleMarks.set(SID, { handle: 2 as unknown as ReturnType<typeof setTimeout>, clear })
+    expect(idleMarks.has(SID)).toBe(false)
+    turnEnds(2)
     killPty(SID)
     expect(clear).toHaveBeenCalledTimes(2)
-    expect(codexIdleMarks.has(SID)).toBe(false)
+    expect(idleMarks.has(SID)).toBe(false)
   })
 })
 
@@ -335,6 +345,32 @@ describe('a hook\'s transcript path: the exact claim (P3.5, P3.6 limits)', () =>
     exitAll()
     expect(h.unregistered).toContain(SID)
     expect(noteCodexHookTranscript(SID, rollout('a', ID_A))).toBe(false)
+  })
+
+  // Mutation to prove this can fail: drop the Codex guard before unbindLaunchFiles in killAllPty or after gracefulExitPty's forced kill.
+  it('a quit\'s kill (killAllPty, and gracefulExitPty\'s forced kill) keeps that record too, until the process exits (round 1 B1, round 2 R8)', async () => {
+    start(SID)
+    killAllPty()
+    // The gateway refuses its late hooks (the token went at the kill)...
+    expect(h.unregistered).toContain(SID)
+    // ...and a hook already on its way is still Codex's, never a Claude sink.
+    expect(noteCodexHookTranscript(SID, rollout('a', ID_A))).toBe(true)
+    exitAll()
+    expect(noteCodexHookTranscript(SID, rollout('a', ID_A))).toBe(false)
+    start(SID2)
+    vi.useFakeTimers()
+    try {
+      const quit = gracefulExitPty(SID2, 5000)
+      vi.advanceTimersByTime(5001)
+      await quit
+    } finally {
+      vi.useRealTimers()
+    }
+    // The wait for its exit after the quit keys ran out: a forced kill, its end not reported yet.
+    expect(h.ptys.at(-1)!.kill).toHaveBeenCalled()
+    expect(noteCodexHookTranscript(SID2, rollout('a', ID_B))).toBe(true)
+    exitAll()
+    expect(noteCodexHookTranscript(SID2, rollout('a', ID_B))).toBe(false)
   })
 
   it('round 2 (R8): a Claude session\'s token is not dropped at its kill (it goes with its exit, as before)', () => {
@@ -431,6 +467,21 @@ describe('a hook\'s transcript path: the exact claim (P3.5, P3.6 limits)', () =>
     start(SID, 'a')
     noteCodexHookTranscript(SID, '/elsewhere/rollout.jsonl')
     expect(h.warns.filter((w) => w.includes(`Codex session ${SID}: a hook named a transcript`)).length).toBe(2)
+  })
+
+  it('#878: a transcript the user did not start (a sub-agent\'s) is handed to the watch once a launch, however its hooks alternate, and is no warning', () => {
+    start(SID, 'a')
+    const one = rollout('a', ID_A)
+    const two = rollout('a', ID_B)
+    h.exactResult = 'not-the-users'
+    for (const p of [one, two, one, two, one]) expect(noteCodexHookTranscript(SID, p)).toBe(true)
+    expect(source(SID).noteExactRollout).toHaveBeenCalledTimes(2)
+    expect(h.warns.filter((w) => w.includes('a hook named'))).toEqual([])
+    expect(h.infos.filter((w) => w.includes(`Codex session ${SID}: a hook named a transcript the user did not start`)).length).toBe(2)
+    // A new launch asks again.
+    start(SID, 'a')
+    noteCodexHookTranscript(SID, one)
+    expect(source(SID).noteExactRollout).toHaveBeenCalledTimes(1)
   })
 
   it('round 1 (Q3): a released claim\'s path is handed to the watch again when a hook names it again', () => {

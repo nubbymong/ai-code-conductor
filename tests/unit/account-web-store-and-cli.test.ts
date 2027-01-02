@@ -55,11 +55,11 @@ describe('parseAuthStatus — the CLI’s own interface, preferred over the file
   it('reads a signed-in account, with the identity the file does not carry', () => {
     const r = parseAuthStatus(JSON.stringify({
       loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty',
-      email: 'a@example.com', orgName: 'Broadnet', subscriptionType: 'team',
+      email: 'a@example.com', orgName: 'Example Org', subscriptionType: 'team',
     }))!
     expect(r.authenticated).toBe(true)
     expect(r.email).toBe('a@example.com')
-    expect(r.orgName).toBe('Broadnet')
+    expect(r.orgName).toBe('Example Org')
     expect(r.subscriptionType).toBe('team')
     expect(r.source).toBe('cli-status')
   })

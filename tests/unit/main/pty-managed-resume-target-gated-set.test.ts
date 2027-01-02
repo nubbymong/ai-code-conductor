@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { gitExit, gitFailed, gitOk, installGitStandIn } from '../../helpers/git-threads'
 
 const h = vi.hoisted(() => ({
   spawns: [] as Array<{ cwd: string; env: Record<string, string | undefined> }>,
@@ -36,6 +37,7 @@ const h = vi.hoisted(() => ({
 const PROFILE = 'gatedtargetprofile'
 const UUID = '11111111-2222-3333-4444-555555555555'
 const PICKER_GIT = path.join(os.tmpdir(), 'stand-in-bin', 'git')
+let gitStandIn: { restore(): void } | null = null
 
 vi.mock('electron', () => ({
   BrowserWindow: Object.assign(class {}, { getAllWindows: () => [] }),
@@ -53,18 +55,14 @@ vi.mock('node-pty', () => ({
       write() {}, resize() {}, kill() {}, pause() {}, resume() {}, clear() {} }
   },
 }))
-// The picker's worktree list is answered here; anything else is recorded and
-// refused, never started (afterEach checks there was none).
+// The picker's worktree list is run on the file thread (GITS42) and answered by a stand-in (installed in beforeEach);
+// any program started here is recorded and refused, never started (afterEach checks there was none).
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
   const refuse = (file: unknown): never => { h.otherChildren.push(String(file)); throw new Error('no program is started in this test') }
   return {
     ...real,
-    execFile: ((file: string, args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
-      if (file === PICKER_GIT && Array.isArray(args) && args.includes('worktree')) {
-        setTimeout(() => (h.worktreePorcelain === null ? cb(new Error('git failed'), '') : cb(null, h.worktreePorcelain)), 0)
-        return { on() {}, kill() {} }
-      }
+    execFile: ((file: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
       h.otherChildren.push(String(file))
       setTimeout(() => cb?.(new Error('no program is started in this test'), ''), 0)
       return { on() {}, kill() {}, unref() {} }
@@ -78,10 +76,10 @@ vi.mock('child_process', async (importOriginal) => {
   }
 })
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: () => {}, logError: () => {}, logDebug: () => {},
+  logInfo: () => {}, logError: () => {},
   logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')) },
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => h.res, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => h.res, registerSetupHandlers: () => {} }))
 // The real helper resumes only when the target's folder is a folder (and its
 // transcript is there, taken as there); with none it drops the resume.
 vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
@@ -117,7 +115,9 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: () => {}, clearClaudeAccount: () => {}, getAccountIdentity: () => null, pushAccountIdentity: () => {}, startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: () => {}, getWatchedProfileId: () => null,
 }))
-vi.mock('../../../src/main/session-registry', () => ({ updateSessionMeta: () => {}, clearSessionMeta: () => {}, markPtySessionAlive: () => {}, markPtySessionGone: () => {}, isPtySessionLive: () => true }))
+// The session liveness record is the real one: a held launch that fails reads
+// from it whether a process of the session has still to report its end.
+vi.mock('../../../src/main/session-registry', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/session-registry')>()), updateSessionMeta: () => {}, clearSessionMeta: () => {} }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => null }))
 vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/config-manager')>()),
@@ -135,6 +135,14 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
   checkProfileCredentialFolders: () => h.credentialCheck ?? Promise.resolve(),
   withProfileHome: (env: Record<string, string>, home: string | null) => (home ? { ...env, USERPROFILE: home } : env),
+}))
+
+// Main's launch rule says the provider may start: a launch that was held
+// asks it again when its wait ends, which has its own suite
+// (pty-held-launch-provider-off.test.ts). A probe keeps the real rule.
+vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/provider-launch-gate')>()),
+  providerLaunchRefusal: () => null,
 }))
 
 const { spawnPty, killPty, _setPickerGitLookupForTest } = await import('../../../src/main/pty-manager')
@@ -178,8 +186,13 @@ beforeEach(() => {
   consumers._resetProfileConsumersForTest()
   registerFakeClaudePackage({ resolveBinary: () => ({ cmd: 'claude', args: [] }) } as never)
   _setPickerGitLookupForTest(async () => PICKER_GIT)
+  // The picker's worktree list is run on the file thread: the harness answers it (null: git failed).
+  gitStandIn = installGitStandIn((job) => (job.program === PICKER_GIT && job.args.includes('worktree')
+    ? (h.worktreePorcelain === null ? gitExit(128, '', 'git failed') : gitOk(h.worktreePorcelain))
+    : gitFailed('ENOENT')))
 })
 afterEach(() => {
+  gitStandIn?.restore()
   for (const id of ids) { try { killPty(id) } catch { /* not started */ } }
   _setPickerGitLookupForTest(null)
   consumers._resetProfileConsumersForTest()

@@ -10,6 +10,7 @@
 // and claims the right one; a conversation switched inside the TUI is followed.
 // Another session's hook proves an inferred claim here wrong. Real files in a
 // temp folder; fake timers.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
 // Round 2 (X1): lstat's answer for the paths listed here is what it says of a
@@ -62,8 +63,9 @@ function today(sessions: string): string {
 }
 const metaLine = (id: string, cwd: string, iso: string) =>
   JSON.stringify({ timestamp: iso, type: 'session_meta', payload: { id, timestamp: iso, cwd, cli_version: '0.155.1' } })
+// A token_count's total is `input` (no output), so the tokens in the window the status line reports (inputTokens) are `input`, the marker the assertions read.
 const tokenLine = (iso: string, input: number) =>
-  JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0, total_tokens: input + 1 } }, rate_limits: null } })
+  JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: input } }, rate_limits: null } })
 function rollout(dir: string, id: string, cwd: string, iso: string, input?: number, metaId = id): string {
   const file = join(dir, `rollout-${iso.slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`)
   writeFileSync(file, [metaLine(metaId, cwd, iso), ...(input === undefined ? [] : [tokenLine(iso, input)])].join('\n') + '\n', 'utf-8')

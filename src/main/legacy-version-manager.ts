@@ -15,6 +15,7 @@ import { getResourcesDirectory } from './ipc/setup-handlers'
 import { logInfo, logError } from './debug-logger'
 import { isValidLegacyVersion } from '../shared/legacy-version'
 import { findOnWindowsPathAsync, windowsStartCommand } from './windows-programs'
+import { withLoginShellFolders } from './login-shell'
 
 const execFileAsync = promisify(execFile)
 
@@ -25,14 +26,20 @@ const execFileAsync = promisify(execFile)
  *  starts by name (its `node`) only in PATH's folders. When npm is in none of
  *  them, or is found but cannot be started that way, the answer says which
  *  (`refused`). Elsewhere `npm` (`viaShell` says whether that start goes
- *  through `sh`, as the install always has). Exported for the test. */
+ *  through `sh`, as the install always has), with the folders the login shell
+ *  gave behind the PATH's own, so an npm from a node manager is found.
+ *  Exported for the test. */
 export async function npmCommand(
   args: string[],
   viaShell: boolean,
   platform: NodeJS.Platform = os.platform(),
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ file: string; args: string[]; options: { shell?: boolean; windowsVerbatimArguments?: boolean; env?: NodeJS.ProcessEnv } } | { refused: string }> {
-  if (platform !== 'win32') return { file: 'npm', args, options: viaShell ? { shell: true } : {} }
+  if (platform !== 'win32') {
+    const own = env as Record<string, string>
+    const added = withLoginShellFolders(own, platform)
+    return { file: 'npm', args, options: { ...(viaShell ? { shell: true } : {}), ...(added === own ? {} : { env: added }) } }
+  }
   const npm = await findOnWindowsPathAsync(['npm.exe', 'npm.cmd'], env)
   if (!npm) return { refused: NPM_NOT_FOUND }
   const how = windowsStartCommand(npm, args, env)

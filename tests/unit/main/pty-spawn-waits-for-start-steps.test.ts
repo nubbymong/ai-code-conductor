@@ -14,6 +14,14 @@
  * pty-manager's preparations behave), so nothing spawns.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// The Ask Conductor mod's look-ahead and folder build write under the resources
+// folder; this file mocks that folder to a bare path, which on Windows is the
+// drive root (C:\res, F:\res). Answered at once here, so nothing is written.
+vi.mock('../../../src/main/ask-conductor/ask-mod', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ask-conductor/ask-mod')>()),
+  askModAhead: vi.fn(async () => null),
+  askModForLaunch: vi.fn(() => null),
+}))
 
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({
@@ -46,7 +54,6 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   startProfileStepsPending: () => steps.pending,
   startProfileStepsSettled: () => steps.settled,
 }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn(async () => ({ ok: true })) }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => ({ record: vi.fn(), report: vi.fn() }) }))
@@ -130,7 +137,7 @@ describe('what the start\'s profile steps do not hold', () => {
     holdTheSteps()
     const shapes: Array<Record<string, unknown>> = [
       { cwd: 'C:/w', profileId: PROFILE },
-      { cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'nick', remotePath: '~/proj' } },
+      { cwd: 'C:/w', ssh: { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' } },
       { cwd: 'C:/w', shellOnly: true },
     ]
     for (const [i, options] of shapes.entries()) {

@@ -47,8 +47,8 @@ vi.mock('../../../src/renderer/stores/commandStore', () => {
 })
 vi.mock('../../../src/renderer/stores/commandBarStore', () => ({
   useCommandBarStore: (sel: any) => sel({
-    state: { collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} } },
-    toggleSection: vi.fn(), setOverflow: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
+    state: { collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} } },
+    toggleSection: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
   }),
 }))
 vi.mock('../../../src/renderer/stores/webviewStore', () => {
@@ -102,7 +102,8 @@ const render = async (props: Record<string, unknown> = {}) => {
   })
   await flush()
 }
-const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 beforeEach(() => {
   SESSIONS = [ASK_SESSION]
@@ -158,9 +159,10 @@ describe('the Ask session bar is slim (#465)', () => {
     expect(byTestId('bar-menu')).not.toBeNull()
     expect(byTestId('bar-add-command')).toBeNull()
     expect(byTestId('bar-add-section')).toBeNull()
-    // The rest of the menu (overflow, show hidden tools, manage, hide) survives.
-    expect(byTestId('bar-overflow-fold')).not.toBeNull()
+    // The rest of the menu (show hidden tools, manage, hide) survives.
+    expect(byTestId('bar-show-hidden')).not.toBeNull()
     expect(byTestId('bar-manage')).not.toBeNull()
+    expect(byTestId('bar-hide')).not.toBeNull()
   })
 
   it('…and keeps them on an ordinary bar', async () => {

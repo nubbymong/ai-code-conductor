@@ -1,6 +1,6 @@
 /**
  * E2E (#513): the Artifacts command-bar button renders for an account-backed
- * local session and its click is wired, in the REAL packaged app.
+ * local session and its click is wired, in the real built app.
  *
  * The isolated harness has no account by default, so this seeds a primary
  * account profile (profiles.json) and a restored Claude local session bound to
@@ -81,11 +81,11 @@ test.describe('#513 Artifacts button — account-backed session', () => {
     test.setTimeout(90000)
     const page: Page = ctx.page
 
-    // Resume the seeded session so its pane (and command bar) mount.
-    const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
-    if (await prompt.isVisible().catch(() => false)) {
-      await prompt.getByRole('button', { name: 'Resume' }).click()
-    }
+    // Resume the seeded session so its pane (and command bar) mount. The app
+    // always asks here (a session was saved), a moment after its window is up.
+    const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
+    await expect(prompt).toBeVisible({ timeout: 30000 })
+    await prompt.getByRole('button', { name: 'Resume' }).click()
     await expect(page.locator('.session-card').filter({ hasText: SESSION_LABEL }).first()).toBeVisible({ timeout: 30000 })
 
     // The command bar's core tools render, and the Artifacts button is among them.

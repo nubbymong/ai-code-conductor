@@ -1,7 +1,7 @@
 /**
  * Codex's first-launch screens, as the real-launch spec reads them
- * (tests/e2e/codex-real-launch.spec.ts; P4.9, row 67), by the rules the
- * 2026-10-02 VM incident left (completion plan 9.2). PURE: a terminal's rows
+ * (tests/e2e/codex-real-launch.spec.ts; P4.9, row 67), by the rules of
+ * completion plan 9.2. PURE: a terminal's rows
  * in, a decision out. tests/wp1/mode-matrix.test.ts checks it on screen text
  * rendered from the 9.2 probe captures of the real CLI.
  *
@@ -14,17 +14,21 @@
  *   - the selected row is the LAST row with the selection mark and an option
  *     number, and Enter may confirm only when that row lies in the live menu
  *     and is the one option the spec answers (never option 1 of the sandbox
- *     menu, the administrator set-up: the owner's, OR6);
+ *     menu, which starts the administrator set-up);
  *   - each screen is answered once (the probes show one of each; a second one
  *     would need its own option text), and nothing is answered while the
  *     screen is unchanged since the last answer;
+ *   - a second caller reads them the same way: the remote paste check
+ *     (tests/live/remote-paste.live.ts, step 5) takes the live screen and the
+ *     selected row of its menu from liveFirstScreen and selectedRow, and picks
+ *     its own option on each (it trusts the hooks, as a user does);
  *   - ready (9.2): no prompt on screen, Codex's footer on the last line, and
  *     the composer above it showing its placeholder. During the sandbox
  *     set-up the composer reads "Input disabled until setup completes." over
  *     the same footer, so the footer alone is not enough.
  */
 
-export type FirstScreen = 'sandbox' | 'hooks' | 'trust'
+export type FirstScreen = 'sandbox' | 'hooks' | 'trust' | 'model'
 
 export interface FirstScreenRule {
   /** How the screen's title reads on both versions (9.2 PB4; P3.10). */
@@ -44,14 +48,60 @@ export const FIRST_SCREENS: Readonly<Record<FirstScreen, FirstScreenRule>> = {
   hooks: { title: /Hooks need review/i, answer: /^\s*\u203A\s*3\.\s*Continue without trusting/, option: '3. Continue without trusting', keys: ['\x1b[B', '\x1b[B'] },
   // Option 1 is selected when the prompt opens (PB1, PB4).
   trust: { title: /Do you trust the contents/i, answer: /^\s*\u203A\s*1\.\s*Yes, continue/, option: '1. Yes, continue', keys: [] },
+  // Codex's offer of a model newer than the one the session was started with
+  // ("Meet <model>", then "1. Try new model" selected when it opens and
+  // "2. Use existing model"; 0.157.1, the remote paste check's runs and
+  // probes P11 and b25-PR2). The spec keeps its model: one Down to option 2.
+  model: { title: /^\s{0,4}Meet \S/, answer: /^\s*\u203A\s*2\.\s*Use existing model/, option: '2. Use existing model', keys: ['\x1b[B'] },
+}
+
+/** A Codex home's config.toml that points at a model stand-in on loopback: no
+ *  retries, each project trusted, then the tables the caller adds. */
+export function codexStandInConfig(o: {
+  comment: string
+  model?: string
+  provider: string
+  name: string
+  port: number
+  noUpdateCheck?: boolean
+  windowsSandbox?: string
+  projects: readonly string[]
+  tables?: readonly string[]
+}): string {
+  return [
+    o.comment,
+    ...(o.model ? [`model = "${o.model}"`] : []),
+    `model_provider = "${o.provider}"`,
+    ...(o.noUpdateCheck ? ['check_for_update_on_startup = false'] : []),
+    '',
+    `[model_providers.${o.provider}]`,
+    `name = "${o.name}"`,
+    `base_url = "http://127.0.0.1:${o.port}/v1"`,
+    'wire_api = "responses"',
+    'request_max_retries = 0',
+    'stream_max_retries = 0',
+    '',
+    ...(o.windowsSandbox ? ['[windows]', `sandbox = "${o.windowsSandbox}"`, ''] : []),
+    ...o.projects.flatMap((p) => [`[projects.'${p}']`, 'trust_level = "trusted"', '']),
+    ...(o.tables ?? []),
+  ].join('\n')
+}
+
+/** Codex at rest, the screen's rows joined with line feeds: its footer, the
+ *  composer (the prompt sign) right above it, and no turn running. */
+export function codexAtRest(screen: string): boolean {
+  const shown = screen.split('\n').filter((l) => l.trim() !== '')
+  for (let i = shown.length - 1; i >= 1; i--) if (FOOTER.test(shown[i])) return /^ ?\u203a(?: |$)/.test(shown[i - 1]) && !/esc to interrupt/i.test(screen)
+  return false
 }
 
 /** Any prompt text, a title or an option: none may be on screen when ready. */
-const PROMPT_TEXT = /trust the contents|Do you trust|Yes, continue|No, quit|Set up default sandbox|Use non-admin sandbox|Set up the Codex agent sandbox|Hooks need review/i
+const PROMPT_TEXT = /trust the contents|Do you trust|Yes, continue|No, quit|Set up default sandbox|Use non-admin sandbox|Set up the Codex agent sandbox|Hooks need review|Try new model|Use existing model/i
 const SELECTED = /^\s*\u203A\s*\d+\./
 const PLACEHOLDER = /^\s*\u203A\s+(?:Ask Codex to do anything|Ask a follow-up question)\s*$/
-/** Codex's footer: "<model> <effort> . <folder>" (src/shared/codex-screen.ts). */
-const FOOTER = /^ {0,8}\S+ (?:none|minimal|low|medium|high|xhigh|max|ultra|default) \u00B7 \S/
+/** Codex's footer: "<model> <effort> . <folder>" (src/shared/codex-screen.ts).
+ *  Also read by snap-windows.spec.ts's Codex tab. */
+export const FOOTER = /^ {0,8}\S+ (?:none|minimal|low|medium|high|xhigh|max|ultra|default) \u00B7 \S/
 
 /** The selected row of the menu on screen: the LAST row with the selection
  *  mark and an option number, '' when there is none. */

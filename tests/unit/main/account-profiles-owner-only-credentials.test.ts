@@ -15,6 +15,7 @@
 // makes a missing folder in its existing parent, as the real one does, and
 // answers as each test says. icacls and Windows PowerShell are replaced too:
 // nothing here starts a process. The folders are real, in a temp folder.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -53,11 +54,11 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 import {
   _setRootsForTest, _setCredentialFolderRuleForTest, getProfileConfigDir, getAccountIdentityDir, getProfilesRoot,
-  copyCredentialFile, writeCanonicalIdentity, withProfileHome, profileRealmLaunch, credentialFoldersVerdict,
-  checkProfileCredentialFolders, checkEveryProfileCredentialFolders, startOwnerOnlyCredentialFolders,
-  startProfileStepsSettled, startProfileStepsPending, profileCredentialFoldersChecked,
+  writeCanonicalIdentity, withProfileHome, profileRealmLaunch, credentialFoldersVerdict,
+  checkProfileCredentialFolders, _checkEveryProfileCredentialFoldersForTest, startOwnerOnlyCredentialFolders,
+  startProfileStepsSettled, startProfileStepsPending, profileCredentialFoldersChecked, _readyHomeAfterStepsSettledForTest,
   upsertProfile, setPrimaryProfile, syncPrimaryCredentialsWithGlobal, sharedRoot, captureGlobalLogin,
-  restoreProfileHomeFromCanonical, listProfiles, cleanupSessionHomes, getSessionHomesRoot, SHARED_DIR_NAMES,
+  restoreProfileIdentityFromCanonical, listProfiles, cleanupSessionHomes, getSessionHomesRoot, SHARED_DIR_NAMES,
   CREDENTIAL_FOLDER_REFUSAL, CREDENTIAL_FOLDER_PENDING, CREDENTIAL_FOLDER_UNCHECKED, MANAGED_LAUNCH_REFUSAL,
 } from '../../../src/main/account-profiles'
 import { createClaudePackage } from '../../../src/main/providers/claude'
@@ -169,12 +170,49 @@ beforeEach(() => {
   fs.writeFileSync(src, NEW_CREDENTIAL)
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // The start's ready-home check after its profile steps (account-profiles.ts
+  // startOwnerOnlyCredentialFolders, when the steps make no account) is not
+  // awaited by the start: it ends here, inside this test, so none of its
+  // Windows PowerShell calls is read as the next test's.
+  await startProfileStepsSettled()
+  await _readyHomeAfterStepsSettledForTest()
   _setCredentialFolderRuleForTest(null)
   _setRootsForTest(null)
   _resetProviderRegistryForTest()
   try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* temp */ }
 })
+
+/** The app's one write of a sign-in into a profile from outside it: the primary
+ *  account's, brought over from this computer's own Claude Code sign-in when that
+ *  one is newer (syncPrimaryCredentialsWithGlobal). Here the profile under test
+ *  is the primary account and this computer's sign-in is newer each time. */
+let generation = 1
+function syncSignIn(): { did: string; sent: string } {
+  const sent = `{"claudeAiOauth":{"refreshToken":"new-token-value","expiresAt":${++generation}}}`
+  upsertProfile({ id: ID, name: '', accountEmail: 'a@example.com', createdAt: 1 })
+  setPrimaryProfile(ID)
+  fs.writeFileSync(path.join(path.dirname(sharedRoot()), '.claude.json'), '{"oauthAccount":{"emailAddress":"a@example.com"}}')
+  fs.writeFileSync(path.join(sharedRoot(), '.credentials.json'), sent)
+  return { did: syncPrimaryCredentialsWithGlobal(), sent }
+}
+const signInHeld = (): string | null => {
+  const file = path.join(claudeDir, '.credentials.json')
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null
+}
+/** The write lands: the folder passed. */
+function expectWritten(): void {
+  const { did, sent } = syncSignIn()
+  expect(did).toBe('global->profile')
+  expect(signInHeld()).toBe(sent)
+}
+/** Nothing is written, and the folder's verdict says why, in the words a launch shows. */
+function expectRefused(message: string): void {
+  const held = signInHeld()
+  expect(syncSignIn().did).toBe('none')
+  expect(signInHeld()).toBe(held)
+  expect(credentialFoldersVerdict([claudeDir])).toEqual({ ok: false, message })
+}
 
 describe('a sign-in is written only into a folder read back as owner-only', () => {
   it('refused in place and refused again when made anew: nothing is written, every folder and its sign-in stay exactly as they were, one log line each', async () => {
@@ -182,7 +220,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     const before = snapshot(claudeDir)
     const id = idOf(claudeDir)
     await checkProfileCredentialFolders(ID)
-    expect(() => copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))).toThrow(CREDENTIAL_FOLDER_REFUSAL)
+    expectRefused(CREDENTIAL_FOLDER_REFUSAL)
     expect(snapshot(claudeDir)).toEqual(before)
     expect(idOf(claudeDir)).toBe(id)
     expect(calls).toEqual([[home, claudeDir, identityDir], [`${home}${STAGED}`], [`${claudeDir}${STAGED}`], [`${identityDir}${STAGED}`]])
@@ -197,21 +235,20 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
 
   it('a write before its folder has a verdict writes nothing and says the check is still running; the check it starts lets a retry write', async () => {
     const calls = useRule(() => true)
-    expect(() => copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))).toThrow(CREDENTIAL_FOLDER_PENDING)
+    expectRefused(CREDENTIAL_FOLDER_PENDING)
     expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(OLD_CREDENTIAL)
     // The refused write started the check (the rule is already asked); waiting
     // for the profile's check is that same one.
     expect(calls).toEqual([[home, claudeDir, identityDir]])
     await checkProfileCredentialFolders(ID)
     expect(calls).toEqual([[home, claudeDir, identityDir]])
-    copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
-    expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
+    expectWritten()
   })
 
-  it('the identity copy is written only once its folder is checked; refused, neither of its files is written', async () => {
+  it('the identity copy is written only once its folder is checked; refused, nothing is written there', async () => {
     useRule((dir) => dir !== identityDir && !dir.startsWith(identityDir))
     await checkProfileCredentialFolders(ID)
-    expect(() => writeCanonicalIdentity(ID, { claudeJson: '{"oauthAccount":{"emailAddress":"a@example.com"}}', credentials: NEW_CREDENTIAL })).toThrow(CREDENTIAL_FOLDER_REFUSAL)
+    expect(() => writeCanonicalIdentity(ID, { claudeJson: '{"oauthAccount":{"emailAddress":"a@example.com"}}' })).toThrow(CREDENTIAL_FOLDER_REFUSAL)
     expect(fs.existsSync(path.join(identityDir, '.credentials.json'))).toBe(false)
     expect(fs.existsSync(path.join(identityDir, '.claude.json'))).toBe(false)
   })
@@ -221,9 +258,8 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     fs.mkdirSync(identityDir)
     fs.writeFileSync(path.join(identityDir, '.claude.json'), '{"oauthAccount":{"emailAddress":"b@example.com"},"primaryApiKey":"key-value"}')
     await checkProfileCredentialFolders(ID)
-    const before = fs.readFileSync(path.join(home, '.claude.json'), 'utf8')
-    expect(() => restoreProfileHomeFromCanonical(ID)).toThrow(CREDENTIAL_FOLDER_REFUSAL)
-    expect(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).toBe(before)
+    expect(restoreProfileIdentityFromCanonical(ID)).toBe(false)
+    expect(fs.existsSync(path.join(home, '.claude.json')), 'no identity is left in a folder that is not checked').toBe(false)
     expect(refusals().length).toBe(1)
     expect(refusals()[0]).toMatch(/the profile folder/)
   })
@@ -231,9 +267,8 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
   it('read back owner-only in place: written; not asked again while it is the same folder, asked again once it is another', async () => {
     const calls = useRule(() => true)
     await checkProfileCredentialFolders(ID)
-    copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
-    expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
-    copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
+    expectWritten()
+    expectWritten()
     await checkProfileCredentialFolders(ID)
     expect(calls).toEqual([[home, claudeDir, identityDir]])
     // Another folder made at its path, with no verdict until it is checked
@@ -244,17 +279,17 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     fs.renameSync(claudeDir, `${claudeDir}.aside`)
     fs.mkdirSync(claudeDir)
     expect(idOf(claudeDir)).not.toBe(before)
-    expect(() => copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))).toThrow(CREDENTIAL_FOLDER_PENDING)
+    expectRefused(CREDENTIAL_FOLDER_PENDING)
     await checkProfileCredentialFolders(ID)
     expect(calls).toEqual([[home, claudeDir, identityDir], [claudeDir]])
-    copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
+    expectWritten()
   })
 
   it('a refusal holds for the run while it is the same folder: no write or launch asks again', async () => {
     const calls = useRule((dir) => dir !== claudeDir && !dir.startsWith(`${claudeDir}${STAGED}`))
     await checkProfileCredentialFolders(ID)
     expect(calls.length).toBe(2)
-    for (let i = 0; i < 3; i++) expect(() => copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))).toThrow(CREDENTIAL_FOLDER_REFUSAL)
+    for (let i = 0; i < 3; i++) expectRefused(CREDENTIAL_FOLDER_REFUSAL)
     await checkProfileCredentialFolders(ID)
     expect(calls.length).toBe(2)
     expect(refusals().length).toBe(1)
@@ -276,8 +311,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     expect(leftovers()).toEqual([])
     expect(refusals()).toEqual([])
     // Checked: the write lands, and asks nothing.
-    copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
-    expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
+    expectWritten()
     expect(calls.length).toBe(3)
   })
 
@@ -398,7 +432,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     const before = snapshot(claudeDir)
     const id = idOf(claudeDir)
     await checkProfileCredentialFolders(ID)
-    expect(() => copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))).toThrow(CREDENTIAL_FOLDER_REFUSAL)
+    expectRefused(CREDENTIAL_FOLDER_REFUSAL)
     expect(idOf(claudeDir)).toBe(id)
     expect(snapshot(claudeDir)).toEqual(before)
     expect(leftovers()).toEqual([])
@@ -414,7 +448,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     const before = snapshot(claudeDir)
     const id = idOf(claudeDir)
     await checkProfileCredentialFolders(ID)
-    expect(() => copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))).toThrow(CREDENTIAL_FOLDER_REFUSAL)
+    expectRefused(CREDENTIAL_FOLDER_REFUSAL)
     expect(idOf(claudeDir)).toBe(id)
     expect(snapshot(claudeDir)).toEqual(before)
     expect(leftovers()).toEqual([])
@@ -476,7 +510,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     await checkProfileCredentialFolders(ID)
     expect(calls).toEqual([[home, claudeDir]])
     expect(credentialFoldersVerdict([identityDir])).toEqual({ ok: false, message: CREDENTIAL_FOLDER_REFUSAL })
-    expect(() => writeCanonicalIdentity(ID, { credentials: NEW_CREDENTIAL })).toThrow()
+    expect(() => writeCanonicalIdentity(ID, { claudeJson: '{}' })).toThrow()
     expect(fs.readFileSync(identityDir, 'utf8')).toBe('not a folder')
     expect(leftovers()).toEqual([])
   })
@@ -511,7 +545,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     const calls = useRule((dir) => dir !== claudeDir, null, undefined, () => false)
     await checkProfileCredentialFolders(ID)
     expect(calls).toEqual([[home, claudeDir, identityDir], [`${claudeDir}${STAGED}`], [claudeDir]])
-    expect(() => copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))).toThrow(CREDENTIAL_FOLDER_REFUSAL)
+    expectRefused(CREDENTIAL_FOLDER_REFUSAL)
     expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(OLD_CREDENTIAL)
     expect(refusals().length).toBe(1)
     expect(refusals()[0]).toContain('the new folder did not read back owner-only with what it holds')
@@ -543,8 +577,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     expect(calls).toEqual([[home, claudeDir, identityDir], [home, claudeDir, identityDir]])
     expect(idOf(claudeDir)).toBe(id)
     expect(refusals()).toEqual([])
-    copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
-    expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
+    expectWritten()
   })
 
   it('a folder that passes once entries directly inside it that another account owned were made this user\'s is used, and one line says how many, in fixed words', async () => {
@@ -563,8 +596,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
       `[profiles] ${ID}: 1 entry directly inside the identity folder was another account's and is now this Windows user's, owner-only (none of them a sign-in file)`,
     ])
     for (const w of made) expect(w).not.toContain(base)
-    copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
-    expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
+    expectWritten()
     // A count that is not a whole number above none says nothing.
     warned.length = 0
     _setCredentialFolderRuleForTest(async (dirs) => madeAndPassed(dirs).map((r) => ({ ...r, takenOver: r.dir === home ? 0 : r.dir === claudeDir ? 1.5 : '3' as unknown as number })))
@@ -647,7 +679,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     expect(calls.flat().some((d) => d.includes(STAGED))).toBe(false)
     expect(snapshot(home)).toEqual(before)
     expect(credentialFoldersVerdict([home, claudeDir, identityDir])).toEqual({ ok: false, message: CREDENTIAL_FOLDER_UNCHECKED })
-    expect(() => copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))).toThrow(CREDENTIAL_FOLDER_UNCHECKED)
+    expectRefused(CREDENTIAL_FOLDER_UNCHECKED)
     expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(OLD_CREDENTIAL)
     expect(refusals()).toEqual([])
     // Logged in fixed words, naming the profile and never a path.
@@ -658,8 +690,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     }
     reading = true
     await checkProfileCredentialFolders(ID)
-    copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
-    expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
+    expectWritten()
     expect(calls.flat().some((d) => d.includes(STAGED))).toBe(false)
   })
 })
@@ -672,17 +703,18 @@ describe('a new profile takes a home already made and checked, so its first sign
 
   it('checked homes kept ready: a capture writes the new profile\'s sign-in and identity at once, and another home is made ready', async () => {
     const calls = useRule(() => true)
-    await checkEveryProfileCredentialFolders()
+    await _checkEveryProfileCredentialFoldersForTest()
     const captured = captureGlobalLogin()
     expect(captured).not.toBeNull()
     const newHome = getProfileConfigDir(captured!.id)
     expect(fs.readFileSync(path.join(newHome, '.claude', '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
     expect(fs.readFileSync(path.join(newHome, '.claude.json'), 'utf8')).toContain('c@example.com')
-    expect(fs.readFileSync(path.join(newHome, 'identity', '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
+    expect(fs.readFileSync(path.join(newHome, 'identity', '.claude.json'), 'utf8')).toContain('c@example.com')
+    expect(fs.existsSync(path.join(newHome, 'identity', '.credentials.json'))).toBe(false)
     expect(credentialFoldersVerdict([newHome, path.join(newHome, '.claude'), path.join(newHome, 'identity')])).toEqual({ ok: true })
     // The home the capture took was asked before the capture began.
     expect(calls.flat().some((d) => d.startsWith(newHome))).toBe(false)
-    await checkEveryProfileCredentialFolders()
+    await _checkEveryProfileCredentialFoldersForTest()
     expect(listProfiles().map((p) => p.id)).toEqual([captured!.id])
   })
 
@@ -703,12 +735,12 @@ describe('a new profile takes a home already made and checked, so its first sign
     // The home it took was the one checked before the capture began.
     expect(calls.flat().some((d) => d.startsWith(newHome))).toBe(false)
     expect(refusals()).toEqual([])
-    await checkEveryProfileCredentialFolders()
+    await _checkEveryProfileCredentialFoldersForTest()
   })
 
   it('no checked home ready (the rule refuses it): the capture writes nothing and leaves no profile', async () => {
     useRule(() => false)
-    await checkEveryProfileCredentialFolders()
+    await _checkEveryProfileCredentialFoldersForTest()
     expect(captureGlobalLogin()).toBeNull()
     expect(listProfiles()).toEqual([])
     expect(fs.readdirSync(getProfilesRoot()).filter((n) => n.startsWith('profile-') && n !== ID)).toEqual([])
@@ -800,14 +832,14 @@ describe('a new profile takes a home already made and checked, so its first sign
       for (const d of dirs) seen.push([d, fs.existsSync(d)])
       return madeAndPassed(dirs)
     })
-    await checkEveryProfileCredentialFolders()
+    await _checkEveryProfileCredentialFoldersForTest()
     // The rule was asked about the ready home only once nothing was there: it made all three.
     expect(seen.filter(([d]) => readySet.includes(d))).toEqual(readySet.map((d) => [d, false]))
     // The home it made is the one the next new profile takes.
     const captured = captureGlobalLogin()
     expect(captured).not.toBeNull()
     expect(fs.readFileSync(path.join(getProfileConfigDir(captured!.id), '.claude', '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
-    await checkEveryProfileCredentialFolders()
+    await _checkEveryProfileCredentialFoldersForTest()
   })
 
   it('a ready home that was never checked is not taken: the capture writes nothing and leaves no profile', async () => {
@@ -924,15 +956,17 @@ describe('at start: the rule is turned on and every profile checked before the s
   it('Windows: the profiles are checked first, then the steps run and their writes land (POSIX: the rule is never asked)', async () => {
     upsertProfile({ id: ID, name: '', accountEmail: '', createdAt: 1 })
     const order: string[] = []
+    const wrote: Array<{ did: string; sent: string }> = []
     const rule = async (dirs: readonly string[]) => {
       order.push(`rule ${dirs.length}`)
       return dirs.map((dir) => { if (!fs.existsSync(dir) && fs.existsSync(path.dirname(dir))) fs.mkdirSync(dir); return { dir, ok: true, detail: 'owner-only' } })
     }
     await startOwnerOnlyCredentialFolders(() => {
       order.push('steps')
-      copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
+      wrote.push(syncSignIn())
     }, rule)
-    expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
+    expect(wrote.map((w) => w.did)).toEqual(['global->profile'])
+    expect(signInHeld()).toBe(wrote[0].sent)
     if (onWindows) {
       expect(order[0]).toBe('rule 3')
       expect(order.indexOf('steps')).toBeGreaterThan(0)
@@ -1017,13 +1051,15 @@ describe('at start: the rule is turned on and every profile checked before the s
       const full = (sid: string) => ({ sid, rights: 0x1f01ff, allow: true, inherited: false, flags: 3 })
       return JSON.stringify({ user, folders: dirs.map((dir) => ({ dir, error: null, owner: user, protected: true, rules: [full(user), full('S-1-5-18')], inside: [], insideError: null })) })
     }
+    const wrote: Array<{ did: string; sent: string }> = []
     await startOwnerOnlyCredentialFolders(() => {
-      copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
+      wrote.push(syncSignIn())
     })
     _resetProviderRegistryForTest()
     registerProviderPackage(createClaudePackage())
     expect(withProfileHome({ PATH: 'x' }, home).USERPROFILE).toBe(home)
-    expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
+    expect(wrote.map((w) => w.did)).toEqual(['global->profile'])
+    expect(signInHeld()).toBe(wrote[0].sent)
     expect(syncPowerShell).toEqual([])
     if (onWindows) {
       expect(asyncPowerShell[0]).toEqual([home, claudeDir, identityDir])
@@ -1076,7 +1112,6 @@ describe('the app\'s own rule reads back what is inside a sign-in folder too', (
     expect(leftovers()).toEqual([])
     expect(refusals()).toEqual([])
     // Checked: the write lands.
-    copyCredentialFile(src, path.join(claudeDir, '.credentials.json'))
-    expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
+    expectWritten()
   })
 })

@@ -8,3 +8,9 @@ declare module '*.cjs?raw' {
   const text: string
   export default text
 }
+// The Ask Conductor mod's two module files (ask-conductor/ask-mod.ts), which
+// the app writes into the mod's folder before each Ask Conductor launch.
+declare module '*.mjs?raw' {
+  const text: string
+  export default text
+}

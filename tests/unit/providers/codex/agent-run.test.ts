@@ -11,7 +11,8 @@
 // and priced. PURE: no process is started (the runner's spawn is faked).
 import { describe, it, expect, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   codexAgentArgs, codexAgentCommandLine, codexAgentSandbox, createCodexBackgroundOperations, CODEX_AGENT_EFFORTS, CODEX_AGENT_TIMEOUT_MS,
@@ -61,6 +62,14 @@ describe('the argv (PB5; question 7, default A)', () => {
       .toEqual(['exec', '--json', '-m', 'gpt-5.5', '-c', 'model_reasoning_effort=high', '-s', 'workspace-write', '--skip-git-repo-check', '-'])
     for (const bad of ['danger-full-access', 'workspace_write', '', undefined, null]) {
       expect(codexAgentArgs({ sandbox: bad }), String(bad)).toHaveProperty('refused')
+    }
+  })
+
+  it('gives no sandbox setting of its own: the account file says what Auto may reach beyond the project (ADR-068)', () => {
+    for (const sandbox of ['read-only', 'workspace-write'] as const) {
+      const args = codexAgentArgs({ sandbox, model: 'gpt-5.5', effort: 'high' }) as string[]
+      expect(args.filter((a) => a.includes('sandbox_'))).toEqual([])
+      expect(args.filter((_, i) => args[i - 1] === '-c')).toEqual(['model_reasoning_effort=high'])
     }
   })
 
@@ -115,7 +124,9 @@ describe('the run', () => {
     const p = createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input())
     const s = spawned[0]
     expect(s.file).toBe('C:\\Tools\\codex.exe')
-    expect(s.args).toEqual(['exec', '--json', '-s', 'read-only', '--skip-git-repo-check', '-'])
+    // CXSB (2.1.3-beta.35): on Windows the run's sandbox by the launch's rule
+    // (nothing set up in its account folder: the non-admin one).
+    expect(s.args).toEqual(['exec', '--json', '-c', 'windows.sandbox=unelevated', '-s', 'read-only', '--skip-git-repo-check', '-'])
     expect(s.opts).toMatchObject({ cwd: 'D:\\work\\proj', shell: false, windowsHide: true })
     const env = s.opts.env as Record<string, string>
     expect(env.CODEX_HOME).toBe(ENV.CODEX_HOME)
@@ -131,7 +142,7 @@ describe('the run', () => {
   it('skip-permissions runs workspace-write; the model and effort reach the argv', async () => {
     const { deps, spawned } = fakeDeps()
     const p = createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input({ skipPermissions: true, model: 'gpt-5.5', effort: 'medium' }))
-    expect(spawned[0].args).toEqual(['exec', '--json', '-m', 'gpt-5.5', '-c', 'model_reasoning_effort=medium', '-s', 'workspace-write', '--skip-git-repo-check', '-'])
+    expect(spawned[0].args).toEqual(['exec', '--json', '-m', 'gpt-5.5', '-c', 'model_reasoning_effort=medium', '-c', 'windows.sandbox=unelevated', '-s', 'workspace-write', '--skip-git-repo-check', '-'])
     spawned[0].child.emit('close', 0)
     await p
   })
@@ -213,50 +224,79 @@ describe('the run', () => {
   // past the redaction window; finding that space is one pass whatever the
   // line holds (no space at all, a Bearer before a long run of spaces), so a
   // large stderr read never holds the main process.
-  // PR 4 review (R-ADRFIX-4): asserted as growth, not wall-clock time, so a
-  // loaded machine does not fail it: four times the line takes under eight
-  // times as long (linear: about four; a search whose time grows with the
-  // square: about sixteen).
+  // PR 4 review (R-ADRFIX-4): asserted as growth, not wall-clock time: per
+  // character, the long line (four times as long) costs under twice what the
+  // short one does (linear: about one, up to about 1.3 when a read's fixed
+  // cost is small, since the cut leaves the last 20 KiB of a line aside; a
+  // search whose time grows with the square: about four).
+  // How it is timed (beta.15; CI run 45123495761 and diag run 45139414585, both
+  // macos-latest): the runner's speed changes in stretches longer than one
+  // read, and while a slow stretch lasts a read can take two or three times as
+  // long. The check once timed the short reads first and the long reads after,
+  // so it compared two stretches of time, and it failed when a slow stretch
+  // began between them (2.8 ms, then 28.3 ms). Now each long read is timed
+  // next to four short reads timed together, the two taking turns to go
+  // first, and the check is on the median of nine such pairs. A slow stretch
+  // longer than a pair slows both sides of it alike; the two sides are the
+  // same amount of text, so an interruption is as likely to reach either; and
+  // the pairs one did reach, if fewer than half, cannot move the median.
   it('a long unterminated stderr line is handed on in time linear in its length, whatever it holds, and nothing is lost', async () => {
-    // Every line is past WINDOW (64 KiB), so the cut is looked for.
-    const shapes: Array<(n: number) => string> = [
-      (n) => 'z'.repeat(n),
-      (n) => 'z'.repeat(n / 10) + ' Basic' + ' '.repeat(n) + 'end',
-      (n) => ('x Bearer' + ' '.repeat(8000)).repeat(n / 8000),
-      (n) => ('z'.repeat(990) + ' Bearer  !').repeat(n / 1000),
+    // Every line is past WINDOW (64 KiB), so the cut is looked for. Each shape
+    // has a name, as three of them start with the same letters.
+    const shapes: Array<[string, (n: number) => string]> = [
+      ['no space', (n) => 'z'.repeat(n)],
+      ['a Basic, then spaces', (n) => 'z'.repeat(n / 10) + ' Basic' + ' '.repeat(n) + 'end'],
+      ['a Bearer every 8,000 spaces', (n) => ('x Bearer' + ' '.repeat(8000)).repeat(n / 8000)],
+      ['a Bearer every 1,000 characters', (n) => ('z'.repeat(990) + ' Bearer  !').repeat(n / 1000)],
     ]
-    /** How long one read of `line` takes to be handed on (milliseconds). */
-    const pushTime = (line: string): number => {
-      const { deps, spawned } = fakeDeps()
-      void createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input())
+    /** How long `lines` take to be handed on, each as one read of a run of
+     *  its own, timed together (milliseconds). */
+    const readTime = (lines: string[]): number => {
+      const children = lines.map(() => {
+        const { deps, spawned } = fakeDeps()
+        void createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input())
+        return spawned[0].child
+      })
       const t0 = performance.now()
-      spawned[0].child.stderr.emit('data', line)
+      for (let i = 0; i < lines.length; i++) children[i].stderr.emit('data', lines[i])
       const ms = performance.now() - t0
-      spawned[0].child.emit('close', 0)
+      for (const child of children) child.emit('close', 0)
       return ms
     }
+    // A short read faster than FLOOR_MS counts as FLOOR_MS: on a fast machine
+    // the fixed cost of a read is most of it.
     const FLOOR_MS = 2
-    const FACTOR = 8
-    for (const make of shapes) {
+    const PER_CHARACTER = 2
+    const PAIRS = 9
+    for (const [name, make] of shapes) {
       const small = make(72_000)
       const big = make(288_000)
-      let t1 = Infinity
-      for (let i = 0; i < 3; i++) t1 = Math.min(t1, pushTime(small))
-      // A ceiling far above any machine's time for 72 KB, only so that a
-      // search that is not linear fails here at once rather than run on.
-      expect(t1, small.slice(0, 12)).toBeLessThan(1_500)
-      // Best of three as for the small size (no need to go on once one is
-      // under the bound: the best can only fall).
-      let t4 = Infinity
-      for (let i = 0; i < 3 && t4 >= FACTOR * Math.max(t1, FLOOR_MS); i++) t4 = Math.min(t4, pushTime(big))
-      expect(t4 / Math.max(t1, FLOOR_MS), `${small.slice(0, 12)}: ${t1.toFixed(1)} ms, then ${t4.toFixed(1)} ms`).toBeLessThan(FACTOR)
+      const fourSmall = [small, small, small, small]
+      const ratios: number[] = []
+      for (let i = 0; i < PAIRS; i++) {
+        let four: number
+        let one: number
+        if (i % 2 === 0) {
+          four = readTime(fourSmall)
+          // A ceiling far above any machine's time for 72 KB, only so that a
+          // search that is not linear fails here at once rather than run on.
+          if (i === 0) expect(four / 4, name).toBeLessThan(1_500)
+          one = readTime([big])
+        } else {
+          one = readTime([big])
+          four = readTime(fourSmall)
+        }
+        ratios.push(one / Math.max(four, 4 * FLOOR_MS))
+      }
+      const median = [...ratios].sort((a, b) => a - b)[(PAIRS - 1) / 2]
+      expect(median, `${name}: ${ratios.map((r) => r.toFixed(2)).join(' ')}`).toBeLessThan(PER_CHARACTER)
       const { deps, spawned } = fakeDeps()
       const said: string[] = []
       const p = createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input({ onDiagnostic: (t: string) => said.push(t) }))
       spawned[0].child.stderr.emit('data', big)
       spawned[0].child.emit('close', 0)
       expect(await p).toEqual({ ok: true })
-      expect(said.join('') === big, big.slice(0, 12)).toBe(true)
+      expect(said.join('') === big, name).toBe(true)
     }
     // The cut never falls between a Bearer and its token.
     const { deps, spawned } = fakeDeps()
@@ -580,5 +620,75 @@ describe('the run', () => {
     const posix = fakeDeps('linux')
     const r = await createCodexBackgroundOperations({ platform: 'linux', runDeps: () => posix.deps }).run(input({ executable: '/usr/bin/codex', cwd: 'rel/proj' }))
     expect(r).toMatchObject({ ok: false, code: 'not-started' })
+  })
+})
+
+// CXSB (2.1.3-beta.35, Part 5.2): a cloud agent's exec on Windows gets the
+// Windows sandbox by the launch's rule, from what main reads of the program
+// and of the run's account folder (its CODEX_HOME), before the run; never off
+// Windows; never a word the rule does not give.
+describe('CXSB: the Windows sandbox of an agent run', () => {
+  it('the argv carries the entry before -s, and refuses a word it does not know', () => {
+    for (const w of ['mxc', 'elevated', 'unelevated'] as const) {
+      expect(codexAgentArgs({ sandbox: 'workspace-write', windowsSandbox: w })).toEqual(['exec', '--json', '-c', `windows.sandbox=${w}`, '-s', 'workspace-write', '--skip-git-repo-check', '-'])
+    }
+    expect(codexAgentArgs({ sandbox: 'read-only', windowsSandbox: null })).toEqual(['exec', '--json', '-s', 'read-only', '--skip-git-repo-check', '-'])
+    expect(codexAgentArgs({ sandbox: 'read-only', windowsSandbox: 'admin' as never })).toEqual({ refused: 'not a Windows sandbox an agent runs in' })
+  })
+
+  it.each([
+    ['the administrator sandbox complete for the account', { windows: true, version: '0.155.1', elevated: 'complete' as const }, false, 'elevated'],
+    ['MXC passed on 0.170.0, skip-permissions (Auto)', { windows: true, version: '0.170.0', mxc: { available: true, denyRead: true } }, true, 'mxc'],
+    ['nothing set up', { windows: true, version: '0.155.1', elevated: 'incomplete' as const }, true, 'unelevated'],
+    ['the facts throwing', null, false, 'unelevated'],
+  ])('on Windows, %s: windows.sandbox=%s', async (_n, facts, skip, want) => {
+    const { deps, spawned } = fakeDeps()
+    const asked: Array<[string, string | undefined]> = []
+    const sandboxFacts = (exe: string, home: string | undefined) => { asked.push([exe, home]); if (!facts) throw new Error('unreadable'); return facts }
+    const p = createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps, sandboxFacts }).run(input({ skipPermissions: skip }))
+    expect(asked).toEqual([['C:\\Tools\\codex.exe', ENV.CODEX_HOME]])
+    const at = spawned[0].args.indexOf(`windows.sandbox=${want}`)
+    expect(at).toBeGreaterThan(1)
+    expect(spawned[0].args[at - 1]).toBe('-c')
+    expect(spawned[0].args.filter((a) => a.startsWith('windows.'))).toHaveLength(1)
+    spawned[0].child.emit('close', 0)
+    await p
+  })
+
+  it('off Windows: no entry, and nothing is read', async () => {
+    const { deps, spawned } = fakeDeps('linux')
+    const sandboxFacts = vi.fn(() => ({ windows: true }))
+    const p = createCodexBackgroundOperations({ platform: 'linux', runDeps: () => deps, sandboxFacts }).run(input({ executable: '/opt/codex', cwd: '/work/proj' }))
+    expect(spawned[0].args.some((a) => a.startsWith('windows.'))).toBe(false)
+    expect(sandboxFacts).not.toHaveBeenCalled()
+    spawned[0].child.emit('close', 0)
+    await p
+  })
+})
+
+// #867: a Cloud Agent's run is a Codex start too, and writes under the same sandbox.
+describe('the folder a Cloud Agent on Codex runs in', () => {
+  it.runIf(process.platform === 'win32')('and its TMPDIR are the real spelling where only the letter case differs', async () => {
+    const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'ccc-Start-Tmp-')))
+    try {
+      const { deps, spawned } = fakeDeps()
+      void createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input({ env: { ...ENV, TMPDIR: folder.toUpperCase() } }))
+      await vi.waitFor(() => expect(spawned).toHaveLength(1))
+      expect((spawned[0]!.opts as { env: Record<string, string> }).env.TMPDIR).toBe(folder)
+    } finally {
+      rmdirSync(folder)
+    }
+  })
+
+  it.runIf(process.platform === 'win32')('is its real spelling where the task names it in another letter case', async () => {
+    const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'ccc-Start-Case-')))
+    try {
+      const { deps, spawned } = fakeDeps()
+      void createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input({ cwd: folder.toUpperCase() }))
+      await vi.waitFor(() => expect(spawned).toHaveLength(1))
+      expect(spawned[0]!.opts).toMatchObject({ cwd: folder })
+    } finally {
+      rmdirSync(folder)
+    }
   })
 })

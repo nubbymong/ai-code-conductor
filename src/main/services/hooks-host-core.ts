@@ -1,6 +1,5 @@
 import { HooksGateway } from '../hooks/hooks-gateway'
 import { LoopStallMonitor } from './loop-stall-monitor'
-import { IPC } from '../../shared/ipc-channels'
 import type { HooksGatewayOptions } from '../hooks/hooks-gateway'
 import type { HostTransport } from './service-transport'
 import type { HookEvent, HooksGatewayStatus } from '../../shared/hook-types'
@@ -10,7 +9,6 @@ export interface HooksHost {
   /** Drive a single ingest through the real gateway. `body` defaults to a minimal
    *  PostToolUse; pass a custom body to exercise e.g. transcript_path forwarding. */
   _ingestForTest(sid: string, secret: string, body?: Record<string, unknown>): Promise<void>
-  _registerResponderForTest(id: string, cb: (decision: string) => void): void
 }
 
 /** The minimal gateway surface `createHooksHost` depends on. The default
@@ -22,11 +20,11 @@ export interface HooksGatewayHostFace {
   unregisterSession(sid: string): void
   start(portOverride?: number): Promise<HooksGatewayStatus>
   stop(): Promise<void>
-  setPermissionGateActive(active: boolean): void
-  metrics(): { inFlight: number; eventsTotal: number; dropsTotal: number }
+  metrics(): { inFlight: number; eventsTotal: number }
   hasSecret(sid: string): boolean
+  /** Every event the gateway takes, whole and redacted, in the order taken. */
+  subscribe(cb: (e: HookEvent) => void): () => void
   _handleRequestForTest(args: Parameters<HooksGateway['_handleRequestForTest']>[0]): Promise<{ status: number; body: string }>
-  permissionRegister(id: string, cb: (decision: string) => void): void
 }
 
 export interface CreateHooksHostOptions {
@@ -37,31 +35,20 @@ export interface CreateHooksHostOptions {
 
 /**
  * Run the HooksGateway inside a child process, bridged to `transport`.
- * - gateway emit (HOOKS_EVENT/HOOKS_DROPPED) -> post digested message to parent
- * - held-open responders live HERE (the socket is here) but their existence is
- *   announced to MAIN (permission-open) and MAIN's decision is routed back
- *   (permission-respond) -- B2: the gateway must NOT import permission-responders.
- * - control messages from parent drive register/unregister/start/stop/setGate.
+ * - every event the gateway takes (its subscribers) -> post the digested entry to
+ *   the parent. The child has no window and keeps no event: the entry (bounded to
+ *   ~8 KB) is in flight to the parent, which hands it to its consumers.
+ * - control messages from parent drive register/unregister/start/stop.
+ * The gateway answers every hook request at once; nothing is held open here
+ * for a decision (2.1.3-beta.14 deleted the dormant permission hold and its
+ * two messages).
  */
 export function createHooksHost(transport: HostTransport, opts?: CreateHooksHostOptions): HooksHost {
-  const localResponders = new Map<string, (decision: string) => void>()
-
   const createGateway = opts?.createGateway ?? ((o: HooksGatewayOptions) => new HooksGateway(o))
   const gateway = createGateway({
-    emit: (channel, payload) => {
-      if (channel === IPC.HOOKS_EVENT) {
-        transport.post({ type: 'event', entry: payload as HookEvent })
-      } else if (channel === IPC.HOOKS_DROPPED) {
-        transport.post({ type: 'dropped', sessionId: (payload as { sessionId: string }).sessionId })
-      }
-    },
-    permissionResponders: {
-      register: (id, cb) => {
-        localResponders.set(id, cb)
-        transport.post({ type: 'permission-open', requestId: id, sid: '' })
-      },
-      deregister: (id) => { localResponders.delete(id) },
-    },
+    // The hooks process has no window: nothing is sent from here. Each entry goes to
+    // the parent through the subscription below, whole (bounded to ~8 KB).
+    emit: () => {},
     // Logs v2 (Task 8): forward the lifted transcript path to main's binder. The
     // gateway lives in this child process, so the path travels over the transport
     // (like events) rather than calling the binder directly.
@@ -69,12 +56,12 @@ export function createHooksHost(transport: HostTransport, opts?: CreateHooksHost
       transport.post({ type: 'transcript-path', sid, path })
     },
   })
+  gateway.subscribe((entry) => { transport.post({ type: 'event', entry }) })
 
-  // Forward a small set of operationally-useful child events to the diagnostics
-  // ring. Metadata-only (never hook bodies). `Date.now()` is fine here -- this is
-  // a real child process, NOT a workflow script.
+  // Forward a small set of operationally-useful child events to main's log.
+  // Metadata-only (never hook bodies).
   const postLog = (level: 'info' | 'warn' | 'error', code: string, message: string) =>
-    transport.post({ type: 'log', entry: { ts: Date.now(), serviceId: 'hooks', level, code, message } })
+    transport.post({ type: 'log', entry: { level, code, message } })
 
   // Declared ahead of the message handler so the 'stop' case can tear them
   // down explicitly (review nit on 3bddbaa: unref alone leaves the monitor
@@ -82,16 +69,42 @@ export function createHooksHost(transport: HostTransport, opts?: CreateHooksHost
   let loopMonitor: LoopStallMonitor | null = null
   let beat: ReturnType<typeof setInterval> | null = null
 
+  // The one-second heartbeat and the jank monitor behind the Services card's
+  // live counters. They run from the moment the host is made, 'stop' ends them,
+  // and 'start' brings them back (hooks turned off and on again in Settings is
+  // a stop then a start to this same child). Does nothing while they run.
+  const startBeat = (): void => {
+    if (opts?.healthBeat === false || beat !== null) return
+    // Measure THIS child's event-loop jank with the same monitor + thresholds the
+    // main process uses (500ms tick, >250ms late = one stall, 60s window), so the
+    // "Jank m/c" pill's child half is real rather than a hardcoded 0.
+    // One monitor for the host's life, so a stall counted before a stop is
+    // still inside its 60s window after the start.
+    if (loopMonitor === null) loopMonitor = new LoopStallMonitor()
+    const monitor = loopMonitor
+    monitor.start()
+    beat = setInterval(() => {
+      const m = gateway.metrics()
+      transport.post({
+        type: 'health',
+        inFlight: m.inFlight, eventsTotal: m.eventsTotal,
+        stallsLastMin: monitor.stallsLastMin(),
+      })
+    }, 1000)
+    if (typeof (beat as { unref?: () => void }).unref === 'function') (beat as { unref: () => void }).unref()
+  }
+
   transport.onMessage((msg) => {
     switch (msg.type) {
       case 'register': gateway.registerSessionWithSecret(msg.sid, msg.secret); break
       case 'unregister': gateway.unregisterSession(msg.sid); break
       case 'start':
+        startBeat()
         void gateway.start(msg.port).then((s) => {
           if (s.listening && s.port != null) {
             transport.post({ type: 'bound', port: s.port, pid: process.pid })
           } else {
-            postLog('error', 'bind-failed', s.error ?? 'bind-failed')
+            // Main writes the line for it (service-supervisor.ts), so no log entry goes with it.
             transport.post({ type: 'bind-failed', error: s.error ?? 'bind-failed' })
           }
         })
@@ -99,31 +112,14 @@ export function createHooksHost(transport: HostTransport, opts?: CreateHooksHost
       case 'stop':
         postLog('info', 'child-stop', 'gateway stop requested')
         loopMonitor?.stop()
-        if (beat) clearInterval(beat)
+        if (beat) { clearInterval(beat); beat = null }
         void gateway.stop()
         break
-      case 'setGate': gateway.setPermissionGateActive(msg.active); break
-      case 'permission-respond': localResponders.get(msg.requestId)?.(msg.decision); break
       default: break
     }
   })
 
-  if (opts?.healthBeat !== false) {
-    // Measure THIS child's event-loop jank with the same monitor + thresholds the
-    // main process uses (500ms tick, >250ms late = one stall, 60s window), so the
-    // "Jank m/c" pill's child half is real rather than a hardcoded 0.
-    loopMonitor = new LoopStallMonitor()
-    loopMonitor.start()
-    beat = setInterval(() => {
-      const m = gateway.metrics()
-      transport.post({
-        type: 'health',
-        inFlight: m.inFlight, eventsTotal: m.eventsTotal, dropsTotal: m.dropsTotal,
-        stallsLastMin: loopMonitor!.stallsLastMin(),
-      })
-    }, 1000)
-    if (typeof (beat as { unref?: () => void }).unref === 'function') (beat as { unref: () => void }).unref()
-  }
+  startBeat()
 
   return {
     _gatewayHasSecret: (sid) => gateway.hasSecret(sid),
@@ -133,6 +129,5 @@ export function createHooksHost(transport: HostTransport, opts?: CreateHooksHost
       headers: { 'x-ccc-hook-token': secret },
       body: JSON.stringify(body ?? { hook_event_name: 'PostToolUse', tool_name: 'Glob' }),
     }).then(() => undefined),
-    _registerResponderForTest: (id, cb) => gateway.permissionRegister(id, cb),
   }
 }

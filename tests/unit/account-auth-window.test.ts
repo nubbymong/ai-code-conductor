@@ -194,3 +194,6 @@ describe('authFailureStillApplies', () => {
     })
   })
 })
+
+// The plan pill is the plan name the account
+// itself reports since #511: tests/unit/shared/account-plan.test.ts.

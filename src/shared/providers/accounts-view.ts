@@ -18,6 +18,7 @@ import type {
   AccountLifecycle, AuthMethod, KnownAuthState, OperationalState, IdentityAssurance, RealmLifecycle, DiscoveryState, Compatibility,
 } from './model'
 import type { CapabilityKey } from './capabilities'
+import type { ServedModels } from '../model-registry'
 import type { ProviderMigrationMarker, ProviderMigrationSkipReason, RegistryErrorCode, SetupJournalState, IdentityConflict } from './registry'
 
 /** The user's durable yes or no for a provider, or nothing durable yet. */
@@ -92,6 +93,9 @@ export interface AccountView {
   isProviderDefault: boolean
   /** Reviewer invocations of this provider use it when a request names none. */
   isReviewerDefault: boolean
+  /** The groups of the user's own program settings this account may leave out (ADR-068), in the program's own words,
+   *  and whether each is on. Absent: none is offered for it. */
+  settingsChoices?: Array<{ id: string; label: string; help: string; on: boolean }>
   authMethod: AuthMethod
   providerLabel?: string
   planLabel?: string
@@ -107,12 +111,17 @@ export interface AccountView {
    *  unverified, never linked, and every launch needs an acknowledgement.
    *  Derived from the registry, never from the identity's name or colour. */
   unverified: boolean
+  /** The provider's own id of who signs in is on record, so another person's sign-in can be told apart; the id itself
+   *  is never sent. Absent: nobody is on record. */
+  personOnRecord?: true
   /** Mirrored from the provider's own account list (Claude's profiles). */
   legacyLinked: boolean
   /** The provider's own id for this account when it is mirrored (Claude:
    *  the profile id), so a surface that lists the provider's own accounts
    *  can show each one's registry state. */
   legacyId?: string
+  /** 2.1.3-beta.44: the models it is served, as far as the app knows (registryForAccount). Absent: not known. */
+  servedModels?: ServedModels
   /** When it was archived; present only on an archived account. */
   archivedAt?: number
   /** A sign in again moved it to a new sign-in and the old one is still
@@ -123,6 +132,12 @@ export interface AccountView {
   oldSignInLeft?: 'kept' | 'unavailable' | 'failed'
   /** A sign-in of this account runs now (its Sign in again). Absent otherwise. */
   signingIn?: true
+  /** Its latest sign in again that ran did not sign it in, in this run of the
+   *  app (until one does, or it is signed out). One refused before it started,
+   *  or cancelled, does not count. Sign out is offered for it,
+   *  though it reads signed out: a failed sign-in can leave a sign-in file
+   *  that only the tool's own sign-out clears. */
+  signInFailed?: true
   /** Sessions running on this account now. */
   runningSessions: number
   /** Reviewer invocations running on this account now. */
@@ -135,6 +150,17 @@ export interface AccountView {
    *  it for now. Either way it cannot be made the reviewer. Absent when
    *  nothing about the platform stops it. */
   reviewRefusal?: ReviewRefusalView
+}
+
+const SENTINEL_CODEX: ProviderId = 'codex'
+
+/** Whether Settings offers a Codex account for Sentinel's analysis (P3.9):
+ *  one a review could run on unattended (active, not blocked, vouched for,
+ *  nothing stopping reviews on this platform). One rule for the Settings
+ *  select and for the main process: a saved choice that is not offered shows
+ *  as the default in Settings, so the analysis treats it as no choice. */
+export function sentinelCodexAccountOffered(a: AccountView): boolean {
+  return a.providerId === SENTINEL_CODEX && a.lifecycle === 'active' && a.operationalState !== 'blocked' && !a.unverified && !a.external && !a.reviewRefusal
 }
 
 export interface ReviewRefusalView {
@@ -210,6 +236,9 @@ export interface AccountsSnapshot {
   externalDefaults: ExternalDefaultView[]
   conflicts: IdentityConflictView[]
   reviewerNotices: ReviewerNoticeView[]
+  /** 2.1.3-beta.43: accounts saved here for an assistant this version does not have: the name each was given and the assistant's id, both
+   *  cleaned. Absent when there are none. */
+  unavailable?: Array<{ name: string; assistant: string }>
 }
 
 /** Why an Accounts operation did not succeed. The surface acts on the code
@@ -249,7 +278,7 @@ export type AuthOperationCode =
 export type RealmFolderCode =
   | 'not-managed' | 'resources-unavailable' | 'overlaps-external' | 'unsafe-path' | 'permissions' | 'credentials-present'
   | 'not-empty' | 'unsafe-contents' | 'changed' | 'too-large' | 'cancelled' | 'io-failed'
-  | 'conversation-missing' | 'conversation-differs'
+  | 'conversation-missing' | 'conversation-differs' | 'timed-out'
 
 export type AccountsFailure = {
   ok: false
@@ -296,6 +325,9 @@ export interface InstallRecipeView {
   needsNetwork: boolean
   mayElevate: boolean
   autoRunAllowed: boolean
+  /** The installer leaves PATH alone, so after the run the app adds the program's folder to it; present only with a
+   *  `runLine`. */
+  addsFolderToPath?: true
   note?: string
   /** The exact line a Conductor terminal tab types to run this recipe, built
    *  by main for this computer's terminal shell: from a package manager's
@@ -317,10 +349,11 @@ export interface InstallRecipeView {
 
 /** What a check that did not find a provider's CLI adds (main's
  *  install-folder-path.ts). Display text only, never a path the renderer
- *  could use: the folder as `%USERPROFILE%\.local\bin` or `~/.local/bin`,
- *  a shell file with the home folder as `~`.
- *  - `add-to-path` (Windows): the publisher's installer put the tool in
- *    `folder`, which is not on PATH; the app can add it (addToPath).
+ *  could use: the folder as `%USERPROFILE%\.local\bin`, `%APPDATA%\npm` or
+ *  `~/.local/bin`, a shell file with the home folder as `~`.
+ *  - `add-to-path` (Windows): the publisher's installer (or npm, for Codex)
+ *    put the tool in `folder`, which is not on PATH; the app can add it
+ *    (addToPath).
  *  - `shell-profile` (macOS, Linux): the tool is in `folder`, which the login
  *    shell's PATH lacks; `line` is a command to run once that adds it to
  *    `file`. The app never edits that file.
@@ -356,7 +389,62 @@ export type ProviderAccountUsageStatus = 'ok' | 'no-session-yet' | 'per-token' |
  *  figure in the account's own session history, as of `readingAt`. */
 export type ProviderAccountUsageSource = 'live' | 'read' | 'last-seen'
 
-export interface ProviderAccountUsageView {
+/** The kinds of allowance a usage reading can be (the weeklyUsage item of the
+ *  harness checklist, src/shared/providers/harness.ts):
+ *  - `windows`: a share used of windows that reset (the 5-hour and weekly
+ *    windows), as every reading is today. A reading with no kind is this one.
+ *  - `budget`: a money budget or a monthly allowance, an amount used of an
+ *    amount allowed (`budget`).
+ *  No allowance at all is not a third kind, because the two ways a view says it
+ *  exist already: an account whose key is paid per use has the `per-token`
+ *  status (nothing is read), and a harness that has no allowance (a local
+ *  model) gives a reading with no window, which the view words as no limits.
+ *  A view draws only the kinds it knows and never shows a kind it does not know
+ *  as zero (ADR-042, an unknown window is never zero). The accounts service
+ *  carries a reading's kind to the view, and the Usage cell draws `windows`
+ *  (or none) and nothing for any other kind: drawing `budget` is not built (it
+ *  waits for a mockup), and no harness gives one yet. */
+export const PROVIDER_USAGE_KINDS = ['windows', 'budget'] as const
+export type ProviderUsageKind = (typeof PROVIDER_USAGE_KINDS)[number]
+
+declare const UNKNOWN_USAGE_KIND: unique symbol
+/** A kind of allowance this build does not know (a later build's, or a package
+ *  newer than the window): carried to the view by its name alone, so the view
+ *  draws nothing for it. Only `unknownUsageKind` makes one, so the allowance
+ *  type below holds it as a member of its own and no cast puts one in. */
+export type ProviderUnknownUsageKind = string & { readonly [UNKNOWN_USAGE_KIND]: true }
+
+/** `kind` as a kind this build does not know: a plain lower-case word that is
+ *  not one of the kinds it knows; else null. */
+export function unknownUsageKind(kind: unknown): ProviderUnknownUsageKind | null {
+  if (typeof kind !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(kind)) return null
+  return (PROVIDER_USAGE_KINDS as readonly string[]).includes(kind) ? null : (kind as ProviderUnknownUsageKind)
+}
+
+/** A money budget or monthly allowance: an amount used of an amount allowed. */
+export interface ProviderUsageBudget {
+  /** ISO-4217 currency (e.g. "USD"), or the allowance's own unit word. */
+  currency: string
+  /** Used so far, in major units. */
+  used: number
+  /** The amount allowed, or null when the program reports none. */
+  limit: number | null
+  /** When the budget resets, epoch ms, when the program says. */
+  resetsAt?: number
+}
+
+/** What kind of allowance a reading is, and the budget only with the kind that
+ *  has one: a reading is windows (no kind, or `windows`) or a budget (`budget`,
+ *  with its `budget`), or a kind this build does not know (named alone), and
+ *  never a budget beside another kind. A package gives it on its usage reading
+ *  (UsageReading, src/main/providers/core/package.ts); the accounts service
+ *  carries it to the view (allowanceOfReading), and no reading gives one yet. */
+export type ProviderUsageAllowance =
+  | { kind?: 'windows'; budget?: never }
+  | { kind: 'budget'; budget: ProviderUsageBudget }
+  | { kind: ProviderUnknownUsageKind; budget?: never }
+
+export type ProviderAccountUsageView = {
   accountId: string
   providerId: ProviderId
   status: ProviderAccountUsageStatus
@@ -369,7 +457,11 @@ export interface ProviderAccountUsageView {
   /** The account's Codex credits, a count and not money, when the shown
    *  reading carries them; the key is omitted when it does not. */
   credits?: AllowanceCredits
-}
+  /** False for an account with no session open that main does not read afresh
+   *  (accounts-service.ts usageReadable), so no Refresh is offered; the key is
+   *  omitted otherwise. */
+  readable?: false
+} & ProviderUsageAllowance
 
 /** A usage stream's answer: `off` streams nothing (D5); `accounts` is how
  *  many views were sent. */
@@ -419,6 +511,8 @@ export interface SecretDeposit { handle: string; secret: string }
 export interface ResolveConflictRequest { identityId: string; field: IdentityConflict['field']; providerId: ProviderId; legacyId: string; keep: 'registry' | 'legacy' }
 /** `accountId: null` clears the choice: reviews then use the provider default. */
 export interface SetReviewerDefaultRequest { providerId: ProviderId; accountId: string | null }
+/** One group of the user's own settings, on or off for one account (ADR-068). */
+export interface SetSettingsChoiceRequest { accountId: string; choice: string; on: boolean }
 
 /** A secret handle: main-issued, single use, bound to one pending sign-in. */
 export const SECRET_HANDLE_RE = /^sec-[0-9a-f]{32}$/

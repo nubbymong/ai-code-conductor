@@ -12,8 +12,9 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { createReadFailureLatch, loadConfigLatched, saveConfigLatched, mergeById } from './persist-latch'
 import { logInfo, logWarn, logError } from './debug-logger'
+import { cleanLogHead, optionNames } from './log-clean'
 import { LEGACY_PIN_NOT_USED } from '../shared/legacy-version'
-import { getProfileConfigDir, getPrimaryProfileId, setupProfileLinks, listProfiles, isValidProfileId, startProfileStepsPending, startProfileStepsSettled, profileCredentialFoldersChecked, checkProfileCredentialFolders } from './account-profiles'
+import { getProfileConfigDir, getPrimaryProfileId, setupProfileLinks, listProfiles, isValidProfileId, startProfileStepsPending, startProfileStepsSettled, profileCredentialFoldersChecked, checkProfileCredentialFolders, inactiveAccountRefusal, launchRefusalText, MANAGED_LAUNCH_REFUSAL } from './account-profiles'
 import { withProfileHome } from './pty-manager'
 import { gateManagedLaunch } from './managed-launch-diagnostics'
 import type { ProjectGateResult, ProviderLaunchRefused, ProviderId } from '../shared/providers'
@@ -22,11 +23,11 @@ import { providerLaunchRefusal } from './provider-launch-gate'
 import { getAccountsService } from './provider-accounts'
 import { tryGetProviderPackage } from './providers/core'
 import type { AccountLease, PreparedLaunchResult } from './providers/core'
-import type { CloudAgentCodexOptions } from '../shared/types'
+import type { CloudAgentCodexOptions, CloudAgentRequestRejected } from '../shared/types'
 import { stripSpoofableText } from '../shared/safe-text'
 import { randomId } from '../shared/id'
 import { systemTool, windowsStartCommand } from './windows-programs'
-import { CLAUDE_NOT_ON_PATH, findClaudeOnWindowsAsync, recentClaudeOnWindows } from './claude-cli-probe'
+import { CLAUDE_NOT_IN_LOGIN_FOLDERS, CLAUDE_NOT_ON_PATH, claudeProgramOffWindows, claudeRunEnvOffWindows, findClaudeOnWindowsAsync, recentClaudeOnWindows } from './claude-cli-probe'
 import { warmFirstStart } from './first-start-warmup'
 import { quitHold } from './quit-hold'
 import { claudeVersionRunEnv, redactFailure, redactHead } from './providers/review-support'
@@ -103,6 +104,12 @@ async function resolveAgentEnv(profileId: string | undefined, projectPath: strin
   }
 
   if (!resolvedProfileId) return { env: baseEnv, resolvedProfileId: null }
+
+  // An account switched off never runs an agent, however its id arrived: a
+  // retry reads the agent's saved account, which may have been switched off
+  // since. Refused with the sentence (the caller answers it as `rejected`).
+  const switchedOff = inactiveAccountRefusal(resolvedProfileId)
+  if (switchedOff) throw new Error(`${MANAGED_LAUNCH_REFUSAL}: ${switchedOff}`)
 
   if (!profileCredentialFoldersChecked(resolvedProfileId)) await checkProfileCredentialFolders(resolvedProfileId)
   try { setupProfileLinks(resolvedProfileId) } catch (e) { logWarn(`[cloud-agent] home refresh failed for ${resolvedProfileId}: ${e}`) }
@@ -231,6 +238,28 @@ export function initCloudAgentManager(windowGetter: () => BrowserWindow | null):
   agents = Array.isArray(saved) ? saved : []
 }
 
+/**
+ * The settings folder moved while the app runs: first-run
+ * setup chose the resources folder after start, and the list read at start
+ * came from the old folder's CONFIG. Saved as it is, it would replace the agents
+ * a chosen folder that was already in use holds (a new computer pointed at an
+ * existing Resources folder). So it is read again from the new folder, and the
+ * stuck runs in it are swept as at start. Nothing in this run can have changed
+ * the list yet, as the setup screen comes before every page; if an agent is
+ * somehow running or being started, the list is left as it is until the next
+ * start rather than dropped from under it.
+ */
+export function reloadCloudAgentsFromConfig(): void {
+  const starting = [...dispatching.values()].some((n) => n > 0)
+  if (activeProcesses.size > 0 || backgroundRuns.size > 0 || starting) {
+    logWarn('[cloud-agent] the settings folder moved while an agent runs; the agent list is read again at the next start')
+    return
+  }
+  const saved = loadConfigLatched<CloudAgentData[]>('cloudAgents', cloudAgentsLatch)
+  agents = Array.isArray(saved) ? saved : []
+  cleanupStuckAgents()
+}
+
 /** Test seam — the latch is module state and outlives a test file otherwise. */
 export function _resetCloudAgentLatchForTest(): void {
   cloudAgentsLatch.reset()
@@ -275,7 +304,7 @@ export interface DispatchAgentParams {
   codexOptions?: CloudAgentCodexOptions
 }
 
-export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudAgentData | ProviderLaunchRefused> {
+export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudAgentData | ProviderLaunchRefused | CloudAgentRequestRejected> {
   // P4.5: an agent of another provider runs through that provider's package.
   if (agentProvider(params) !== 'claude') return dispatchBackgroundAgent(agentProvider(params), params)
   // WP2: a cloud agent is a Claude Code run, so none starts while Claude Code
@@ -305,7 +334,20 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
     //
     // The agent runs the installed Claude Code (below), so the preflight
     // checks the floor against that one.
-    ;({ env: spawnEnvVars, resolvedProfileId, accountEmail } = await resolveAgentEnv(params.profileId, params.projectPath, projectGate))
+    try {
+      ;({ env: spawnEnvVars, resolvedProfileId, accountEmail } = await resolveAgentEnv(params.profileId, params.projectPath, projectGate))
+    } catch (e) {
+      // A managed-launch refusal (an account switched off, a non-primary
+      // account on a Mac, the project gate, the host control) is answered as
+      // `rejected`, the banner the Cloud Agents page shows. Thrown, it only
+      // reached the page's console and Run did nothing. No agent record exists.
+      const message = (e as Error)?.message ?? String(e)
+      if (message.includes(MANAGED_LAUNCH_REFUSAL)) {
+        logWarn(`[cloud-agent] not started: ${message}`)
+        return { rejected: launchRefusalText(message) }
+      }
+      throw e
+    }
 
     agent = {
       id: generateId(),
@@ -330,7 +372,7 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
   persist()
   broadcastStatus(agent)
 
-  // rc.15 review R5 (aicc_planning#49): a Cancel (or a Remove) can land while
+  // rc.15 review R5: a Cancel (or a Remove) can land while
   // dispatch is parked on an await below -- the account refresh, the program
   // lookup. cancelAgent finds no process then and marks the record cancelled;
   // the resumed dispatch must see that and spawn nothing, or the work runs
@@ -382,7 +424,8 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
   // system cmd.exe; and the
   // agent looks for the programs it starts by name (the npm shim's `node`)
   // only in PATH's folders. Not found, or not startable that way: the agent
-  // fails before anything starts. macOS/Linux: an argument list, no `sh -c`.
+  // fails before anything starts. macOS/Linux: the full path too
+  // (claudeProgramOffWindows), an argument list, no `sh -c`.
   let start: { file: string; args: string[]; windowsVerbatimArguments: boolean }
   // ADR-025: a claude.exe started directly (not an npm claude.cmd, which
   // cmd.exe starts) may be a new file this run has not started yet, whose
@@ -401,7 +444,15 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
     spawnEnvVars = how.env
     if (how.file === bin) warmProgram = bin
   } else {
-    start = { file: 'claude', args: claudeArgs, windowsVerbatimArguments: false }
+    // The lookup can start a login shell: once the app is quitting it is not
+    // made, and the dispatch is never answered (quit-hold.ts).
+    const quitting = quitHold<CloudAgentData>('a cloud agent')
+    if (quitting) return quitting
+    const file = await claudeProgramOffWindows(spawnEnvVars)
+    if (abandoned()) return abandon('the program lookup')
+    if (!file) return failBeforeSpawn(CLAUDE_NOT_IN_LOGIN_FOLDERS)
+    start = { file, args: claudeArgs, windowsVerbatimArguments: false }
+    spawnEnvVars = claudeRunEnvOffWindows(spawnEnvVars, file)
   }
 
   let releaseProfile: () => void = () => { /* default home, or not held yet: nothing held */ }
@@ -479,8 +530,8 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
   }
 
   activeProcesses.set(agent.id, child)
-  logInfo(`[cloud-agent] Dispatched agent ${agent.id} (${agent.name}) pid=${child.pid} profile=${resolvedProfileId ?? '(default/global)'} account=${accountEmail ?? '(none)'}`)
-  logInfo(`[cloud-agent] Started: ${start.file} ${start.args.join(' ')}`)
+  logInfo(`[cloud-agent] Dispatched agent ${agent.id} (${agent.name}) pid=${child.pid} profile=${resolvedProfileId ?? '(default/global)'}`)
+  logInfo(`[cloud-agent] Started: ${start.file} ${optionNames(start.args)}`)
   logInfo(`[cloud-agent] CWD: ${params.projectPath}, prompt length: ${params.description.length}`)
 
   const cleanupTmpFile = (): void => cleanupTmpFileFor(tmpFile)
@@ -504,7 +555,7 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
   child.stderr?.on('data', (data: Buffer) => {
     const chunk = data.toString()
     const shown = stderrLines.push(chunk)
-    logInfo(`[cloud-agent] ${agent.id} stderr: ${chunk.length} bytes${shown ? `: ${shown.slice(0, 200)}` : ' (an unfinished line, logged with the next read)'}`)
+    logInfo(`[cloud-agent] ${agent.id} stderr: ${chunk.length} bytes${shown ? `: ${cleanLogHead(shown, 200)}` : ' (an unfinished line, logged with the next read)'}`)
     const agentRef = agents.find(a => a.id === agent.id)
     if (agentRef) {
       if (agentRef.output.length < MAX_OUTPUT_BYTES) {
@@ -516,7 +567,7 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
 
   child.on('close', (code) => {
     const lastLine = stderrLines.flush()
-    if (lastLine) logInfo(`[cloud-agent] ${agent.id} stderr (its last line): ${lastLine.slice(0, 200)}`)
+    if (lastLine) logInfo(`[cloud-agent] ${agent.id} stderr (its last line): ${cleanLogHead(lastLine, 200)}`)
     releaseProfile()
     cleanupTmpFile()
     activeProcesses.delete(agent.id)
@@ -887,7 +938,7 @@ export function removeAgent(id: string): { ok: boolean; removed: boolean; error?
  *  The skip-permissions choice is per run and never kept, so a retry runs
  *  with the default. `acknowledgeRealmOnly`: this one retry may use the
  *  agent's unverified sign-in (asked again for every launch; never stored). */
-export async function retryAgent(id: string, opts: { acknowledgeRealmOnly?: boolean } = {}): Promise<CloudAgentData | null | ProviderLaunchRefused> {
+export async function retryAgent(id: string, opts: { acknowledgeRealmOnly?: boolean } = {}): Promise<CloudAgentData | null | ProviderLaunchRefused | CloudAgentRequestRejected> {
   const agent = agents.find(a => a.id === id)
   if (!agent) return null
 

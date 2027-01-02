@@ -1,12 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react'
 import '@xterm/xterm/css/xterm.css'
-import { Terminal, type ILinkProvider } from '@xterm/xterm'
+import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
-import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { decorateTerminalLinks, createLinkHoverControl, type LinkHoverControl } from './terminal/terminalLinks'
+import { createLinkHoverControl, openTerminalLink, type LinkHoverControl } from './terminal/terminalLinks'
+import { installTerminalLinks, terminalLooks, keepAgentCursorHidden } from './terminal/terminalLooks'
+import { createEarlierReader, type EarlierReader, type ReaderTerminal } from './terminal/terminalReader'
+import { openReaderPane, topRowOf, type ReaderPane } from './terminal/readerPane'
+import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
+import { watchPersonScroll } from './terminal/personScroll'
+import { WAIT_APPEAR_MS } from './ui/Waiting'
+import { toggleAltPane } from '../stores/altPane'
+import { sessionCapabilities, transcriptsNotRead } from '../lib/session-capabilities'
+import { tabMachine, type WhereTab } from '../utils/tabWhere'
+import { stripSpoofableText } from '../../shared/safe-text'
+import { openHostTabLink, sayLinkNotOpened } from '../utils/hostSignIn'
 import { installWebglWithRecovery, createAtlasResync, type WebglHandle } from './terminal/terminalWebgl'
+import { onFontsReady, terminalFontReady, terminalFontSpecs, waitForTerminalFont, type CancelFontWait } from './terminal/terminalFont'
+import { FONT_APPLY_SETTLE_MS, setTerminalFontOptions, terminalFontKey, terminalLiveFontOptions } from './terminal/liveTerminalFont'
 import { atlasCoordinator } from './terminal/atlasCoordinator'
+import { createHiddenOutputQueue, type HiddenOutputQueue } from './terminal/hiddenOutputQueue'
+import { consoleRepaintApplies, createConsoleRepaintAligner, type ConsoleRepaintAligner } from './terminal/consoleRepaint'
+import { keepLineSelection } from './terminal/lineSelectionKeep'
+import { keepLinesAtWidth } from './terminal/lineStorage'
 import {
   createStaleGlyphRepainter,
   shouldRepaintOnOutput,
@@ -17,57 +33,115 @@ import {
   type StaleGlyphRepainter,
 } from './terminal/staleGlyphRepaint'
 import { useSessionStore } from '../stores/sessionStore'
-import { useRestartSession } from '../hooks/useRestartSession'
+import { useSessionBesidesFigures } from '../lib/sessionsOn'
+import { useRestartSession, restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
+import { useSandboxNotice } from '../hooks/useSandboxNotice'
 import { persistLastUsedAccount, persistSessionProviderAccount } from '../session-persistence'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useAccountGateStore, GATE_CANCELLED } from '../stores/accountGateStore'
+import { GATE_NOT_NOW, NOT_NOW_LINE } from '../utils/accountGateAnswers'
 import { forgetSessionBrowserProfile } from '../stores/sshCloseStore'
-import { hasSpawned, markSpawned, clearSpawned, killSessionPty, isCurrentSpawn } from '../ptyTracker'
+import { hasSpawned, markSpawned, markTakenOver, clearSpawned, killSessionPty, isCurrentSpawn, currentSpawnToken } from '../ptyTracker'
 import { spentCommand } from '../utils/commandTerminal'
+import { markKeptByHelper, noteHelperHold } from '../utils/keptByHelper'
+import { noteStartCarried, useHostAccountsStore } from '../stores/hostAccountsStore'
+import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
+import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
+import { listenForHelperUpdates } from '../utils/helperUpdate'
+import { sayRouteNote } from '../lib/routeStateToast'
+import { focusUnlessSplash } from '../lib/splash-hold'
+import { sayConversationNotFound } from '../lib/conversationNotFoundToast'
+import { readResumeNotFoundNote } from '../../shared/resume-not-found'
+import { OPENING_TEXT_NOT_SENT_NOTE } from '../../shared/opening-text-note'
+import { CLI_CHECK_WAITING_NOTE } from '../../shared/cli-check-note'
+import { endWaitingForCli, sayWaitingForCli } from '../utils/waitingForCli'
+import { NOT_HELD_LEAD } from '../../shared/not-held-note'
+import { listenForHeldLinks } from '../utils/heldLink'
+import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
+import { listenForReach } from '../stores/reachStore'
+import { listenForReachToasts } from '../utils/reachToast'
+import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
+import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { switchOrigin, forgetSwitchOrigin } from '../utils/switchOrigin'
 import SshFlowOverlay from './SshFlowOverlay'
 import { shouldUseResumePicker } from '../utils/resumePicker'
+import { takeFreshConversation } from '../utils/freshConversation'
+import { attachOnlyOption, takeAttachOnly } from '../utils/attachOnly'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
-import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
-import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
+import { machineStart, type MachineStart } from '../utils/machineStart'
+import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, machineAccountLaunchRefusal, machineTabMayAttach, launchStepRunsHere, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
+import { createSpawnExitHold, processExitLine, startMarkOf, isEarlierStartExit, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
-import { useLaunchAckStore, consumeLaunchAcknowledgement, type LaunchAckAnswer } from '../stores/launchAckStore'
+import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
+import { markTextPaste } from '../utils/logMarks'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, selectKey, pressGoesToProgram, type ProgramPress, type PressScreen } from '../utils/terminalInput'
+import { tryGetRendererProvider } from '../providers/core'
+import { readProgramCopy, programCopyAllowed, isProgramCopyKey } from '../../shared/program-clipboard'
 import TerminalContextMenu from './TerminalContextMenu'
 import { decideFollow } from '../utils/terminalScroll'
 import { getTerminalTheme } from './terminal/terminalTheme'
 import { installTerminalKeybindings } from './terminal/terminalKeybindings'
 import { registerRepainter, requestResync } from './terminal/repaintRegistry'
-import { registerScreenReader, readXtermScreen } from './terminal/screenRegistry'
-import { readContextPercent, stripTerminalControls } from './terminal/contextPercent'
-import { typeWhenCodexComposerReady, planModeNote, CODEX_PLAN_MODE_WAIT_MS } from '../lib/codexComposer'
+import { registerScreenReader, readXtermScreen, keepTerminalTitle } from './terminal/screenRegistry'
+import { readContextPercent, stripTerminalControls, terminalTextIsStatusSource } from './terminal/contextPercent'
+import { planModeNote } from '../lib/codexComposer'
 import { createGeometryResync, type GeometryResync } from './terminal/geometryResync'
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
+import { createWheelReports } from './terminal/wheelReports'
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
-import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
+import { tabRunStamp, sessionRunStamp } from './TabToast'
+import { sayConversationResumed } from '../utils/conversationResumed'
+import { LAUNCH_NOTE_MS, TOAST_WORDS, TOAST_MS, COPY_NOT_TAKEN_WHY } from '../lib/tab-toast-words'
+import { sayStartedWithoutAppTools, startedWithoutAppTools } from '../utils/startedWithoutAppTools'
 import { ScrollToBottomButton } from './terminal'
 import { useStatuslineSubscription } from '../hooks/useStatuslineSubscription'
 import { useEffortSubscription } from '../hooks/useEffortSubscription'
 import { useWatchdogSubscription } from '../hooks/useWatchdogSubscription'
 import { useAccountIdentitySubscription } from '../hooks/useAccountIdentitySubscription'
 import { useActiveTabEffect } from '../hooks/useActiveTabEffect'
-import { useCursorLayerVisibility } from '../hooks/useCursorLayerVisibility'
-import { noteActivityGrace } from '../stores/activeStore'
+import { noteActivityGrace, noteUserInput } from '../stores/activeStore'
 import type { ProviderId, CodexOptions, TerminalOptions } from '../../shared/types'
-import { spawnRefusalOf, refusedTabText } from '../../shared/providers'
-import { parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
+import { spawnRefusalOf, refusedTabText, DEFAULT_PROVIDER_ID } from '../../shared/providers'
+import { copySelection, copySelectionOneLine, copySelectionAsShown, CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type TuiWrap } from '../lib/smartCopy'
+import { parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../../shared/multi-spawn-rule'
+import { SSH_THROUGH_HELPER, routeNoteFrom, routeNoteOfStartedTab } from '../../shared/remote-machines'
+import { reportImagePaste, terminalTakesImagePaste } from '../utils/imagePaste'
+import { useThroughHelper } from '../hooks/useThroughHelper'
+import { matchesImagePasteShortcut, DEFAULT_SHORTCUTS } from '../utils/shortcuts'
+import { TERMINAL_SCROLLBACK_LINES } from '../../shared/terminal-scrollback'
+import { readReplayAtHolderSize, type ReplayAtHolderSize } from '../../shared/replay-at-holder-size'
 import { reconcileRefusedMultiSpawn } from '../utils/refusedMultiSpawn'
 import { isConfigLaunchBlocked, useLaunchGateSettings, restartLaunchRefusal } from '../hooks/useLaunchConfig'
 import { useConfigStore } from '../stores/configStore'
 import { generateId } from '../utils/id'
+import { useTerminalSizeWaitStore, useStartNowStore } from './terminal/coveredPane'
+import { terminalSize } from './terminal/terminalSize'
+import { isFrontCovered } from '../stores/restoreCoverStore'
+import { TabMachineView } from '../setup/TabMachineView'
 
 // Re-export for consumers
 export { killSessionPty } from '../ptyTracker'
+
+/** P1.1: how many frames a pane's first fit waits for its
+ *  WebGL renderer (fitAndSpawn). The effect that attaches it runs within a
+ *  frame or two; the cap bounds a pane whose effect never runs, which then
+ *  fits as before. */
+const FIT_WAIT_FOR_RENDERER_FRAMES = 30
+/** How long the earlier lines wait for a frame to be drawn before looking again (a window not drawn gets none). */
+const EARLIER_FRAME_WAIT_MS = 250
+
+/** Plan 2.1.3-beta.32 D53: how each provider's CLI breaks a
+ *  long line itself (fact F15; lib/smartCopy.ts), the one table every copy
+ *  path reads. A tab that runs no CLI (Terminal only), or a provider with no
+ *  row, copies as xterm does. */
+const COPY_WRAP: Readonly<Partial<Record<ProviderId, TuiWrap>>> = { claude: CLAUDE_CODE_WRAP, codex: SECOND_CLI_WRAP }
+const copyWrapOf = (shellOnly: boolean | undefined, provider: ProviderId | undefined): TuiWrap | undefined =>
+  shellOnly ? undefined : COPY_WRAP[provider ?? DEFAULT_PROVIDER_ID]
 
 // Main-process clipboard read first (focus-independent, retried for Windows
 // delayed-render), renderer API as a fallback if IPC is unavailable. Shared by
@@ -138,6 +212,84 @@ interface Props {
   terminalOptions?: TerminalOptions
 }
 
+/**
+ * 2.1.3-beta.32, lane L19: a terminal (`ptyId`, a tab's or
+ * its partner's) lost again within a minute, so nothing started it again
+ * (utils/heldTerminalLost.ts): its tab's toast says Disconnected (tone error,
+ * the unplugged mark), with Reconnect, until it is answered or a Restart of
+ * the tab resolves it (its run, TabToast tabRunStamp). The toast of the tab's
+ * own terminal is raised on the session's run alone (sessionRunStamp), as the
+ * Disconnected of utils/keptLink.ts and utils/heldLink.ts is: a restart of its
+ * partner terminal does not resolve it while its own terminal is still lost.
+ * A partner terminal's own toast keeps the whole run, because Reconnect
+ * restarts that partner, which must resolve it. Reconnect is the tab's
+ * own Restart of that terminal, the start its first loss had: a partner's
+ * alone, a session's leaving a partner that runs running. No More menu, as
+ * the approved mockup draws it (review MINOR, fix round 1): the words of the
+ * loss are the line the terminal writes. Lane L15, second review round:
+ * the toast is a state and one word of action, and the
+ * sentence of the loss (`sentence`, utils/heldTerminalLost.ts
+ * LOST_AGAIN_NOTES) is its hover.
+ */
+function raiseDisconnected(ptyId: string, sentence: string): void {
+  const partnerOf = parentOfPartnerPtyId(ptyId)
+  const tabId = partnerOf ?? ptyId
+  const tab = useSessionStore.getState().getSession(tabId)
+  if (!tab) return
+  const reconnect = () => {
+    const live = useSessionStore.getState().getSession(tabId)
+    if (!live) return
+    if (partnerOf !== null) restartPartnerNow(live, undefined, { place: partnerPlaceOfPtyId(ptyId) ?? 'session' })
+    else restartSessionNow(live, undefined, { keepPartner: true })
+  }
+  usePasteHintStore.getState().notify(tabId, {
+    text: TOAST_WORDS.disconnected,
+    title: sentence,
+    tone: 'error',
+    icon: 'off',
+    ms: null,
+    origin: 'lost',
+    run: partnerOf === null ? sessionRunStamp(tab) : tabRunStamp(tab),
+    action: { label: TOAST_WORDS.reconnect, run: reconnect },
+  })
+}
+
+/** The giver of a terminal's start notes: that terminal (a partner's are its
+ *  own, in its parent tab's toast). */
+const startNoteOrigin = (ptyId: string): string => `start:${ptyId}`
+
+/**
+ * Lane L19 recheck MINOR 2 (a tab's notice is the toast out of
+ * its status line, never a bar above the terminal that moves it): a start's
+ * note (`sentence`, main's or the app's own words) for the terminal `ptyId`,
+ * a tab's or its partner's, in its tab's toast. The toast reads it as a
+ * state and a few words (lib/tab-toast-words.ts wordsOfNote), the sentence
+ * on its title. Raised with the tab's run, so a Restart of the tab resolves
+ * it; it waits behind another start note up (queue), and its time starts
+ * once the tab is on show and the sessions column is on screen (untilSeen),
+ * as the bar it replaces stayed until it was read. `behind`: it also waits
+ * behind another giver's notice already up (the last run's hang, with its Copy
+ * report), in place of taking its place (2.1.3-beta.44, the not-held line).
+ */
+function sayStartNote(ptyId: string, sentence: string, behind = false): void {
+  const line = terminalNoteLine(sentence)
+  if (!line) return
+  const tabId = parentOfPartnerPtyId(ptyId) ?? ptyId
+  const tab = useSessionStore.getState().getSession(tabId)
+  if (!tab) return
+  usePasteHintStore.getState().notify(tabId, {
+    text: line,
+    raw: true,
+    tone: 'info',
+    ms: LAUNCH_NOTE_MS,
+    origin: startNoteOrigin(ptyId),
+    run: tabRunStamp(tab),
+    queue: true,
+    untilSeen: true,
+    ...(behind ? { behind: true } : {}),
+  })
+}
+
 export default function TerminalView({ sessionId, configId, cwd, shellOnly, elevated, ssh, isActive = true, legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, terminalOptions }: Props) {
   const xtermContainerRef = useRef<HTMLDivElement>(null)
   const terminalRef = useRef<Terminal | null>(null)
@@ -145,15 +297,46 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   const attentionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const attentionAckedRef = useRef(false)
   const [isScrolledUp, setIsScrolledUp] = useState(false)
+  // #848: the earlier lines (terminal/terminalReader.ts), and whether they are on view and at their top.
+  const earlierRef = useRef<EarlierReader | null>(null)
+  const readerPaneRef = useRef<ReaderPane | null>(null)
+  /** Said again after the earlier lines or the live terminal were laid out again. */
+  const earlierSaidRef = useRef<(() => void) | null>(null)
+  type EarlierRow = { top: number; left: number; width: number; height: number }
+  const [earlierView, setEarlierView] = useState<{ shown: boolean; row: EarlierRow | null; top: (EarlierRow & { conversation: boolean }) | null }>({ shown: false, row: null, top: null })
+  /** The terminal on view: the earlier lines while they are, else the tab's own. */
+  const viewedTerm = (): Terminal | null => (earlierRef.current?.shown() as unknown as Terminal | null) ?? terminalRef.current
+  // 2.1.3-beta.32 (lane L15): this terminal's link while it is not live (re-attaching, restarting, off).
+  const link = useTabLinkStore((s) => s.links[sessionId])
+  const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  // 2.1.3-beta.33 (lane V1 review, MINOR 1): a Restart is pressed over a
+  // running PTY, and pty:data has no spawn token, so a byte of the run it
+  // ended that was already on its way would read as the new start's first
+  // output and end Restarting at once. A Restarting tab therefore counts
+  // output only once its start has come back; output before that is set
+  // aside and, should nothing else follow, settles the link alone a short
+  // while after (EARLY_OUTPUT_GRACE_MS) so the screen is never held back for
+  // good. Which start is awaited is kept by tab (stores/tabLinkStore), not in
+  // this view: a view that mounts onto a start another view issued (a
+  // partner-terminal restart re-keys this one) reads the same answer.
+  useEffect(() => {
+    // Its first output after it starts again is the attach: the screen fades back.
+    if (link !== 'attaching' && link !== 'restarting') return
+    const onData = window.electronAPI?.pty?.onData
+    if (typeof onData !== 'function') return
+    let off: (() => void) | undefined = onData(sessionId, () => {
+      if (link === 'restarting' && isStartAwaited(sessionId)) { noteOutputBeforeLanding(sessionId); return }
+      off?.()
+      off = undefined
+      useTabLinkStore.getState().set(sessionId, null)
+    })
+    return () => { off?.() }
+  }, [link, sessionId])
   const isScrolledUpRef = useRef(false)
   /** Main refused this view's launch because its provider is off: an SSH
    *  tab then shows the reason in its terminal, not a "Connecting..." card
    *  for a connection that was never made. A Restart remounts the view. */
   const [launchRefused, setLaunchRefused] = useState(false)
-  /** P3.6 (row 22): what a Switch account's respawn says when the
-   *  conversation did not come along whole (utils/launchNote), shown above
-   *  the terminal until dismissed. A Restart remounts the view. */
-  const [switchNote, setSwitchNote] = useState<string | null>(null)
   /** The renderer's own launch rule says this tab's provider is off: an SSH
    *  tab for it never shows the "Connecting..." card at all (main refuses
    *  its launch, and the terminal says why), not even until main answers. */
@@ -175,9 +358,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // captured prop there would go stale on tab switches. See the paste handler.
   const isActiveRef = useRef(isActive)
   isActiveRef.current = isActive
-  // Whether #145 input diagnostics are on, readable from the init effect's
-  // long-lived onData closure.
-  const inputDiagRef = useRef(false)
+  // ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.4): whether main says this SSH
+  // tab runs through the session helper, read fresh by the image paste's
+  // take rule (a tab not through the helper keeps Alt+V as xterm's).
+  const throughHelper = useThroughHelper(sessionId, !!ssh && !shellOnly && parentOfPartnerPtyId(sessionId) === null)
+  const throughHelperRef = useRef(throughHelper)
+  throughHelperRef.current = throughHelper
+  // The mounted terminal's output queue (hiddenOutputQueue),
+  // for the flush when it is shown below. The init effect's own closures use
+  // that run's queue directly.
+  const hiddenOutputRef = useRef<HiddenOutputQueue | null>(null)
   // #21: the http/https link under the cursor, owned by a LinkHoverControl
   // (terminalLinks.ts) rather than xterm's own decorations: xterm clears and
   // re-asks the hovered link on every viewport re-render, which strobed the
@@ -189,11 +379,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // talk to before the xterm instance exists, and armed only once main confirms
   // the session really was tmux-wrapped. Inert in every other session.
   const tmuxWheelRef = useRef<TmuxWheelScroll>(
-    createTmuxWheelScroll((data) => window.electronAPI.pty.write(sessionId, data)),
+    createTmuxWheelScroll((data) => {
+      noteUserInput(sessionId)
+      window.electronAPI.pty.write(sessionId, data)
+    }),
   )
   // Explicit right-click menu (Copy/Paste). Opened by the contextmenu handler
   // whenever a blind copy-or-paste decision would be unsafe; null = closed.
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; hasSelection: boolean; linkUri?: string } | null>(null)
+  // `from`: the terminal it opened on (the menu follows it, ui/ItemMenu.tsx).
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; from: Element; hasSelection: boolean; linkUri?: string } | null>(null)
   // Close the menu the instant this tab is deactivated. Every TerminalView stays
   // mounted (App renders inactive ones display:none), and the menu arms a
   // document-level capture Escape listener — a menu left open in a hidden session
@@ -203,6 +397,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   useEffect(() => {
     if (!isActive) setCtxMenu(null)
   }, [isActive])
+
+  // A terminal shown again hands what it queued while hidden
+  // to xterm before the atlas catch-up, WebGL and focus below; xterm parses it
+  // on its next task, as with every write. The same when its session becomes
+  // the active one under another pane: that terminal is never batched (see
+  // the queue in the init effect), so what it queued before goes in now.
+  const isActiveSession = useSessionStore((s) => s.activeSessionId === sessionId)
+  useEffect(() => {
+    if (isActive || isActiveSession) hiddenOutputRef.current?.flush()
+  }, [isActive, isActiveSession])
 
   // Rebuild the glyph atlas when this terminal becomes the active tab.
   //
@@ -234,7 +438,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     repainterRef.current?.strongIfStale(ACTIVATION_MAX_STALE_MS)
   }, [isActive])
   const updateSession = useSessionStore((s) => s.updateSession)
-  const session = useSessionStore((s) => s.sessions.find((sess) => sess.id === sessionId))
+  // Without the figures: a status tick does not draw this tab's view (the bar under it reads its own record).
+  const session = useSessionBesidesFigures((list) => list.find((sess) => sess.id === sessionId))
   // item 5 (resume cascade): the overlay's "no host" Retry re-spawns the whole
   // session (a dead PTY can't be recovered by re-writing the claude command).
   // #86: the partner shell of an SSH session connects to the host too, and has
@@ -251,18 +456,19 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
   // Extracted hooks
   useStatuslineSubscription(sessionId)
+  // 2.1.3-beta.35 (CXSB): a sandbox setup is a toast with an action, never a tab that looks stuck.
+  useSandboxNotice(sessionId)
   useEffortSubscription(sessionId)
   useWatchdogSubscription(sessionId)
   useAccountIdentitySubscription(sessionId)
   useActiveTabEffect(sessionId, isActive, terminalRef, attentionTimerRef, attentionAckedRef)
-  useCursorLayerVisibility(xtermContainerRef, isActive, shellOnly)
 
   // SSH-specific: when the SshFlowOverlay's Launch Claude button is the
   // last thing the user clicked, focus stays on it. The overlay unmounts
   // on `claude-running` → focus falls back to <body> → the trust-this-
   // folder prompt's Enter goes to nothing. Subscribe to the flow state
   // here and pull focus into xterm the moment Claude is up. Skipped
-  // when a modal is open so the walkthrough's focus trap wins.
+  // when a modal is open so the modal's focus trap wins.
   // SSH tmux enhancement (items 8/9/10): persistence status + remote account,
   // pushed by main. Merged into the session store so the sidebar icon + header
   // pills reflect them for the session's whole life (this TerminalView stays
@@ -305,7 +511,36 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
   useEffect(() => {
     if (!ssh) return
-    return window.electronAPI.ssh.onFlowState(sessionId, (msg) => {
+    // How the session helper holds the session its
+    // start started (any other flow state, the usual path's, says neither).
+    const noteHold = (msg: { state: string; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }) => {
+      // A clear says only that a tab that waited attached: how the helper holds its session is not in it (2.1.3-beta.42).
+      if (msg.clear === true) return
+      const through = msg.state === SSH_THROUGH_HELPER && msg.nothing !== true
+      // The usual SSH way copies no conversation (2.1.3-beta.44); the helper with nothing started yet says nothing of it.
+      noteHelperHold(sessionId, through ? { anchored: msg.anchored === true, notKept: msg.noReattach === true, conversations: msg.conversations, copyFull: msg.copyFull === true } : msg.state === SSH_THROUGH_HELPER ? {} : { conversations: false })
+    }
+    let pushed = false
+    let cancelled = false
+    const off = window.electronAPI.ssh.onFlowState(sessionId, (msg) => {
+      pushed = true
+      noteHold(msg)
+      // 2.1.3-beta.42 (lane REACH41, PR 1): every start main refuses pushes this
+      // flow state with `nothing: true` (index.ts: startsNothing, notStarted,
+      // helperOnlyNotStarted and the others), a KEPT tab's among them, which
+      // has no route note. It is a refusal for the tab's own header dot; a
+      // partner terminal's is not its tab's. Read from the push only: the
+      // catch-up answer (below) may be an earlier start's. #877: a start that
+      // waits for its machine's helper update (`waits`) has started nothing and
+      // been refused nothing; the update's end says how it ended
+      // (utils/helperUpdate.ts).
+      if (msg.nothing === true && msg.waits !== true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
+      // 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched on its conversation (main's one push of it, never its catch-up answer): the tab's own toast says so.
+      if (msg.resumed === true && parentOfPartnerPtyId(sessionId) === null) sayConversationResumed(sessionId)
+      // 2.1.3-beta.42 (PR 3): a tab that waited for its machine attached after all, or its refusal is a later one: the earlier reading goes.
+      if (msg.clear === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().clearNothing(sessionId)
+      // 2.1.3-beta.19: a session the session helper keeps until it is ended: the tab is marked.
+      if (msg.kept) { markKeptByHelper(sessionId, msg.kept.did); return }
       if (msg.state !== 'claude-running') return
       // #242 tier 5: latch "this session has reached claude-running at
       // least once" so a LATER respawn (Restart after a dropped
@@ -318,9 +553,22 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // requestAnimationFrame so React has time to unmount the overlay
       // and yield the focus stack before we grab it.
       requestAnimationFrame(() => {
-        try { terminalRef.current?.focus() } catch { /* ignore */ }
+        try { focusUnlessSplash(terminalRef.current) } catch { /* ignore */ }
       })
     })
+    // main's catch-up answer carries the hold
+    // too (remoteHelperFlowState), for a view that missed its start's push (a
+    // renderer reload); a push that lands first wins, as in the overlay.
+    const bridge = window.electronAPI.ssh
+    if (typeof bridge.getState === 'function') {
+      bridge.getState(sessionId)
+        .then((cur) => { if (!cancelled && !pushed && cur?.state) noteHold(cur) })
+        .catch(() => { /* not known: its next push says it */ })
+    }
+    return () => {
+      cancelled = true
+      off()
+    }
   }, [sessionId, ssh, updateSession])
 
   // Restore terminal focus when the WINDOW regains focus (#145).
@@ -340,7 +588,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // Don't yank focus out of a real input the user is working in.
       if (isOrdinaryEditable(document.activeElement as HTMLElement | null)) return
       requestAnimationFrame(() => {
-        try { terminalRef.current?.focus() } catch { /* ignore */ }
+        try { focusUnlessSplash(terminalRef.current) } catch { /* ignore */ }
       })
     }
     window.addEventListener('focus', onWindowFocus)
@@ -350,6 +598,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // re-pressing the still-focused button. Unlike onWindowFocus this skips
     // the editable guard — the dispatch IS the explicit intent — but never
     // fires over a modal's focus trap, and only for THIS session's terminal.
+    // It follows the user's own press (every sender is a click or a menu
+    // choice), like a click on the terminal, so the start screen does not
+    // hold it: the command is already written into the session, and a
+    // keyboard left on the pressed chip would send it again at the next Enter.
     const onFocusRequest = (ev: Event) => {
       const want = (ev as CustomEvent<{ sessionId?: string }>).detail?.sessionId
       if (want !== sessionId) return
@@ -440,24 +692,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   }, [isActive, terminalReady])
 
 
-  // Input diagnostics (#145), opt-in via CCC_INPUT_DEBUG=1. Active session only,
-  // so one dictation run yields one readable trace rather than N interleaved
-  // copies. Answers what an external tool ACTUALLY sends — see
-  // inputDiagnostics.ts for why measuring had to replace reasoning here.
-  useEffect(() => {
-    if (!isActive || !terminalReady) return
-    const container = xtermContainerRef.current
-    if (!container) return
-    let dispose: (() => void) | null = null
-    let cancelled = false
-    void window.electronAPI.inputDebug.enabled().then((on) => {
-      if (!on || cancelled) return
-      inputDiagRef.current = true
-      dispose = installInputDiagnostics(container, (line) => window.electronAPI.inputDebug.log(`[${sessionId}] ${line}`))
-    }).catch(() => { /* diagnostics are never load-bearing */ })
-    return () => { cancelled = true; inputDiagRef.current = false; dispose?.() }
-  }, [isActive, terminalReady, sessionId])
-
   useEffect(() => {
     if (!terminalReady) return
     const term = terminalRef.current
@@ -467,27 +701,20 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       const raf = requestAnimationFrame(() => {
         const live = terminalRef.current
         if (!live) return
-        const palette = getTerminalTheme(useSettingsStore.getState().settings.terminal?.background)
-        live.options.theme = shellOnly
-          ? palette
-          : { ...palette, cursor: palette.background, cursorAccent: palette.background }
+        live.options.theme = getTerminalTheme(useSettingsStore.getState().settings.terminal?.background)
         // Keep the light-mode contrast floor in lockstep with the theme flip
         // (see constructor): on in light, off in dark.
         live.options.minimumContrastRatio = document.documentElement.getAttribute('data-theme') === 'light' ? 4.5 : 1
+        // The earlier lines on view change with it.
+        const over = earlierRef.current?.shown() as unknown as Terminal | null | undefined
+        if (over) {
+          over.options.theme = live.options.theme
+          over.options.minimumContrastRatio = live.options.minimumContrastRatio
+        }
         try {
           live.refresh(0, live.rows - 1)
         } catch {
           /* terminal may have been disposed mid-flip */
-        }
-        // Theme flip can recreate the cursor canvas; re-stamp the
-        // inline hide for Claude sessions. Cheap & idempotent.
-        if (!shellOnly && live.element) {
-          live.element.querySelectorAll('.xterm-cursor-layer').forEach((el) => {
-            const node = el as HTMLElement
-            node.style.setProperty('display', 'none', 'important')
-            node.style.setProperty('visibility', 'hidden', 'important')
-            node.style.setProperty('opacity', '0', 'important')
-          })
         }
       })
       return raf
@@ -507,22 +734,53 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       observer.disconnect()
       if (pendingRaf !== undefined) cancelAnimationFrame(pendingRaf)
     }
-  }, [shellOnly, terminalReady])
+  }, [terminalReady])
+
+  // 2.1.3-beta.37 lane TFONT: a committed terminal font change (family, size,
+  // weight, line height) reaches this terminal while it is open. The font
+  // options as one string (terminal/liveTerminalFont.ts), so this view renders
+  // again only when one of them changes, never for another setting. The live
+  // terminal's handler (applyFontRef) is set by the mount effect once it is
+  // built; until then there is nothing to change, and the terminal is built
+  // from the settings as they are then.
+  const fontKey = useSettingsStore((s) => terminalFontKey(s.settings.terminal))
+  const applyFontRef = useRef<(() => void) | null>(null)
+  useEffect(() => { applyFontRef.current?.() }, [fontKey])
 
   // Core terminal initialization + PTY wiring
   useEffect(() => {
     const container = xtermContainerRef.current
     if (!container) return
+    // The one listener for held terminals that could not
+    // be attached again (each starts again on its own, utils/heldTerminalLost.ts),
+    // set up by the first view, before any held terminal exists.
+    listenForLostTerminals()
+    // 2.1.3-beta.32 (lane L15): and the one for main's word on
+    // a tab's session helper update (utils/helperUpdate.ts).
+    listenForHelperUpdates()
+    // 2.1.3-beta.34 (Restart session v2): and the one for each held tab's
+    // link on this computer, which draws its Reconnect (utils/heldLink.ts).
+    listenForHeldLinks()
+    // 2.1.3-beta.40 (issue 805): and the one for a tab on another machine whose
+    // re-attach gave up, which is Disconnected with Reconnect (utils/keptLink.ts).
+    listenForKeptLinks()
+    // 2.1.3-beta.42 (lane REACH41, PR 3): and the one for the machines tabs wait for and the tabs that wait (stores/reachStore.ts).
+    listenForReach()
+    listenForReachToasts()
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null
-    let resizeObserver: ResizeObserver | null = null
+    /** #848: takes this terminal out of the rule of terminal sizes. */
+    let unregisterSize: (() => void) | null = null
     let unsubData: (() => void) | null = null
     let unsubExit: (() => void) | null = null
     let unsubSpawnEnd: (() => void) | null = null
+    let unsubPlanNote: (() => void) | null = null
+    let unsubUsualPathNote: (() => void) | null = null
     let disposeKeybindings: (() => void) | null = null
     let geometryResync: GeometryResync | null = null
     let handleContextMenu: ((e: MouseEvent) => void) | null = null
+    let handleMenuMouseDown: ((e: MouseEvent) => void) | null = null
     let handlePaste: ((e: ClipboardEvent) => void) | null = null
     let disposed = false
     // WP2 commit 6: which pty:exit events this view may act on while it is
@@ -542,9 +800,88 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let unregisterRepainter: (() => void) | null = null
     /** P3.8 round 1: undo the screen reader registration (screenRegistry). */
     let unregisterScreen: (() => void) | null = null
-    /** P3.8 round 1 (L2): a Plan mode launch's wait for the ready composer. */
-    let planModeWait: { cancel: () => void } | null = null
+    // #854: what the tab's assistant says its own right press does (none for a
+    // plain terminal, or one that declares nothing).
+    const rightPress = !shellOnly && provider ? tryGetRendererProvider(provider)?.rightPress : undefined
+    /** The clipboard writes (OSC 52) of the program that main has written. */
+    let clipboardWrites = 0
+    // #854 (ADR-069): a program's copy reaches this computer's clipboard by one
+    // rule for every terminal (shared/program-clipboard.ts).
+    /** The keys the tab's assistant says it copies on, besides Ctrl+C. */
+    const copyKeys = !shellOnly && provider ? tryGetRendererProvider(provider)?.copyKeys : undefined
+    /** When the user's own mouse release, right press or copy key in this tab,
+     *  given to the program, last was. Set by input events alone (the DOM's and
+     *  xterm's onKey), which no output of a program can make. */
+    let gestureAt: number | null = null
+    const noteGesture = (): void => { gestureAt = performance.now() }
+    /** A release still waited for is not coming (the window lost the focus, or
+     *  another press began): a later one is not this tab's. */
+    const forgetRelease = (): void => { window.removeEventListener('mouseup', noteGesture, true) }
+    let handleGestureDown: ((e: MouseEvent) => void) | null = null
+    /** A write was dropped: a tab on another machine says so, once, since the
+     *  copy is lost with it. A program on this computer has the clipboard
+     *  itself, so there it is dropped without a word. */
+    const sayCopyNotTaken = (): void => {
+      if (!ssh) return
+      const tabId = parentOfPartnerPtyId(sessionId) ?? sessionId
+      const store = useSessionStore.getState()
+      const tab = store.sessions.find((s) => s.id === tabId)
+      if (!tab || tab.programCopyHinted) return
+      store.updateSession(tabId, { programCopyHinted: true })
+      const drag = `try ${selectKey(window.electronPlatform)}+drag`
+      usePasteHintStore.getState().notify(tabId, { text: TOAST_WORDS.copyNotTaken, hint: [drag], title: COPY_NOT_TAKEN_WHY, tone: 'info', ms: TOAST_MS.paste, untilSeen: true, origin: 'program-copy' })
+    }
+    /** The data of one OSC 52: a write the rule takes goes to main, which checks
+     *  it again; it counts in clipboardWrites once main answers that it wrote.
+     *  What is copied is never logged. */
+    const takeProgramCopy = (data: string): void => {
+      const copy = readProgramCopy(data)
+      if (copy.kind === 'none') return
+      const sinceGestureMs = gestureAt === null ? null : performance.now() - gestureAt
+      if (copy.kind !== 'text' || !programCopyAllowed({ tabInFront: isActiveRef.current && !disposed, windowFocused: document.hasFocus(), sinceGestureMs })) {
+        sayCopyNotTaken()
+        return
+      }
+      window.electronAPI.clipboard.writeProgramCopy(copy.text).then((written) => {
+        if (written) clipboardWrites += 1
+        else sayCopyNotTaken()
+      }, sayCopyNotTaken)
+    }
+    /** What the last right press found, for the context menu after it: Windows
+     *  sends that at the button's release, by when a key held at the press may
+     *  be up, so whose click it was is settled once. */
+    let rightPressed: { press: ProgramPress; shiftKey: boolean; screen: PressScreen } | null = null
+    /** Advanced by every press, so a later one drops an earlier wait. */
+    let presses = 0
+    /** This run's output queue (hiddenOutputQueue), made
+     *  with the terminal in initTerminal. */
+    let hiddenOutput: HiddenOutputQueue | null = null
+    /** On Windows, the console's paint after a size this
+     *  view sends, when it matches the terminal's lines, is written where they
+     *  are (terminal/consoleRepaint.ts). Null where it does not apply. Every
+     *  write to the terminal goes through it, so output stays in order. */
+    let consoleRepaint: ConsoleRepaintAligner | null = null
+    /** #313: the pending font wait (before the terminal is built, then before
+     *  its first fit). Cancelled on teardown: its cap timer goes with the view. */
+    let cancelFontWait: CancelFontWait | null = null
+    /** Lane TFONT: a committed font change waiting to be applied (the settle
+     *  timer, then the wait for a face not loaded yet). Each is cancelled by
+     *  the next commit and on teardown. */
+    let fontSettleTimer: ReturnType<typeof setTimeout> | null = null
+    let cancelLiveFontWait: CancelFontWait | null = null
     let lastWheelAt = Number.NEGATIVE_INFINITY
+    // #848: the tab's earlier lines, asked for and drawn when the user scrolls near the top (terminal/terminalReader.ts).
+    let earlier: EarlierReader | null = null
+    let unsubEarlier: (() => void) | null = null
+    let buttonHeld = false
+    let releaseWaiters: Array<() => void> = []
+    const onButtonDown = (): void => { buttonHeld = true }
+    const onButtonUp = (): void => {
+      buttonHeld = false
+      for (const done of releaseWaiters.splice(0)) done()
+    }
+    /** The earlier lines on view, over the tab's terminal, or null. */
+    const overTerm = (): Terminal | null => (earlier?.shown() as unknown as Terminal | null) ?? null
 
     // PTY-integrity instrumentation (scoped to this session's mount; resets on
     // sessionId change because the effect re-runs). The generation names this
@@ -553,10 +890,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // these counts again from 0, and main restarts its count for the session
     // when the generation changes.
     const integrityGeneration = generateId()
-    let bytesReceived = 0, bytesWritten = 0, strippedBytes = 0, ptyResizeCount = 0
-    let lastSentCols: number | null = null, lastSentRows: number | null = null
+    let bytesReceived = 0
+    // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
+    // whose tab is at another size than its holder is told that size and the
+    // length of its next chunk, its replay (replayAt). That chunk is written
+    // with the terminal at the holder's size, and the terminal takes the rule's
+    // size once xterm has parsed it (terminalSize.drawAt: no other size goes to
+    // main until then).
+    let replayAt: ReplayAtHolderSize | null = null
+    let unsubReplayAt: (() => void) | null = null
     let reportTimer: ReturnType<typeof setTimeout> | null = null
-    let resizeDebounce: ReturnType<typeof setTimeout> | null = null
     // Post-resume settle nudge (resume terminal corruption). A `claude --resume`
     // replays the whole prior transcript in one giant burst; on ConPTY that can
     // leave Claude's TUI and xterm disagreeing about geometry/viewport by a row,
@@ -582,14 +925,28 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (reportTimer) return
       reportTimer = setTimeout(() => {
         reportTimer = null
+        const size = terminalSize.sent(sessionId)
         window.electronAPI.ptyIntegrity?.report({
           sessionId,
-          bytesReceived, bytesWritten, strippedBytes,
-          cols: lastSentCols ?? 0, rows: lastSentRows ?? 0,
-          resizeCount: ptyResizeCount,
+          bytesReceived,
+          cols: size?.cols ?? 0,
+          rows: size?.rows,
           generation: integrityGeneration,
         })
       }, 1000)
+    }
+
+    // A line the app writes itself (an exit, a spawn end, a launch failure).
+    // xterm throws once about 50 MB is waiting to be parsed; the bookkeeping
+    // after the line (the session marked ended or never started) must still
+    // run, so the line is lost instead.
+    const writeAppLine = (line: string) => {
+      try {
+        hiddenOutput?.noteWrite()
+        if (consoleRepaint) consoleRepaint.write(`${line}\r\n`)
+        else term?.writeln(line)
+        earlier?.ownLine(line)
+      } catch (err) { console.warn('[TerminalView] xterm refused a line', err) }
     }
 
     // The session's PTY is gone (or never started). `line` is what the
@@ -599,18 +956,26 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // The session object outlives the process, and until the exit handler
     // below existed nothing in the renderer recorded that. A caller that finds
     // the session and writes to it -- Ask Conductor did exactly this -- has its
-    // bytes buffered into a pendingWrites map that only a spawn drains, and a
-    // spawn CLEARS that buffer before it fills it. So the write is not delayed,
-    // it is lost. clearSpawned too, so a remount is allowed to respawn this id.
-    const markExited = (line: string | null) => {
-      if (line) term?.writeln(`\r\n\x1b[90m${line}\x1b[0m`)
+    // bytes dropped by main: a tab with no process holds no write (a run holds
+    // its own, only while its launch line is pending). So the write is not delayed,
+    // it is lost. clearSpawned too, so a remount is allowed to respawn this id,
+    // except for a terminal that starts again on its own (`keepTracker`):
+    // its Restart's own kill clears it, so a view mounted
+    // before that adopts instead of starting a second time.
+    const markExited = (line: string | null, keepTracker = false) => {
+      // Queued output, and a replay that waits, come before the line that ends it.
+      hiddenOutput?.drain()
+      if (line) writeAppLine(`\r\n\x1b[90m${line}\x1b[0m`)
       useSessionStore.getState().updateSession(sessionId, { ptyExited: true })
-      clearSpawned(sessionId)
+      if (!keepTracker) clearSpawned(sessionId)
     }
     /** This start ended with nothing started (main refused it, or it ended
-     *  before a process started): the tab is not a running session. */
+     *  before a process started): the tab is not a running session.
+     *  2.1.3-beta.42 (lane REACH41, PR 1): and its header's dot is never green
+     *  (stores/tabLinkStore.ts `nothing`): a ring, the refusal main made. */
     const markNeverStarted = () => {
       useSessionStore.getState().updateSession(sessionId, { neverStarted: true })
+      useTabLinkStore.getState().noteNothing(sessionId, 'refused')
     }
     /** This view's own start ended: stop holding exits, and end the session
      *  when the hold says so. `line` defaults to the held exit's code. */
@@ -619,9 +984,21 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
      *  it is still the session's current spawn (a remount without a Restart:
      *  the view showing the session adopted this spawn). Tell that view, which
      *  says it and ends the session (utils/spawnEndNotice.ts); with no view
-     *  listening yet, record the end so the next view starts afresh. */
+     *  listening yet, record the end so the next view starts afresh.
+     *  2.1.3-beta.33 (lane V1 recheck round 2, MINOR 1): the tab's link ends with it,
+     *  as settleOwnStart ends it for a view's own start that started nothing:
+     *  no process came of this start, so no output will ever end Restarting,
+     *  and the strip's Restart is inert while it reads so. */
     const endSpawnElsewhere = (token: number, line: string) => {
       if (!isCurrentSpawn(sessionId, token)) return
+      endStartElsewhere(line)
+    }
+    /** The end of a start this view is not the one to settle, whatever ended
+     *  it (a refusal main made, or a Not now the account gate was answered
+     *  with after this view was torn down): the tab's link ends, it reads Not
+     *  started, and the view that listens now says `line`. */
+    const endStartElsewhere = (line: string) => {
+      useTabLinkStore.getState().set(sessionId, null)
       markNeverStarted()
       if (reportSpawnEnd(sessionId, line)) return
       // Kept for the view that listens next (a hidden pane starts when it is
@@ -632,6 +1009,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     /** A start this view adopted ended with nothing started (reported by the
      *  torn-down view that made it): this view must not spawn in its place. */
     let adoptedStartEnded = false
+    /** This view's own start (or the one it adopted) came to nothing: the tab has ended, in that start's words. */
+    let startCameToNothing = false
+    /** Its spawn call failed: the end of the run it replaced still ends the tab. */
+    let startFailed = false
     /** A spawn that started a PTY: the session is live, whatever a stale
      *  flag from an earlier run or a kept report said. */
     const markLive = () => {
@@ -643,10 +1024,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const settleOwnStart = (outcome: SpawnOutcome, line?: string | null) => {
       // Every start of this view's that ended with nothing started (main
       // refused it or started nothing, or its launch confirmation was
-      // declined): the tab is not a running session.
-      if (outcome === 'nothing-started') markNeverStarted()
+      // declined): the tab is not a running session. 2.1.3-beta.33 (lane V1):
+      // nor does it attach to one, so a screen held back for this start (a
+      // Restart pressed reads Restarting) comes back and shows why
+      // (stores/tabLinkStore.ts).
+      if (outcome === 'nothing-started') { startCameToNothing = true; markNeverStarted(); useTabLinkStore.getState().set(sessionId, null) }
+      // A process started, so a loss decided for the run
+      // before it (whose exit reached no view) is over.
+      if (outcome === 'started') forgetLostExit(sessionId)
       const r = exitHold.settle(outcome)
-      if (r.end) markExited(line !== undefined ? line : processExitLine(r.code))
+      // 2.1.3-beta.40 (issue 805): an exit held until now is quiet too when the tab is
+      // Disconnected (utils/keptLink.ts), as the exit handler's own is.
+      if (r.end) markExited(line !== undefined ? line : keptLinkEndsExit(sessionId) ? null : processExitLine(r.code))
     }
 
     const initTerminal = () => {
@@ -654,96 +1043,60 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
       const rect = container.getBoundingClientRect()
       if (rect.width === 0 || rect.height === 0) {
+        // 2.1.3-beta.19 fix round: waiting for a size; with another pane in
+        // front, App lays this pane out behind it (terminal/coveredPane.ts).
+        useTerminalSizeWaitStore.getState().set(sessionId, true)
         requestAnimationFrame(initTerminal)
         return
       }
 
       const ts = useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS
-      const fontFallbacks = "'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', Consolas, monospace"
-      const fontFamily = ts.fontFamily ? `'${ts.fontFamily}', ${fontFallbacks}` : fontFallbacks
 
-      // Claude's TUI draws its own input cursor as a coloured cell at
-      // the prompt position, and leaves xterm's real cursor wherever
-      // its last write landed -- usually somewhere off-screen for the
-      // user. So in Claude sessions we hide xterm's cursor entirely
-      // (theme paints it in the background colour, plus a CSS class
-      // hides any focused-row cursor span). The user still sees
-      // Claude's own input cursor; only the redundant xterm one is
-      // suppressed. Shell sessions keep the normal visible cursor.
-      const liveTheme = getTerminalTheme(ts.background)
-      const termTheme = shellOnly
-        ? liveTheme
-        : { ...liveTheme, cursor: liveTheme.background, cursorAccent: liveTheme.background }
-      if (!shellOnly) {
-        container.classList.add('claude-session')
-      }
-
-      term = new Terminal({
-        theme: termTheme,
-        fontFamily,
-        fontSize: ts.fontSize || 13,
-        // 450 is a variable-font instance; if it renders unreliably in packaged
-        // Electron, fall back to 400 after visual testing (spec section 2).
-        fontWeight: (ts.fontWeight || 450) as import('@xterm/xterm').FontWeight,
-        fontWeightBold: 700,
-        lineHeight: ts.lineHeight || 1.2,
-        cursorBlink: ts.cursorBlink ?? true,
-        cursorStyle: ts.cursorStyle || 'bar',
-        // 1px is a HiDPI hairline that reads as "no caret"; 2px is a visible bar.
-        cursorWidth: 2,
-        // Shell terminals show a hollow caret when unfocused so the input point
-        // stays visible after focus shifts to the sidebar/config/input bar.
-        // Claude/TUI sessions keep the caret fully hidden (they draw their own).
-        cursorInactiveStyle: shellOnly ? 'outline' : 'none',
-        scrollback: 10000,
-        allowTransparency: true,
-        // Light mode only: enforce a minimum contrast ratio so Claude's dim,
-        // dark-theme-tuned greys (e.g. "Shell cwd was reset") stay readable on
-        // the light terminal background. xterm darkens only text that fails the
-        // ratio; the background and already-readable colours are untouched.
-        // 1 (off) in dark mode, where Claude's colours already contrast well, so
-        // dark rendering is unchanged. Kept in lockstep on theme flips below.
-        minimumContrastRatio: document.documentElement.getAttribute('data-theme') === 'light' ? 4.5 : 1,
+      // One function gives the options of the tab's terminal and of its earlier lines', and one says whether it draws a
+      // cursor (terminal/terminalLooks.ts).
+      term = new Terminal(terminalLooks({ ts, scrollback: TERMINAL_SCROLLBACK_LINES }))
+      keepAgentCursorHidden(term, !!shellOnly)
+      // #854 (ADR-069): every terminal takes a program's write to the clipboard
+      // (OSC 52) by the one rule; a right press the program acts on counts a
+      // written one as the sign of a copy. Handled here: a query is answered
+      // with nothing.
+      term.parser?.registerOscHandler?.(52, (data) => {
+        takeProgramCopy(data)
+        return true
       })
+      // #854 (ADR-069): a copy key is the user's gesture where the terminal
+      // gives it to the program: xterm's onKey, which hears no chord the app
+      // claims for itself and none it sends nothing for.
+      term.onKey?.(({ domEvent }) => { if (isProgramCopyKey(domEvent, copyKeys)) noteGesture() })
+      // #848: after a change of width the lines are held at that width, every
+      // kind of tab's alike (terminal/lineStorage.ts).
+      keepLinesAtWidth(term)
+      // A local Codex session runs on the console host the
+      // app ships (main's bundled-conpty.ts), not the one built into Windows.
+      consoleRepaint = consoleRepaintApplies({ platform: window.electronPlatform, shipsOwnConsole: provider === 'codex' && !shellOnly })
+        ? createConsoleRepaintAligner(term, { now: () => performance.now() })
+        : null
 
       fitAddon = new FitAddon()
       term.loadAddon(fitAddon)
-      // #21: WebLinksAddon detects http/https URLs (wrapped-line + wide-char
-      // aware) but registers them with xterm-owned hover decorations, which
-      // xterm strobes at render cadence (it clears + re-asks the hovered link
-      // on every viewport re-render). The addon has no decorations option and
-      // its matcher is not exported, so wrap registerLinkProvider for the
-      // duration of loadAddon and pass each produced link set through
-      // decorateTerminalLinks: BOTH decorations off (underline: the #562
-      // selection flicker; pointerCursor: the 2026-09-02 hover flicker),
-      // activation routed to the OS browser (the addon's default window.open
-      // is denied), and hover/leave feeding the LinkHoverControl below, which
-      // owns the hand cursor + Copy-link URI. Restored immediately after.
       // Hand cursor + hovered-URI state live OUTSIDE xterm (hover-flicker fix,
       // 2026-09-02): xterm's leave/re-hover churn on every viewport re-render
       // routes through this control, whose debounced leave keeps both stable.
       const linkHover = createLinkHoverControl(() => term?.element ?? null)
       linkHoverRef.current = linkHover
-      const originalRegister = term.registerLinkProvider.bind(term)
-      ;(term as unknown as { registerLinkProvider: (p: ILinkProvider) => { dispose(): void } }).registerLinkProvider = (
-        provider: ILinkProvider,
-      ) => {
-        const wrapped: ILinkProvider = {
-          provideLinks: (y, cb) =>
-            provider.provideLinks(y, (links) =>
-              cb(
-                decorateTerminalLinks(links, {
-                  open: (uri) => { void window.electronAPI.shell.openExternal(uri) },
-                  onHover: (uri) => linkHover.hover(uri),
-                  onLeave: () => linkHover.leave(),
-                }),
-              ),
-            ),
-        }
-        return originalRegister(wrapped)
-      }
-      term.loadAddon(new WebLinksAddon())
-      ;(term as unknown as { registerLinkProvider: typeof originalRegister }).registerLinkProvider = originalRegister
+      // Plan 2.1.3-beta.32 (D50): ONE door for every link this terminal shows,
+      // found or marked: http and https only (terminalLinks.ts openTerminalLink), then
+      // the tab's own way (utils/hostSignIn.ts openHostTabLink: the sign-in
+      // address of a Claude account's sign-in tab on another machine opens in
+      // that account's own window; every other link of a sign-in tab, one on
+      // this computer included, in the default browser's private window, both
+      // https only; every other tab's link through main's terminal-link channel,
+      // which checks the address again). A link that did not open is said in the
+      // tab's toast (sayLinkNotOpened), never in silence. The earlier lines'
+      // terminal opens its links by the same door (terminal/terminalLooks.ts).
+      const openLink = (uri: string) => { openTerminalLink(uri, (href) => openHostTabLink(sessionId, href), () => sayLinkNotOpened(sessionId)) }
+      const links = (t: Terminal): void => installTerminalLinks(t, { open: openLink, refused: () => sayLinkNotOpened(sessionId), hover: linkHover })
+      links(term)
 
       // #85: claim the wheel BEFORE xterm's own listener decides what to do
       // with it. In an SSH/tmux session xterm is on the alternate screen with
@@ -751,18 +1104,30 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // cursor Up/Down to the PTY -- i.e. every notch typed an arrow key at
       // claude. Returning false from this handler stops xterm processing the
       // event at all; the controller has already written the tmux scroll key.
-      // Returns true (xterm's normal path, untouched) in every other session.
+      // Returns true (xterm's normal path, untouched) in every other session,
+      // but one (#874): over a program that tracks the mouse, a tab whose
+      // assistant states how far its screen moves is sent the reports the
+      // terminal's own scroll is worth (terminal/wheelReports.ts).
+      const wheelReports = createWheelReports(
+        term,
+        !shellOnly && provider ? tryGetRendererProvider(provider)?.wheelScroll : undefined,
+        () => useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.launchedCliVersion,
+      )
       term.attachCustomWheelEventHandler((event) => {
         // isMouseTracking: when the remote app has asked for mouse reports (CC's
         // clickable questions, a remote TUI) the wheel is ITS input, so the
         // controller declines and xterm forwards the report as usual.
         const tracking = isMouseTracking(term as unknown as { modes?: { mouseTrackingMode?: string } })
-        if (!tmuxWheelRef.current.handleWheel(event, tracking)) return true
+        if (!tmuxWheelRef.current.handleWheel(event, tracking)) return wheelReports(event)
         event.preventDefault()
         return false
       })
 
       term.open(container)
+      // A selection keeps its text when only the
+      // columns change (terminal/lineSelectionKeep.ts). Its listeners and
+      // markers are the terminal's, disposed with it.
+      keepLineSelection(term)
 
       // Load WebGL renderer (Codex recommendation #2). This swaps
       // xterm's default DOM glyph rendering for GPU-textured
@@ -775,7 +1140,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // then we try ONE recreate in the next frame (GPU-blip recovery).
       // If recreate fails, we force term.refresh so the DOM renderer
       // repaints the viewport the dead WebGL canvas left garbled.
-      // The GPU renderer is OPT-IN: only a literal `true` enables it (see
+      // GPU rendering is on by default; only an explicit false turns it off (see
       // settingsStore.gpuRenderingEnabled). `@xterm/addon-webgl` keeps ONE glyph
       // atlas per PROCESS, so a clearTextureAtlas() from ANY terminal empties the
       // texture every OTHER terminal drawing from it. Only ONE terminal holds a
@@ -850,22 +1215,33 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // re-laying-out at reconfirmed geometry repairs that.
       geometryResync = createGeometryResync({
         getGeometry: () => ({ cols: term?.cols ?? 0, rows: term?.rows ?? 0 }),
-        resizePty: (c, r) => {
-          ptyResizeCount += 1
-          try { window.electronAPI.pty.resize(sessionId, c, r) } catch { /* main gone */ }
+        resizePty: (c, r, nudge) => {
+          consoleRepaint?.noteResize(); earlier?.noteResize()
+          try { terminalSize.send(sessionId, c, r, nudge) } catch { /* main gone */ }
         },
         refresh: () => { try { term?.refresh(0, (term?.rows ?? 1) - 1) } catch { /* disposed */ } },
         settleStrong: () => repainter?.settleStrong(),
         isBusy: () => resumeNudgeShrunk,
-        onRestore: (c, r) => { lastSentCols = c; lastSentRows = r },
       })
       unregisterRepainter = registerRepainter(sessionId, {
         settleStrong: (quietMs, intervalMs) => repainter?.settleStrong(quietMs, intervalMs),
         resync: () => { geometryResync?.fire() },
       })
-      // P3.8 round 1: the live screen, for the gate a Codex command (/compact,
-      // /model, /plan) is typed behind (lib/codexComposer.ts).
-      unregisterScreen = registerScreenReader(sessionId, () => (term ? readXtermScreen(term) : null))
+      // P3.8 round 1: the live screen, read by Codex's footer reading
+      // (lib/codexComposer.ts) and by the other readers of the window.
+      // A hidden terminal's output may be queued, or
+      // written as a batch xterm has not parsed yet (it parses on a later
+      // task). A read writes the queue, and answers no screen while a batch is
+      // unparsed: the screen would be up to a second old (the gates that read
+      // fail closed on no screen and read again).
+      // 2.1.3-beta.13 B2: the window title beside it,
+      // kept for the run that set it (Codex's spinner there is its busy sign
+      // while a reply streams), read the same way.
+      const readTitle = keepTerminalTitle(sessionId, term)
+      unregisterScreen = registerScreenReader(sessionId, () => {
+        if (hiddenOutput?.prepareScreenRead().behind) return null
+        return term ? readXtermScreen(term) : null
+      }, () => (hiddenOutput?.prepareScreenRead().behind ? null : readTitle()))
 
       // #119: cursor options passed to the Terminal constructor do NOT reliably
       // initialize the WebGL renderer's cursor layer — the caret stays absent
@@ -881,33 +1257,121 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         term.options.cursorInactiveStyle = 'outline'
       }
 
-      // Belt-and-braces hide for xterm's caret in Claude sessions.
-      // The .claude-session class + global CSS rule should already
-      // hide it, but xterm sets inline styles on the cursor canvas
-      // each time it (re)creates the layer — on open, theme flip,
-      // resize — and inline styles can race the CSS class. So we
-      // also walk the DOM and stamp display:none directly with
-      // !important. Idempotent and cheap.
-      const hideClaudeCursorLayer = () => {
-        if (shellOnly) return
-        container.querySelectorAll('.xterm-cursor-layer').forEach((el) => {
-          const node = el as HTMLElement
-          node.style.setProperty('display', 'none', 'important')
-          node.style.setProperty('visibility', 'hidden', 'important')
-          node.style.setProperty('opacity', '0', 'important')
-        })
-        container.querySelectorAll('.xterm-screen [class*="cursor"]').forEach((el) => {
-          const node = el as HTMLElement
-          node.style.setProperty('background', 'transparent', 'important')
-          node.style.setProperty('color', 'inherit', 'important')
-          node.style.setProperty('border', '0', 'important')
-          node.style.setProperty('outline', '0', 'important')
-        })
-      }
-      hideClaudeCursorLayer()
-
       terminalRef.current = term
       fitAddonRef.current = fitAddon
+      // #848: the tab keeps 1,000 lines; scrolling near the top draws the earlier ones over it, from main's copy of what
+      // the tab was sent. Every kind of tab alike.
+      const live = term
+      const earlierToastId = parentOfPartnerPtyId(sessionId) ?? sessionId
+      const sayEarlier = (text: string, ms: number): void => usePasteHintStore.getState().notify(earlierToastId, { text, tone: 'info', ms, origin: 'earlier', behind: true })
+      /** Whether this tab has a conversation the earlier-lines row can offer. */
+      const hasConversation = (): boolean => {
+        if (shellOnly || useSettingsStore.getState().settings.loggingEnabled === false) return false
+        const tab = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
+        return !!tab && !sessionCapabilities(tab).isAsk
+      }
+      /** The view's own state of the earlier lines, from the reader and where things are laid now. */
+      const sayView = (): void => {
+        const pane = readerPaneRef.current
+        const next = {
+          shown: reader.shown() !== null,
+          row: pane && reader.atRow() ? pane.topLine() : null,
+          top: reader.atLiveTop() && live.element ? { ...topRowOf(live.element, live.rows), conversation: hasConversation() } : null,
+        }
+        setEarlierView((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
+      }
+      const reader: EarlierReader = createEarlierReader({
+        live: live as unknown as ReaderTerminal,
+        liveParsed: () => new Promise<void>((done) => {
+          if (consoleRepaint) consoleRepaint.write('', done)
+          else live.write('', done)
+        }),
+        make: (scrollback) => {
+          const made = new Terminal({
+            ...terminalLooks({ ts: useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS, scrollback }),
+            cols: live.cols,
+            rows: live.rows,
+          })
+          keepAgentCursorHidden(made, !!shellOnly)
+          return made as unknown as ReaderTerminal
+        },
+        open: (t, whole) => {
+          const pane = openReaderPane({ reader: t as unknown as Terminal, live, container, whole, links })
+          return {
+            show: () => {
+              pane.show()
+              readerPaneRef.current = pane
+              pane.webgl(isActiveRef.current && gpuRenderingEnabled(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS))
+            },
+            remove: () => {
+              pane.remove()
+              if (readerPaneRef.current === pane) readerPaneRef.current = null
+            },
+          }
+        },
+        request: (all) => window.electronAPI.pty.earlier?.(sessionId, all),
+        filter: (data) => (shellOnly ? data : stripCursorSequences(data)),
+        aligns: consoleRepaint !== null,
+        row: hasConversation,
+        now: () => Date.now(),
+        yield: () => new Promise<void>((done) => setTimeout(done, 0)),
+        // The next frame, once it is drawn: what follows is a task of its own, not part of the frame. A window that is
+        // not drawn gets none, so the wait is let go of after a short while.
+        frame: () => new Promise<void>((done) => {
+          const late = setTimeout(done, EARLIER_FRAME_WAIT_MS)
+          requestAnimationFrame(() => { clearTimeout(late); setTimeout(done, 0) })
+        }),
+        onScreen: () => isActiveRef.current && !disposed,
+        released: () => (buttonHeld ? new Promise<void>((done) => releaseWaiters.push(done)) : Promise.resolve()),
+        appearMs: WAIT_APPEAR_MS,
+        loading: (on) => {
+          if (on) sayEarlier(TOAST_WORDS.loading, 60_000)
+          else usePasteHintStore.getState().resolve(earlierToastId, 'earlier')
+        },
+        failed: () => sayEarlier(TOAST_WORDS.earlierNotRead, TOAST_MS.paste),
+        changed: () => sayView(),
+      })
+      earlier = reader
+      earlierRef.current = reader
+      earlierSaidRef.current = sayView
+      const unhear = window.electronAPI.pty.onEarlier?.(sessionId, (message) => reader.message(message))
+      // The earlier lines are asked for by the person alone, on their own terminal or over it (terminal/personScroll.ts).
+      const unwatch = watchPersonScroll(container, live, overTerm, () => reader.scrolled())
+      unsubEarlier = () => { unwatch(); unhear?.() }
+      container.addEventListener('mousedown', onButtonDown, true)
+      window.addEventListener('mouseup', onButtonUp, true)
+      window.addEventListener('blur', onButtonUp)
+      // A program that takes the whole screen gets the wheel itself: no earlier lines over it.
+      live.buffer.onBufferChange?.(() => { if (live.buffer.active.type === 'alternate') reader.close() })
+      // #848: from here the one rule of terminal sizes gives this terminal its size and tells main of it
+      // (terminal/terminalSize.ts); nothing in this view fits it or sizes its PTY by itself.
+      unregisterSize = terminalSize.add({
+        id: sessionId,
+        term,
+        fitAddon,
+        pane: container,
+        shown: () => isActiveRef.current,
+        renderer: () => (webglHandleRef.current?.isActive() ? 'webgl' : 'dom'),
+        settle: (then, replay) => { if (hiddenOutput) hiddenOutput.settle(then, replay); else then() },
+        before: () => {
+          earlier?.noteResize()
+          // ConPTY repaints the pane on resize: redraw output, not activity.
+          // Grace the pill so it doesn't flash (RC8); the main process arms
+          // the moon's grace in its own resize handler. (The resume-nudge and
+          // geometryResync sends deliberately skip this: they fire in
+          // already-streaming flows where the pill is lit anyway.)
+          noteActivityGrace(sessionId)
+          // The console's paint at the new size follows.
+          consoleRepaint?.noteResize()
+        },
+        after: () => {
+          reportIntegrity()
+          // The earlier lines take the tab's size too.
+          readerPaneRef.current?.place()
+          earlier?.sized(live.cols, live.rows)
+          earlierSaidRef.current?.()
+        },
+      })
       // Tell the theme-observer effect the terminal is live now so it
       // can attach the MutationObserver — refs alone don't trigger
       // effects, this state flip does.
@@ -918,11 +1382,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // keyboard focus into xterm. Without this, the very first prompt
       // (Claude's "trust this folder?" in SSH, shell PS1) silently
       // eats keystrokes that hit the body element instead of the
-      // terminal. Skipped while a modal is up so the tour / config
+      // terminal. Skipped while a modal is up so the config and other
       // dialogs keep their focus trap.
-      if (isActive && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
+      // Whether the tab is active NOW, not when this effect began: a tab
+      // restored behind another waits here for a size until it is first
+      // opened, and by then the prop this effect captured still says
+      // inactive, while useActiveTabEffect found no terminal to focus, so
+      // the keys stayed on the tab or sidebar button (2.1.3-beta.33's VM
+      // review, finding 5).
+      if (isActiveRef.current && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
         requestAnimationFrame(() => {
-          try { term?.focus() } catch { /* ignore */ }
+          // Not under the splash (splash-hold.ts): the front tab takes it at the word (useActiveTabEffect).
+          try { focusUnlessSplash(term) } catch { /* ignore */ }
         })
       }
 
@@ -932,21 +1403,72 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // a fallback font with different metrics -- result: Claude Code's TUI
       // thinks it has N cols but xterm displays fewer, causing line wrap
       // artifacts and text fragments on the right edge.
+      // P1.1: and for the pane's renderer. An active pane
+      // with GPU rendering on gets its WebGL renderer from the effect above,
+      // which runs after setTerminalReady; until its handle is there the fit
+      // measures the DOM renderer's wider cell (93 columns where WebGL fits
+      // 103), and the PTY would start at that size. The fit is put off a frame
+      // at a time, at most FIT_WAIT_FOR_RENDERER_FRAMES. A WebGL that failed
+      // to load still leaves a handle: that pane draws on the DOM renderer and
+      // fits at once.
+      // And for the pane's size. initTerminal waited for
+      // one, but the tab can be hidden since (on screen for a frame, then
+      // display: none in App.tsx). A hidden pane has nothing to fit, so the
+      // terminal keeps xterm.js's default 80x24 and the PTY would start at it.
+      // A pane with no size waits a frame at a time, as initTerminal does, and
+      // fits and spawns once it is shown; this wait spends none of the
+      // renderer's frames. A pane on screen goes on at once.
+      const paneHasSize = (): boolean => {
+        const rect = container.getBoundingClientRect()
+        return rect.width !== 0 && rect.height !== 0
+      }
+      let fitFramesLeft = FIT_WAIT_FOR_RENDERER_FRAMES
       const fitAndSpawn = () => {
         if (disposed || !fitAddon || !term) return
-        try { fitAddon.fit() } catch { /* ignore */ }
-        // Seed the integrity geometry from the initial (font-aware) fit so the
-        // first throttled report carries the real cols/rows instead of 0 — and
-        // so the ResizeObserver's "changed" guard has a correct baseline.
-        if (term.cols > 0 && term.rows > 0) { lastSentCols = term.cols; lastSentRows = term.rows }
-
+        if (!paneHasSize()) {
+          useTerminalSizeWaitStore.getState().set(sessionId, true)
+          requestAnimationFrame(fitAndSpawn)
+          return
+        }
+        if (fitFramesLeft > 0 && isActiveRef.current && webglHandleRef.current === null
+          && gpuRenderingEnabled(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS)) {
+          fitFramesLeft--
+          requestAnimationFrame(fitAndSpawn)
+          return
+        }
+        // #848: fitted by the rule. A tab starting behind another pane takes
+        // the width it will be shown at, and its own pane's rows.
+        terminalSize.firstFit(sessionId, { adopted: hasSpawned(sessionId) })
+        // Fitted at its pane's size: it waits no more, and has nothing left to be started for (terminal/coveredPane.ts).
+        useTerminalSizeWaitStore.getState().set(sessionId, false)
+        useStartNowStore.getState().done(sessionId)
         if (!hasSpawned(sessionId) && !adoptedStartEnded) {
+          // Shown and starting now (or asking which account
+          // first): a session an update kept for this tab waits from here
+          // within main's time limit. Only when the tab is on screen with no
+          // cover over it (2.1.3-beta.42, #825): the restore run starts the
+          // saved tabs behind its cover, and a start there says nothing. The
+          // tab in front says it when the cover goes (useTellFrontShown), a
+          // kept one nobody started at the user's first look, here.
+          if (isActiveRef.current && !isFrontCovered()) {
+            try { window.electronAPI.pty.tabShown?.(sessionId) } catch { /* main keeps no limit for it then */ }
+          }
           const gate = useAccountGateStore.getState()
           // Re-entry guard: a gate modal is already up for this session, so a
           // re-run of this effect must not open a second one or double-spawn.
           // This view starts nothing, so it stops holding exits.
           if (gate.isPending(sessionId)) {
             settleOwnStart('no-spawn-here')
+            return
+          }
+          // 2.1.3-beta.42 (#820): this resumed session's dialog was answered
+          // Not now. A view that mounts for it now (re-keyed by a partner
+          // restart, or mounted after the dialog was answered with no view
+          // up) starts nothing and asks nothing: only an explicit Restart
+          // takes the mark off, and then it asks again. It reads Not started
+          // the way every start that started nothing does.
+          if (gate.isNotNow(sessionId)) {
+            settleOwnStart('nothing-started', NOT_NOW_LINE)
             return
           }
           // A tab whose last launch started nothing (neverStarted), remounted
@@ -968,12 +1490,26 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             }
             useSessionStore.getState().updateSession(sessionId, { neverStarted: undefined })
           }
-          const cols = term.cols
-          const rows = term.rows
+          /** The terminal this view starts its PTY at the size of. */
+          const fitted = term
           // Prefer the custom work name so a restored/pre-named session's log
           // carries the name from its first run (#119 rename → logs durability).
           const configLabel = session?.customName?.trim() || session?.label || 'default'
           const useResumePicker = shouldUseResumePicker(sessionId)
+          // L5.2: a Restart that starts a new conversation (a
+          // Switch Account's "Start a new conversation") marked this launch.
+          // Spent here, as the picker's mark is, it resumes none: not a
+          // restored tab's exact target, not the one main would carry on with
+          // (the spawn option `freshConversation`; main's resumeUnlessFresh).
+          // 'when-started' (a config's New conversation each time): the start
+          // carries the saved conversation as any start does, and main leaves
+          // it out only of a start that really happens.
+          const freshMark = takeFreshConversation(sessionId)
+          const freshStart = !shellOnly && freshMark
+          const freshConversation = freshStart === true
+          // 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach (a Re-attach, a press on a left-running card, the start after
+          // a helper update): spent here, as the fresh conversation's is; sent below only where the door takes it (utils/attachOnly.ts).
+          const attachOnlyMark = takeAttachOnly(sessionId)
           // P3.6: the account a launch ran on, by the footer's label rule,
           // for the line a Switch account's respawn may say.
           const launchAccountName = (accountId: string | undefined): string => {
@@ -1027,19 +1563,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   useLaunchAckStore.getState().withdraw(sessionId)
                 })
               : () => {}
-            // O5 (owner-agreed 2026-10-11): a launch on the account
-            // 2.1.1-beta.2 registered for the Codex sign-in already on this
-            // computer lets the confirm offer another Codex account instead.
-            const offerSwitch = step.question.external && !step.question.unknown
-            // A restored tab resumes its exact conversation (startSpawn's
-            // `resume`). Moved from here it starts without it, as the
-            // confirm then says: the exact resume looks only in the picked
-            // account's conversations, and a launch carries none over (a
-            // running session's Switch account does).
-            const resumesConversation = !shellOnly && !!session?.resumeUuid && !!session?.resumeCwd
-            let reply: LaunchAckAnswer
+            // Asked yes or no, naming the account asked about (the confirm
+            // draws its colour). Its Use another account answers No and
+            // opens the Switch account list for the tab.
+            let yes: boolean
             try {
-              reply = await acks.requestChoice({ sessionId, sessionLabel: configLabel, ...step.question, ...(offerSwitch ? { accountId: plan.accountId, offerSwitch: true, ...(resumesConversation ? { resumesConversation: true } : {}) } : {}) })
+              yes = await acks.request({ sessionId, sessionLabel: configLabel, ...step.question, accountId: plan.accountId })
             } finally {
               unsubAccounts()
             }
@@ -1048,36 +1577,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             if (replaced) { await runLaunchStep(resolvedProfileId, replaced.plan, replaced.step); return }
             const origin = switchOrigin(sessionId)
             forgetSwitchOrigin(sessionId)
-            if (typeof reply === 'object') {
-              // Another account picked: only one this launch could use now
-              // (main checks the launch again). The session, and the saved
-              // config it came from, move to it (the config only when it
-              // named the account asked about, or named none while this
-              // launch resolved from the default, so the default it follows
-              // was that account: configRepointPatch gets the account the
-              // session named when the launch was planned), then the launch
-              // starts there, asking first only if that account needs it. A restored tab's exact resume still
-              // rides along: it finds the conversation only if that account
-              // already has it, else falls back to the picker or a new
-              // conversation (main), as the confirm said before the pick.
-              const snap = useProviderAccountsStore.getState().snapshot
-              const target = offerSwitch ? switchTarget(snap, 'codex', reply.switchTo) : undefined
-              if (!target) {
-                settleOwnStart('nothing-started', 'Not started: the account picked can no longer be used. Restart the session to choose again.')
-                return
-              }
-              await persistSessionProviderAccount(sessionId, target.id)
-              if (disposed) return
-              if (configId) {
-                const configs = useConfigStore.getState().configs
-                const patch = configRepointPatch(configs.find((c) => c.id === configId), 'codex', plan.accountId, target.id, session?.providerAccountId)
-                if (patch) useConfigStore.getState().updateConfig(configId, patch)
-              }
-              const next = resolveLaunchAccount(snap, 'codex', target.id)
-              await runLaunchStep(resolvedProfileId, next, launchStep(snap, next, false))
-              return
-            }
-            const yes = reply === true
             if (!yes && origin && origin.to === plan.accountId) {
               // P3.6 (VM finding V3; the owner's call pending, a Claude switch
               // never asks): the Switch account whose launch this is, not
@@ -1103,14 +1602,39 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             }
             startSpawn(resolvedProfileId, step.fields, failure)
           }
+          // Plan phase 4 fix round 2: a tab on another machine on a registry
+          // account this computer starts no session on now (made inactive,
+          // archived or blocked) starts nothing, saying so as a launch here
+          // does; main refuses the same. Judged once the snapshot has arrived.
+          // Not for a tab the helper may keep until it is ended (SSH
+          // Persistent: machineTabMayAttach): its start may be an attach to
+          // the session kept for it, which starts no CLI, so main decides.
+          const launchOnMachineAccount = async (resolvedProfileId: string | undefined, account: LaunchAccountFields) => {
+            const snapshot = await accountsSnapshotWhenLoaded()
+            if (disposed) return
+            const refusal = provider ? machineAccountLaunchRefusal(snapshot, provider, account.providerAccountId) : null
+            if (refusal) { settleOwnStart('nothing-started', refusal); return }
+            startSpawn(resolvedProfileId, account, {})
+          }
           const doSpawn = (resolvedProfileId: string | undefined) => {
-            if (provider === 'codex' && !shellOnly) { void launchCodex(resolvedProfileId); return }
-            startSpawn(resolvedProfileId, {}, {})
+            if (provider === 'codex' && launchStepRunsHere({ shellOnly, isSsh: !!ssh })) { void launchCodex(resolvedProfileId); return }
+            // 2.1.3-beta.25 plan phase 4: a tab on another machine of a provider
+            // whose accounts sign in there as registry accounts (Codex) names
+            // its account as such; main binds it to that account's own sign-in
+            // there (a sign-in tab's too). With none, the machine's own sign-in.
+            // Nothing of this computer's sign-in is resolved or confirmed for it.
+            const onMachine = remoteSpawnAccount(session, provider, !!ssh)
+            // A sign-in tab starts no session on the account: it is not judged.
+            // Nor is a tab that may attach to a session kept for it (see above).
+            if (onMachine.providerAccountId && !session?.remoteAccountSignIn && !machineTabMayAttach(session?.sshConfig)) { void launchOnMachineAccount(resolvedProfileId, onMachine); return }
+            startSpawn(resolvedProfileId, onMachine, {})
           }
           // markSpawned only fires at the real spawn, so an unanswered/aborted
           // account gate leaves the session unspawned and re-gates on remount.
           const startSpawn = (resolvedProfileId: string | undefined, account: LaunchAccountFields, failure: LaunchFailureContext) => {
             const spawnToken = markSpawned(sessionId)
+            // What main names the exit that ends this start by (utils/spawnExitHold.ts).
+            const startMark = startMarkOf(spawnToken)
             // T8b (bug #5): app-relaunch ONLY. A restored session carries the
             // persisted exact-conversation target; pass it as `resume` so the
             // first spawn resumes THAT conversation (cwd-overridden in main).
@@ -1119,9 +1643,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // after this spawn so a later in-session restart doesn't re-send a
             // stale relaunch uuid that would shadow main's self-capture.
             const resume =
-              !shellOnly && session?.resumeUuid && session?.resumeCwd
+              !shellOnly && !freshConversation && session?.resumeUuid && session?.resumeCwd
                 ? { uuid: session.resumeUuid, cwd: session.resumeCwd }
                 : undefined
+            // L5.2: a launch that starts a new conversation
+            // lets go of a restored tab's target for good: the user chose not
+            // to carry that conversation on, so a refusal puts nothing back.
+            if (freshConversation && (session?.resumeUuid || session?.resumeCwd)) updateSession(sessionId, { resumeUuid: undefined, resumeCwd: undefined })
             // Ask Conductor's opening question. Read off the session record for
             // the same reason `resume` is: it is one-shot launch state, not
             // configuration. Consumed immediately below so a later in-session
@@ -1131,7 +1659,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // main carries it on argv after `--` on the direct route, or types it
             // through its submit primitive at Codex's first ready prompt.
             const askPrompt = !shellOnly ? session?.askPrompt : undefined
-            if (askPrompt) updateSession(sessionId, { askPrompt: undefined })
+            // The Logs page's Start from this: the same one-shot text, opening a new conversation
+            // (not a question): main keeps it for a session that is not Ask only under this flag.
+            const startFrom = !!askPrompt && session?.startFrom === true
+            if (askPrompt) updateSession(sessionId, { askPrompt: undefined, startFrom: undefined })
             // A transient tab's command (commandTerminal: an install the user
             // confirmed) runs once. Consumed the same way, so a Restart, which
             // re-runs this spawn from the store record, opens a plain shell.
@@ -1153,11 +1684,55 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // subscription above), not anything the caller configured.
             // Merging it into a copy of `ssh` keeps that prop's shape a
             // pure reflection of the session's SAVED config.
-            const sshWithReconnect = ssh ? { ...ssh, reconnect: !!session?.sshReachedClaudeRunning } : ssh
+            // 2.1.3-beta.20 section 5: a Switch Account on a helper tab
+            // carries its conversation into this start, once (consumed
+            // here, as askPrompt), so the CLI continues it on the new account.
+            const carry = !!ssh && session?.carryConversation === true
+            if (carry) updateSession(sessionId, { carryConversation: undefined })
+            // Round 1 (MINOR-3): what this start carried is noted, so a start
+            // main refuses for its account carries it again on the notice's
+            // ways on (stores/hostAccountsStore).
+            if (ssh) noteStartCarried(sessionId, carry, freshConversation)
+            const sshWithReconnect = ssh ? { ...ssh, reconnect: !!session?.sshReachedClaudeRunning || carry } : ssh
+            // #852: what a harness whose resumed conversation can keep rights of
+            // its own asks of this start (Codex: Standard on Default, where the
+            // app gave the tab full access), and what the record keeps of it,
+            // written before the start is issued.
+            const rightsOf = shellOnly ? undefined : tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)?.conversationRights
+            const record = useSessionStore.getState().sessions.find((s) => s.id === sessionId) ?? session
+            const rights = record ? rightsOf?.({ ...record, codexOptions }, useResumePicker) : undefined
+            if (rights) updateSession(sessionId, rights.keep)
+            // 2.1.3-beta.20 section 5: a sign-in tab (utils/hostSignIn.ts):
+            // main runs the CLI's own sign-in for its account on that machine.
+            const remoteAccountSignIn = ssh && session?.remoteAccountSignIn === true ? true as const : undefined
+            // A sign-in tab on this computer (useAddAccount,
+            // useReauthAccount): main starts Claude Code in it, so the user
+            // only signs in, when it asks or with /login (utils/signInBanner.ts).
+            const localAccountSignIn = !ssh && shellOnly === true && signInTabStartsClaude(session) ? true as const : undefined
+            // 2.1.3-beta.6: a Terminal only tab or a partner terminal (no
+            // session record of its own), which the session helper may carry.
+            // The app's own sign-in and install or update tabs are not.
+            const plainTerminal = shellOnly === true && !ssh && !session?.needsLogin && !session?.transient
+            // 2.1.3-beta.32 (lane L15 review, MAJOR; the approved "Notices and
+            // dialogs" mockup v1, its re-attaching): a start that attaches to
+            // a kept session (a tab the session helper keeps, restored after
+            // an app update or a quit, or one reconnecting) holds its last
+            // screen back, saying nothing, until its first output; a Restart
+            // the app runs itself stays Restarting (stores/tabLinkStore.ts).
+            const reattaches = !!ssh && !shellOnly && (session?.remoteVia === 'helper' || sshWithReconnect?.reconnect === true)
+            useTabLinkStore.getState().set(sessionId, linkAtStart(useTabLinkStore.getState().links[sessionId], reattaches))
             exitHold.begin()
+            noteStartIssued(sessionId, spawnToken)
+            // #848: the size the terminal has now (the window may have moved
+            // while an account was asked about, and the tab been left: the rule
+            // gives it its width first); the rule keeps what was sent.
+            terminalSize.beforeStart(sessionId)
+            const { cols, rows } = fitted
+            terminalSize.spawned(sessionId, cols, rows)
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, shellOnly, elevated, terminalOptions, configId, configLabel, useResumePicker, legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshStart ? { freshConversation: freshStart } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request, startMark })
               .then((result) => {
+                endWaitingForCli(sessionId)
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off
                 // (provider-launch-gate.ts) -- a restored session, a Restart
@@ -1183,44 +1758,87 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // without a Restart and its replacement adopted this very
                 // spawn -- does it report a start that ended with nothing.
                 if (disposed) {
-                  if (!nothingStarted && isCurrentSpawn(sessionId, spawnToken)) markLive()
-                  if (nothingStarted) endSpawnElsewhere(spawnToken, `\r\n\x1b[90m${endText}\x1b[0m`)
+                  // The view that took the session over (a Restart's, or a
+                  // partner-terminal restart's) reads whether this start has
+                  // come back from the tab's record, not from this view.
+                  if (!nothingStarted && isCurrentSpawn(sessionId, spawnToken)) { markLive(); noteStartAnswered(sessionId, spawnToken, true) }
+                  if (nothingStarted) { noteStartAnswered(sessionId, spawnToken, false); endSpawnElsewhere(spawnToken, `\r\n\x1b[90m${endText}\x1b[0m`) }
                   return
                 }
+                // Lane L15: a start that started nothing attaches to nothing;
+                // its screen is not held back for an output that never comes.
+                if (nothingStarted) useTabLinkStore.getState().set(sessionId, null)
+                // Lane V1 review (MINOR 1): from here this start's output counts.
+                else noteStartAnswered(sessionId, spawnToken, true)
                 // P3.6 (row 22): a respawn on another account (a Switch
                 // account) whose conversation did not come along whole says
                 // so once: main's reason, and what the launch did
-                // (utils/launchNote). Above the terminal, never in it (VM
+                // (utils/launchNote). Outside the terminal, never in it (VM
                 // finding V1): on Windows a new PTY's first frame (ConPTY's)
                 // clears the screen, which erased a line written there.
+                // Lane L19 recheck MINOR 2: in the tab's
+                // toast, no longer a bar above the terminal that moved it
+                // (sayStartNote). A terminal the app started again after the
+                // session helper lost it says nothing here (lane L15, second
+                // review round; the owner's rule, and the
+                // approved mockup: until it has re-attached nothing is said,
+                // and its Restart reads Restarting): only one lost again
+                // within a minute speaks, as Disconnected (raiseDisconnected).
                 const carried = !nothingStarted && result && typeof result === 'object' && 'carry' in result ? result.carry : undefined
-                if (carried) setSwitchNote(terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId))))
+                const startNote = carried ? terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId))) : ''
+                // S34: a start that left the
+                // session's saved extra CLI arguments out says so once, in the
+                // same place, in main's words (the lead and the rule's own
+                // reason): on every machine, a drive path left out on a Mac
+                // or Linux machine included, which the tab's mark cannot see
+                // when the config does not name the machine's kind. The
+                // owner's rule: a fallback says why on screen, not only in the
+                // log. Beside another note of this start, each is its own
+                // toast (a state and 1-3 words, #565), the second waiting its
+                // turn behind the first.
+                const leftOut = !nothingStarted && result && typeof result === 'object' && 'extraArgsLeftOut' in result && typeof result.extraArgsLeftOut === 'string'
+                  ? terminalNoteLine(result.extraArgsLeftOut) : ''
+                // 2.1.3-beta.44: a start the session helper did not take
+                // says so here too: written into the terminal it would be
+                // erased by the new terminal's first screen.
+                const notHeld = !nothingStarted && result && typeof result === 'object' && 'notHeld' in result && typeof result.notHeld === 'string'
+                  ? terminalNoteLine(result.notHeld) : ''
+                if (startNote) sayStartNote(sessionId, startNote)
+                if (leftOut) sayStartNote(sessionId, leftOut)
+                if (notHeld) sayStartNote(sessionId, notHeld, true)
+                // 2.1.3-beta.35: a start main
+                // could not give its token files (the batch of owner-only
+                // files failed) went without the app's hooks and tools: the
+                // tab says so, a state and Restart.
+                if (!nothingStarted && startedWithoutAppTools(result)) sayStartedWithoutAppTools(sessionId)
                 // Settled with a PTY: an exit held meanwhile was the replaced
                 // run's, and is dropped. Main starting nothing (a preparation
                 // closed or swept meanwhile) ends the start here instead.
                 if (!nothingStarted) markLive()
                 // P3.8 round 3 (PB1): the preset this run launched with, as
-                // main reports it, for the command bar's permissions pill.
+                // main reports it, for the strip's mode pill.
                 const launchedPreset = !nothingStarted && result && typeof result === 'object' && 'launched' in result
                   ? result.launched?.codexPreset : undefined
                 // A launch that started nothing (refused, cancelled) has none.
-                if (provider === 'codex' && !shellOnly) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset })
-                // P3.8 (L2; round 2, PM1): Plan mode, Claude's launch option.
-                // Codex has no launch flag for it: the session starts read-only
-                // (main), and its own /plan is typed into its FIRST ready
-                // prompt only (never the folder-trust prompt, a picker, the
-                // user's typing or after a turn), within a bounded wait; a note
-                // above the terminal says so when it is not, and that the
-                // session is read-only.
-                if (!nothingStarted && provider === 'codex' && !shellOnly && (launchedPreset ?? codexOptions?.permissionsPreset) === 'plan') {
-                  planModeWait?.cancel()
-                  planModeWait = typeWhenCodexComposerReady(sessionId, '/plan', {
-                    timeoutMs: CODEX_PLAN_MODE_WAIT_MS,
-                    onGiveUp: (why) => { if (!disposed) setSwitchNote(terminalNoteLine(planModeNote(why))) },
-                  })
+                // #847: and the version of the CLI this run started, for the
+                // strip's Model, Effort and mode. Main's answer says it for a
+                // launch here, and leaves it out where none was read; a
+                // machine's tab is told by its connection instead.
+                const keptAtStart = !nothingStarted && result && typeof result === 'object' && 'keptAtStart' in result && result.keptAtStart === true
+                const ranVersion = !nothingStarted && result && typeof result === 'object' && 'launched' in result ? result.launched?.cliVersion : undefined
+                // #852: a session that was kept launched nothing, so the tab keeps
+                // the preset, and the version, it had for that run.
+                if (provider === 'codex' && !shellOnly && !keptAtStart) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, ...(nothingStarted || !ssh ? { launchedCliVersion: ranVersion } : {}) })
+                // #877: a kept session launched nothing, so no resume replay is to be settled: it is not nudged to draw again.
+                if (keptAtStart) {
+                  resumeNudgesLeft = 0
+                  if (resumeNudgeTimer) { clearTimeout(resumeNudgeTimer); resumeNudgeTimer = null }
                 }
-                settleOwnStart(nothingStarted ? 'nothing-started' : 'started', endText)
+                // #877: a session that runs on (kept here over an update, or kept on its machine) has its card as it was to come.
+                if (!nothingStarted && (keptAtStart || reattaches)) markTakenOver(sessionId)
+                settleOwnStart(nothingStarted ? 'nothing-started' : 'started', nothingStarted ? endText : undefined)
               }, (err: unknown) => {
+                endWaitingForCli(sessionId)
                 // BUG-2: spawn was fire-and-forget, so a main-process throw (e.g.
                 // "Codex CLI not found on PATH") became a silent unhandled
                 // rejection + blank terminal. Surface the real cause in-terminal,
@@ -1228,13 +1846,21 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 const codex = providerView(useProviderAccountsStore.getState().snapshot, 'codex')
                 const line = `\r\n\x1b[31m${describeLaunchFailure(err, { ...failure, version: codex?.version, compatibility: codex?.compatibility })}\x1b[0m`
                 // Same rule as above for a torn-down view.
-                if (disposed) { endSpawnElsewhere(spawnToken, line); return }
+                if (disposed) { noteStartAnswered(sessionId, spawnToken, false); endSpawnElsewhere(spawnToken, line); return }
                 console.error('[TerminalView] pty.spawn failed', err)
-                term?.writeln(line)
+                hiddenOutput?.drain()
+                // Lane L15, second review round (MINOR): this start's link was
+                // set before the spawn (attaching, or restarting after the
+                // app's own Restart), and only an output or a start that
+                // started nothing clears it; none comes of a spawn that threw,
+                // so the failure line would sit in a held-back screen.
+                useTabLinkStore.getState().set(sessionId, null)
+                writeAppLine(line)
                 markNeverStarted()
                 // No PTY came of this spawn: an exit held meanwhile ends the
                 // session as it did before the hold (a refused launch that
                 // replaced a live run ends that run). The failure is written.
+                startFailed = true
                 settleOwnStart('no-spawn-here', null)
               })
           }
@@ -1251,77 +1877,100 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // BUG-1: account isolation is Claude-only (Codex auth lives in
           // ~/.codex, not profile-scoped), so the picker must never fire for a
           // Codex launch even when >=2 Claude account profiles exist.
-          const eligible = shouldGateAccountChoice({ shellOnly, hasSession: !!session, profileCount: profilesCount, provider, isSsh: !!session?.sshConfig })
-          // Consume the predetermined flag only for eligible sessions so a
-          // restart/switch re-spawn skips the gate and uses its chosen account.
-          const predetermined = eligible && gate.consumePredetermined(sessionId)
-          // WP2: not while Claude Code is off either: no account question for
-          // a launch main refuses anyway; its refusal says why in the tab.
-          const needGate = eligible && !predetermined && !providerOffForLaunch('claude', useProviderAccountsStore.getState().snapshot)
-          if (!needGate) {
-            doSpawn(session?.profileId)
-          } else {
-            // O9: the picker names the session by its work name when it has
-            // one (the same rule as configLabel above), so the sessions of one
-            // config can be told apart when several resume together.
-            gate
-              .requestChoice(sessionId, session?.customName?.trim() || session?.label || '', session?.profileId)
-              .then((chosen) => {
-                if (chosen === GATE_CANCELLED) {
-                  // Cancel means different things for a NEW tab vs a RESUME
-                  // (#446). A session RESTORED this run only reaches this gate
-                  // on the 'ask' resume path, and cancelling there must NOT
-                  // throw away a session the user chose to restore — continue
-                  // under its saved account instead. The signal is "was
-                  // restored" (gate store), not session.profileId, which
-                  // cannot tell a resume from a fresh tab (legacy
-                  // config.profileId can pin a new tab; a single-account resume
-                  // carries no pin). A brand-new tab is discarded as before
-                  // (its browser profile goes with it — a no-op for a pane that
-                  // never opened, #371).
-                  if (gate.wasRestored(sessionId)) {
-                    // Same !disposed handling as the success path: if the view
-                    // is gone, mark predetermined so the remount spawns the
-                    // saved account without re-prompting (never spawn a PTY for
-                    // a torn-down view).
-                    if (!disposed) doSpawn(session?.profileId)
-                    else gate.markPredetermined(sessionId)
+          const ask = (eligible: boolean, only?: readonly string[]) => {
+            // Consume the predetermined flag only for eligible sessions so a
+            // restart/switch re-spawn skips the gate and uses its chosen account.
+            const predetermined = eligible && gate.consumePredetermined(sessionId)
+            // WP2: not while Claude Code is off either: no account question for
+            // a launch main refuses anyway; its refusal says why in the tab.
+            const needGate = eligible && !predetermined && !providerOffForLaunch('claude', useProviderAccountsStore.getState().snapshot)
+            if (!needGate) {
+              doSpawn(session?.profileId)
+            } else {
+              // O9: the picker names the session by its work name when it has
+              // one (the same rule as configLabel above), so the sessions of one
+              // config can be told apart when several resume together.
+              gate
+                .requestChoice(sessionId, session?.customName?.trim() || session?.label || '', session?.profileId, only)
+                .then((chosen) => {
+                  // Not now (#820), a resumed session's third answer: nothing
+                  // starts. No spawn, so nothing of the session is spent: the
+                  // restore target (resumeUuid, resumeCwd) stays on its record
+                  // for the next start, which asks again, and so does the
+                  // account it was saved with. The tab reads Not started through
+                  // the one function that says it (settleOwnStart). A view torn
+                  // down while the dialog was open ends the start for the view
+                  // that took the tab over (endStartElsewhere), and the mark the
+                  // store set with the answer stops a later mount asking again.
+                  if (chosen === GATE_NOT_NOW) {
+                    if (!disposed) settleOwnStart('nothing-started', NOT_NOW_LINE)
+                    else endStartElsewhere(`\r\n\x1b[90m${NOT_NOW_LINE}\x1b[0m`)
                     return
                   }
-                  forgetSessionBrowserProfile(sessionId)
-                  useSessionStore.getState().removeSession(sessionId)
-                  return
-                }
-                // Persist the chosen account eagerly so a crash can't lose it
-                // (the gate pre-selects session.profileId on the next launch).
-                // O9: a RESUMED session confirmed on its own account (its pin,
-                // or the primary it ran on with no pin) is not a new choice:
-                // pin the session only and leave the global "Most recent"
-                // account alone, or after a multi-session resume it would
-                // just name the last session answered.
-                const confirmedOwn = gate.wasRestored(sessionId) && !!chosen
-                  && chosen === resumedSessionOwnAccount(session?.profileId, useAccountProfilesStore.getState().profiles).id
-                void persistLastUsedAccount(sessionId, chosen, { recordMostRecent: !confirmedOwn })
-                if (!disposed) {
-                  doSpawn(chosen)
-                } else {
-                  // View unmounted while the gate was open: the choice is saved,
-                  // so the remount spawns it without re-prompting.
-                  gate.markPredetermined(sessionId)
-                }
-              })
-              .catch(() => doSpawn(session?.profileId))
+                  if (chosen === GATE_CANCELLED) {
+                    // Cancelled is a NEW tab's Cancel and nothing else: the
+                    // store answers a cancel of a RESTORED session as Not now
+                    // (above; #446, a session the user chose to restore is never
+                    // thrown away, nor started on an answer nobody gave), so
+                    // this branch is only ever a brand-new tab, discarded (its
+                    // browser profile goes with it — a no-op for a pane that
+                    // never opened, #371).
+                    forgetSessionBrowserProfile(sessionId)
+                    useSessionStore.getState().removeSession(sessionId)
+                    return
+                  }
+                  // Persist the chosen account eagerly so a crash can't lose it
+                  // (the gate pre-selects session.profileId on the next launch).
+                  // O9: a RESUMED session confirmed on its own account (its pin,
+                  // or the primary it ran on with no pin) is not a new choice:
+                  // pin the session only and leave the global "Most recent"
+                  // account alone, or after a multi-session resume it would
+                  // just name the last session answered.
+                  const confirmedOwn = gate.wasRestored(sessionId) && !!chosen
+                    && chosen === resumedSessionOwnAccount(session?.profileId, useAccountProfilesStore.getState().profiles).id
+                  void persistLastUsedAccount(sessionId, chosen, { recordMostRecent: !confirmedOwn })
+                  if (!disposed) {
+                    doSpawn(chosen)
+                  } else {
+                    // View unmounted while the gate was open: the choice is saved,
+                    // so the remount spawns it without re-prompting.
+                    gate.markPredetermined(sessionId)
+                  }
+                })
+                .catch(() => doSpawn(session?.profileId))
+            }
           }
+          // 2.1.3-beta.44: a new tab on a machine asks between the accounts signed in or ticked there. Not a restored one, or one
+          // that has started there before (it attaches to what it runs), nor a sign-in tab.
+          const isSsh = !!session?.sshConfig
+          const onMachine = isSsh && !shellOnly && !session.remoteAccountSignIn && session.remoteVia === undefined && !gate.wasRestored(sessionId)
+          if (!onMachine) ask(shouldGateAccountChoice({ shellOnly, hasSession: !!session, profileCount: profilesCount, provider, isSsh }))
+          else void machineStart(session).catch((): MachineStart => ({ accounts: [] })).then(({ accounts, by }) => {
+            if (disposed) return
+            // One account may start there and nothing was chosen: the tab starts on it. It stays on the tab as a chosen one does,
+            // but it is no choice of the person's, so it is not the Most recent account.
+            if (by && !session.profileId && !providerOffForLaunch('claude', useProviderAccountsStore.getState().snapshot) && !gate.consumePredetermined(sessionId)) {
+              void persistLastUsedAccount(sessionId, by, { recordMostRecent: false })
+              doSpawn(by)
+              return
+            }
+            ask(shouldGateAccountChoice({ shellOnly, hasSession: true, profileCount: profilesCount, provider, isSsh: true, machineAccounts: accounts.length }), accounts)
+          })
         } else if (exitHold.state === 'pending') {
           // Something else started this session's PTY between the mount and
-          // now: this view spawns nothing, so it stops holding exits.
-          settleOwnStart('no-spawn-here')
+          // now: this view spawns nothing, so it stops holding exits. One it
+          // holds from before that start is the replaced run's.
+          const replaced = exitHold.heldMark !== undefined && isEarlierStartExit(exitHold.heldMark, currentSpawnToken(sessionId))
+          settleOwnStart(replaced ? 'started' : 'no-spawn-here')
         }
       }
 
       // Wait for custom fonts, then fit + spawn. document.fonts.ready resolves
       // immediately if all fonts are already loaded, so no delay for subsequent sessions.
-      document.fonts.ready.then(() => {
+      // #313: capped like the font wait before initTerminal, so a font load
+      // that never ends cannot leave the session without its fit and PTY. The
+      // cleanup cancels it, so a torn-down view leaves no cap timer behind.
+      cancelFontWait = onFontsReady(document.fonts, () => {
         // One more frame to let the browser apply the font to the terminal element
         requestAnimationFrame(fitAndSpawn)
       })
@@ -1338,21 +1987,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // comes from PTY output; un-ack on real keystrokes. Provider sessions use
         // the hook-driven attention source (attention-source.ts) instead.
         if (shellOnly && !isControlReportOnly(data)) attentionAckedRef.current = false
-        // #145 diagnostics: record what actually leaves for the PTY. The write path
-        // is identical for shell and Claude sessions, so when the same dictation
-        // lands in PowerShell but not in Claude, this line is what proves whether
-        // the bytes handed to claude.exe were correct and complete. Control reports
-        // are skipped — they'd bury the real input.
-        if (inputDiagRef.current && !isControlReportOnly(data)) {
-          window.electronAPI.inputDebug.log(
-            `[${sessionId}] pty:write ${shellOnly ? 'shell' : 'claude'} ${describeBytes(data)}`,
-          )
-        }
         // Focus-report chunks (RC8): the TUI answers \x1b[I / \x1b[O with a
         // small redraw. Grace the working pill so a session click/switch does
         // not flash it — the exact-match twin of the main process's sleep-moon
-        // grace in writePty.
+        // grace in writePty. Everything else is the user's own (keys, a paste,
+        // a mouse report): its echo does not start the pill either (#860).
         if (data === '\x1b[I' || data === '\x1b[O') noteActivityGrace(sessionId)
+        else noteUserInput(sessionId)
         // #85: a tmux copy-mode (the scrollback view the wheel opens) EATS
         // keystrokes -- scroll up, type, and the text drives the scrollback
         // viewer instead of reaching claude. Any real input therefore leaves
@@ -1360,6 +2001,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // not input and must not: they arrive while the user is still reading
         // scrollback and would yank the view back to the bottom.
         if (!isControlReportOnly(data)) {
+          // A key or a paste goes to the program and brings the live view back.
+          earlier?.close()
           const leaveCopyMode = tmuxWheelRef.current.exitPrefixForInput()
           if (leaveCopyMode) window.electronAPI.pty.write(sessionId, leaveCopyMode)
         }
@@ -1370,7 +2013,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         setTimeout(() => term?.focus(), 0)
       })
 
-      // Debounced parsing of context/cost/attention from PTY output
+      // Debounced parsing of context/cost/attention from PTY output: a
+      // terminal tab's only (beta.33 lane S1; the data handler below says why).
       let contextBuffer = ''
       const CONTEXT_BUFFER_MAX = 2000
 
@@ -1389,24 +2033,29 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             contextBuffer = contextBuffer.slice(-CONTEXT_BUFFER_MAX)
           }
 
-          // P3.8 round 3 (CM): "N% context left" is the share left, and the
-          // meter shows the share used (terminal/contextPercent.ts).
+          // A context-shaped figure in the text only triggers the
+          // cost and limit parse below. It sets NO context share: the status
+          // line is the only writer of the context meter
+          // (terminal/contextPercent.ts), and a terminal tab shows none. This
+          // parse runs for a terminal tab only (the gate in the data handler
+          // below). terminalTextIsStatusSource stays the one reader of whose
+          // text may set cost, 5h and 7d, so a gate that is widened later
+          // cannot let an agent session's conversation set them.
           const contextReading = readContextPercent(contextBuffer)
           if (contextReading) {
-            const updates: Record<string, any> = {}
-            if (contextReading.used !== null) {
-              updates.contextPercent = contextReading.used
-            }
+            if (terminalTextIsStatusSource({ shellOnly })) {
+              const updates: Record<string, any> = {}
 
-            const costMatch = contextBuffer.match(/\$(\d+(?:\.\d+)?)/)
-            if (costMatch) updates.costUsd = parseFloat(costMatch[1])
-            const rl5hMatch = contextBuffer.match(/5h[:\s]*(\d+)%/)
-            if (rl5hMatch) updates.rateLimitCurrent = parseInt(rl5hMatch[1])
-            const rl7dMatch = contextBuffer.match(/7d[:\s]*(\d+)%/)
-            if (rl7dMatch) updates.rateLimitWeekly = parseInt(rl7dMatch[1])
+              const costMatch = contextBuffer.match(/\$(\d+(?:\.\d+)?)/)
+              if (costMatch) updates.costUsd = parseFloat(costMatch[1])
+              const rl5hMatch = contextBuffer.match(/5h[:\s]*(\d+)%/)
+              if (rl5hMatch) updates.rateLimitCurrent = parseInt(rl5hMatch[1])
+              const rl7dMatch = contextBuffer.match(/7d[:\s]*(\d+)%/)
+              if (rl7dMatch) updates.rateLimitWeekly = parseInt(rl7dMatch[1])
 
-            if (Object.keys(updates).length > 0) {
-              updateSession(sessionId, updates)
+              if (Object.keys(updates).length > 0) {
+                updateSession(sessionId, updates)
+              }
             }
             contextBuffer = ''
           }
@@ -1422,7 +2071,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // started a new task."
           if (attentionTimerRef.current) clearTimeout(attentionTimerRef.current)
           const promptPattern = /[❯$#>]\s*$|\(y\/n\)\s*$|\?\s*$|Do you want|Yes\/No|Accept\?|approve/i
-          if (shellOnly && promptPattern.test(stripped.trim()) && !attentionAckedRef.current) {
+          if (promptPattern.test(stripped.trim()) && !attentionAckedRef.current) {
             attentionTimerRef.current = setTimeout(() => {
               attentionTimerRef.current = null
               // needsAttention: only for inactive tabs (controls tab notification dot)
@@ -1436,20 +2085,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       }
 
       // --- Scroll state management ---
-      // Use wheel events to detect intentional user scroll, not onScroll
-      // (which fires spuriously during term.write and causes pull-down)
+      // The scrolled-up state shows the Live (scroll to bottom) button and
+      // paces #273's repaints; where output goes is decided from the live
+      // view before each write (decideFollow, #73), not from it. It is set
+      // once a scroll has settled: onScroll also fires during term.write and
+      // a resize, and a move that passes through must not show the button.
       const updateScrollState = (scrolledUp: boolean) => {
         isScrolledUpRef.current = scrolledUp
         setIsScrolledUp(scrolledUp)
       }
 
-      handleWheel = () => {
-        if (!term) return
-        // #273: record the scroll and bust any stale glyphs now. Normal buffer
-        // only — the alternate screen (TUI apps) owns its own repaints.
-        lastWheelAt = Date.now()
-        if (term.buffer.active.type !== 'alternate') repainter?.schedule()
-        // After the wheel event settles, check viewport position
+      // After a scroll settles, check viewport position
+      const checkScrollSoon = () => {
         if (refreshTimer) clearTimeout(refreshTimer)
         refreshTimer = setTimeout(() => {
           refreshTimer = null
@@ -1467,16 +2114,34 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           } catch { /* terminal may be disposed */ }
         }, 80)
       }
+
+      handleWheel = () => {
+        if (!term) return
+        // #273: record the scroll and bust any stale glyphs now. Normal buffer
+        // only — the alternate screen (TUI apps) owns its own repaints.
+        // xterm 6 stops each wheel event it moves the view
+        // with, so this hears a wheel only where the view cannot move (at the
+        // top of the scrollback or at the bottom).
+        lastWheelAt = Date.now()
+        if (term.buffer.active.type !== 'alternate') repainter?.schedule()
+        checkScrollSoon()
+      }
       container.addEventListener('wheel', handleWheel)
 
-      // Only use onScroll to detect when user scrolls back to bottom
-      // (e.g. via keyboard PageDown or scrollbar drag)
+      // Every scroll (wheel, scroll bar, keyboard) moves
+      // the view through onScroll. A view left above the bottom is checked
+      // once it has settled; at the bottom (output following) nothing is
+      // armed. Back at the bottom, the button goes at once.
       term.onScroll(() => {
-        if (disposed || !term || !isScrolledUpRef.current) return
+        if (disposed || !term) return
         try {
           const buf = term.buffer.active
           const atBottom = buf.viewportY >= buf.baseY
-          if (atBottom) updateScrollState(false)
+          if (isScrolledUpRef.current) {
+            if (atBottom) updateScrollState(false)
+          } else if (!atBottom) {
+            checkScrollSoon()
+          }
         } catch { /* terminal may be disposed */ }
       })
 
@@ -1484,29 +2149,36 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // Claude Code's TUI in alternate-screen mode (CLAUDE_CODE_NO_FLICKER=1)
       // handles its own cursor visibility / repaint; xterm renders
       // faithfully on top of ConPTY. The narrow stripCursorSequences
-      // call still fights cursor blink and DECSCUSR styles that would
-      // override our settings, but no longer touches reverse video,
-      // backgrounds, or spinner glyphs.
-      unsubData = window.electronAPI.pty.onData(sessionId, (data) => {
-        const filtered = shellOnly ? data : stripCursorSequences(data)
-        bytesReceived += data.length
-        strippedBytes += data.length - filtered.length
-        bytesWritten += filtered.length
-
+      // call takes out cursor blink and DECSCUSR styles only (nothing
+      // that is seen: an agent tab draws no terminal cursor), never
+      // reverse video, backgrounds, or spinner glyphs.
+      //
+      // writeOutput is the write path for one piece of
+      // output: the follow decision, the write and the repaint scheduling. The
+      // visible terminal calls it for every chunk; a hidden one once per batch
+      // (hiddenOutputQueue), passing `parsed` for xterm's write callback.
+      // Byte counts, the resume nudge's timing and the output parse below
+      // still see every chunk as it arrives. `asIs`: a held terminal's
+      // replay, never the console's answer to a size (consoleRepaint).
+      const writeOutput = (filtered: string, parsed?: () => void, asIs = false): void => {
         // Sticky-bottom follow (issue #73): sample the LIVE viewport position
         // BEFORE this chunk lays out and decide from THAT — not from the
-        // wheel-set latch, which scrollbar-thumb drags and keyboard scrolling
-        // never touched, so live output kept yanking the viewport back down.
-        // onData chunks run atomically, so viewportY is the user's current
+        // scrolled-up latch, which is set only once a scroll has settled (and
+        // before #73 only by the wheel, which scrollbar-thumb drags and
+        // keyboard scrolling never touched, so live output kept yanking the
+        // viewport back down).
+        // Each write runs atomically, so viewportY is the user's current
         // position. Keeps the scrolled-up latch (the scroll-to-bottom button)
-        // in sync with where the user actually is, every chunk.
+        // in sync with where the user actually is, every write.
         const preWriteBuf = term?.buffer.active
         const follow = decideFollow({
           viewportY: preWriteBuf?.viewportY ?? 0,
           baseY: preWriteBuf?.baseY ?? 0,
         })
 
-        term?.write(filtered)
+        if (consoleRepaint) consoleRepaint.write(filtered, parsed, asIs)
+        else if (term) term.write(filtered, parsed)
+        else parsed?.()
 
         if (follow.scrollToBottom) term?.scrollToBottom()
         if (follow.scrolledUp !== isScrolledUpRef.current) updateScrollState(follow.scrolledUp)
@@ -1554,6 +2226,51 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             repainter.strongIfStale()
           }
         }
+      }
+      // The active session's own terminal is never batched, even under
+      // another pane (the partner, logs, browser or canvas): the status strip
+      // and command bar act on that session and read its screen. A partner
+      // terminal's id is never the active session's, so it is batched when
+      // covered.
+      hiddenOutput = createHiddenOutputQueue({
+        write: writeOutput,
+        // #848: xterm's word that it has parsed what it was given, without
+        // the follow and repaint work of output.
+        mark: (parsed) => {
+          if (consoleRepaint) consoleRepaint.write('', parsed)
+          else if (term) term.write('', parsed)
+          else parsed()
+        },
+        isVisible: () => isActiveRef.current || useSessionStore.getState().activeSessionId === sessionId,
+      })
+      hiddenOutputRef.current = hiddenOutput
+
+      // The replay, written with the terminal at its holder's size, the size
+      // its console's output was made for; then the rule's size, which main is
+      // told even when it is the size last sent: main sends the holder nothing
+      // until it hears it. Anything queued goes first, and output after it is
+      // written after it.
+      const writeAtHolderSize = (filtered: string, at: ReplayAtHolderSize): void => {
+        terminalSize.drawAt(sessionId, at, (parsed) => {
+          hiddenOutput?.noteWrite()
+          writeOutput(filtered, parsed, true)
+        })
+      }
+      unsubReplayAt = window.electronAPI.pty.onReplayAtHolderSize?.(sessionId, (notice) => { replayAt = readReplayAtHolderSize(notice) }) ?? null
+
+      unsubData = window.electronAPI.pty.onData(sessionId, (data) => {
+        const filtered = shellOnly ? data : stripCursorSequences(data)
+        bytesReceived += data.length
+
+        // The notice names this chunk only: the next one, of its length.
+        const at = replayAt
+        replayAt = null
+        if (at && at.length === data.length) {
+          // #877: a screen written at its holder's size is a session taken over: nothing was launched, so no resume replay is to be settled.
+          resumeNudgesLeft = 0
+          writeAtHolderSize(filtered, at)
+        } else hiddenOutput?.push(filtered)
+        earlier?.output(data, at && at.length === data.length ? at : null)
 
         // Post-resume settle nudge: every chunk re-arms the timer; it fires only
         // once a burst has gone quiet for 600ms, and only while shots remain.
@@ -1573,13 +2290,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // a tiny transcript may slip under it, but tiny replays are also the
             // least corruption-prone.
             if (resumeNudgeGated && burst < 32_768) return
+            // The replay a hidden terminal has queued goes
+            // in before the nudge makes the CLI redraw at the new geometry.
+            hiddenOutput?.flush()
             resumeNudgesLeft -= 1
             resumeNudgeSuppressUntil = Date.now() + 1500
             const c = term.cols, r = term.rows
             if (c > 0 && r > 2) {
-              ptyResizeCount += 2
               resumeNudgeShrunk = true
-              window.electronAPI.pty.resize(sessionId, c, r - 1)
+              consoleRepaint?.noteResize(); earlier?.noteResize()
+              terminalSize.send(sessionId, c, r - 1, true)
               resumeNudgeRestoreTimer = setTimeout(() => {
                 resumeNudgeRestoreTimer = null
                 resumeNudgeShrunk = false
@@ -1588,9 +2308,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // the 60ms shrink window, and restoring the stale capture would
                 // stomp it — PTY and xterm would disagree until the next resize.
                 const c2 = term.cols, r2 = term.rows
-                window.electronAPI.pty.resize(sessionId, c2, r2)
-                lastSentCols = c2
-                lastSentRows = r2
+                consoleRepaint?.noteResize(); earlier?.noteResize()
+                terminalSize.send(sessionId, c2, r2)
                 try { term.refresh(0, r2 - 1) } catch { /* disposed mid-nudge */ }
                 reportIntegrity()
               }, 60)
@@ -1599,60 +2318,161 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         }
 
         reportIntegrity()
-        pendingParseData += data
-        scheduleParse()
+        // beta.33 lane S1: only a terminal tab's output is read as text
+        // (scheduleParse). Each thing that parse sets is a terminal tab's
+        // alone: its cost, 5h and 7d figures (terminalTextIsStatusSource) and
+        // its attention dot's prompt timer. For an agent session it set
+        // nothing and armed no timer (an agent's status line and hooks carry
+        // those), so its output is not buffered and parsed any more.
+        // `shellOnly` is this mount's, as everywhere in this effect.
+        if (shellOnly) {
+          pendingParseData += data
+          scheduleParse()
+        }
       })
 
       // Whether THIS view will start the session's PTY, decided as it starts
       // listening: a view that remounts onto a PTY that is already running
-      // acts on every exit; one that is about to spawn holds exits until its
-      // own start settles (utils/spawnExitHold.ts).
+      // acts on every exit, bar one of a start that a later one has taken over;
+      // one that is about to spawn holds exits until its own start settles
+      // (utils/spawnExitHold.ts).
       exitHold = createSpawnExitHold(!hasSpawned(sessionId))
       // A start this view adopted (remounted without a Restart) that the torn-
       // down view saw end with nothing started: say it here, and end the session.
       unsubSpawnEnd = listenForSpawnEnd(sessionId, (line) => {
         adoptedStartEnded = true
-        if (line) term?.writeln(line)
+        startCameToNothing = true
+        hiddenOutput?.drain()
+        if (line) writeAppLine(line)
         markExited(null)
       })
-      unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
-        if (!exitHold.exit(exitCode)) return
-        markExited(processExitLine(exitCode))
+      // A Plan mode launch of a harness with no launch flag for it: main types
+      // its command at the first ready prompt, here and on another machine, and
+      // says here when it could not; the note above the terminal says so, and
+      // that the session started read-only. Listened to from the view's start,
+      // so a note never comes before it; main sends it only for such a launch.
+      if (!shellOnly && typeof window.electronAPI.pty.onPlanModeNote === 'function') {
+        unsubPlanNote = window.electronAPI.pty.onPlanModeNote(sessionId, (why) => {
+          if (!disposed) sayStartNote(sessionId, planModeNote(why))
+        })
+      }
+      // 2.1.3-beta.30: an SSH tab whose start started nothing says why in
+      // its toast, outside its buffer (a tmux screen or a CLI's first frame
+      // would hide a line written into it). Main sends it with the start's
+      // answer, so this listens from the view's start. Each is its reason
+      // key's state and action (lib/routeStateToast.ts), the sentence on the
+      // toast's title (2.1.3-beta.38, the remote cutover, ADR-046; the older
+      // usual-path start it also named was deleted in 2.1.3-beta.40).
+      // 2.1.3-beta.44: every terminal listens, a terminal-only one too, for a
+      // start the session helper did not take whose answer had already gone.
+      if (typeof window.electronAPI.pty.onUsualPathNote === 'function') {
+        unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
+          if (disposed) return
+          if (note.startsWith(NOT_HELD_LEAD)) { sayStartNote(sessionId, note, true); return }
+          // A terminal-only tab on this computer is told nothing else here.
+          if (shellOnly && !ssh) return
+          // A tab is told two things on this channel in exact words (main: start-notes.ts): the conversation it was asked to resume is nowhere (two words: whether the resume list can start; a tab on this computer from providers/claude/local-launch.ts, a tab on a machine since 2.1.3-beta.42 from remote-helper/index.ts), or it started without its opening text (a tab on this computer). Any other text on a tab on this computer is no note.
+          const word = readResumeNotFoundNote(note)
+          if (word) { sayConversationNotFound(sessionId, word); return }
+          // 2.1.3-beta.45: the start waits for the check of its assistant's program.
+          if (note === CLI_CHECK_WAITING_NOTE) { sayWaitingForCli(sessionId); return }
+          if (!ssh) {
+            if (note === OPENING_TEXT_NOT_SENT_NOTE) sayStartNote(sessionId, TOAST_WORDS.textRefused)
+            return
+          }
+          // 2.1.3-beta.42 (lane REACH41, PR 1): a route note for a reason that
+          // started nothing (not one of a tab that started, under tmux) is a
+          // refusal, for the tab's own header dot; a partner terminal's is not
+          // its tab's.
+          const routed = routeNoteFrom(note)
+          if (routed && !routeNoteOfStartedTab(routed.reason) && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, 'refused')
+          if (!sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)
+        })
+      }
+      unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode, startMark) => {
+        // Once this view is done starting, not this tab's end: any exit after a start that came to nothing, and one of a
+        // start a later one has taken over, however late it is told (public issue 908). A spawn that failed keeps the old
+        // way: the end of the run it replaced ends the tab.
+        const holding = exitHold.state === 'pending' || exitHold.state === 'in-flight'
+        const current = startMark === undefined ? undefined : currentSpawnToken(sessionId)
+        if (!holding && (startCameToNothing || (!startFailed && isEarlierStartExit(startMark, current)))) return
+        // What was decided when this terminal was lost
+        // (utils/heldTerminalLost.ts), read at its exit whether this view
+        // holds or drops the exit, so it never reaches a later one.
+        const lost = takeLostExit(sessionId)
+        if (!exitHold.exit(exitCode, startMark, current)) return
+        // Starting again on its own: no line (its new view shows a note), and
+        // the spawn tracker stays for that Restart's own kill.
+        // Lane L15 review (MAJOR; the mockup's Restarting): the app starts it
+        // again itself, so its screen is held back further until the new
+        // start's first output (stores/tabLinkStore.ts linkAtStart keeps it).
+        if (lost?.restarting) { useTabLinkStore.getState().set(sessionId, 'restarting'); markExited(null, true); return }
+        // Lane V1 review (MINOR 2): the Restart button takes no press while its
+        // tab restarts, so a start whose process ended before it said anything
+        // must not leave the tab Restarting: nothing more will come to end it.
+        if (useTabLinkStore.getState().links[sessionId] === 'restarting') useTabLinkStore.getState().set(sessionId, null)
+        // Lost again within a minute, so nothing starts.
+        // 2.1.3-beta.32, lane L19: the tab's toast says
+        // Disconnected, with Reconnect (the tab's own Restart of this
+        // terminal, as the start after its first loss was), until a Restart
+        // of the tab resolves it; its Copy line is the words the terminal's
+        // last line says.
+        if (lost && !disposed) {
+          // The start notes of the run that ended are over.
+          usePasteHintStore.getState().resolve(parentOfPartnerPtyId(sessionId) ?? sessionId, startNoteOrigin(sessionId))
+          raiseDisconnected(sessionId, lost.note)
+        }
+        // 2.1.3-beta.40 (issue 805): the exit of a tab on another machine that is
+        // Disconnected (its re-attach gave up, utils/keptLink.ts) adds no line, whatever
+        // its code: main's own line before it says what happened and names Reconnect.
+        markExited(lost ? lost.line : keptLinkEndsExit(sessionId) ? null : processExitLine(exitCode))
       })
 
-      // Handle resize
-      resizeObserver = new ResizeObserver(() => {
-        // Trailing debounce: coalesce resize storms (a ConPTY-reflow aggravator)
-        // into a single fit + resize.
-        if (resizeDebounce) clearTimeout(resizeDebounce)
-        resizeDebounce = setTimeout(() => {
-          resizeDebounce = null
-          if (disposed || !fitAddon || !term) return
-          try {
-            fitAddon.fit()
-            const cols = term.cols, rows = term.rows
-            // Guard: only resize on a valid, CHANGED geometry (skip failed/no-op fits).
-            if (cols > 0 && rows > 0 && (cols !== lastSentCols || rows !== lastSentRows)) {
-              lastSentCols = cols
-              lastSentRows = rows
-              ptyResizeCount += 1
-              // ConPTY repaints the pane on resize — redraw output, not
-              // activity. Grace the pill so it doesn't flash (RC8); the main
-              // process arms the moon's grace in its own resize handler.
-              // (The resume-nudge and geometryResync resizes deliberately skip
-              // this: they fire in already-streaming flows where the pill is
-              // lit anyway, while the main-side grace still covers the moon.)
-              noteActivityGrace(sessionId)
-              window.electronAPI.pty.resize(sessionId, cols, rows)
-              reportIntegrity()
-            }
-            // xterm recreates / resizes the cursor canvas after fit;
-            // re-stamp the inline hide so the caret stays gone.
-            hideClaudeCursorLayer()
-          } catch { /* ignore */ }
-        }, 80)
-      })
-      resizeObserver.observe(container)
+      // 2.1.3-beta.37 lane TFONT: a committed terminal font change reaches
+      // this open terminal, a local, SSH or helper tab's alike (main routes
+      // the size). The options that changed are set on the live terminal, then
+      // the rule fits the one on screen ONCE, and tells main ONE size when the
+      // fit changed it (terminalSize.refit). The terminal is kept, so its scrollback and its
+      // cursor are: xterm measures and redraws at the new cell on the option
+      // set itself, and its WebGL renderer takes the new font's glyph atlas
+      // from its cache then; nothing clears the shared atlas
+      // (terminal/liveTerminalFont.ts says why).
+      // - Commits closer together than FONT_APPLY_SETTLE_MS (a quick drag
+      //   that commits each step) are applied once, at the last value;
+      //   commits further apart each get their own fit.
+      // - A face not loaded yet is waited for first, capped, as a new
+      //   terminal waits for its face (the capped font wait), so the cell measure and the
+      //   glyph atlas see the real font.
+      // - A pane with no size (a hidden tab) takes the options and sends no
+      //   size: the rule gives it the new width after the one on screen, and
+      //   its rows when it is shown. A terminal before its first fit only takes
+      //   the options: that fit measures the new cell, and the PTY starts at
+      //   its size.
+      const applyFontNow = (): void => {
+        cancelLiveFontWait = null
+        if (disposed || !term) return
+        const next = terminalLiveFontOptions(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS)
+        if (!setTerminalFontOptions(term.options as unknown as Record<string, unknown>, next)) return
+        // The earlier lines on view take the same font.
+        const over = overTerm()
+        if (over) setTerminalFontOptions(over.options as unknown as Record<string, unknown>, next)
+        terminalSize.refit(sessionId)
+        readerPaneRef.current?.place()
+        earlierSaidRef.current?.()
+      }
+      applyFontRef.current = () => {
+        if (disposed) return
+        if (fontSettleTimer) clearTimeout(fontSettleTimer)
+        cancelLiveFontWait?.()
+        cancelLiveFontWait = null
+        fontSettleTimer = setTimeout(() => {
+          fontSettleTimer = null
+          if (disposed) return
+          const specs = terminalFontSpecs(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS)
+          if (terminalFontReady(document.fonts, specs)) applyFontNow()
+          else cancelLiveFontWait = waitForTerminalFont(document.fonts, specs, applyFontNow)
+        }, FONT_APPLY_SETTLE_MS)
+      }
 
       // Clipboard keybindings (copy + paste). The wiring lives in
       // terminalKeybindings.ts so the event-phase registration is unit-testable —
@@ -1664,9 +2484,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // listener is on `document`, shared by every mounted TerminalView.
       disposeKeybindings = installTerminalKeybindings({
         term: {
-          getSelection: () => term?.getSelection() ?? '',
-          paste: (text) => term?.paste(text),
-          clearSelection: () => term?.clearSelection(),
+          // D53: smart copy, from the terminal on view, as on every copy path.
+          getSelection: () => {
+            const t = overTerm() ?? term
+            return t ? copySelection(t, copyWrapOf(shellOnly, provider)) : ''
+          },
+          paste: (text) => { term?.paste(text); markTextPaste(text) },
+          clearSelection: () => (overTerm() ?? term)?.clearSelection(),
         },
         isActive: () => isActiveRef.current,
         // Main-process clipboard read: focus-independent and retried for Windows
@@ -1676,6 +2500,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // Never fail silently — a silent no-op is what let #145 go unnoticed.
         onNothingToPaste: () => {
           usePasteHintStore.getState().show(sessionId, 'Nothing to paste — clipboard has no text')
+        },
+        // ADR-032: Alt+V, and Ctrl+V with no text, in a session whose CLI
+        // takes the image paste, go to main as one press (utils/imagePaste.ts).
+        imagePaste: {
+          isImageChord: (e) => matchesImagePasteShortcut(e, { ...DEFAULT_SHORTCUTS, ...(useSettingsStore.getState().settings.keyboardShortcuts || {}) }.pasteImage),
+          takes: () => terminalTakesImagePaste(useSessionStore.getState().sessions.find((s) => s.id === sessionId), { partnerPane: parentOfPartnerPtyId(sessionId) !== null, throughHelper: throughHelperRef.current }),
+          terminalFocused: () => {
+            const pane = xtermContainerRef.current
+            const focused = document.activeElement
+            return !!pane && !!focused && pane.contains(focused)
+          },
+          press: (chord, focused) => { earlier?.close(); return reportImagePaste(sessionId, chord, focused) },
         },
       })
 
@@ -1688,30 +2524,65 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // and MUST NOT be read as "paste, a copy already happened" — that
       // reading fed the clipboard into the PTY (and, at a shell prompt,
       // executed it). Blind paste survives only in its classic-mode home (no
-      // tracking, nothing selected, single-line or bracketed-paste target);
-      // everything ambiguous opens TerminalContextMenu, where Copy and Paste
-      // are explicit clicks. Paste routes through xterm's paste() so
-      // bracketed-paste mode (\x1b[200~...\x1b[201~) is respected.
+      // tracking, nothing selected, single-line or bracketed-paste target,
+      // and a click on the input area: the cursor's row or the box drawn
+      // around it); everything else opens
+      // TerminalContextMenu, where Copy and Paste are explicit clicks. Paste
+      // routes through xterm's paste() so bracketed-paste mode
+      // (\x1b[200~...\x1b[201~) is respected. Shift held (Shift+right-click;
+      // on macOS Shift+Ctrl+click too) opens the menu with a selection KEPT,
+      // so Copy, Copy one line and Copy as shown act on it;
+      // without Shift a selection copies, as before.
+      // #854: what the program does on this press itself (programPress), read at
+      // the right button's own mousedown. The menu key and Ctrl+click press it
+      // no right button, so on those it does nothing.
+      const programPressNow = (e: MouseEvent): ProgramPress => (e.button !== 2 ? 'nothing' : programPress(rightPress, {
+        version: useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.launchedCliVersion,
+        platform: window.electronPlatform,
+        anotherMachine: !!ssh,
+        modified: e.ctrlKey || e.altKey || e.metaKey,
+      }))
+      const pressScreen = (): PressScreen => ({ writes: clipboardWrites, rows: term ? readXtermScreen(term) : [] })
+
       handleContextMenu = async (e: MouseEvent) => {
         e.preventDefault()
         e.stopPropagation()
         if (!term) return
+        const at = ++presses
+        // #848: over the earlier lines a press is the app's: it copies a selection, else opens the menu, never a paste.
+        const over = overTerm()
+        const viewed = over ?? term
+        // #854: the right press this menu came from, if one did.
+        const pressed = e.button === 2 ? rightPressed : null
+        rightPressed = null
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode)
+        const { action, bracketedPaste } = over
+          ? { action: over.hasSelection() && !e.shiftKey ? 'copy' as const : 'menu' as const, bracketedPaste: false }
+          : resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), pressed ? pressed.shiftKey : e.shiftKey, pressed?.press ?? 'nothing', !!pressed && hasHighlight(pressed.screen.rows))
+        // #854: the program's own press is the whole of this click.
+        if (action === 'leave') return
+        // #854: the menu only where the press did not copy. A later press, or a
+        // tab left or gone meanwhile, opens nothing.
+        if (action === 'menu-unless-copied' && pressed) {
+          const wait = ssh ? PROGRAM_COPY_WAIT_MS.anotherMachine : PROGRAM_COPY_WAIT_MS.here
+          const copied = await watchProgramCopy(pressed.screen, pressScreen, wait)
+          if (copied || disposed || at !== presses || !isActiveRef.current) return
+        }
         // #21: right-clicking an http/https link with nothing selected opens the
         // menu so "Copy link address" is available (instead of a blind paste).
-        // A live selection still copies the selection (action==='copy') and wins.
+        // A live selection still copies the selection (action==='copy') and wins;
+        // with Shift held the menu opens with both.
         const linkUri = linkHoverRef.current?.current() ?? null
         if (linkUri && action !== 'copy') {
-          setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection(), linkUri })
+          setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!viewed.getSelection(), linkUri })
           return
         }
         if (action === 'copy') {
-          const sel = term.getSelection()
+          const sel = copySelection(viewed, copyWrapOf(shellOnly, provider))
           if (sel) {
             try {
               await navigator.clipboard.writeText(sel)
-              term.clearSelection()
+              viewed.clearSelection()
             } catch {
               // clipboard write denied (insecure context / not focused)
             }
@@ -1733,16 +2604,67 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (trackingNow || blindPasteNeedsMenu(text, bracketedPaste)) {
             // Ambiguous now, or multi-line into a non-bracketed prompt (which
             // submits line-by-line) — require the explicit menu click.
-            setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection() })
+            setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!term.getSelection() })
             return
           }
           term.paste(text)
+          markTextPaste(text)
           return
         }
         // action === 'menu'
-        setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection() })
+        setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!viewed.getSelection() })
       }
       container.addEventListener('contextmenu', handleContextMenu, true)
+
+      // macOS Ctrl+click on a selection: its mousedown (the LEFT button's) would
+      // reach xterm's selection first and drop the selection (Shift: move its
+      // end) before the contextmenu above could copy it or keep it for the menu
+      // (mouseDownKeepsSelection). Kept from xterm, as xterm keeps a right
+      // button's; what xterm's own mousedown does besides (no native selection,
+      // focus) is done here.
+      // #854: a right press the app takes for itself (Shift, its own
+      // selection) is kept from a program that acts on it too; a plain one the
+      // program may copy on is noted, for the menu after it. Only a press the
+      // program acts on is noted (it declares one and tracks the mouse now):
+      // in every other tab the context menu reads its own event.
+      handleMenuMouseDown = (e: MouseEvent) => {
+        if (!term) return
+        presses += 1
+        const over = overTerm()
+        if (over) {
+          // #848: the program's own press is no part of a click on the earlier lines.
+          rightPressed = null
+          if (!mouseDownKeepsSelection(e, over)) return
+          e.preventDefault()
+          e.stopPropagation()
+          term.focus()
+          return
+        }
+        const press = isMouseTracking(term) ? programPressNow(e) : 'nothing'
+        rightPressed = press === 'nothing' ? null : { press, shiftKey: e.shiftKey, screen: pressScreen() }
+        if (!pressIsTheApps(e, term, press) && !mouseDownKeepsSelection(e, term)) return
+        e.preventDefault()
+        e.stopPropagation()
+        term.focus()
+      }
+      container.addEventListener('mousedown', handleMenuMouseDown, true)
+
+      // #854: the user's own gestures in this tab, for a program's copy
+      // (programCopyAllowed): a right press and the release of a press begun
+      // here (wherever it lands: a drag may end outside), for a press the
+      // program is given (pressGoesToProgram: a plain right press counts, also
+      // where it opens the app's menu). A copy key is read from xterm's onKey,
+      // above.
+      handleGestureDown = (e: MouseEvent) => {
+        if (!term || overTerm() || !term.element?.contains(e.target as Node) || !pressGoesToProgram(e, term, window.electronPlatform)) return
+        if (e.button === 2) noteGesture()
+        window.addEventListener('mouseup', noteGesture, { capture: true, once: true })
+      }
+      container.addEventListener('mousedown', handleGestureDown, true)
+      window.addEventListener('blur', forgetRelease)
+      // In capture from the window, so before the terminal's own: any new press,
+      // here or elsewhere, ends the wait for an earlier release.
+      window.addEventListener('mousedown', forgetRelease, true)
 
       // SANITIZE EVERY NATIVE PASTE ROUTE — sanitizeClipboardForPaste is only a
       // true chokepoint if nothing can paste around it. readClipboardText() covers
@@ -1764,10 +2686,28 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       container.addEventListener('paste', handlePaste, true)
     }
 
-    requestAnimationFrame(initTerminal)
+    // #313: build the terminal only once its font has loaded (capped, never
+    // rejects), so xterm's cell measure and the WebGL glyph atlas never see a
+    // stand-in face (terminal/terminalFont.ts). A face that is already loaded
+    // (every terminal after the first) starts on the first frame as before.
+    // Only this first call can wait; initTerminal and everything after it run
+    // in the same order as before. A view torn down while it waits cancels the
+    // wait (cleanup below), so its callback never runs after teardown.
+    const fontSpecs = terminalFontSpecs(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS)
+    if (terminalFontReady(document.fonts, fontSpecs)) {
+      requestAnimationFrame(initTerminal)
+    } else {
+      cancelFontWait = waitForTerminalFont(document.fonts, fontSpecs, () => requestAnimationFrame(initTerminal))
+    }
 
     return () => {
       disposed = true
+      cancelFontWait?.()
+      // Lane TFONT: a commit not yet applied goes with the view.
+      applyFontRef.current = null
+      if (fontSettleTimer) clearTimeout(fontSettleTimer)
+      cancelLiveFontWait?.()
+      useTerminalSizeWaitStore.getState().set(sessionId, false)
       // A launch confirm this view asked (an unverified sign-in) goes with it:
       // nothing spawns from a torn-down view, and a remount asks afresh.
       useLaunchAckStore.getState().withdraw(sessionId)
@@ -1775,34 +2715,51 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (parseTimer) clearTimeout(parseTimer)
       if (refreshTimer) clearTimeout(refreshTimer)
       if (reportTimer) clearTimeout(reportTimer)
-      if (resizeDebounce) clearTimeout(resizeDebounce)
       if (resumeNudgeTimer) clearTimeout(resumeNudgeTimer)
       if (resumeNudgeRestoreTimer) clearTimeout(resumeNudgeRestoreTimer)
-      if (resumeNudgeShrunk && lastSentCols && lastSentRows) {
+      if (resumeNudgeShrunk && term) {
         // Unmount raced the 60ms shrink→restore gap: the session's PTY outlives
-        // this view one row short — restore it best-effort with the last real
+        // this view one row short — restore it best-effort with the terminal's
         // geometry so a remount doesn't inherit a desynced terminal.
-        try { window.electronAPI.pty.resize(sessionId, lastSentCols, lastSentRows) } catch { /* main gone */ }
+        try { terminalSize.send(sessionId, term.cols, term.rows) } catch { /* main gone */ }
       }
       disposeKeybindings?.()
       linkHoverRef.current?.dispose()
       linkHoverRef.current = null
       if (handleContextMenu) container.removeEventListener('contextmenu', handleContextMenu, true)
+      if (handleMenuMouseDown) container.removeEventListener('mousedown', handleMenuMouseDown, true)
+      if (handleGestureDown) container.removeEventListener('mousedown', handleGestureDown, true)
+      window.removeEventListener('blur', forgetRelease)
+      window.removeEventListener('mousedown', forgetRelease, true)
+      forgetRelease()
       if (handlePaste) container.removeEventListener('paste', handlePaste, true)
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
+      // #848: the earlier lines go with the view.
+      earlier?.dispose()
+      if (earlierRef.current === earlier) earlierRef.current = earlierSaidRef.current = null
+      unsubEarlier?.()
+      container.removeEventListener('mousedown', onButtonDown, true)
+      window.removeEventListener('mouseup', onButtonUp, true)
+      window.removeEventListener('blur', onButtonUp)
+      releaseWaiters = []
       // #85: the next terminal for this session starts at the live bottom, so
       // a copy-mode belief left over from this one must not survive the swap.
       tmuxWheelRef.current.reset()
       unregisterRepainter?.()
       unregisterScreen?.()
-      planModeWait?.cancel()
       geometryResync?.dispose()
       repainter?.dispose()
       if (repainterRef.current === repainter) repainterRef.current = null
-      resizeObserver?.disconnect()
+      unregisterSize?.()
       unsubData?.()
+      unsubReplayAt?.()
+      // Its queued output goes with the terminal.
+      hiddenOutput?.dispose()
+      if (hiddenOutputRef.current === hiddenOutput) hiddenOutputRef.current = null
       unsubExit?.()
       unsubSpawnEnd?.()
+      unsubPlanNote?.()
+      unsubUsualPathNote?.()
       // DON'T kill PTY here - it survives HMR remounts.
       term?.dispose()
       terminalRef.current = null
@@ -1810,6 +2767,30 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       setTerminalReady(false)
     }
   }, [sessionId])
+
+  // #848: the earlier lines keep their WebGL renderer only while the tab is on screen.
+  useEffect(() => {
+    readerPaneRef.current?.webgl(isActive && gpuRenderingEnabled(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS))
+  }, [isActive, earlierView.shown])
+
+  // #848: a tab shown again had no size while hidden: the earlier lines are laid over its terminal where it is now (and
+  // again after the frame that lays the tab out), and the reader is told, so what waited for the tab goes on.
+  useEffect(() => {
+    if (!isActive) return
+    const lay = (): void => { readerPaneRef.current?.place(); earlierSaidRef.current?.() }
+    lay()
+    // No frame is asked for before the terminal is built: there is nothing to lay, and no reader to tell.
+    const laid = earlierRef.current ? requestAnimationFrame(lay) : null
+    earlierRef.current?.shownAgain()
+    return () => { if (laid !== null) cancelAnimationFrame(laid) }
+  }, [isActive])
+
+  const machines = useHostAccountsStore((s) => s.machines)
+  /** Why the row at the top of the earlier lines is dim, or undefined. */
+  const earlierCaps = session ? sessionCapabilities(session) : undefined
+  const earlierDim = session && earlierCaps && !earlierCaps.canIndexLogs
+    ? transcriptsNotRead(stripSpoofableText(tabMachine(session as unknown as WhereTab, machines ?? []), 120), earlierCaps.remoteHost)
+    : undefined
 
   const needsAttention = session?.needsAttention ?? false
   const needsLogin = session?.needsLogin ?? false
@@ -1820,8 +2801,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     setCtxMenu(null)
     terminalRef.current?.focus()
   }
-  const ctxMenuCopy = async () => {
-    const sel = terminalRef.current?.getSelection()
+  // Copy (smart, D53), "Copy one line" and "Copy as shown" differ only in how
+  // they read the selection.
+  const ctxMenuCopyWith = async (read: (term: Terminal) => string) => {
+    const t = viewedTerm()
+    const sel = t ? read(t) : ''
     setCtxMenu(null)
     if (sel) {
       try {
@@ -1833,9 +2817,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // Re-read the ref AFTER the await: the session can be disposed mid-await,
     // which nulls terminalRef — pasting/clearing into a captured-but-disposed
     // Terminal would throw.
-    terminalRef.current?.clearSelection()
+    viewedTerm()?.clearSelection()
     terminalRef.current?.focus()
   }
+  const ctxMenuCopy = () => ctxMenuCopyWith((t) => copySelection(t, copyWrapOf(shellOnly, provider)))
+  const ctxMenuCopyOneLine = () => ctxMenuCopyWith(copySelectionOneLine)
+  // xterm's own text, for what smart copy cannot tell apart; only where smart
+  // copy joins rows (a Terminal only tab already copies as shown).
+  const ctxMenuCopyAsShown = copyWrapOf(shellOnly, provider) ? () => ctxMenuCopyWith(copySelectionAsShown) : undefined
   const ctxMenuPaste = async () => {
     setCtxMenu(null)
     const text = await readClipboardText()
@@ -1844,6 +2833,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       usePasteHintStore.getState().show(sessionId, 'Nothing to paste — clipboard has no text')
     } else {
       term?.paste(text)
+      markTextPaste(text)
     }
     term?.focus()
   }
@@ -1874,39 +2864,23 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       data-terminal-active={isActive ? '' : undefined}
     >
       {needsLogin && (
-        <div className="bg-blue/10 border-b border-blue/30 text-lavender text-xs px-3 py-1.5 shrink-0">
-          Setting up a new account. Run claude, type /login, and choose the account. We&apos;ll detect it automatically.
+        <div className="bg-blue/10 border-b border-blue/30 text-lavender text-xs px-3 py-1.5 shrink-0" data-testid="sign-in-banner">
+          {signInBannerText(session?.signInAgain === true, session?.signInProblem)}
         </div>
       )}
-      {switchNote && (
-        // P3.6 (VM findings V1 and V4): in the new-account notice's place
-        // above the terminal, outside its buffer, so no clear-screen from
-        // the session removes it; muted text in the app's tested treatment
-        // (--text-muted on --surface-panel, token-contrast.test.ts).
-        <div
-          role="status"
-          data-testid="switch-note"
-          // pr-12 (48px) keeps the dismiss clear of the GitHub button that
-          // floats over this corner (GitHubPanel gh-fab: absolute top-2
-          // right-2, 32px with its padding and border): 8 + 32 + 8 px.
-          className="border-b border-surface0 text-xs pl-3 pr-12 py-1.5 shrink-0 flex items-start gap-2"
-          style={{ background: 'var(--surface-panel)', color: 'var(--text-muted)' }}
-        >
-          <span className="flex-1 min-w-0">{switchNote}</span>
-          <button
-            type="button"
-            onClick={() => setSwitchNote(null)}
-            className="px-1 rounded hover:text-text focus-ring shrink-0"
-            style={{ color: 'var(--text-muted)' }}
-            title="Dismiss"
-            aria-label="Dismiss"
-          >{String.fromCodePoint(0x00d7)}</button>
-        </div>
-      )}
+      {/* Lane L19 recheck MINOR 2: a start's notes (the
+          P3.6 switch note's place, VM findings V1 and V4) are the tab's
+          toast out of its status line (sayStartNote), never a bar here that
+          moved the terminal. */}
       <div
         ref={xtermContainerRef}
         className="flex-1 overflow-hidden"
+        data-link={link ?? 'live'}
         style={{
+          // 2.1.3-beta.32 (lane L15; the approved "Notices and dialogs"
+          // mockup v1): the screen held back while the tab re-attaches or
+          // restarts, faded back in on attach; no pulse (stores/tabLinkStore.ts).
+          ...heldBackStyle(link, reducedMotion),
           minHeight: 0,
           padding: '8px 10px 8px 18px',
           // content-box: FitAddon reads getComputedStyle(container).height,
@@ -1931,9 +2905,47 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           onRetry={sshRestart}
         />
       )}
-      {isScrolledUp && (
+      {isActive && ssh && <TabMachineView sessionId={sessionId} />}
+      {earlierView.row && (
+        // #848: the row at the top of the earlier lines. A session whose transcripts this app does not read yet shows it
+        // dim, with the reason the Transcripts button gives.
+        <button
+          type="button"
+          data-testid="earlier-row"
+          className="absolute z-10 flex items-center justify-center text-xs text-overlay1 hover:text-text bg-surface0 border-b border-surface1 whitespace-nowrap overflow-hidden"
+          style={{ ...earlierView.row, opacity: earlierDim ? 0.5 : 1 }}
+          title={earlierDim ?? 'Open transcripts'}
+          onClick={() => toggleAltPane(sessionId, 'logs')}
+        >
+          Earlier in this conversation
+        </button>
+      )}
+      {earlierView.top && (
+        // #848: the live terminal's own top, when nothing older than it is held and earlier output is gone: the same
+        // row, or the line about it where there is no conversation to offer. At the right, over little of the text.
+        <div className="absolute z-10 flex justify-end pointer-events-none" style={{ top: earlierView.top.top, left: earlierView.top.left, width: earlierView.top.width, height: earlierView.top.height }}>
+          {earlierView.top.conversation ? (
+            <button
+              type="button"
+              data-testid="earlier-row"
+              className="pointer-events-auto px-2 flex items-center text-xs text-overlay1 hover:text-text bg-surface0 border-b border-surface1 whitespace-nowrap"
+              style={{ opacity: earlierDim ? 0.5 : 1 }}
+              title={earlierDim ?? 'Open transcripts'}
+              onClick={() => toggleAltPane(sessionId, 'logs')}
+            >
+              Earlier in this conversation
+            </button>
+          ) : (
+            <span data-testid="earlier-note" className="px-2 flex items-center text-xs text-overlay1 bg-surface0 border-b border-surface1 whitespace-nowrap overflow-hidden">
+              {EARLIER_NOT_HELD}
+            </span>
+          )}
+        </div>
+      )}
+      {(isScrolledUp || earlierView.shown) && (
         <ScrollToBottomButton
           onClick={() => {
+            earlierRef.current?.close()
             terminalRef.current?.scrollToBottom()
             isScrolledUpRef.current = false
             setIsScrolledUp(false)
@@ -1944,10 +2956,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         <TerminalContextMenu
           x={ctxMenu.x}
           y={ctxMenu.y}
+          from={ctxMenu.from}
           hasSelection={ctxMenu.hasSelection}
           linkUri={ctxMenu.linkUri}
           onCopyLink={ctxMenuCopyLink}
           onCopy={ctxMenuCopy}
+          onCopyOneLine={ctxMenuCopyOneLine}
+          onCopyAsShown={ctxMenuCopyAsShown}
           onPaste={ctxMenuPaste}
           onRepaint={() => {
             requestResync(sessionId)

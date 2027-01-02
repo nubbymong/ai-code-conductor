@@ -126,13 +126,13 @@ describe('createSessionDurability load', () => {
   })
 })
 
-// aicc_planning#104, through the core as session:save runs it: the renderer's
+// Through the core as session:save runs it: the renderer's
 // record carries a restored target only until the spawn takes it, then none.
 // A save whose lookup gives no target keeps the conversation the session was
 // last saved with, the session's CURRENT one only: the case
 // (restored on T1, /clear or /resume moves the bind to T2, then T2's head
 // cannot be read) must save T2 or nothing, never T1.
-describe('createSessionDurability keeps a session on its conversation (aicc_planning#104)', () => {
+describe('createSessionDurability keeps a session on its conversation', () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const T2 = { uuid: '8923cf93-2222-4222-8222-222222222222', cwd: 'F:/platform_v9' }
   const pathOf = (t: { uuid: string }) => `C:/Users/u/.claude/projects/F--platform-v9/${t.uuid}.jsonl`
@@ -147,7 +147,6 @@ describe('createSessionDurability keeps a session on its conversation (aicc_plan
         getExactResumeTarget: () => (b.bound ? pathOf(b.bound) : null),
         getLatestTranscriptPath: () => null,
         isExactBindSourceActive: () => true,
-        isBinderAvailable: () => true,
         resolveResumeTargetFromTranscript: (p: string) => (b.readable && b.bound && p === pathOf(b.bound) ? { ...b.bound } : null),
       },
       save,
@@ -241,13 +240,13 @@ describe('createSessionDurability keeps a session on its conversation (aicc_plan
   })
 })
 
-// aicc_planning#104, through the core with the REAL transcript
+// Through the core with the REAL transcript
 // binder: a move to T2 that reached main as an exact bind but no save, then the
 // bind dropped (endRun when the CLI exits or crashes with the tab open;
 // registerRun at a Restart). Every later save, and the exit flush, must save T2
 // or none, never the T1 the session left. beta.2 saved none at the renderer save
 // and T1 at a flush-only exit.
-describe('createSessionDurability with the transcript binder: a move no save saw, then the bind dropped (aicc_planning#104)', () => {
+describe('createSessionDurability with the transcript binder: a move no save saw, then the bind dropped', () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const T2 = { uuid: '8923cf93-2222-4222-8222-222222222222', cwd: 'F:/platform_v9' }
   const T3 = { uuid: '0b0b0b0b-3333-4333-8333-333333333333', cwd: 'F:/platform_v9' }
@@ -281,7 +280,6 @@ describe('createSessionDurability with the transcript binder: a move no save saw
         getExactResumeTarget: (id: string) => binder.getExactResumeTarget(id),
         getLatestTranscriptPath: (id: string) => binder.getLatestTranscriptPath(id),
         isExactBindSourceActive: () => true,
-        isBinderAvailable: () => true,
         getLastExactResumeTarget: (id: string) => binder.getLastExactResumeTarget(id),
         resolveResumeTargetFromTranscript: (p: string) => {
           const t = [T1, T2, T3].find((x) => pathOf(x) === p)
@@ -389,5 +387,101 @@ describe('createSessionDurability with the transcript binder: a move no save saw
     d.saveEnriched({ sessions: [], activeSessionId: null, savedAt: 3 } as SessionState)
     d.saveEnriched(rec())
     expect(written()).toEqual(none)
+  })
+})
+
+// Way 1: tab A's Claude Code exits on conversation X (the
+// tab stays open), then tab B opens X with /resume. Before the fix the
+// exited tab was saved from its kept last bind (X) and tab B from its live one
+// (X), so after a relaunch both tabs resumed X and wrote one transcript.
+describe('createSessionDurability with the transcript binder: one conversation, one tab', () => {
+  const X = { uuid: '5a5a5a5a-1111-4111-8111-111111111111', cwd: 'F:/repo' }
+  const Y = { uuid: '6b6b6b6b-2222-4222-8222-222222222222', cwd: 'F:/repo' }
+  const pathOf = (t: { uuid: string }) => `C:/Users/u/.claude/projects/F--repo/${t.uuid}.jsonl`
+  const none = { uuid: undefined, cwd: undefined }
+
+  function rig() {
+    let now = 0
+    let nextId = 1
+    const timers = new Map<number, { at: number; cb: () => void }>()
+    const advance = (ms: number) => {
+      now += ms
+      for (const [id, t] of [...timers.entries()].sort((a, b) => a[1].at - b[1].at)) {
+        if (t.at <= now && timers.delete(id)) t.cb()
+      }
+    }
+    const binder = makeTranscriptBinder({
+      supervisor: { bindTranscript: () => {} },
+      canonicalize: (p: string) => (p.endsWith('.jsonl') ? p : null),
+      heuristicBinder: { bindOnce: () => null, forget: () => {} },
+      setTimer: (cb: () => void, ms: number) => { const id = nextId++; timers.set(id, { at: now + ms, cb }); return id },
+      clearTimer: (id: unknown) => { timers.delete(id as number) },
+      debounceMs: 100,
+      heuristicDelayMs: 20_000,
+      // As logging-service.ts wires it: a move is saved at once.
+      onExactBind: (sessionId) => { d.persistOnMove(sessionId) },
+    })
+    const save = vi.fn((_s: SessionState) => true)
+    const log = vi.fn()
+    const d = createSessionDurability({
+      enrichDeps: {
+        getExactResumeTarget: (id: string) => binder.getExactResumeTarget(id),
+        getLatestTranscriptPath: (id: string) => binder.getLatestTranscriptPath(id),
+        isExactBindSourceActive: () => true,
+        getLastExactResumeTarget: (id: string) => binder.getLastExactResumeTarget(id),
+        resolveResumeTargetFromTranscript: (p: string) => [X, Y].map((t) => ({ ...t })).find((t) => pathOf(t) === p) ?? null,
+        log,
+      },
+      save,
+      retainSessions: (open: ReadonlySet<string>) => binder.retainLastExact(open),
+      log,
+    })
+    const bind = (id: string, t: { uuid: string }) => { binder.notifyTranscriptPath(id, pathOf(t)); advance(100) }
+    const written = (id: string) => {
+      const s = save.mock.calls.at(-1)![0].sessions.find((x) => x.id === id)
+      return s ? { uuid: s.resumeUuid, cwd: s.resumeCwd } : undefined
+    }
+    /** The renderer's save of the tab list: neither tab carries a target of its own (the spawn took it). */
+    const tabList = () => ({ sessions: [{ id: 'A', provider: 'claude' }, { id: 'B', provider: 'claude' }] as any, activeSessionId: 'B', savedAt: now } as SessionState)
+    return { binder, d, bind, save, written, tabList, log }
+  }
+
+  it("way 1: the exited tab's conversation opened in another tab is saved on that tab only, through the save on the move, a save of the tab list and the exit flush", () => {
+    const r = rig()
+    r.binder.registerRun('A', X.cwd, 1)
+    r.bind('A', X)
+    r.binder.registerRun('B', Y.cwd, 1)
+    r.bind('B', Y)
+    r.d.saveEnriched(r.tabList())
+    r.binder.endRun('A') // A's Claude Code exits; the tab stays open
+    r.d.saveEnriched(r.tabList())
+    expect(r.written('A')).toEqual(X)
+    r.save.mockClear()
+    r.bind('B', X) // /resume X in tab B: saved at once
+    expect(r.save).toHaveBeenCalledOnce()
+    expect(r.written('B')).toEqual(X)
+    expect(r.written('A')).toEqual(none)
+    r.d.saveEnriched(r.tabList())
+    expect(r.written('B')).toEqual(X)
+    expect(r.written('A')).toEqual(none)
+    r.binder.endRun('B') // the quit ends B's run before the exit flush
+    r.d.flushOnExit('before-quit')
+    expect(r.written('B')).toEqual(X)
+    expect(r.written('A')).toEqual(none)
+  })
+
+  it('a tab that lost its conversation that way takes a new one of its own as before', () => {
+    const r = rig()
+    r.binder.registerRun('A', X.cwd, 1)
+    r.bind('A', X)
+    r.d.saveEnriched(r.tabList())
+    r.binder.endRun('A')
+    r.binder.registerRun('B', X.cwd, 1)
+    r.bind('B', X)
+    r.binder.registerRun('A', Y.cwd, 2) // A is restarted and starts a new conversation
+    r.bind('A', Y)
+    r.d.saveEnriched(r.tabList())
+    expect(r.written('A')).toEqual(Y)
+    expect(r.written('B')).toEqual(X)
   })
 })

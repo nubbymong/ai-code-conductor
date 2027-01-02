@@ -45,6 +45,15 @@ function pane(): HTMLElement {
 }
 
 describe('PaneFade', () => {
+  it('carries the mockup\'s name for the pane it wraps, when given one (Command buttons v1: cb-partner)', () => {
+    act(() => {
+      root.render(<PaneFade covered={false} data-ux-id="cb-partner"><span>x</span></PaneFade>)
+    })
+    expect(container.querySelector('[data-ux-id="cb-partner"]')).not.toBeNull()
+    act(() => { root.render(<PaneFade covered={false}><span>x</span></PaneFade>) })
+    expect(container.querySelector('[data-ux-id]')).toBeNull()
+  })
+
   it('says nothing on a first render, however it starts', () => {
     draw(false)
     expect(pane().className).not.toContain('pane-fade-in')

@@ -15,11 +15,16 @@ import * as path from 'path'
  * on a spawn whose output someone expects to capture: the child gets no console
  * of its own, goes looking for its parent's, and — measured, matrix row 2 —
  * still bleeds while the pipe collects 0 bytes. Every `detached: true` in main
- * today is paired with `stdio: 'ignore'`, i.e. "we deliberately want no output
- * from this one" (a browser, an installer), which is fine and stays fine.
+ * at #379 was paired with `stdio: 'ignore'`, i.e. "we deliberately want no
+ * output from this one" (a browser, an installer), which is fine and stays
+ * fine.
  *
  * So: if you add `detached: true`, you must also say `stdio: 'ignore'`. If you
  * want the output, drop `detached` — main already has no console.
+ *
+ * Two spawns are excepted by name (POSIX_OWN_SESSION_SPAWNS below): neither runs
+ * on Windows, where `detached` is DETACHED_PROCESS; on POSIX it is setsid, and
+ * each reads its answer from a piped stdout.
  */
 
 const MAIN_DIR = path.resolve(__dirname, '../../src/main')
@@ -72,6 +77,66 @@ function detachedWithoutIgnore(src: string, label: string): string[] {
   return offenders
 }
 
+/** A main source's label: its path under src/main, with forward slashes on
+ *  every OS, so the exception below names the same file everywhere. */
+function auditLabel(file: string): string {
+  return path.relative(MAIN_DIR, file).split(path.sep).join('/')
+}
+
+/**
+ * The spawns allowed to pair `detached: true` with a pipe, each named by its
+ * file and its exact line. The first is POSIX only: an interactive login shell's
+ * question (login-shell.ts execInOwnSession), reached through the Linux
+ * clipboard tool check, which returns false off Linux before it asks anything
+ * (tests/unit/main/paste-linux-clipboard-tool.test.ts pins "never missing on
+ * Windows or macOS, and nothing asked"), through the PATH question to fish,
+ * which only a login shell outside the sh family is put (loginShellWithOwnPath:
+ * null on Windows), and through login-shell.ts findInLoginShell, whose callers
+ * each answer Windows before they ask: the Claude Code probe
+ * (claude-cli-probe.test.ts), the CLI check (cli-check-login-shell.test.ts),
+ * the Codex lookup and the resume list's node (spawn.test.ts,
+ * codex-binary-path-order.test.ts), codexOperationBaseEnv
+ * (process-env-path.test.ts) and nodeToolsFoundWith (node-tools-probe.test.ts).
+ * So it never runs on Windows, where `detached` is
+ * DETACHED_PROCESS and the #379 hazard lives. On POSIX `detached` is setsid:
+ * the login shell gets a session and a process group of its own, so the
+ * question's deadline can SIGKILL the whole group (killGroup,
+ * process.kill(-pgid)), and stdout is piped because the answer is read from it.
+ *
+ * The second is the ssh the app starts for a password sign-in
+ * (signInSpawnOptions in remote-helper/ssh-exec.ts, 2.1.3-beta.39). An ssh older
+ * than 8.4 runs its askpass only with no terminal attached, so the app starts it
+ * in a session of its own (setsid). Only a lease that says `noTerminal` gets it,
+ * and the askpass broker gives that on macOS and Linux alone: its rule is off
+ * on Windows (olderRule, whose default the app-platform-rules test lists), where
+ * `detached` would be DETACHED_PROCESS and the #379 hazard. Its stdio is piped,
+ * because the ssh's answers are read from it.
+ *
+ * The test "the one exception still finds its spawn, and the same line anywhere
+ * else is an offender" keeps each narrow and live.
+ */
+const POSIX_OWN_SESSION_SPAWNS = [
+  {
+    file: 'login-shell.ts',
+    spawn: "const child = deps.spawn(file, args, { cwd: opts.cwd, env: opts.env, detached: true, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: opts.windowsHide })",
+  },
+  {
+    file: 'remote-helper/ssh-exec.ts',
+    spawn: 'return lease?.noTerminal ? { ...own, detached: true } : own',
+  },
+] as const
+const POSIX_OWN_SESSION_OFFENDERS: string[] = POSIX_OWN_SESSION_SPAWNS.map((s) => `${s.file}: ${s.spawn}`)
+
+/** `offenders` with each exception taken out, once. */
+function besideTheException(offenders: string[]): string[] {
+  const rest = [...offenders]
+  for (const own of POSIX_OWN_SESSION_OFFENDERS) {
+    const at = rest.indexOf(own)
+    if (at !== -1) rest.splice(at, 1)
+  }
+  return rest
+}
+
 describe('main-process spawn options (#379 fix A audit)', () => {
   const files = walk(MAIN_DIR)
 
@@ -93,14 +158,47 @@ describe('main-process spawn options (#379 fix A audit)', () => {
 
   it('every `detached: true` spawn in main discards its output', () => {
     const offenders = files.flatMap((file) =>
-      detachedWithoutIgnore(fs.readFileSync(file, 'utf8'), path.relative(MAIN_DIR, file)),
+      detachedWithoutIgnore(fs.readFileSync(file, 'utf8'), auditLabel(file)),
     )
     // A failure here means someone paired DETACHED_PROCESS with a pipe. On
     // Windows that child will still write over whatever console its parent had,
     // and the pipe will collect nothing (#379, measured matrix row 2). Either
     // drop `detached` (main has no console — that is already the fix), or say
     // `stdio: 'ignore'` and mean it.
-    expect(offenders).toEqual([])
+    // The named POSIX-only exceptions (POSIX_OWN_SESSION_SPAWNS) are taken
+    // out, once each; the next test keeps each narrow and live.
+    expect(besideTheException(offenders)).toEqual([])
+  })
+
+  it('the one exception still finds its spawn, and the same line anywhere else is an offender', () => {
+    // Each cannot outlive the code: the audit run on its file finds exactly
+    // that spawn, so a change to the spawn, or its removal, turns this red.
+    for (const exception of POSIX_OWN_SESSION_SPAWNS) {
+      const offender = `${exception.file}: ${exception.spawn}`
+      const own = files.find((file) => auditLabel(file) === exception.file)
+      expect(own, `${exception.file} is still in main`).toBeDefined()
+      const ownSrc = own ? fs.readFileSync(own, 'utf8') : ''
+      const found = detachedWithoutIgnore(ownSrc, exception.file)
+      expect(found).toEqual([offender])
+      expect(besideTheException(found)).toEqual([])
+
+      // The same line pasted into any other main file, or into a new file whose
+      // name starts with the excepted one or whose path ends with it, is still an
+      // offender.
+      const pasted = `  ${exception.spawn}\n`
+      const others = [
+        ...files.map(auditLabel).filter((label) => label !== exception.file),
+        exception.file.replace(/\.ts$/, '-copy.ts'),
+        `remote/${exception.file}`,
+      ]
+      expect(others.length).toBeGreaterThan(20)
+      for (const label of others) {
+        expect(besideTheException(detachedWithoutIgnore(pasted, label)), label).toEqual([`${label}: ${exception.spawn}`])
+      }
+
+      // And a second copy in the excepted file itself is an offender too.
+      expect(besideTheException(detachedWithoutIgnore(ownSrc + pasted, exception.file))).toEqual([offender])
+    }
   })
 
   it('the captured runner never acquires a shell or a detached child', () => {

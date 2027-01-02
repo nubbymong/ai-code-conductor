@@ -1,9 +1,8 @@
 // src/renderer/utils/switchAccountItems.ts
 //
-// P3.6 (row 22): what the Switch account lists show -- the strip's account
-// pill (SessionStatusStrip) and the sidebar's right-click Switch Account
-// (SessionContextMenu) -- for every provider, from one rule, so the two can
-// never disagree. Claude's reads exactly as it always has (its profiles:
+// P3.6 (row 22): which accounts the Switch account list offers, and what its
+// doors say of them, for every provider, from one rule, so they can never
+// disagree. Claude's reads exactly as it always has (its profiles:
 // the current one marked, inactive ones greyed). A provider whose sessions
 // run under a registry account (Codex) lists that provider's accounts the
 // same way, archived ones left out, plus the two states its launch picker
@@ -18,8 +17,7 @@ import { resolveAccountName, middleTruncateEmail } from '../../shared/account-ch
 import { accountDisplayName, selectProviderAccounts } from '../stores/providerAccountsStore'
 import { launchNeedsAcknowledgement } from './launchAccount'
 import { sessionProviderAccount } from './accountChip'
-
-const MIDDOT = String.fromCharCode(0xb7)
+import type { HostMachineAccounts } from '../../shared/host-accounts'
 
 export type SwitchAccountState = 'inactive' | 'needs attention' | 'confirm at launch'
 
@@ -40,15 +38,18 @@ export interface SwitchAccountItem {
   disabled: boolean
 }
 
-/** One line for a row that has room for one (the strip's popup): the
- *  address, and the state after a middle dot. */
-export function switchItemHint(item: Pick<SwitchAccountItem, 'detail' | 'state'>): string {
-  if (!item.state) return item.detail
-  return item.detail ? `${item.detail} ${MIDDOT} ${item.state}` : item.state
+/** The tab's machine and its accounts' last read, for a tab through the
+ *  session helper (2.1.3-beta.20 section 5). Its presence says the tab is
+ *  on another machine (a Codex list leaves this computer's own sign-in out
+ *  there); the machine's name and read are no longer drawn on a row. */
+export interface SwitchHostSource {
+  machineName: string
+  accounts: HostMachineAccounts | undefined
 }
 
 /** The accounts a session's Switch account offers, in its provider's own
- *  order. None for a session of no provider. */
+ *  order. None for a session of no provider. `host`: a helper tab's machine,
+ *  whose last read marks each account's sign-in there. */
 export function switchAccountItems(
   session: { provider?: ProviderId; profileId?: string; providerAccountId?: string } | null | undefined,
   sources: {
@@ -56,6 +57,7 @@ export function switchAccountItems(
     aliases: Record<string, string> | undefined
     snapshot: AccountsSnapshot | null
   },
+  host?: SwitchHostSource,
 ): SwitchAccountItem[] {
   if (!session) return []
   const provider = session.provider ?? 'claude'
@@ -75,12 +77,16 @@ export function switchAccountItems(
     })
   }
   const snapshot = sources.snapshot
-  const currentId = sessionProviderAccount({ provider, providerAccountId: session.providerAccountId }, snapshot)?.id
-  return selectProviderAccounts(snapshot, provider).map((a) => {
+  // 2.1.3-beta.25 plan phase 4: a tab through the helper (`host`) is on the
+  // account it names, or on the machine's own sign-in (none current); this
+  // computer's own sign-in is not offered there (no machine signs it in).
+  // Nothing of a launch here is asked there.
+  const currentId = host ? session.providerAccountId : sessionProviderAccount({ provider, providerAccountId: session.providerAccountId }, snapshot)?.id
+  return selectProviderAccounts(snapshot, provider).filter((a) => !host || !a.external).map((a) => {
     const current = a.id === currentId
     const inactive = a.lifecycle !== 'active'
     const blocked = a.operationalState === 'blocked'
-    const state: SwitchAccountState | undefined = inactive ? 'inactive' : blocked ? 'needs attention' : launchNeedsAcknowledgement(a) ? 'confirm at launch' : undefined
+    const state: SwitchAccountState | undefined = inactive ? 'inactive' : blocked ? 'needs attention' : !host && launchNeedsAcknowledgement(a) ? 'confirm at launch' : undefined
     const label = a.providerLabel?.trim()
     const name = accountDisplayName(snapshot, a)
     return {

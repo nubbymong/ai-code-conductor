@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// rc.15 review R6 + R7 (Codex, 2026-09-06; aicc_planning#53 and adjacent): the
+// rc.15 review R6 + R7 (Codex, 2026-09-06): the
 // reviewer's characterizations (evidence/lifecycle-source-callbacks.review.test.ts,
 // the macOS discard case and the F9 attached+detached startup case) flipped into
 // the desired behaviour, credit Codex rc.15 stability review. Codex executed the
@@ -31,7 +31,7 @@ const { loadSavedStateAtStartup, closeWithNoSessions, discardAndClose } = await 
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
 
 const remote: DetachedRemote = {
-  sessionId: 'ssh-1', configId: 'cfg-9', host: 'pi.local', username: 'mong', remotePath: '~/work',
+  sessionId: 'ssh-1', configId: 'cfg-9', host: 'pi.local', username: 'dev', remotePath: '~/work',
   mux: 'tmux', label: 'pi', detachedAt: 1_700_000_000_000,
 }
 const card = { id: 'attached', label: 'work', workingDirectory: 'C:/work', sessionType: 'local', provider: 'claude' } as unknown as SessionState['sessions'][number]
@@ -45,31 +45,25 @@ beforeEach(() => {
 
 describe('R7: the left-running registry is hydrated for both startup shapes, before the restore prompt (Codex, flipped)', () => {
   it('Codex: attached cards AND remotes -> the prompt is offered AND the registry is already live', async () => {
-    const pingHosts = vi.fn()
     const reconcile = vi.fn()
-    const state = await loadSavedStateAtStartup({ load: async () => saved({ sessions: [card], detachedRemotes: [remote] }), pingHosts, reconcile })
+    const state = await loadSavedStateAtStartup({ load: async () => saved({ sessions: [card], detachedRemotes: [remote] }), reconcile })
     expect(state?.sessions).toEqual([card]) // the prompt follows
     expect(useDetachedRemotesStore.getState().entries).toEqual([remote]) // 7ef62a2e: [] until the prompt was answered
-    expect(pingHosts).toHaveBeenCalledTimes(1)
     expect(reconcile).not.toHaveBeenCalled()
   })
 
   it('positive control: remotes only -> no prompt, registry live, tool hides reconciled (rc.14 F9 shape, unchanged)', async () => {
-    const pingHosts = vi.fn()
     const reconcile = vi.fn()
-    const state = await loadSavedStateAtStartup({ load: async () => saved({ detachedRemotes: [remote] }), pingHosts, reconcile })
+    const state = await loadSavedStateAtStartup({ load: async () => saved({ detachedRemotes: [remote] }), reconcile })
     expect(state).toBeNull()
     expect(useDetachedRemotesStore.getState().entries).toEqual([remote])
-    expect(pingHosts).toHaveBeenCalledTimes(1)
     expect(reconcile).toHaveBeenCalledTimes(1)
   })
 
-  it('positive control: nothing saved -> null, nothing hydrated, no ping', async () => {
-    const pingHosts = vi.fn()
+  it('positive control: nothing saved -> null, nothing hydrated', async () => {
     const reconcile = vi.fn()
-    expect(await loadSavedStateAtStartup({ load: async () => null, pingHosts, reconcile })).toBeNull()
+    expect(await loadSavedStateAtStartup({ load: async () => null, reconcile })).toBeNull()
     expect(useDetachedRemotesStore.getState().entries).toEqual([])
-    expect(pingHosts).not.toHaveBeenCalled()
     expect(reconcile).toHaveBeenCalledTimes(1)
   })
 })

@@ -24,7 +24,12 @@
 //     realm-folders.ts's one CODEX_AUTH_FILE constant, and that constant is
 //     used only as the direct argument of `isAbsent(...)`, or as an argument
 //     of a path join that is itself `isAbsent`'s direct argument: asking
-//     whether the file is there, never opening it (design 9.2).
+//     whether the file is there (design 9.2); or (CODEXID, 2.1.3-beta.37) as
+//     the first argument of `readSignInFile(...)`, directly or through such a
+//     join, where that read is awaited as an argument of
+//     `parseCodexSignInIdentity(...)`: the one bounded read whose text goes
+//     straight to the pure parser that gives back who the ID token names,
+//     never a token (realm-folders.ts readCodexSignInIdentity).
 //
 // Comments are not code: an AST sees none of them. Every rule is a pure
 // function over extracted facts, and the self-test at the end feeds each one
@@ -57,7 +62,17 @@ const RETIRED_SYMBOLS = new Set([
 const BRIDGE_FILES = new Set(['src/preload/index.ts', 'src/renderer/types/electron.d.ts'])
 const AUTH_FILE_HOME = 'src/main/providers/codex/realm-folders.ts'
 const AUTH_FILE_CONST = 'CODEX_AUTH_FILE'
+/** 2.1.3-beta.25 plan phase 4: the remote launch names the
+ *  sign-in file of a Codex account on ANOTHER machine, once, as the one
+ *  string of its CODEX_SIGN_IN_FILE constant: the session helper there reads
+ *  three claims of its ID token (helper/src/claims.rs), never a token, and
+ *  this computer opens no such file. Anything more there is still flagged. */
+const REMOTE_SIGN_IN_HOME = 'src/main/providers/codex/remote-launch.ts'
 const AUTH_FILE_PROBE = 'isAbsent'
+/** CODEXID (2.1.3-beta.37): the identity read's file read, and the pure parser
+ *  its text must go straight to (realm-folders.ts readCodexSignInIdentity). */
+const AUTH_FILE_READ = 'readSignInFile'
+const AUTH_FILE_PARSE = 'parseCodexSignInIdentity'
 const CHANNEL_PREFIX = 'codex:'
 
 type AnyNode = { type: string; [k: string]: unknown }
@@ -73,7 +88,7 @@ export interface RetiredFacts {
   builtChannels: string[]
   keys: string[]
   codexBridgeReads: string[]
-  /** Uses of CODEX_AUTH_FILE, other than its declaration, that are not an absence probe's path. */
+  /** Uses of CODEX_AUTH_FILE, other than its declaration, that are not an absence probe's path or the identity read's (CODEXID). */
   authFileOpens: string[]
   parseErrors: string[]
 }
@@ -173,6 +188,19 @@ const isProbeCall = (n: unknown, arg: unknown): boolean => {
   const callee = unwrap(n.callee)
   return isNode(callee) && callee.type === 'Identifier' && callee.name === AUTH_FILE_PROBE && (n.arguments as unknown[]).some((a) => unwrap(a) === arg)
 }
+const calls = (n: unknown, name: string): n is AnyNode => {
+  if (!isNode(n) || n.type !== 'CallExpression') return false
+  const callee = unwrap(n.callee)
+  return isNode(callee) && callee.type === 'Identifier' && callee.name === name
+}
+/** CODEXID: `parseCodexSignInIdentity(await readSignInFile(<arg>, ...))`, where
+ *  `up` is what holds the read call: the await, then the parse call. */
+const isIdentityRead = (n: unknown, arg: unknown, up: unknown[]): boolean => {
+  if (!calls(n, AUTH_FILE_READ) || unwrap((n.arguments as unknown[])[0]) !== arg) return false
+  const [held, parser] = up
+  return isNode(held) && held.type === 'AwaitExpression' && held.argument === n
+    && calls(parser, AUTH_FILE_PARSE) && (parser.arguments as unknown[]).some((a) => a === held)
+}
 
 type Visitor = (n: AnyNode, ancestors: AnyNode[]) => void
 function walkAst(root: AnyNode, fn: Visitor): void {
@@ -239,7 +267,10 @@ export function extractRetiredFacts(path: string, text: string): RetiredFacts {
         if (name === AUTH_FILE_CONST) {
           const isDeclaration = parent?.type === 'VariableDeclarator' && parent.id === n
           const grand = ancestors[ancestors.length - 2]
-          const probed = isProbeCall(parent, n) || (isJoinCall(parent) && (parent.arguments as unknown[]).some((a) => unwrap(a) === n) && isProbeCall(grand, parent))
+          const joined = isJoinCall(parent) && (parent.arguments as unknown[]).some((a) => unwrap(a) === n)
+          const above = (k: number) => ancestors[ancestors.length - k]
+          const probed = isProbeCall(parent, n) || (joined && isProbeCall(grand, parent))
+            || isIdentityRead(parent, n, [above(2), above(3)]) || (joined && isIdentityRead(grand, parent, [above(3), above(4)]))
           if (!isDeclaration && !probed) f.authFileOpens.push(`${path}:${line(n)}`)
         }
         break
@@ -325,12 +356,16 @@ export function ruleSymbols(files: RetiredFacts[]): string[] {
 export function ruleAuthJson(files: RetiredFacts[]): string[] {
   const out: string[] = []
   for (const f of files) {
-    if (f.strings.some((s) => /auth\.json/i.test(s)) && f.path !== AUTH_FILE_HOME) out.push(`names auth.json: ${f.path}`)
+    if (f.strings.some((s) => /auth\.json/i.test(s)) && f.path !== AUTH_FILE_HOME && f.path !== REMOTE_SIGN_IN_HOME) out.push(`names auth.json: ${f.path}`)
     if (f.path === AUTH_FILE_HOME) {
       const named = f.strings.filter((s) => /auth\.json/i.test(s))
       if (named.length !== 1 || named[0] !== 'auth.json') out.push(`${AUTH_FILE_HOME} names auth.json other than as its one CODEX_AUTH_FILE constant`)
     }
-    out.push(...f.authFileOpens.map((o) => `${AUTH_FILE_CONST} used other than as an absence probe's path: ${o}`))
+    if (f.path === REMOTE_SIGN_IN_HOME) {
+      const named = f.strings.filter((s) => /auth\.json/i.test(s))
+      if (named.length > 1 || (named.length === 1 && (named[0] !== 'auth.json' || !f.identifiers.includes('CODEX_SIGN_IN_FILE')))) out.push(`${REMOTE_SIGN_IN_HOME} names auth.json other than as its one CODEX_SIGN_IN_FILE constant`)
+    }
+    out.push(...f.authFileOpens.map((o) => `${AUTH_FILE_CONST} used other than as an absence probe's path or the identity read's: ${o}`))
   }
   return out
 }
@@ -347,6 +382,33 @@ function walk(dir: string, out: string[] = []): string[] {
 const appFiles = [...walk(resolve(ROOT, 'src')), ...walk(resolve(ROOT, 'scripts')).filter((p) => !rel(p).startsWith('scripts/wp1/'))]
 const facts = appFiles.map((abs) => extractRetiredFacts(rel(abs), readFileSync(abs, 'utf8')))
 const byPath = new Map(facts.map((f) => [f.path, f]))
+
+describe('CODEXID (2.1.3-beta.37): the one read of the sign-in file is the identity read', () => {
+  const home = (body: string) => extractRetiredFacts(AUTH_FILE_HOME, `const CODEX_AUTH_FILE = 'auth.json'\nasync function f(h, readSignInFile) {\n${body}\n}`)
+
+  it('the identity read may name the file, joined to a home or not, when its text goes straight to parseCodexSignInIdentity', () => {
+    expect(ruleAuthJson([home('return parseCodexSignInIdentity(await readSignInFile(pathApi.join(h, CODEX_AUTH_FILE), MAX))')])).toEqual([])
+    expect(ruleAuthJson([home('return parseCodexSignInIdentity(await readSignInFile(join(h, CODEX_AUTH_FILE), MAX))')])).toEqual([])
+    expect(ruleAuthJson([home('return parseCodexSignInIdentity(await readSignInFile(CODEX_AUTH_FILE, MAX))')])).toEqual([])
+    // The app's own home of the read really has it (the rule would pass vacuously without it).
+    const f = byPath.get(AUTH_FILE_HOME)!
+    expect(f.identifiers).toContain('readSignInFile')
+    expect(f.identifiers).toContain('parseCodexSignInIdentity')
+  })
+
+  it('any other read of the file is still flagged: its text kept, handed elsewhere, or a read of another name', () => {
+    for (const body of [
+      'const t = await readSignInFile(pathApi.join(h, CODEX_AUTH_FILE), MAX)',
+      'return other(await readSignInFile(pathApi.join(h, CODEX_AUTH_FILE), MAX))',
+      'return parseCodexSignInIdentity(await readFileSync(pathApi.join(h, CODEX_AUTH_FILE)))',
+      'return parseCodexSignInIdentity(readSignInFile(pathApi.join(h, CODEX_AUTH_FILE), MAX))',
+      'return parseCodexSignInIdentity(await readSignInFile(MAX, pathApi.join(h, CODEX_AUTH_FILE)))',
+      'return parseCodexSignInIdentity(await readSignInFile(String(readFileSync(CODEX_AUTH_FILE)), MAX))',
+      'return parseCodexSignInIdentity(await readSignInFile(pathApi.join(h, String(readFileSync(CODEX_AUTH_FILE))), MAX))',
+      'return parseCodexSignInIdentity(await isAbsent(pathApi.join(h, CODEX_AUTH_FILE)), await readFileSync(CODEX_AUTH_FILE))',
+    ]) expect(ruleAuthJson([home(body)]).length, body).toBeGreaterThanOrEqual(1)
+  })
+})
 
 describe('WP1.57 the singleton Codex sign-in path is retired end to end (WP2 commit 6g)', () => {
   it('analysed the app source cleanly, bridge and channel files included', () => {
@@ -386,7 +448,7 @@ describe('WP1.57 the singleton Codex sign-in path is retired end to end (WP2 com
     expect(p, p.join('\n')).toEqual([])
   })
 
-  it("no app code reads Codex's auth.json: only realm-folders.ts names it, and only as an absence probe's path", () => {
+  it("no app code reads Codex's auth.json but the identity read: only realm-folders.ts names it, as an absence probe's path or the identity read's", () => {
     const p = ruleAuthJson(facts)
     expect(p, p.join('\n')).toEqual([])
     // The probe is really there (the rule would pass vacuously without it).
@@ -446,6 +508,12 @@ describe('WP1.57 the singleton Codex sign-in path is retired end to end (WP2 com
     expect(ruleAuthJson([F('src/main/x.ts', "const p = join(home, 'auth' + '.json')")]).length).toBe(1)
     expect(ruleAuthJson([F('src/main/x.ts', "const p = join(home, `auth${'.json'}`)")]).length).toBe(1)
     expect(ruleAuthJson([F('src/main/x.ts', '// reads ~/.codex/auth.json\nconst a = 1')])).toEqual([])
+    // The remote launch: its one constant, joined to a folder name on the machine, and nothing more.
+    const remote = (body: string) => F(REMOTE_SIGN_IN_HOME, `export const CODEX_SIGN_IN_FILE = 'auth.json'\n${body}`)
+    expect(ruleAuthJson([remote('const own = `.codex/${CODEX_SIGN_IN_FILE}`')])).toEqual([])
+    expect(ruleAuthJson([remote("const own = '.codex/auth.json'")]).length).toBe(1)
+    expect(ruleAuthJson([F(REMOTE_SIGN_IN_HOME, "const other = 'auth.json'")]).length).toBe(1)
+    expect(ruleAuthJson([F(REMOTE_SIGN_IN_HOME, "const p = join(home, '.codex', 'auth.json.bak')")]).length).toBe(1)
     const home = (body: string) => F(AUTH_FILE_HOME, `const CODEX_AUTH_FILE = 'auth.json'\n${body}`)
     expect(ruleAuthJson([home('const gone = isAbsent(pathApi.join(h, CODEX_AUTH_FILE))')])).toEqual([])
     expect(ruleAuthJson([home('const gone = isAbsent(join(h, CODEX_AUTH_FILE))')])).toEqual([])

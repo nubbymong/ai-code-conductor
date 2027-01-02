@@ -473,15 +473,14 @@ describe('the enumeration cannot rot', () => {
    * mandatory.
    */
   const NOT_A_RENDERER_MUTATION = new Set<string>([
-    // Pure reads. None of them writes, and each is separately scoped: the two
-    // listing channels apply the privacy rule in main, getReadonly is
+    // Pure reads. None of them writes, and each is separately scoped: the
+    // library and the totals apply the privacy rule in main, getReadonly is
     // completed-and-same-project, describeForceClosures is owner-only, and
     // evidenceRead resolves only paths the record itself carries.
     IPC.CANVAS_GET_STATE,
     IPC.CANVAS_GET_READONLY,
-    IPC.CANVAS_LIST_ALL,
+    IPC.CANVAS_TOTALS,
     IPC.CANVAS_LIBRARY_LIST,
-    IPC.CANVAS_LIST_RESUMABLES,
     IPC.CANVAS_REVIEW_GET_STATE,
     IPC.CANVAS_DESCRIBE_FORCE_CLOSURES,
     IPC.CANVAS_EVIDENCE_READ,
@@ -489,13 +488,29 @@ describe('the enumeration cannot rot', () => {
     // guidance, read from main's launch record. It names no canvas and writes
     // nothing; its handler lands with P4.1 and is attacked there.
     IPC.CANVAS_SESSION_GUIDANCE,
+    // 2.1.3-beta.31 (RC2): the session's own decision record,
+    // by its session id. The list is a read. Send again hands a decision the
+    // record already holds (its line, never the renderer's) to that session's
+    // typing, and Dismiss removes one from that session's record; both act
+    // only on a decision the notice lists for that session, name no canvas and
+    // change no canvas state (canvas/decision-notices.ts).
+    IPC.CANVAS_DECISION_NOTICES,
+    IPC.CANVAS_DECISION_SEND_AGAIN,
+    IPC.CANVAS_DECISION_DISMISS,
+    // Fix round 1: closed tabs' ENDED decisions on the
+    // canvases this session's Library shows. A read; it names no canvas and
+    // changes nothing (the front page's Dismiss is CANVAS_DECISION_DISMISS).
+    IPC.CANVAS_CLOSED_DECISION_NOTICES,
     // main -> renderer pushes. Not an ingress at all: nothing outside main can
     // invoke one.
+    IPC.CANVAS_DECISION_NOTICES_CHANGED,
     IPC.CANVAS_CHANGED,
     IPC.CANVAS_REVIEW_CHANGED,
     IPC.CANVAS_SNAPSHOT_REQUEST,
     IPC.CANVAS_FRAME_NAVIGATED,
     IPC.CANVAS_AGENT_MARKER_UNDELIVERED,
+    // #880: main tells a session's tab that its note waits for the running turn (its id alone); no renderer can invoke it.
+    IPC.CANVAS_AGENT_MARKER_WAITING,
     IPC.CANVAS_CLAUDE_MARKER_ASK,
     // renderer -> main REPLY to a main-initiated request, correlated by an
     // id main minted. It names no canvas and mutates nothing.
@@ -557,7 +572,7 @@ describe('the enumeration cannot rot', () => {
       IPC.CANVAS_RECLAIM,
       IPC.CANVAS_GET_READONLY,
       IPC.CANVAS_LIBRARY_LIST,
-      IPC.CANVAS_LIST_RESUMABLES,
+      IPC.CANVAS_TOTALS,
     ]) {
       expect(handlers.has(channel), `${channel} is not registered`).toBe(true)
     }

@@ -34,7 +34,11 @@ vi.mock('../../src/main/account-profiles', () => ({
 }))
 vi.mock('../../src/main/claude-account-identity', () => ({
   isProfileInUseByLiveSession: () => false,
+  sessionsOnProfile: () => [], // no Claude Code session runs on any profile here
   getClaudeProfileId: (sessionId: string) => profileBySession.get(sessionId),
+  // No session on another machine here.
+  remoteSessionsOnProfile: () => [],
+  noteRemoteSessionProfile: () => {},
 }))
 vi.mock('../../src/main/usage/usage-snapshots', () => ({
   loadSnapshots: () => new Map(Object.entries(seededSnapshots)),
@@ -63,9 +67,12 @@ vi.mock('https', () => {
 })
 
 const {
-  fetchAccountUsage, fetchAllAccountsUsageStreaming, setClaudeAccountDataAllowed, claudeAccountDataAllowed, knownUsageLabels,
+  fetchAccountUsage, streamAccountsUsageNow, setClaudeAccountDataAllowed, claudeAccountDataAllowed, knownUsageLabels,
   recordLiveUsageForSession, setLiveUsageTranscriptProfile, _resetLiveUsageForTest, _resetSnapshotsForTest,
+  _usageCheckerForTest, _resetUsageCheckerForTest,
 } = await import('../../src/main/usage/account-usage')
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 
 // P3.2: the recorder files a figure under a profile only when the session's
 // transcript lies in that profile's folder (the Tokenomics folder rule, tested
@@ -95,7 +102,8 @@ beforeEach(() => {
   _resetLiveUsageForTest()
   _resetSnapshotsForTest()
   setClaudeAccountDataAllowed(() => true)
-  // A lapsed token: the closed-account path would refresh it if it ran.
+  // A lapsed token: nothing is sent for it (#509); the control case below
+  // writes a valid one so its read can be seen.
   writeCreds(Date.now() - 60_000)
 })
 afterEach(() => { try { fs.rmSync(tmpHome, { recursive: true, force: true }) } catch { /* ignore */ } })
@@ -131,8 +139,8 @@ describe('Claude Code off: the usage page makes no Claude call (D5)', () => {
     setClaudeAccountDataAllowed(() => false)
     const got: string[] = []
     const started = Date.now()
-    await fetchAllAccountsUsageStreaming((u) => got.push(`${u.profileId}:${u.status}`))
-    expect(Date.now() - started).toBeLessThan(600) // five paced accounts would wait 1200 ms
+    await streamAccountsUsageNow((u) => got.push(`${u.profileId}:${u.status}`))
+    expect(Date.now() - started).toBeLessThan(600) // nothing is paced: no account goes on the network
     expect(got).toEqual(profiles.map((p) => `${p.id}:off`))
     expect(configDirAsked).toEqual([])
     expect(requestedHosts).toEqual([])
@@ -143,12 +151,26 @@ describe('Claude Code off: the usage page makes no Claude call (D5)', () => {
     setClaudeAccountDataAllowed(() => on)
     profiles = [profile('profile-a-1'), profile('profile-b-1')]
     const got: string[] = []
-    await fetchAllAccountsUsageStreaming((u) => { got.push(u.status); on = false })
+    await streamAccountsUsageNow((u) => { got.push(u.status); on = false })
     expect(got[1]).toBe('off')
     expect(configDirAsked).toEqual(['profile-a-1'])
   })
 
+  it('the background checker has no account to check while Claude Code is off', () => {
+    _resetUsageCheckerForTest()
+    // Each account has a sign-in it could read with; with Claude Code off none is queued, and no credential folder is even asked for.
+    writeCreds(Date.now() + 3_600_000)
+    setClaudeAccountDataAllowed(() => false)
+    expect(_usageCheckerForTest().queueNow().size).toBe(0)
+    expect(configDirAsked).toEqual([])
+    setClaudeAccountDataAllowed(() => true)
+    expect(_usageCheckerForTest().queueNow().size).toBe(profiles.length)
+    _resetUsageCheckerForTest()
+    expect(requestedHosts).toEqual([])
+  })
+
   it('with Claude Code on, the same account is fetched (the observables can fail)', async () => {
+    writeCreds(Date.now() + 3_600_000)
     const r = await fetchAccountUsage('profile-a-1')
     expect(r.status).not.toBe('off')
     expect(configDirAsked).toContain('profile-a-1')

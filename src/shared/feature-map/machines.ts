@@ -1,0 +1,95 @@
+// Layer: the Machines page (2.1.3-beta.42, lane MACP41 stage 8; the map starts here with the one part that stage adds). A remote
+// machine's Setup section: what its last Check found missing, one row for each setting with its place on that machine, and the one
+// count on its card that opens the bar there. The rest of the page is not mapped yet: its sites are counted in their own files.
+// Its three presses (the count, Check again, Copy command) are drawn by the page's shared button parts, which the judge's scan does not
+// read as sites of their own, so they are not elements here: machines-setup.test.tsx and machines-setup-copy.test.tsx hold them.
+// Stage 9: a tab's notice Nobody signed in there leads here with its row lit once (lib/pictureToast.ts). Its button is the tab
+// notice's one action, which every notice shares and which is not mapped yet: picture-toast-machines.test.tsx holds it.
+import type { MapFeature } from './types'
+
+const R = 'src/renderer/'
+
+export const MACHINES_FEATURES = [
+  {
+    id: 'machines.setup',
+    name: 'Machine setup',
+    files: [R + 'components/machines/SetupParts.tsx', R + 'lib/pictureToast.ts', 'src/shared/machine-setup-rows.ts', 'src/shared/machine-reason-words.ts'],
+    knowledge: [
+      { section: 'machines', starts: 'What a machine needs', covers: 'Setup has one row for each missing setting' },
+      { section: 'machines', starts: 'What a machine needs', covers: 'has one button, Open Machines, which shows the Machines page' },
+    ],
+    guide: [],
+    elements: [
+      {
+        id: 'machines.setup.name', name: 'Setup label', anchor: { testid: 'machines-bar-setup-name' }, kinds: ['hover'],
+        when: { place: ['machine'] }, hover: 'The ability the setting is for, where the label is short (Image paste and Snap)',
+      },
+      {
+        id: 'machines.setup.path', name: 'Setup place', anchor: { testid: 'machines-bar-setup-path' }, kinds: ['hover'],
+        when: { place: ['machine'] }, hover: 'What limits that place, or the switch full name where the path stops before it',
+      },
+      {
+        id: 'machines.setup.works-item', name: 'Works name', anchor: { testid: 'machines-bar-setup-works-item' }, kinds: ['hover'],
+        when: { place: ['machine'] }, hover: 'The ability the name stands for (Keep the session after a disconnect), or which value was read (plugged in)',
+      },
+    ],
+  },
+  {
+    // 2.1.3-beta.44: a machine left out of Transcripts and Tokenomics: the switch in its bar, and the same tick in the menu at the
+    // bar's head. Its question's two buttons are the page's shared ones (BarParts Question), which are not mapped yet.
+    id: 'machines.transcripts',
+    name: 'Transcripts of a machine',
+    files: [R + 'components/machines/Bars.tsx', R + 'components/machines/machineMenus.ts', R + 'components/MachinesPage.tsx', 'src/main/logging/machine-conversations.ts'],
+    knowledge: [
+      { section: 'machines', starts: 'Transcripts and Tokenomics of a machine', covers: 'turn off Transcripts and usage in its bar, or untick Read transcripts and usage in the menu at the head of the bar' },
+    ],
+    guide: ['machines'],
+    elements: [
+      {
+        id: 'machines.transcripts.read', name: 'Transcripts and usage', anchor: { testid: 'machines-bar-transcripts' }, kinds: ['choice'],
+        states: ['ticked', 'unticked'], when: { place: ['machine'] }, does: 'Reads this machine\'s conversations, or leaves it out (it asks first)',
+      },
+      {
+        id: 'machines.transcripts.menu', name: 'Machine menu', anchor: { menu: 31, testid: 'machines-bar-menu-menu' }, kinds: [],
+        items: [
+          {
+            id: 'machines.transcripts.menu.read', name: 'Read transcripts and usage', anchor: { menu: 31, item: 'transcripts' }, kinds: ['choice'],
+            states: ['ticked', 'unticked'], does: 'The same as the switch in the bar',
+          },
+          { id: 'machines.transcripts.menu.remove', name: 'Remove…', anchor: { menu: 31, item: 'remove', testid: 'machines-bar-menu-remove' }, kinds: ['action'], does: 'Removes the machine, after asking' },
+        ],
+      },
+      {
+        id: 'machines.transcripts.saved', name: 'Machines left out', anchor: { setting: 'transcriptsMachinesOff' }, kinds: ['choice'],
+        states: ['ticked', 'unticked'], does: 'The machines left out, saved with the settings',
+      },
+    ],
+  },
+  {
+    id: 'machines.page',
+    name: 'Machines page',
+    files: [R + 'components/MachinesPage.tsx', R + 'components/RemoteMachinesSection.tsx', R + 'components/machines/AddMachinePanel.tsx', R + 'components/machines/Bars.tsx', R + 'components/machines/BarParts.tsx', R + 'components/machines/Cards.tsx'],
+    knowledge: [],
+    guide: ['machines', 'remote-sessions'],
+    elements: [
+      { id: 'machines.page.page', name: 'Machines', anchor: { page: 'machines' }, kinds: ['status'], states: ['shown'] },
+      { id: 'machines.page.list', name: 'Machine list', anchor: { testid: 'machines-list' }, kinds: ['status'], states: ['shown'] },
+      { id: 'machines.page.bar', name: 'Machine bar', anchor: { testid: 'machines-bar' }, kinds: ['status'], states: ['shown'] },
+      { id: 'machines.page.bar-menu', name: 'Machine menu', anchor: { testid: 'machines-bar-menu' }, kinds: ['action'], does: 'Opens the menu of the machine' },
+      { id: 'machines.page.add', name: 'Add a machine', anchor: { testid: 'remote-add' }, kinds: ['choice'], states: ['chosen', 'not-chosen'] },
+      { id: 'machines.page.name', name: 'Name', anchor: { testid: 'machines-add-name' }, kinds: ['input'] },
+      { id: 'machines.page.host', name: 'Host', anchor: { testid: 'machines-add-host' }, kinds: ['input'] },
+      { id: 'machines.page.user', name: 'User', anchor: { testid: 'machines-add-user' }, kinds: ['input'] },
+      { id: 'machines.page.add-submit', name: 'Add', anchor: { testid: 'machines-add-submit' }, kinds: ['action'], does: 'Connects to the machine and checks it' },
+      { id: 'machines.page.consent', name: 'What is installed', anchor: { testid: 'remote-consent' }, kinds: ['notice'] },
+      { id: 'machines.page.install', name: 'Install', anchor: { testid: 'remote-consent-install' }, kinds: ['action'], does: 'Installs the session helper on the machine' },
+      { id: 'machines.page.accounts', name: 'Machine accounts', anchor: { testid: 'machines-bar-accounts*' }, kinds: ['action'], does: 'Shows or hides the accounts on the machine' },
+      { id: 'machines.page.remove-question', name: 'Remove machine', anchor: { testid: 'machines-remove-question*' }, kinds: ['action', 'notice'], does: 'Asks before the machine is removed' },
+      { id: 'machines.page.check', name: 'Last check', anchor: { testid: 'machines-bar-check' }, kinds: ['status'], states: ['shown'] },
+      { id: 'machines.page.software', name: 'Software', anchor: { testid: 'machines-bar-software' }, kinds: ['status'], states: ['shown'] },
+      { id: 'machines.page.machine', name: '[data]', anchor: { testid: 'remote-machine' }, kinds: ['action'], does: "Opens the machine's bar" },
+      { id: 'machines.page.machine-name', name: 'Machine name', anchor: { testid: 'remote-machine-name' }, kinds: ['hover'], hover: 'The address of the machine' },
+      { id: 'machines.page.machine-state', name: 'State', anchor: { testid: 'remote-machine-state' }, kinds: ['status', 'hover'], states: ['shown'], hover: 'How the last check went' },
+    ],
+  },
+] as const satisfies readonly MapFeature[]

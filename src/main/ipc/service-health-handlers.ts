@@ -1,105 +1,96 @@
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
+import { cpus } from 'os'
 import { IPC } from '../../shared/ipc-channels'
-import { createInitialHealth } from '../../shared/service-health'
-import type { DiagnosticsSnapshot, PtyIntegritySnapshot, ServiceLogEntry } from '../../shared/service-health'
-import type { ServiceSupervisor } from '../services/service-supervisor'
-import type { WatchdogManager } from '../watchdog/watchdog-manager'
-import { getLogSupervisor } from '../logging/logging-service'
-import { stallsLastMin as mainLoopStallsLastMin } from '../services/loop-stall-monitor'
+import { USAGE_MACHINE_KEY_MAX, type AppUsage, type HelperHealthSnapshot, type MachineUsage } from '../../shared/service-health'
+import type { ServiceRegistry } from '../services/service-registry'
+import { HelperHealthCollector } from '../helper-health'
+import { lastMinuteReading } from '../log-minute'
+import { createMachineUsageReader } from '../helper-usage'
+import { createAppUsageReader } from '../services/app-usage'
+import { openHolderLinks } from '../session-helper/connection'
+import { logInfo, logWarn } from '../debug-logger'
 
-type SupGetter = () => Pick<ServiceSupervisor, 'getDiagnosticsSnapshot' | 'manualRestart'> | null
-type PtyGetter = () => { snapshot: PtyIntegritySnapshot; logs: ServiceLogEntry[] } | null
-type WatchdogGetter = () => Pick<WatchdogManager, 'getDiagnosticsSnapshot' | 'getMonitorSnapshot' | 'manualRestart'> | null
+/** What the helpers' channel needs of the collector (src/main/helper-health.ts). */
+export type HelperHealthSource = Pick<HelperHealthCollector, 'read'>
 
-// Mirrors ServiceSupervisor's own LOG_CAP (service-supervisor.ts) so the merged
-// tail matches the size the diagnostics panel already expects.
-const LOG_CAP = 200
-
-/** Pure: the live supervisor snapshot (or an honest synthetic "hooks off"
- *  snapshot when no supervisor exists), with the PTY-integrity block merged in,
- *  the pty log ring folded into the global log (sorted by ts, capped), and the
- *  logging supervisor's service entry appended (§14 Phase-1 verifiability —
- *  lets the Conductor pill/panel surface the logging worker's health). */
-export function getMergedDiagnostics(getSup: SupGetter, getPty: PtyGetter, getWatchdog: WatchdogGetter = () => null): DiagnosticsSnapshot {
-  const sup = getSup()
-  const base: DiagnosticsSnapshot = sup
-    ? sup.getDiagnosticsSnapshot()
-    : { capturedAt: Date.now(), services: [{ ...createInitialHealth('hooks', 'Hooks gateway'), state: 'stopped' }], log: [] }
-
-  // Merge the logging supervisor snapshot (null when logging is disabled or not
-  // yet initialised — guard so the hooks-only display is unchanged in that case).
-  const logSup = getLogSupervisor()
-  let merged: DiagnosticsSnapshot = base
-  if (logSup) {
-    const logSnap = logSup.getDiagnosticsSnapshot()
-    const services = [...base.services, ...logSnap.services]
-    const logEntries = [...base.log, ...logSnap.log].sort((a, b) => a.ts - b.ts)
-    if (logEntries.length > LOG_CAP) logEntries.splice(0, logEntries.length - LOG_CAP)
-    merged = { ...base, services, log: logEntries }
-  }
-
-  const pd = getPty()
-  let withPty: DiagnosticsSnapshot
-  if (!pd) {
-    withPty = merged
-  } else {
-    const log = [...merged.log, ...pd.logs].sort((a, b) => a.ts - b.ts)
-    if (log.length > LOG_CAP) log.splice(0, log.length - LOG_CAP)
-    withPty = { ...merged, log, pty: pd.snapshot }
-  }
-
-  // Fold in the session watchdog (#235): its ServiceHealth row + log, plus the
-  // per-session monitor snapshot for the bespoke panel section. Guard so the
-  // display is unchanged when the manager is not initialised.
-  const wd = getWatchdog()
-  let withWd: DiagnosticsSnapshot = withPty
-  if (wd) {
-    // One monitor snapshot per merge: getDiagnosticsSnapshot derives its
-    // ServiceHealth from the same snapshot, and the per-silent-session pane
-    // read it now carries (RC8 hasMonitors) should run once, not twice.
-    const mon = wd.getMonitorSnapshot()
-    const wdSnap = wd.getDiagnosticsSnapshot(mon)
-    const log = [...withPty.log, ...wdSnap.log].sort((a, b) => a.ts - b.ts)
-    if (log.length > LOG_CAP) log.splice(0, log.length - LOG_CAP)
-    withWd = { ...withPty, services: [...withPty.services, ...wdSnap.services], log, watchdog: mon }
-  }
-
-  // Stamp the MAIN-process event-loop jank onto EVERY service (both delivery
-  // paths — pushDiagnostics in index.ts and the GET handler — funnel through
-  // here, so this single stamp covers both). The child loop's own jank arrives
-  // per-service over the heartbeat; this is the missing main half of "Jank m/c".
-  const mainStalls = mainLoopStallsLastMin()
-  return {
-    ...withWd,
-    services: withWd.services.map((s) => ({ ...s, mainLoopStallsLastMin: mainStalls })),
-  }
+/** What the two usage channels need (2.1.3-beta.36, lane SVB): the app's own
+ *  read (services/app-usage.ts) and a machine's (helper-usage.ts). */
+export interface UsageSource {
+  app: () => Promise<AppUsage>
+  machine: (key: string) => Promise<MachineUsage>
 }
 
-export function buildRestart(getSup: SupGetter, getWatchdog: WatchdogGetter = () => null): (serviceId: string) => { ok: boolean; reason?: string } {
-  return (serviceId) => {
-    // The logging worker is owned by a SEPARATE supervisor (LogSupervisor) with no
-    // in-process fallback; route its restart there so a permanently-degraded logging
-    // service can actually be revived (the hooks supervisor would only answer
-    // 'unknown-service' for it).
-    if (serviceId === 'logging') {
-      const logSup = getLogSupervisor()
-      if (!logSup) return { ok: false, reason: 'no-supervisor' }
-      return logSup.manualRestart(serviceId)
-    }
-    // The watchdog is its own subsystem (per-session, no supervisor).
-    if (serviceId === 'watchdog') {
-      const wd = getWatchdog()
-      if (!wd) return { ok: false, reason: 'no-supervisor' }
-      return wd.manualRestart(serviceId)
-    }
-    const sup = getSup()
-    if (!sup) return { ok: false, reason: 'no-supervisor' }
-    return sup.manualRestart(serviceId)
+let helpers: HelperHealthCollector | null = null
+
+/** 2.1.3-beta.32 (lane L17 step L17.2): the one collector of
+ *  the helpers' reports, asking on the holder connections the app has open;
+ *  made at the handlers' registration, and asking in the background from then. */
+function helperHealth(): HelperHealthCollector {
+  if (!helpers) {
+    helpers = new HelperHealthCollector({ links: openHolderLinks, processors: () => cpus().length, log: (line) => logWarn(line), note: (line) => logInfo(line) })
+    helpers.start()
   }
+  return helpers
 }
 
-export function registerServiceHealthHandlers(getSup: SupGetter, getPty: PtyGetter = () => null, getWatchdog: WatchdogGetter = () => null): void {
-  const restart = buildRestart(getSup, getWatchdog)
-  ipcMain.handle(IPC.SERVICE_HEALTH_GET, async () => getMergedDiagnostics(getSup, getPty, getWatchdog))
-  ipcMain.handle(IPC.SERVICE_RESTART, async (_e, serviceId: string) => restart(serviceId))
+/** 2.1.3-beta.36 (lane SVB): the usage readers. Neither runs until asked,
+ *  and neither rides the collector above. */
+function usageReaders(): UsageSource {
+  const appReader = createAppUsageReader({ metrics: () => app.getAppMetrics(), recent: lastMinuteReading, started: () => process.getCreationTime?.() ?? null })
+  const machineReader = createMachineUsageReader({ links: openHolderLinks, log: (line) => logWarn(line) })
+  return { app: () => appReader.read(), machine: (key) => machineReader.read(key) }
+}
+
+/** A read that could not be made: every figure not read. */
+function noAppUsage(): AppUsage {
+  return { at: Date.now(), main: { cpu: null, mem: null }, window: { cpu: null, mem: null }, gpu: { cpu: null, mem: null }, started: null }
+}
+
+/** The diagnostics IPC. Both channels are answered by the one service registry
+ *  (src/main/services/service-registry.ts): the snapshot is every row it
+ *  lists, and a restart goes to whatever owns that row. With hooks off in
+ *  Settings the hooks row is still there, and reads stopped.
+ *
+ *  2.1.3-beta.32 (lane L17 step L17.2): and the helpers'
+ *  reports (HELPER_HEALTH_GET), answered by the collector: `true` from the
+ *  Services overlay while it is open, which reads every 10 s; anything else
+ *  reads as false. A second argument of exactly `false` answers the figures
+ *  held now at once (the overlay's first read as it opens), anything else
+ *  waits for the asks. Typed figures only (shared/service-health.ts
+ *  HelperHealthSnapshot).
+ *
+ *  2.1.3-beta.36 (lane SVB): and usage, read once for each card as the overlay
+ *  opens, in both views: the app's own (APP_USAGE_GET, no argument), and
+ *  one machine's (MACHINE_USAGE_GET): its one argument is the machine's key,
+ *  taken only as a string of 1 to USAGE_MACHINE_KEY_MAX characters; any
+ *  other answers empty and asks nothing. Typed figures only. */
+export function registerServiceHealthHandlers(
+  registry: Pick<ServiceRegistry, 'snapshot' | 'restart'>,
+  source: () => HelperHealthSource = helperHealth,
+  usage: () => UsageSource = usageReaders,
+): void {
+  ipcMain.handle(IPC.SERVICE_HEALTH_GET, async () => registry.snapshot())
+  ipcMain.handle(IPC.SERVICE_RESTART, async (_e, serviceId: string) => registry.restart(serviceId))
+  // Made now, so it asks once a minute from the start, open or not.
+  const helpersSource = source()
+  ipcMain.handle(IPC.HELPER_HEALTH_GET, async (_e, watching: unknown, wait: unknown): Promise<HelperHealthSnapshot> => helpersSource.read(watching === true, wait !== false))
+  const reads = usage()
+  // Said once when the reading stops, not at every ask while it stays so.
+  let appNotRead = false
+  ipcMain.handle(IPC.APP_USAGE_GET, async (): Promise<AppUsage> => {
+    try {
+      const read = await reads.app()
+      appNotRead = false
+      return read
+    } catch (err) {
+      if (!appNotRead) logWarn(`[app-usage] not read: ${(err as Error)?.message ?? String(err)}`)
+      appNotRead = true
+      return noAppUsage()
+    }
+  })
+  ipcMain.handle(IPC.MACHINE_USAGE_GET, async (_e, machine: unknown): Promise<MachineUsage> => {
+    const key = typeof machine === 'string' && machine.length > 0 && machine.length <= USAGE_MACHINE_KEY_MAX ? machine : ''
+    if (key === '') return { machine: '', at: Date.now(), helper: { cpu: null, mem: null }, sessions: [] }
+    return reads.machine(key)
+  })
 }

@@ -16,8 +16,15 @@ import {
   navForwardWebview,
   goHomeWebview,
   navigateWebview,
+  sweepLeftoverWebviewProfiles,
 } from '../webview-manager'
-import { closeAccountPane, closeAllAccountPanes } from '../account-web/account-pane'
+import { readSavedTabIds } from '../session-state'
+import { closeAccountPane, closeAllAccountPanes, webSignInOnRecord } from '../account-web/account-pane'
+import { ownAddressOfAnotherMachine } from './terminal-link-handlers'
+import { openKeyStore, keptBackByItsRecord } from '../browser-store/door'
+import { webviewPartition } from '../../shared/browser-store'
+import { webPartitionForCodexAccount, webPartitionForProfile } from '../../shared/account-web-session'
+import { appWindowSender } from './trusted-sender'
 
 // Restrict to plain web schemes — without this the user could
 // (intentionally or via a typo) load file://, chrome://, javascript:,
@@ -40,6 +47,18 @@ const urlSchema = z
 // pass, beta.16; a compromised renderer was required, but the renderer is the
 // boundary). Same strict charset pty-handlers and canvas-handlers use.
 const sessionIdSchema = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/)
+/** Whose page a window asks the key store for. */
+const keptPageSchema = z.union([
+  z.object({ sessionId: sessionIdSchema }).strict(),
+  z.object({ profileId: z.string() }).strict(),
+  z.object({ accountId: z.string() }).strict(),
+])
+/** Its partition; throws for a page it cannot name (each builder refuses an id of the other's class). */
+function partitionOfPage(page: unknown): string {
+  const asked = keptPageSchema.parse(page)
+  if ('sessionId' in asked) return webviewPartition(asked.sessionId)
+  return 'profileId' in asked ? webPartitionForProfile(asked.profileId) : webPartitionForCodexAccount(asked.accountId)
+}
 const boundsSchema = z.object({
   x: z.number().int().min(0).max(20000),
   y: z.number().int().min(0).max(20000),
@@ -48,6 +67,21 @@ const boundsSchema = z.object({
 })
 
 export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): void {
+  // 2.1.3-beta.43 (FLT43 PR 6): the profiles of tabs that are gone, once, not waited on. It never throws.
+  void sweepLeftoverWebviewProfiles(() => readSavedTabIds())
+  // The window asks before it shows a page (browser-store/door.ts); the app window only.
+  const fromAppWindow = appWindowSender(getWindow)
+  ipcMain.handle(IPC.BROWSER_STORE_ASK, async (e, page: unknown) => {
+    if (!fromAppWindow(e)) return 'refused'
+    let partition: string
+    try { partition = partitionOfPage(page) } catch { return 'refused' }
+    const stands = await openKeyStore(partition)
+    if (stands !== 'refused' || !keptBackByItsRecord(partition)) return stands
+    // Closed for its key store with nothing signed in on it: the page offers Start again, as there is nothing to lose.
+    // A tab's own browser may hold a sign-in no record knows of.
+    const asked = keptPageSchema.parse(page)
+    return 'sessionId' in asked || webSignInOnRecord(asked) ? stands : 'nothing-kept'
+  })
   ipcMain.handle(IPC.WEBVIEW_CHECK, async (_event, url: string) => {
     try {
       urlSchema.parse(url)
@@ -63,6 +97,9 @@ export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): 
     const parsedBounds = boundsSchema.parse(bounds)
     const win = getWindow()
     if (!win) return false
+    // D11 (PARI42 PR 7): an address of this computer's own is not shown for a tab on another machine (the same rule and records as the
+    // terminal's link door). The door's own false: the pane closes as for a view that could not open, and nothing reaches the manager.
+    if (ownAddressOfAnotherMachine(new URL(url).href, sessionId)) return false
     // MUTUAL EXCLUSION with the pane's account surface (#439): one rectangle,
     // one view. The ordinary view must never sit under (or over) the
     // account-partition view.
@@ -81,6 +118,8 @@ export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): 
   ipcMain.handle(IPC.WEBVIEW_NAVIGATE, async (_event, sessionId: string, url: string) => {
     sessionIdSchema.parse(sessionId)
     urlSchema.parse(url)
+    // D11 (PARI42 PR 7): as webview:open.
+    if (ownAddressOfAnotherMachine(new URL(url).href, sessionId)) return false
     return navigateWebview(sessionId, new URL(url).href)
   })
 

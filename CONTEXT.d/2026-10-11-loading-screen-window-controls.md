@@ -1,4 +1,4 @@
-## 2026-10-11 -- App's own Loading screen gets the window controls too (aicc_planning #211 follow-up 2, 2.1.1-beta.3)
+## 2026-10-11 -- App's own Loading screen gets the window controls too (2.1.1-beta.3)
 
 - **Problem:** App's own "Loading..." early return (shown while it checks the
   setup state and loads the config) replaces the whole app, title bar

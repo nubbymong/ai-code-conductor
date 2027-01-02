@@ -1,0 +1,60 @@
+{
+  "about": "No file of sections: nothing to do.",
+  "input": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "u",
+        "label": "Config u"
+      },
+      {
+        "id": "s",
+        "label": "Config s",
+        "sectionId": "old"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Api"
+      },
+      {
+        "id": "g2",
+        "name": "Api"
+      }
+    ],
+    "sections": []
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "u",
+        "label": "Config u"
+      },
+      {
+        "id": "s",
+        "label": "Config s",
+        "sectionId": "old"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Api"
+      },
+      {
+        "id": "g2",
+        "name": "Api"
+      }
+    ]
+  }
+}

@@ -239,3 +239,31 @@ time, below.
   wording is the unit.
 - The live check (a closed account read afresh, an open session, last-seen with
   its age) runs on the test VM's managed account at release.
+
+## Amendment, 2026-12-14 (CXF38 part 2, 2.1.3-beta.38)
+
+The owner, 14 Dec 2026: "we are not tracking codex credits (this i slike
+extra usage credits in claude but its credits based not cash based)". Two
+parts of the decision above change; the rest stands (what is kept, where it
+is read from, bound 8's rule, the untouched bounds 1 to 7).
+
+1. **On the status line.** Round 1's C4 kept the credits off a session's
+   status update. That is reversed. A Codex session on this computer shows
+   the account's credits after its 5-hour and weekly meters, where a Claude
+   session shows extra usage: "credits: 1,250" or "credits: Unlimited", the
+   count from item 5's own words, never money. The update carries them as
+   `allowanceCredits` (a copy of the three validated fields, or null when the
+   report gives none to show), with `allowanceReported`, the mark that the
+   account's report arrived (a window it left out is then not waited for).
+   The credits are a nested object, so the sentinel path's shape filter drops
+   them from every host, helper or file payload: they come only from main's
+   own reading of a session on this computer, and the renderer keeps them only
+   as the three fields its own validator returns. A session on another machine
+   shows none (the session helper there posts none): helper parity work owed
+   in 2.1.3, a known issue with its workaround until then.
+2. **A report of credits alone.** A report whose only content is a credits
+   figure (unlimited, or credits with a balance) is a reading: the fresh
+   read answers ok for it, the port and the last-seen read keep it, and the
+   page shows the credits as the account's figure, with no pie and its
+   Credits row. A statement of none (no credits, no balance) still makes no
+   reading of its own.

@@ -8,6 +8,7 @@
 // handed to the Codex log binder: held until the run is recorded, bound with the
 // Codex format, let go when the claim is. The run ends at exit. The GitHub
 // Session Context reads the rollout the session's watcher holds.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as os from 'os'
 import * as fs from 'fs'
@@ -40,7 +41,7 @@ const h = vi.hoisted(() => ({
   claimAtStart: null as null | { path: string; sessionsDir: string; exact: boolean; shared: boolean; identity?: string },
   // Run inside ingestSessionTelemetry, before that claim: time passing during a launch.
   duringStart: null as null | (() => void),
-  settings: {} as { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number },
+  settings: {} as { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number; loggingOffProviders?: string[] },
   configs: [] as unknown[],
   // What reached the log supervisor and Claude's binder, in order.
   sup: [] as unknown[][],
@@ -64,7 +65,7 @@ vi.mock('node-pty', () => ({
     }
   },
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {} }))
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), on: () => {}, quit: () => {} },
   ipcMain: { handle: () => {}, on: () => {} },
@@ -95,7 +96,8 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
   releaseMcpSessionProvider: () => {},
   disposeCodexReviewUsage: () => {},
 }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({
     resolveBinary: () => ({ cmd: 'claude', source: 'system' }), // WP2 PR 4: the local launch resolves Claude through the provider
     buildSpawnCommand: (opts: Record<string, any>) => {
@@ -111,7 +113,8 @@ vi.mock('../../../src/main/providers', () => ({
       return src
     },
   }),
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
@@ -306,7 +309,7 @@ describe('a local Codex session\'s logs (P3.12, row 31)', () => {
   it('a local Claude session is unchanged: its run, and Claude\'s own transcript discovery', () => {
     spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir(), provider: 'claude' } as never)
     expect(h.sup[0]).toEqual(['runStart', expect.objectContaining({ sessionId: CLAUDE_SID, provider: 'claude' })])
-    expect(h.claudeBinder[0]).toEqual(['registerRun', CLAUDE_SID, os.tmpdir(), expect.any(Number)])
+    expect(h.claudeBinder[0]).toEqual(['registerRun', CLAUDE_SID, os.tmpdir(), expect.any(Number), expect.any(Boolean)])
   })
 })
 
@@ -355,6 +358,25 @@ describe('P3.12 round 1: the logging switches stop indexing running sessions (V1
     // Nothing more to stop.
     applyLoggingSwitches()
     expect(ends()).toHaveLength(2)
+  })
+
+  // LOGS40 PR 4: a harness turned off in Settings (loggingOffProviders) stops its running sessions, the other harness's run on.
+  it('a harness turned off in Settings: only that harness\'s running session stops (the other keeps its run)', () => {
+    start(SID)
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir(), provider: 'claude' } as never)
+    h.settings = { ...CONSENT, loggingOffProviders: ['codex'] }
+    applyLoggingSwitches()
+    expect(ends()).toEqual([[SID, 'stopped']])
+    h.settings = { ...CONSENT, loggingOffProviders: ['codex', 'claude'] }
+    applyLoggingSwitches()
+    expect(ends()).toEqual([[SID, 'stopped'], [CLAUDE_SID, 'stopped']])
+  })
+
+  it('a harness turned off in Settings: its next launch records nothing; the other harness still does', () => {
+    h.settings = { ...CONSENT, loggingOffProviders: ['codex'] }
+    start(SID)
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir(), provider: 'claude' } as never)
+    expect(h.sup.filter((c) => c[0] === 'runStart').map((c) => (c[1] as { sessionId: string }).sessionId)).toEqual([CLAUDE_SID])
   })
 
   it('a config\'s own switch turned off: only that config\'s running session stops, by its provider\'s field', () => {
@@ -1086,7 +1108,7 @@ describe('P3.16 (M1, round 1): a Claude session not indexed marks what it writes
       const S = fresh()
       resumeAs.next = { resumeUuid: CL_B, claudeCwd: cwd }
       startClaude(S, { cwd, resume: { uuid: CL_B, cwd } })
-      expect(h.claudeBinder.filter((c) => c[0] === 'notify' && c[1] === S)).toEqual([['notify', S, path.join(claudeCodeFolder(cwd), `${CL_B}.jsonl`)]])
+      expect(h.claudeBinder.filter((c) => c[0] === 'notify' && c[1] === S)).toEqual([['notify', S, path.join(claudeCodeFolder(cwd), `${CL_B}.jsonl`), 'launch']])
       killPty(S)
       const R = fresh()
       h.settings = { ...CONSENT, loggingEnabled: false }

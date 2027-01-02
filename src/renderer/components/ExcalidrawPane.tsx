@@ -52,12 +52,19 @@ export default function ExcalidrawPane({ sessionId }: Props) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle')
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
 
-  // Auto-create a first drawing when the pane opens with no library.
+  const drawingsRead = useExcalidrawStore((s) => s.drawingsRead === 'read')
+  const readDrawings = useExcalidrawStore((s) => s.readDrawings)
   useEffect(() => {
-    if (state && state.drawings.length === 0) {
+    void readDrawings()
+  }, [readDrawings])
+
+  // Auto-create a first drawing when the pane opens with no library, once the
+  // saved ones are read.
+  useEffect(() => {
+    if (drawingsRead && state && state.drawings.length === 0) {
       newDrawing(sessionId)
     }
-  }, [sessionId, state, newDrawing])
+  }, [sessionId, state, drawingsRead, newDrawing])
 
   const activeDrawing: ExcalidrawDrawing | undefined = useMemo(() => {
     if (!state) return undefined
@@ -295,11 +302,11 @@ export default function ExcalidrawPane({ sessionId }: Props) {
               initialData={initialData}
               onChange={handleSceneChange}
             />
-          ) : (
+          ) : drawingsRead ? (
             <div className="h-full flex items-center justify-center text-overlay0 text-sm">
               Click "+" in the sidebar to start a new drawing.
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

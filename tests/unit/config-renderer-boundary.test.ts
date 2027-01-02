@@ -1,4 +1,5 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'fs'
 import { tmpdir } from 'os'
@@ -39,7 +40,7 @@ vi.mock('../../src/main/tokenomics/tokenomics-service', () => ({
 
 import {
   loadAllConfig, readConfig, saveConfig, getConfigDir,
-  RENDERER_CONFIG_KEYS, isRendererConfigKey,
+  RENDERER_CONFIG_KEYS, isRendererConfigKey, isLazyConfigKey,
 } from '../../src/main/config-manager'
 import { registerConfigHandlers } from '../../src/main/ipc/config-handlers'
 
@@ -104,7 +105,29 @@ describe('config:loadAll', () => {
 
     // And the same through the IPC handler the renderer actually calls.
     const viaIpc = await h.handlers['config:loadAll']({}) as { data: Record<string, unknown> }
-    expect(Object.keys(viaIpc.data).sort()).toEqual([...RENDERER_CONFIG_KEYS].sort())
+    // Every renderer key but those read on demand (config:load).
+    expect(Object.keys(viaIpc.data).sort()).toEqual(RENDERER_CONFIG_KEYS.filter((k) => !isLazyConfigKey(k)).sort())
+  })
+})
+
+// 2.1.3-beta.37: cloud agents is retired and replaced in a later version, and the saved
+// list is kept byte for byte for that version to take over. Nothing in the app reads
+// it, so it is not a renderer key: not handed over (an unreadable one no
+// longer stops every config write) and not writable from the renderer.
+describe('the saved cloud agents', () => {
+  it('are not handed to the renderer, even unreadable, and config:save refuses them; the file is left as it was', async () => {
+    const file = join(getConfigDir(), 'cloud-agents.json')
+    const bytes = '[\r\n    {"id": "ca-1", "status": "running"},\r\n'
+    writeFileSync(file, bytes)
+    try {
+      const viaIpc = await h.handlers['config:loadAll']({}) as { data: Record<string, unknown>; failedKeys: string[] }
+      expect(viaIpc.data).not.toHaveProperty('cloudAgents')
+      expect(viaIpc.failedKeys).not.toContain('cloudAgents')
+      expect(await h.handlers['config:save']({}, 'cloudAgents', [])).toBe(false)
+      expect(readFileSync(file, 'utf-8')).toBe(bytes)
+    } finally {
+      rmSync(file, { force: true })
+    }
   })
 })
 

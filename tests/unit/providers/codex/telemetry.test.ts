@@ -37,6 +37,8 @@ describe('codex rollout parsing', () => {
     const sl = withAllowance(mapped, allowance)
     expect(sl.sessionId).toBe('sid-test')
     expect(sl.model).toBe(meta.model)
+    // Which conversation it is of: a tab that moves to another (/resume) says so.
+    expect(sl.conversationId).toBe(meta.id)
     expect(sl.inputTokens).toBeGreaterThanOrEqual(0)
     expect(sl.rateLimitCurrent).toBe(1)
     expect(sl.rateLimitCurrentResets).toBe(new Date(1777544035 * 1000).toISOString())
@@ -148,6 +150,32 @@ describe('codex rollout parsing', () => {
       }
       const sl = mapTokenCountToStatusline(tc, meta, 'sid-ctx4')
       expect(sl.contextUsedPercent).toBeUndefined()
+    })
+
+    // The strip shows "inputTokens / window" beside the share,
+    // so the two are one reading only when inputTokens is the figure the share
+    // is measured from. The cumulative input_tokens passes the window after a
+    // few turns: "600k / 258k" beside 23%.
+    it('inputTokens is the tokens in the window the share is measured from, not the cumulative input', () => {
+      const tc: TokenCountEvent = {
+        total_token_usage: { input_tokens: 600_000, cached_input_tokens: 540_000, output_tokens: 30_000, reasoning_output_tokens: 0, total_tokens: 630_000 },
+        last_token_usage: { input_tokens: 58_000, cached_input_tokens: 50_000, output_tokens: 1_432 },
+      }
+      const sl = mapTokenCountToStatusline(tc, meta, 'sid-ctx5', 258_400)
+      expect(sl.inputTokens).toBe(59_432)
+      expect(sl.contextWindowSize).toBe(258_400)
+      expect((sl.inputTokens! / sl.contextWindowSize!) * 100).toBeCloseTo(sl.contextUsedPercent!, 8)
+      // The cost and the output count still come from the cumulative usage.
+      expect(sl.outputTokens).toBe(30_000)
+    })
+
+    it('inputTokens is the total on the first event, where the share is measured from the total', () => {
+      const tc: TokenCountEvent = {
+        total_token_usage: { input_tokens: 21_805, cached_input_tokens: 19_328, output_tokens: 30, reasoning_output_tokens: 0, total_tokens: 21_835 },
+      }
+      const sl = mapTokenCountToStatusline(tc, meta, 'sid-ctx6', 258_400)
+      expect(sl.inputTokens).toBe(21_835)
+      expect((sl.inputTokens! / 258_400) * 100).toBeCloseTo(sl.contextUsedPercent!, 8)
     })
   })
 
@@ -392,7 +420,7 @@ describe('watchAndClaimRollout', () => {
     vi.useRealTimers()
 
     expect(updates.length).toBeGreaterThan(0)
-    expect(updates[updates.length - 1].inputTokens).toBe(50)
+    expect(updates[updates.length - 1].inputTokens).toBe(55)
   })
 
   it('gives up at 30s when no rollout ever appears', async () => {
@@ -507,7 +535,7 @@ describe('watchAndClaimRollout', () => {
 
     expect(updates.length).toBeGreaterThan(0)
     const latest = updates[updates.length - 1]
-    expect(latest.inputTokens).toBe(1500) // input_tokens alone — cached_input_tokens is a subset of it
+    expect(latest.inputTokens).toBe(2000) // the tokens in the window: with no last request yet, the total (1500 input + 200 output), not input_tokens alone
     expect(latest.outputTokens).toBe(200)
     expect(latest.contextWindowSize).toBe(200000)
     expect(latest.contextUsedPercent).toBeCloseTo((2000 / 200000) * 100, 4)
@@ -550,8 +578,8 @@ describe('watchAndClaimRollout in a realm (WP2 plan A13)', () => {
     src.stop()
 
     expect(updates.length).toBeGreaterThan(0)
-    expect(updates.map((u) => u.inputTokens)).not.toContain(9999)
-    expect(updates[updates.length - 1].inputTokens).toBe(1500)
+    expect(updates.map((u) => u.inputTokens)).not.toContain(10_000)
+    expect(updates[updates.length - 1].inputTokens).toBe(1501)
   })
 
   it('WP2 commit 6g: with no sessions folder nothing is watched; there is no fallback to the ambient home (CODEX_HOME)', async () => {
@@ -684,7 +712,7 @@ describe('parseAndEmit truncation guard', () => {
     expect(updates.length).toBeGreaterThan(countAfterFirst)
     // The latest update should reflect the new (smaller) token counts from the replacement file
     const latest = updates[updates.length - 1]
-    expect(latest.inputTokens).toBe(10)
+    expect(latest.inputTokens).toBe(12)
   })
 })
 
@@ -812,7 +840,7 @@ describe('allowance from the rollout (usage track MP2)', () => {
       tokenCount(t2, usage(1500), null),
     ])
     const u = updates[updates.length - 1]
-    expect(u.inputTokens).toBe(1500)
+    expect(u.inputTokens).toBe(1501)
     expect(u.usageBuckets!.map((b) => [b.label, b.percent])).toEqual([['5h', 12]])
     expect(u.rateLimitsAt).toBe(Date.parse(t1))
   })
@@ -873,7 +901,7 @@ describe('allowance from the rollout (usage track MP2)', () => {
     ])
     expect(updates.length).toBeGreaterThan(0)
     const u = updates[updates.length - 1]
-    expect(u.inputTokens).toBe(7)
+    expect(u.inputTokens).toBe(8)
     expect(u.rateLimitCurrent).toBe(9)
     expect(u.usageBuckets!.map((b) => [b.label, b.resetsAt])).toEqual([['5h', ''], ['codex_x 5h', '']])
   })
@@ -883,10 +911,134 @@ describe('allowance from the rollout (usage track MP2)', () => {
     const ts = new Date(spawn + 100).toISOString()
     const updates = await watchRollout(spawn, [meta(ts, '/mp2/cwd'), tokenCount(ts, usage(5), null)])
     const u = updates[updates.length - 1]
-    expect(u.inputTokens).toBe(5)
+    expect(u.inputTokens).toBe(6)
     expect(u.usageBuckets).toBeUndefined()
     expect(u.rateLimitsAt).toBeUndefined()
     expect(u.rateLimitCurrent).toBeUndefined()
+    // CXF38 part 2: the reply's count is the report: it gave no window and
+    // no credits, so none is coming (the strip says not reported, once).
+    expect(u.allowanceReported).toBe(true)
+    expect(u.allowanceCredits).toBeNull()
+  })
+
+  // CXF38 part 2 (2.1.3-beta.38): the owner's "we are not tracking codex
+  // credits". The session's update carries the account-wide report's
+  // credits and a mark that a report arrived, so the strip can end its
+  // waiting meters once a report has left a window out.
+  describe('the credits and the report mark (CXF38 part 2)', () => {
+    const FIGURE = { has_credits: true, unlimited: false, balance: '1250.0000000000' }
+
+    it('a report with credits and no window: the credits and the mark, no bar and no window field', async () => {
+      const spawn = startClock()
+      const ts = new Date(spawn + 100).toISOString()
+      const updates = await watchRollout(spawn, [meta(ts, '/mp2/cwd'), tokenCount(ts, usage(5), { limit_id: DEFAULT_ID, primary: null, secondary: null, credits: FIGURE, plan_type: null })])
+      const u = updates[updates.length - 1]
+      expect(u.allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+      expect(u.allowanceReported).toBe(true)
+      expect(u.usageBuckets).toBeUndefined()
+      expect(u.rateLimitCurrent).toBeUndefined()
+      expect(u.rateLimitWeekly).toBeUndefined()
+    })
+
+    it('the pre-response report alone (no reply yet) carries them too; unlimited is a figure', async () => {
+      const spawn = startClock()
+      const ts = new Date(spawn + 100).toISOString()
+      const updates = await watchRollout(spawn, [meta(ts, '/mp2/cwd'), tokenCount(ts, null, { credits: { has_credits: false, unlimited: true, balance: null } })])
+      expect(updates.length).toBeGreaterThan(0)
+      const u = updates[updates.length - 1]
+      expect(u.inputTokens).toBeUndefined()
+      expect(u.allowanceCredits).toEqual({ hasCredits: false, unlimited: true, balance: null })
+      expect(u.allowanceReported).toBe(true)
+    })
+
+    it('a pre-response report with neither: the mark alone, credits null', async () => {
+      const spawn = startClock()
+      const ts = new Date(spawn + 100).toISOString()
+      const updates = await watchRollout(spawn, [meta(ts, '/mp2/cwd'), tokenCount(ts, null, { limit_id: DEFAULT_ID, credits: null })])
+      expect(updates.length).toBeGreaterThan(0)
+      const u = updates[updates.length - 1]
+      expect(u.allowanceReported).toBe(true)
+      expect(u.allowanceCredits).toBeNull()
+      expect(u.usageBuckets).toBeUndefined()
+    })
+
+    it('windows and credits: both, the credits after a later null cleared to null', async () => {
+      const spawn = startClock()
+      const t = (n: number) => new Date(spawn + 100 * n).toISOString()
+      const rl = (credits: unknown) => ({ limit_id: DEFAULT_ID, primary: { used_percent: 10, window_minutes: 300 }, credits })
+      const first = await watchRollout(spawn, [meta(t(1), '/mp2/cwd'), tokenCount(t(1), usage(10), rl(FIGURE))])
+      const a = first[first.length - 1]
+      expect(a.rateLimitCurrent).toBe(10)
+      expect(a.allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+      vi.useRealTimers()
+      const spawn2 = startClock()
+      const t2 = (n: number) => new Date(spawn2 + 100 * n).toISOString()
+      const second = await watchRollout(spawn2, [meta(t2(1), '/mp2/cwd'), tokenCount(t2(1), usage(10), rl(FIGURE)), tokenCount(t2(2), usage(11), rl(null))])
+      const b = second[second.length - 1]
+      expect(b.rateLimitCurrent).toBe(10)
+      expect(b.allowanceCredits).toBeNull()
+      expect(b.allowanceReported).toBe(true)
+    })
+
+    // A later report that says "no credits now" with no window and no plan is
+    // no reading (normaliseCodexRateLimits), yet it ends the figure an earlier
+    // report gave: the strip must not keep the last figure for the run.
+    for (const [what, none] of [['null', null], ['has_credits false, no balance', { has_credits: false, unlimited: false, balance: null }]] as const) {
+      it(`credits and no window, then a later report of none (${what}) with no window and no plan: the figure is cleared to null`, async () => {
+        const spawn = startClock()
+        const t = (n: number) => new Date(spawn + 100 * n).toISOString()
+        const only = (credits: unknown) => ({ limit_id: DEFAULT_ID, primary: null, secondary: null, credits, plan_type: null })
+        const updates = await watchRollout(spawn, [meta(t(1), '/mp2/cwd'), tokenCount(t(1), usage(10), only(FIGURE)), tokenCount(t(2), usage(11), only(none))])
+        const u = updates[updates.length - 1]
+        expect(u.allowanceCredits).toBeNull()
+        expect(u.allowanceReported).toBe(true)
+        expect(u.usageBuckets).toBeUndefined()
+      })
+    }
+
+    it('a later report that makes no statement on credits leaves the figure; a later figure replaces it', async () => {
+      const spawn = startClock()
+      const t = (n: number) => new Date(spawn + 100 * n).toISOString()
+      const only = (credits: unknown) => ({ limit_id: DEFAULT_ID, primary: null, secondary: null, ...(credits === undefined ? {} : { credits }), plan_type: null })
+      const updates = await watchRollout(spawn, [meta(t(1), '/mp2/cwd'), tokenCount(t(1), usage(10), only(FIGURE)), tokenCount(t(2), usage(11), only(undefined))])
+      expect(updates[updates.length - 1].allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    })
+
+    it('no report yet (the session has started, no token count): no mark and no credits', async () => {
+      const spawn = startClock()
+      const ts = new Date(spawn + 100).toISOString()
+      const updates = await watchRollout(spawn, [meta(ts, '/mp2/cwd')])
+      for (const u of updates) {
+        expect(u.allowanceReported).toBeUndefined()
+        expect(u.allowanceCredits).toBeUndefined()
+      }
+    })
+
+    it('a carried conversation (ADR-023): a count written before the carry is the earlier account\'s, so it is no report of this one', async () => {
+      const spawn = startClock()
+      const before = new Date(spawn + 100).toISOString()
+      const sessions = join(mkdtempSync(join(tmpdir(), 'ccc-test-codex-mp2-carry-')), 'sessions')
+      mkdirSync(join(sessions, ...ymdOf(new Date())), { recursive: true })
+      writeFileSync(join(sessions, ...ymdOf(new Date()), 'rollout-carry.jsonl'), [
+        meta(before, '/mp2/cwd'),
+        tokenCount(before, usage(5), { limit_id: DEFAULT_ID, credits: FIGURE }),
+      ].join('\n') + '\n', 'utf-8')
+      const got: import('../../../../src/shared/types').StatuslineData[] = []
+      const src = watchAndClaimRollout('sess-mp2', '/mp2/cwd', spawn, (d) => got.push(d), sessions, undefined, { allowanceAfter: () => spawn + 50_000 })
+      await vi.advanceTimersByTimeAsync(800)
+      src.stop()
+      expect(got.length).toBeGreaterThan(0)
+      const u = got[got.length - 1]
+      expect(u.inputTokens).toBe(6)
+      expect(u.allowanceReported).toBeUndefined()
+      expect(u.allowanceCredits).toBeUndefined()
+    })
+
+    it('withAllowance: a report with neither sets the mark and null credits; no report sets nothing', () => {
+      expect(withAllowance({ sessionId: 's' }, null, true)).toEqual({ sessionId: 's', allowanceReported: true, allowanceCredits: null })
+      expect(withAllowance({ sessionId: 's' }, null, false)).toEqual({ sessionId: 's' })
+      expect(withAllowance({ sessionId: 's' }, null)).toEqual({ sessionId: 's' })
+    })
   })
 
   it('reports no reading once, at the 30 s give-up, when no rollout is ever claimed', async () => {
@@ -987,7 +1139,7 @@ describe('allowance from the rollout (usage track MP2)', () => {
     }
   }
 
-  it('the Codex session records its credits with its allowance for the usage page, and its status line never carries them', async () => {
+  it('the Codex session records its credits with its allowance for the usage page, and its status line carries them as the three fields only', async () => {
     const spawn = startClock()
     const ts = new Date(spawn + 100).toISOString()
     const ts2 = new Date(spawn + 200).toISOString()
@@ -1003,10 +1155,14 @@ describe('allowance from the rollout (usage track MP2)', () => {
     try {
       await vi.advanceTimersByTimeAsync(800)
       expect(live.get(sessions)).toMatchObject({ planType: 'pro', credits: { hasCredits: true, unlimited: false, balance: 1250 } })
-      // Round 1, C4: the status line the session emits has no credits key or text.
+      // Round 1, C4 kept them off the status line; CXF38 part 2 puts them on
+      // it as one key, the three validated fields (the sub-limit's null after
+      // them changes nothing), and nothing else of the report's credits.
       expect(updates.length).toBeGreaterThan(0)
-      for (const u of updates) expect(Object.keys(u as object).join(' ')).not.toMatch(/credit/i)
-      expect(JSON.stringify(updates)).not.toMatch(/credits|1250/i)
+      const last = updates[updates.length - 1] as Record<string, unknown>
+      expect(last.allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+      for (const u of updates) expect(Object.keys(u as object).filter((k) => /credit/i.test(k))).toEqual(['allowanceCredits'])
+      expect(JSON.stringify(updates)).not.toMatch(/has_credits|1250\.0/)
     } finally {
       src.stop()
       remove()
@@ -1188,6 +1344,6 @@ describe('allowance from the rollout (usage track MP2)', () => {
       return got
     })()
     expect(updates.length).toBeGreaterThan(0)
-    expect(updates[updates.length - 1].inputTokens).toBe(9)
+    expect(updates[updates.length - 1].inputTokens).toBe(10)
   })
 })

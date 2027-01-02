@@ -1,0 +1,380 @@
+{
+  "expect": [
+    "openai"
+  ],
+  "facts": {
+    "F15": {
+      "forms": [
+        {
+          "name": "f15-openai-80",
+          "key": "prose",
+          "found": true,
+          "rows": 4,
+          "firstStart": 26,
+          "contStarts": [
+            2,
+            2,
+            2
+          ],
+          "ends": [
+            80,
+            74,
+            79,
+            26
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 80,
+          "widthHigh": 80,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "contIndent": 2,
+          "prefixes": [
+            "• Run this in PowerShell: ",
+            "  ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-openai-80",
+          "key": "block",
+          "found": true,
+          "rows": 3,
+          "firstStart": 2,
+          "contStarts": [
+            2,
+            2
+          ],
+          "ends": [
+            79,
+            79,
+            76
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 79,
+          "widthHigh": 80,
+          "marginLow": 0,
+          "marginHigh": 1,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-openai-80",
+          "key": "bang",
+          "found": true,
+          "rows": 3,
+          "firstStart": 2,
+          "contStarts": [
+            2,
+            2
+          ],
+          "ends": [
+            70,
+            79,
+            71
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 1,
+          "afterMarks": [
+            {
+              "row": 1,
+              "end": 79,
+              "mark": "/"
+            }
+          ],
+          "widthLow": 79,
+          "widthHigh": 80,
+          "marginLow": 0,
+          "marginHigh": 1,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-openai-80",
+          "key": "token",
+          "found": true,
+          "rows": 4,
+          "firstStart": 2,
+          "contStarts": [
+            2,
+            2,
+            2
+          ],
+          "ends": [
+            11,
+            80,
+            80,
+            30
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 2,
+          "breaksAfterMark": 1,
+          "afterMarks": [
+            {
+              "row": 0,
+              "end": 11,
+              "mark": "-"
+            }
+          ],
+          "widthLow": 80,
+          "widthHigh": 80,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-openai-120",
+          "key": "prose",
+          "found": true,
+          "rows": 3,
+          "firstStart": 26,
+          "contStarts": [
+            2,
+            2
+          ],
+          "ends": [
+            114,
+            120,
+            24
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 120,
+          "widthHigh": 120,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "contIndent": 2,
+          "prefixes": [
+            "• Run this in PowerShell: ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-openai-120",
+          "key": "block",
+          "found": true,
+          "rows": 3,
+          "firstStart": 2,
+          "contStarts": [
+            2,
+            2
+          ],
+          "ends": [
+            112,
+            111,
+            11
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 112,
+          "widthHigh": 120,
+          "marginLow": 0,
+          "marginHigh": 8,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-openai-120",
+          "key": "bang",
+          "found": true,
+          "rows": 2,
+          "firstStart": 2,
+          "contStarts": [
+            2
+          ],
+          "ends": [
+            116,
+            102
+          ],
+          "xtermWrapped": [
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 116,
+          "widthHigh": 120,
+          "marginLow": 0,
+          "marginHigh": 4,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-openai-120",
+          "key": "token",
+          "found": true,
+          "rows": 3,
+          "firstStart": 2,
+          "contStarts": [
+            2,
+            2
+          ],
+          "ends": [
+            11,
+            120,
+            68
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 1,
+          "breaksAfterMark": 1,
+          "afterMarks": [
+            {
+              "row": 0,
+              "end": 11,
+              "mark": "-"
+            }
+          ],
+          "widthLow": 120,
+          "widthHigh": 120,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  ",
+            "  "
+          ]
+        }
+      ],
+      "verdicts": [
+        {
+          "name": "f15-openai-80",
+          "cols": 80,
+          "widthLow": 80,
+          "widthHigh": 80,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "consistent": true,
+          "indents": [
+            2
+          ],
+          "from": [
+            "prose",
+            "block",
+            "bang",
+            "token"
+          ],
+          "afterMarks": [
+            {
+              "key": "bang",
+              "row": 1,
+              "end": 79,
+              "mark": "/"
+            },
+            {
+              "key": "token",
+              "row": 0,
+              "end": 11,
+              "mark": "-"
+            }
+          ]
+        },
+        {
+          "name": "f15-openai-120",
+          "cols": 120,
+          "widthLow": 120,
+          "widthHigh": 120,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "consistent": true,
+          "indents": [
+            2
+          ],
+          "from": [
+            "prose",
+            "block",
+            "bang",
+            "token"
+          ],
+          "afterMarks": [
+            {
+              "key": "token",
+              "row": 0,
+              "end": 11,
+              "mark": "-"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "lines": [
+    "B32 F15 f15-openai-80 prose: 4 row(s); starts 26, 2, 2, 2; ends 80, 74, 79, 26; xterm-wrapped [false, false, false, false]; breaks inside a word 0, after a mark 0; wrap width 80; right margin 0; continuation indent 2; before it on its rows \"• Run this in PowerShell: \", \"  \", \"  \", \"  \"",
+    "B32 F15 f15-openai-80 block: 3 row(s); starts 2, 2, 2; ends 79, 79, 76; xterm-wrapped [false, false, false]; breaks inside a word 0, after a mark 0; wrap width 79..80; right margin 0..1; continuation indent 2; before it on its rows \"  \", \"  \", \"  \"",
+    "B32 F15 f15-openai-80 bang: 3 row(s); starts 2, 2, 2; ends 70, 79, 71; xterm-wrapped [false, false, false]; breaks inside a word 0, after a mark 1; wrap width 79..80; right margin 0..1; continuation indent 2; before it on its rows \"  \", \"  \", \"  \"",
+    "B32 F15 f15-openai-80 token: 4 row(s); starts 2, 2, 2, 2; ends 11, 80, 80, 30; xterm-wrapped [false, false, false, false]; breaks inside a word 2, after a mark 1; wrap width 80; right margin 0; continuation indent 2; before it on its rows \"  \", \"  \", \"  \", \"  \"",
+    "B32 F15 f15-openai-80 block's second line: on buffer line 25 (the row after the long line's last), starting at column 2, xterm-wrapped false",
+    "B32 F15 f15-openai-80 verdict: wrap width 80, from prose, block, bang, token; right margin 0; continuation indent 2; breaks after a mark: bang row 2 ends at column 79 after \"/\"; token row 1 ends at column 11 after \"-\"",
+    "B32 F15 f15-openai-120 prose: 3 row(s); starts 26, 2, 2; ends 114, 120, 24; xterm-wrapped [false, false, false]; breaks inside a word 0, after a mark 0; wrap width 120; right margin 0; continuation indent 2; before it on its rows \"• Run this in PowerShell: \", \"  \", \"  \"",
+    "B32 F15 f15-openai-120 block: 3 row(s); starts 2, 2, 2; ends 112, 111, 11; xterm-wrapped [false, false, false]; breaks inside a word 0, after a mark 0; wrap width 112..120; right margin 0..8; continuation indent 2; before it on its rows \"  \", \"  \", \"  \"",
+    "B32 F15 f15-openai-120 bang: 2 row(s); starts 2, 2; ends 116, 102; xterm-wrapped [false, false]; breaks inside a word 0, after a mark 0; wrap width 116..120; right margin 0..4; continuation indent 2; before it on its rows \"  \", \"  \"",
+    "B32 F15 f15-openai-120 token: 3 row(s); starts 2, 2, 2; ends 11, 120, 68; xterm-wrapped [false, false, false]; breaks inside a word 1, after a mark 1; wrap width 120; right margin 0; continuation indent 2; before it on its rows \"  \", \"  \", \"  \"",
+    "B32 F15 f15-openai-120 block's second line: on buffer line 24 (the row after the long line's last), starting at column 2, xterm-wrapped false",
+    "B32 F15 f15-openai-120 verdict: wrap width 120, from prose, block, bang, token; right margin 0; continuation indent 2; breaks after a mark: token row 1 ends at column 11 after \"-\"",
+    "B32 F15 openai: right margin 0 at 80 columns, 0 at 120 columns; continuation indent 2; breaks after a mark: bang at 80 columns, token at 80 columns, token at 120 columns"
+  ]
+}

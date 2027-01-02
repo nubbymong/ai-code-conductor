@@ -29,6 +29,7 @@
  * at-rest / cross-user protection, which this design preserves.
  */
 
+import { canEncrypt } from './key-store'
 import { safeStorage } from 'electron'
 import { join } from 'path'
 import { readFileSync, existsSync } from 'fs'
@@ -86,13 +87,48 @@ export function saveAllCredentials(creds: Record<string, string>): boolean {
  * Returns the plaintext password or null if not found/unavailable.
  */
 export function loadCredential(configId: string): string | null {
-  if (!safeStorage.isEncryptionAvailable()) return null
+  return credentialReader()(configId)
+}
+
+/**
+ * 2.1.3-beta.34 (lane UH): loadCredential's answer for many keys from ONE
+ * read of the credentials file (a caller that asks for each tab's keys reads
+ * the file once, not once a key). Each key answers as loadCredential does:
+ * the plaintext, or null when none is stored, encryption is not available,
+ * or the entry does not decrypt.
+ */
+export function credentialReader(): (configId: string) => string | null {
+  if (!canEncrypt()) return () => null
   const creds = loadAllCredentials()
-  const encrypted = creds[configId]
-  if (!encrypted) return null
+  return (configId) => {
+    const encrypted = creds[configId]
+    if (!encrypted) return null
+    try {
+      return safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
+    } catch { return null }
+  }
+}
+
+/**
+ * 2.1.3-beta.30 (lane L8 part 2, item E): a credential read that tells "none
+ * saved" from "could not be read", which loadCredential's null does not.
+ * `missing`: the store holds no entry for the key (no file yet, a file
+ * without it, or an empty one). `failed`: the file is there and could not be
+ * read or parsed, encryption is not available to open an entry that is
+ * there, or the entry did not decrypt. The password itself only in
+ * `password`, never in a log.
+ */
+export type CredentialRead = { password: string } | { missing: true } | { failed: true }
+export function readCredential(configId: string): CredentialRead {
+  const creds = readCredentialsFile()
+  if (creds === null) return { failed: true }
+  const encrypted = Object.prototype.hasOwnProperty.call(creds, configId) ? creds[configId] : undefined
+  if (typeof encrypted !== 'string' || encrypted === '') return { missing: true }
+  if (!canEncrypt()) return { failed: true }
   try {
-    return safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
-  } catch { return null }
+    const password = safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
+    return password === '' ? { missing: true } : { password }
+  } catch { return { failed: true } }
 }
 
 /**
@@ -101,7 +137,7 @@ export function loadCredential(configId: string): string | null {
  * or when the write failed -- the caller must not claim the secret is stored.
  */
 export function saveCredential(configId: string, password: string): boolean {
-  if (!safeStorage.isEncryptionAvailable()) return false
+  if (!canEncrypt()) return false
   const creds = readCredentialsFile()
   if (creds === null) return false
   const encrypted = safeStorage.encryptString(password).toString('base64')
@@ -119,4 +155,37 @@ export function deleteCredential(configId: string): boolean {
   if (!(configId in creds)) return true
   delete creds[configId]
   return saveAllCredentials(creds)
+}
+
+/**
+ * 2.1.3-beta.32 (plan D41, D56): a machine's own password, for
+ * a machine added by Connect with Password. Kept in the same encrypted file
+ * under `machine:<its id>`, a key the renderer's credential door never takes
+ * (credential-key.ts: a colon is not in its shape), so only main reads,
+ * writes or removes it. The machine's address, user and port never change in
+ * its record, so the entry cannot be sent to another machine.
+ */
+const MACHINE_CREDENTIAL_DID_RE = /^[0-9a-f]{32}$/
+export function machineCredentialKey(did: string): string | null {
+  return MACHINE_CREDENTIAL_DID_RE.test(did) ? `machine:${did}` : null
+}
+
+/** Whether a machine's password can be kept now: encryption is available and the file reads. */
+export function machineCredentialStoreAvailable(): boolean {
+  try { return canEncrypt() && readCredentialsFile() !== null } catch { return false }
+}
+
+export function readMachineCredential(did: string): CredentialRead {
+  const key = machineCredentialKey(did)
+  return key ? readCredential(key) : { missing: true }
+}
+
+export function saveMachineCredential(did: string, password: string): boolean {
+  const key = machineCredentialKey(did)
+  return key !== null && password !== '' && saveCredential(key, password)
+}
+
+export function deleteMachineCredential(did: string): boolean {
+  const key = machineCredentialKey(did)
+  return key === null || deleteCredential(key)
 }

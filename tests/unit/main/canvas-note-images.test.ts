@@ -9,6 +9,7 @@
 // with kinds and per-note image numbers, the composer→note MOVE, the legacy
 // `image` → `images[0]` heal, and the restart round-trip. The renderer
 // conversion half is canvas-paste-image.test.ts.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
 import { describe, it, expect, beforeEach, afterAll } from 'vitest'
 import * as fs from 'fs'

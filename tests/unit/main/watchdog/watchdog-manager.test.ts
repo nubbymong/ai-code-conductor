@@ -13,6 +13,7 @@ interface FakeWatchdog {
   tick: ReturnType<typeof vi.fn>
   handleHookEvent: ReturnType<typeof vi.fn>
   setChecks: ReturnType<typeof vi.fn>
+  setRetryMessages: ReturnType<typeof vi.fn>
   dispose: ReturnType<typeof vi.fn>
   getState: ReturnType<typeof vi.fn>
 }
@@ -26,6 +27,7 @@ vi.mock('../../../../src/main/watchdog/session-watchdog', () => {
     tick = vi.fn()
     handleHookEvent = vi.fn()
     setChecks = vi.fn()
+    setRetryMessages = vi.fn()
     dispose = vi.fn()
     getState = vi.fn(() => ({
       sessionId: this.sessionId,
@@ -65,11 +67,13 @@ let gatewayUnsub = vi.fn()
 let gatewayReturn: any = {
   subscribe: (cb: (e: any) => void) => { gatewaySubscribeImpl = cb; return gatewayUnsub },
 }
-vi.mock('../../../../src/main/hooks/index', () => ({
-  getGateway: () => gatewayReturn,
+// 2.1.3-beta.8 A2: the Watchdog takes hook events from the session signals
+// module (onHookEvent); the stand-in hands that subscription to the fake gateway.
+vi.mock('../../../../src/main/session-signals/hooks', () => ({
+  onHookEvent: (cb: (e: any) => void) => gatewayReturn.subscribe(cb),
 }))
 
-const { WatchdogManager, clampAnsiChunk } = await import('../../../../src/main/watchdog/watchdog-manager')
+const { WatchdogManager, clampAnsiChunk, RETRY_MESSAGE_SETTLE_MS } = await import('../../../../src/main/watchdog/watchdog-manager')
 const { CLAUDE_DETECTORS, CODEX_DETECTORS } = await import('../../../../src/main/watchdog/detectors')
 const { IPC } = await import('../../../../src/shared/ipc-channels')
 
@@ -119,14 +123,14 @@ describe('WatchdogManager — default-off / gating', () => {
     expect(instances).toHaveLength(1)
     expect(mgr.isActive('ssh1')).toBe(true)
     expect(instances[0].adapter.detectors).toBe(CLAUDE_DETECTORS)
-    expect(instances[0].adapter.requireClaudeChrome).toBe(true)
+    expect(instances[0].adapter.requireCliChrome).toBe(true)
     mgr.startWatchdog('local1', { provider: 'claude', ssh: false, shellOnly: false })
     expect(instances).toHaveLength(2)
     // P3.10: a local Codex session, with Codex's own detectors (never Claude's).
     mgr.startWatchdog('codex1', { provider: 'codex', ssh: false, shellOnly: false })
     expect(instances).toHaveLength(3)
     expect(instances[2].adapter.detectors).toBe(CODEX_DETECTORS)
-    expect(instances[2].adapter.requireClaudeChrome).toBe(false)
+    expect(instances[2].adapter.requireCliChrome).toBe(false)
   })
 
   it('never arms on an Ask Conductor one-shot (#266 MAJOR-5), by the kind flag not askPrompt', () => {
@@ -402,6 +406,26 @@ describe('WatchdogManager — feedData debounce', () => {
     expect(tail).not.toContain('esc to interrupt')
   })
 
+  // 2.1.3-beta.13 B2: Codex's busy sign while a reply
+  // streams is a braille spinner at the start of its window title. The pane
+  // keeps the last title its output set, for Codex's send gate; a restart's
+  // new pane starts with none.
+  it('the pane keeps the window title its output sets, for the send gate; a restart starts with none', () => {
+    const { host } = makeHost()
+    const mgr = new WatchdogManager(host)
+    mgr.startWatchdog('codex1', { provider: 'codex', ssh: false, shellOnly: false })
+    expect(instances[0].adapter.getTitle()).toBeNull()
+    const spin = `${String.fromCharCode(0x280b)} work`
+    mgr.feedData('codex1', `\x1b]0;${spin}\x07`)
+    vi.advanceTimersByTime(50)
+    expect(instances[0].adapter.getTitle()).toBe(spin)
+    mgr.feedData('codex1', '\x1b]0;work\x07')
+    vi.advanceTimersByTime(50)
+    expect(instances[0].adapter.getTitle()).toBe('work')
+    mgr.startWatchdog('codex1', { provider: 'codex', ssh: false, shellOnly: false })
+    expect(instances[1].adapter.getTitle()).toBeNull()
+  })
+
   // #418: the styled read. The placeholder in an empty input arrives as SGR
   // dim (\x1b[2m); getTailNonDim() blanks those cells so the send gate can
   // tell the empty prompt wearing a hint from a real draft.
@@ -637,10 +661,48 @@ describe('WatchdogManager — adapter wiring', () => {
     const wd = instances[0]
 
     wd.adapter.send('continue')
-    expect(send).toHaveBeenCalledWith('s1', 'continue')
+    // The third argument is the retry's incident check (PR #746 review).
+    expect(send).toHaveBeenCalledWith('s1', 'continue', expect.any(Function))
 
     wd.adapter.isSessionAlive()
     expect(isSessionAlive).toHaveBeenCalledWith('s1')
+  })
+
+  // 2.1.3-beta.10 section A2: a Codex session's retry goes to the host's send
+  // too (session-input submitRetry, which types it by the Codex composer rule
+  // and answers); the manager has no raw writer of its own any more.
+  it('adapter.send delegates a Codex session\'s retry to the host as well, and logs an answer of not delivered with its reason', async () => {
+    const { logWarn } = await import('../../../../src/main/debug-logger')
+    vi.mocked(logWarn).mockClear()
+    const { host, send } = makeHost()
+    send.mockImplementation((_sid: string, text: string) => Promise.resolve(text === 'continue' ? { delivered: false, reason: 'busy-timeout' } : { delivered: true }))
+    const mgr = new WatchdogManager(host)
+    mgr.startWatchdog('c1', { provider: 'codex', ssh: false, shellOnly: false })
+    const wd = instances[0]
+
+    wd.adapter.send('continue')
+    expect(send).toHaveBeenCalledWith('c1', 'continue', expect.any(Function))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(logWarn).toHaveBeenCalledWith('[watchdog] c1: the retry was not delivered (busy-timeout)')
+
+    vi.mocked(logWarn).mockClear()
+    wd.adapter.send('go on')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).toHaveBeenLastCalledWith('c1', 'go on', expect.any(Function))
+    expect(logWarn).not.toHaveBeenCalled()
+  })
+
+  it('a host send that answers nothing (Claude Code), or whose answer fails, never throws out of adapter.send', async () => {
+    const { logWarn } = await import('../../../../src/main/debug-logger')
+    vi.mocked(logWarn).mockClear()
+    const { host, send } = makeHost()
+    const mgr = new WatchdogManager(host)
+    mgr.startWatchdog('s1', { provider: 'claude' })
+    expect(() => instances[0].adapter.send('continue')).not.toThrow()
+    send.mockImplementation(() => Promise.reject(new Error('gone')))
+    expect(() => instances[0].adapter.send('continue')).not.toThrow()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(logWarn).toHaveBeenCalledWith('[watchdog] s1: the retry was not delivered: gone')
   })
 
   it('adapter.onStateChange pushes IPC.WATCHDOG_STATE to the current window', () => {
@@ -695,5 +757,104 @@ describe('WatchdogManager.setSessionChecks (#605)', () => {
     const mgr = new WatchdogManager(host)
     mgr.startWatchdog('s1', { provider: 'claude' })
     expect(mgr.setSessionChecks('s1', { rateLimit: false })).toBe(false)
+  })
+})
+
+// PR 763 fix round 9 (the 2.1.3-beta.19 release smoke re-read): the retry
+// message was read once, when a tab's watchdog started, so a message changed
+// in Settings never reached a tab already open: it kept typing the old text.
+// A save now hands the saved message to every running watchdog, for its next
+// retry. Red on 38e0edcb: the running watchdogs were told nothing.
+describe('WatchdogManager.applySettings: a changed retry message reaches the running watchdogs (PR 763 fix round 9)', () => {
+  it('every running watchdog gets the saved message, threaded as at its start', () => {
+    const { host } = makeHost()
+    const mgr = new WatchdogManager(host)
+    mgr.startWatchdog('s1', { provider: 'claude' })
+    mgr.startWatchdog('s2', { provider: 'claude', ssh: true })
+    watchdogSettings = { enabled: true, retryMessage: 'carry on from where you stopped', safeguard: { retryMessage: 'try that again', patterns: ['x'] } }
+    mgr.applySettings()
+    // Since PR 763 fix round 10, once the saves have settled (the next describe).
+    vi.advanceTimersByTime(RETRY_MESSAGE_SETTLE_MS)
+    expect(instances).toHaveLength(2)
+    for (const wd of instances) {
+      expect(wd.setRetryMessages).toHaveBeenCalledTimes(1)
+      const handed = wd.setRetryMessages.mock.calls[0][0]
+      expect(handed).toMatchObject({ retryMessage: 'carry on from where you stopped', safeguard: { retryMessage: 'try that again' } })
+      // The pattern lists stay compiled-in, as at a watchdog's start.
+      expect(handed.safeguard.patterns).toBeUndefined()
+    }
+    expect(mgr.isActive('s1')).toBe(true)
+    expect(mgr.isActive('s2')).toBe(true)
+  })
+
+  it('turned off, the running watchdogs are torn down as before, and told nothing', () => {
+    const { host } = makeHost()
+    const mgr = new WatchdogManager(host)
+    mgr.startWatchdog('s1', { provider: 'claude' })
+    watchdogSettings = { enabled: false, retryMessage: 'carry on' }
+    mgr.applySettings()
+    expect(instances[0].setRetryMessages).not.toHaveBeenCalled()
+    expect(instances[0].dispose).toHaveBeenCalled()
+    expect(mgr.isActive('s1')).toBe(false)
+  })
+})
+
+// PR 763 fix round 10 (the second pass on fix round 9): Settings' Retry
+// message field saves on each keystroke, and fix round 9 pushed at each save,
+// so a retry that fired mid-edit typed the partial text into every open tab:
+// "/" and "/c" on the way to "/compact", where Enter at Claude Code's command
+// list runs the highlighted command. One push now, RETRY_MESSAGE_SETTLE_MS
+// after the last save, with the settings read again then. Red on 9c11d407:
+// each save pushed at once, "/c" first.
+describe('WatchdogManager.applySettings: the retry message is handed over once the saves settle (PR 763 fix round 10)', () => {
+  it('two saves 200 ms apart ("/c", then "/compact") push once, with "/compact", 1500 ms after the last save', () => {
+    const { host } = makeHost()
+    const mgr = new WatchdogManager(host)
+    mgr.startWatchdog('s1', { provider: 'claude' })
+    mgr.startWatchdog('s2', { provider: 'claude', ssh: true })
+    watchdogSettings = { enabled: true, retryMessage: '/c' }
+    mgr.applySettings()
+    vi.advanceTimersByTime(200)
+    watchdogSettings = { enabled: true, retryMessage: '/compact' }
+    mgr.applySettings()
+    // Nothing reaches a running watchdog while the field is being edited.
+    vi.advanceTimersByTime(1_499)
+    for (const wd of instances) expect(wd.setRetryMessages).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    for (const wd of instances) {
+      expect(wd.setRetryMessages).toHaveBeenCalledTimes(1)
+      expect(wd.setRetryMessages.mock.calls[0][0]).toMatchObject({ retryMessage: '/compact' })
+    }
+    // And nothing more after it.
+    vi.advanceTimersByTime(10_000)
+    for (const wd of instances) expect(wd.setRetryMessages).toHaveBeenCalledTimes(1)
+    expect(RETRY_MESSAGE_SETTLE_MS).toBe(1_500)
+  })
+
+  it('the push reads the settings when it fires: turned off meanwhile, the watchdogs are torn down and told nothing', () => {
+    const { host } = makeHost()
+    const mgr = new WatchdogManager(host)
+    mgr.startWatchdog('s1', { provider: 'claude' })
+    watchdogSettings = { enabled: true, retryMessage: '/c' }
+    mgr.applySettings()
+    vi.advanceTimersByTime(500)
+    watchdogSettings = { enabled: false, retryMessage: '/compact' }
+    mgr.applySettings()
+    vi.advanceTimersByTime(5_000)
+    expect(instances[0].setRetryMessages).not.toHaveBeenCalled()
+    expect(instances[0].dispose).toHaveBeenCalled()
+    expect(mgr.isActive('s1')).toBe(false)
+  })
+
+  it('a pending push is dropped with the watchdogs (disposeAll)', () => {
+    const { host } = makeHost()
+    const mgr = new WatchdogManager(host)
+    mgr.startWatchdog('s1', { provider: 'claude' })
+    watchdogSettings = { enabled: true, retryMessage: 'carry on' }
+    mgr.applySettings()
+    mgr.disposeAll()
+    vi.advanceTimersByTime(5_000)
+    expect(instances[0].setRetryMessages).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

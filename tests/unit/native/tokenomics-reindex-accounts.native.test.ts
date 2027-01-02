@@ -1,4 +1,5 @@
 // HOST QUARANTINE: plants junctions, symbolic links and hard links. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * Usage track MP9: the one-off attribution of stored Codex history to its
  * accounts, end to end in the worker. A database indexed before accounts were
@@ -9,7 +10,7 @@
  * steps, with progress. Totals never change; a pruned rollout's history stays,
  * not recorded; Claude history is not re-read; the re-read never wedges.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Database from 'better-sqlite3'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -43,7 +44,7 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
   let workers: Array<{ stop: () => void }> = []
   /** Links to the temp folder made outside it, removed before it. */
   let aliases: string[] = []
-  beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tkacct-')); workers = []; aliases = [] })
+  beforeEach(() => { tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tkacct-'))); workers = []; aliases = [] })
   afterEach(() => {
     for (const w of workers) { try { w.stop() } catch { /* stopped */ } }
     // The link itself, never what it points at.
@@ -51,13 +52,16 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
     fs.rmSync(tmp, { recursive: true, force: true })
   })
 
-  function start(dbPath: string, dirs: Array<{ dir: string; accountKey: string }>, extra: { codexRealmDirsKnown?: boolean } = {}, workerFs?: typeof fs, base: string = tmp) {
+  // previousBuild: the worker stands for a build that left the stored turns as
+  // a table, which the schema edits below then take back to v1.
+  function start(dbPath: string, dirs: Array<{ dir: string; accountKey: string }>, extra: { codexRealmDirsKnown?: boolean; previousBuild?: boolean } = {}, workerFs?: typeof fs, base: string = tmp) {
     const fake = new FakeTkWorkerTransport()
     const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
-    const w = createTokenomicsWorker(fake.asWorkerSide(), workerFs ? { fs: workerFs } : {})
+    const { previousBuild, ...open } = extra
+    const w = createTokenomicsWorker(fake.asWorkerSide(), { ...(workerFs ? { fs: workerFs } : {}), ...(previousBuild ? { compact: false } : {}) })
     workers.push(w)
-    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(base, 'claude'), codexSessionsDir: path.join(base, 'home-codex'), codexRealmSessionsDirs: dirs, ...extra })
+    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(base, 'claude'), codexSessionsDir: path.join(base, 'home-codex'), codexRealmSessionsDirs: dirs, ...open })
     let qid = 1000
     const ask = async (kind: string, args: Record<string, unknown> = {}): Promise<any> => {
       const id = ++qid
@@ -96,7 +100,7 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
     const claudeFile = writeClaude(path.join(tmp, 'claude', 'F--proj'), 's-claude')
 
     // The previous build: accounts not recorded (the folders indexed as nobody's).
-    const a = start(dbPath, [{ dir: realmA, accountKey: '' }, { dir: realmB, accountKey: '' }])
+    const a = start(dbPath, [{ dir: realmA, accountKey: '' }, { dir: realmB, accountKey: '' }], { previousBuild: true })
     await a.settle()
     const before = await a.ask('summary')
     expect(before.kpis.lifeToDateCostUsd).toBeCloseTo(3 + 2 + 4 + 5, 5)
@@ -296,6 +300,43 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
     }
   }
 
+  // 2.1.3-beta.4: the guard on a walk that widens by following a link, with
+  // real links (the simulated one is in
+  // tests/unit/tokenomics/tokenomics-worker-changed-files.test.ts). A link
+  // inside the projects folder or a sessions folder is a name in its folder
+  // and no more: the folder it leads to, outside every root, is never
+  // listed, and nothing in it is read.
+  it('a link inside a transcript root is never followed: the folder behind it is not listed and nothing in it is read', async () => {
+    const outside = path.join(tmp, 'outside')
+    writeClaude(path.join(outside, 'F--elsewhere'), 's-outside')
+    writeClaude(outside, 's-outside-top')
+    writeRollout(path.join(outside, '2026', '08', '01'), 'rollout-2026-08-01T00-00-00-out.jsonl', 'cx-out', 4)
+    writeRollout(outside, 'rollout-2026-08-01T00-00-00-out-top.jsonl', 'cx-out-top', 3)
+    // Inside the roots: one transcript, and one rollout of two turns.
+    writeClaude(path.join(tmp, 'claude', 'F--proj'), 's-inside')
+    writeRollout(path.join(tmp, 'home-codex', '2026', '08', '01'), 'rollout-2026-08-01T00-00-00-in.jsonl', 'cx-in', 2)
+    const links = [path.join(tmp, 'claude', 'linked'), path.join(tmp, 'claude', 'F--proj', 'linked'), path.join(tmp, 'home-codex', 'linked'), path.join(tmp, 'home-codex', '2026', 'linked')]
+    for (const at of links) link(outside, at)
+
+    const listed: string[] = []
+    const opened: string[] = []
+    const tracing = new Proxy(fs, {
+      get(target, k) {
+        if (k === 'readdirSync') return (p: string, o: unknown) => { listed.push(String(p)); return (fs.readdirSync as (p: string, o: unknown) => unknown)(p, o) }
+        if (k === 'openSync') return (p: string, flags: string) => { opened.push(String(p)); return fs.openSync(p, flags) }
+        return (target as unknown as Record<PropertyKey, unknown>)[k]
+      },
+    })
+    const t = start(path.join(tmp, 'tk.db'), [], {}, tracing as unknown as typeof fs)
+    await t.settle()
+    // The one turn and the two turns inside the roots, and no other.
+    expect((await t.ask('index-status')).eventsTotal).toBe(1 + 2)
+    const behind = (p: string): boolean => p.startsWith(outside) || links.some((at) => p === at || p.startsWith(at + path.sep))
+    expect(listed.filter(behind)).toEqual([])
+    expect(opened.filter(behind)).toEqual([])
+    expect(listed.length).toBeGreaterThan(0)
+  })
+
   it('this computer\'s own folder linked into a folder inside an account\'s never takes that account\'s sessions', async () => {
     const realmB = path.join(tmp, 'realms', 'b', 'sessions')
     writeRollout(path.join(realmB, '2026', '08', '01'), 'rollout-2026-08-01T00-00-00-b.jsonl', 'cx-b', 2)
@@ -360,7 +401,7 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
     const dbPath = path.join(tmp, 'tk.db')
     const realmA = path.join(tmp, 'realms', 'a', 'sessions')
     writeRollout(path.join(realmA, '2026', '08', '01'), 'rollout-2026-08-01T00-00-00-a.jsonl', 'cx-a', 3)
-    const a = start(dbPath, [{ dir: realmA, accountKey: '' }])
+    const a = start(dbPath, [{ dir: realmA, accountKey: '' }], { previousBuild: true })
     await a.settle()
     a.w.stop()
     await new Promise((r) => setTimeout(r, 30))
@@ -399,7 +440,7 @@ describe('the one-off Codex account attribution (usage track MP9)', () => {
     writeRollout(path.join(realmA, '2026', '08', '01'), 'rollout-2026-08-01T00-00-00-a.jsonl', 'cx-a', 3)
     writeRollout(path.join(realmA, '2026', '08', '02'), 'rollout-2026-08-02T00-00-00-a.jsonl', 'cx-a2', 1)
     // The previous build indexed both folders, accounts not recorded.
-    const a = start(dbPath, [{ dir: realmA, accountKey: '' }])
+    const a = start(dbPath, [{ dir: realmA, accountKey: '' }], { previousBuild: true })
     await a.settle()
     a.w.stop()
     await new Promise((r) => setTimeout(r, 30))

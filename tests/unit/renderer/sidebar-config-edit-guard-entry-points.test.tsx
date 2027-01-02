@@ -42,9 +42,9 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => {
   return { useSessionStore }
 })
 
-const CONFIG_STATE: any = { configs: [], groups: [], sections: [], updateConfig: vi.fn() }
+const CONFIG_STATE: any = { configs: [], groups: [], updateConfig: vi.fn() }
 vi.mock('../../../src/renderer/stores/configStore', () => {
-  ;['addConfig', 'removeConfig', 'addGroup', 'renameGroup', 'removeGroup', 'toggleGroupCollapsed', 'moveConfigToGroup', 'addSection', 'renameSection', 'removeSection', 'toggleSectionCollapsed', 'moveGroupToSection', 'moveConfigToSection', 'togglePinned', 'duplicateConfig', 'reorderConfigs'].forEach((k) => { CONFIG_STATE[k] = () => {} })
+  ;['addConfig', 'removeConfig', 'addGroup', 'renameGroup', 'removeGroup', 'toggleGroupCollapsed', 'moveConfigToGroup', 'togglePinned', 'duplicateConfig', 'reorderConfigs'].forEach((k) => { CONFIG_STATE[k] = () => {} })
   const useConfigStore: any = (sel?: any) => (sel ? sel(CONFIG_STATE) : CONFIG_STATE)
   useConfigStore.getState = () => CONFIG_STATE
   return { useConfigStore }
@@ -60,7 +60,7 @@ vi.mock('../../../src/renderer/stores/appMetaStore', () => {
 })
 vi.mock('../../../src/renderer/utils/resumePicker', () => ({ markSessionForResumePicker: vi.fn() }))
 // The editor itself is a marker: the assertion is WHEN it appears, not what it shows.
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () => React.createElement('div', { 'data-testid': 'session-dialog' }) }))
+vi.mock('../../../src/renderer/components/ConfigEditor', () => ({ default: () => React.createElement('div', { 'data-testid': 'config-editor' }) }))
 ;(globalThis as any).window.electronAPI = {
   update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') },
   github: { notifyFocusChanged: () => {} },
@@ -68,7 +68,7 @@ vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () =
 
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
 
-const SSH = { host: 'pi.local', port: 22, username: 'mong', remotePath: '~/work' }
+const SSH = { host: 'pi.local', port: 22, username: 'dev', remotePath: '~/work' }
 const cfg = (id: string, over: Record<string, unknown> = {}) => ({
   id, label: id, workingDirectory: `/x/${id}`, color: '', sessionType: 'local', provider: 'claude', ...over,
 })
@@ -94,9 +94,17 @@ describe('Sidebar — every config-edit entry point goes through the #54 guard c
     act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
   const q = (sel: string) => container.querySelector(sel) as HTMLElement | null
   const guard = () => q('[data-testid="config-edit-guard"]')
-  const editor = () => q('[data-testid="session-dialog"]')
+  const editor = () => q('[data-testid="config-editor"]')
   const click = (el: HTMLElement | null) => act(() => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-  const rowEditButton = () => q('[data-testid="config-row"] button[title="Edit"]')
+  // 2.1.3-beta.33 lane SB (mockup v8): a row's Edit is its menu's, behind
+  // More (and on right-click); the hover strip is gone.
+  // The menu is drawn on the page itself (the one menu part).
+  const menuItem = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+  const rowEditButton = () => {
+    const more = q('[data-testid="config-row"] [data-testid="config-row-more"]')
+    if (more && !menuItem('ctx-edit')) click(more)
+    return menuItem('ctx-edit')
+  }
 
   it('REGRESSION: the row\'s Edit button on a running SSH config opens the guard, not the editor; Edit anyway then opens the editor', async () => {
     CONFIG_STATE.configs = [sshCfg('ssh-1')]
@@ -127,7 +135,7 @@ describe('Sidebar — every config-edit entry point goes through the #54 guard c
     render()
     const row = q('[data-testid="config-row"]')!
     await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 })) })
-    const item = q('[data-testid="ctx-edit"]')
+    const item = menuItem('ctx-edit')
     expect(item, 'context-menu Edit item').toBeTruthy()
     await click(item)
     expect(guard()).toBeTruthy()
@@ -159,8 +167,12 @@ describe('Sidebar source shape: no entry point opens the editor around the choke
   const src = readFileSync(resolve(__dirname, '../../../src/renderer/components/Sidebar.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
   it('every onEdit / onOpenConfigEditor handler calls requestEditConfig', () => {
-    const handlers = [...src.matchAll(/(onEdit|onOpenConfigEditor)=\{([\s\S]*?)\}\s*\n/g)]
-    expect(handlers.length).toBeGreaterThanOrEqual(3) // row, context menu, colour-migration notice
+    // A JSX prop (onEdit={...}) or a key of the values a menu is built from
+    // (onEdit: ..., the one menu part's config menu since 2.1.3-beta.38).
+    const handlers = [...src.matchAll(/(onEdit|onOpenConfigEditor)(?:=\{|: )([\s\S]*?)\}\s*,?\s*\n/g)]
+    // The context menu and the colour-migration notice. The row has no Edit prop of its own
+    // since the v8 sidebar (2.1.3-beta.33 lane SB): its Edit is the menu's, reached by More or a right-click.
+    expect(handlers.length).toBeGreaterThanOrEqual(2)
     for (const [whole] of handlers) expect(whole, whole).toContain('requestEditConfig(')
   })
 

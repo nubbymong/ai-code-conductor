@@ -24,6 +24,7 @@
 // and is then tried once more from a fresh read. After a write, the script
 // tells running programs that the environment changed (WM_SETTINGCHANGE,
 // "Environment"), so a terminal opened from the Start menu sees it too.
+import * as path from 'path'
 import { runWindowsPowerShell, type PowerShellRunner } from './owner-only-folders'
 import { windowsEnvValue } from './windows-programs'
 import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
@@ -60,7 +61,9 @@ const E = REGISTRY_PATH_ENV
  *  `append`: writes the user Path only when it still reads as the token it
  *  was given, then prints `result=written` and `broadcast=sent|failed`, or
  *  `result=changed` and writes nothing. A token is `none` or
- *  `<kind>:<base64 of the UTF-16 text>`. */
+ *  `<kind>:<base64 of the UTF-16 text>`. Its one cmdlet, Add-Type, is named
+ *  with its module, so Windows PowerShell 5.1 loads that module by name and
+ *  never looks through every module on its module path for it. */
 export const REGISTRY_PATH_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   'function Token($k) {',
@@ -88,7 +91,7 @@ export const REGISTRY_PATH_SCRIPT = [
   '  } finally { $u.Close() }',
   "  'result=written'",
   '  try {',
-  "    Add-Type -Namespace CccRegistryPath -Name Native -MemberDefinition '[DllImport(\"user32.dll\", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);'",
+  "    Microsoft.PowerShell.Utility\\Add-Type -Namespace CccRegistryPath -Name Native -MemberDefinition '[DllImport(\"user32.dll\", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);'",
   '    $r = [UIntPtr]::Zero',
   "    if ([CccRegistryPath.Native]::SendMessageTimeout([IntPtr]0xffff, 0x1a, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$r) -eq [IntPtr]::Zero) { 'broadcast=failed' } else { 'broadcast=sent' }",
   "  } catch { 'broadcast=failed' }",
@@ -157,12 +160,13 @@ export function expandWindowsVariables(value: string, env: NodeJS.ProcessEnv): s
   })
 }
 
-/** One PATH entry as a folder to compare: quotes off, either slash, no
- *  trailing separator below a root, any case. */
+/** One PATH entry as a folder to compare: quotes off, either slash, dot
+ *  segments resolved, no trailing separator below a root, any case. */
 export function windowsFolderKey(entry: string): string {
   let s = entry.trim()
   if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) s = s.slice(1, -1).trim()
   s = s.replace(/\//g, '\\')
+  if (s !== '') s = path.win32.normalize(s)
   while (s.length > 3 && s.endsWith('\\')) s = s.slice(0, -1)
   return s.toLowerCase()
 }
@@ -197,11 +201,13 @@ export type UserPathAppendPlan =
  *  quotes and %VARIABLES% read as Windows reads them); otherwise the user
  *  value as stored with `folder` after it, separated by one `;`, in the type
  *  it has (REG_EXPAND_SZ when there is none yet). Nothing else in the value
- *  changes: no entry is dropped, moved or rewritten. */
+ *  changes: no entry is dropped, moved or rewritten. A user value with a
+ *  quote that has no partner, or with a NUL, is not added to. */
 export function planUserPathAppend(paths: RegistryPaths, folder: string, env: NodeJS.ProcessEnv): UserPathAppendPlan {
   if (!appendableFolder(folder)) return { kind: 'unsupported', why: 'not a folder the app adds' }
   const user = paths.user
   if (user && !PATH_VALUE_KINDS.includes(user.kind)) return { kind: 'unsupported', why: `the user PATH is stored as ${user.kind}` }
+  if (user && (user.data.includes('\0') || (user.data.split('"').length - 1) % 2 !== 0)) return { kind: 'unsupported', why: 'the user PATH is stored in a form the app does not add to' }
   const key = windowsFolderKey(folder)
   const have = [...registryPathFolders(paths.machine, env), ...registryPathFolders(user, env)].map(windowsFolderKey)
   if (have.includes(key)) return { kind: 'already' }

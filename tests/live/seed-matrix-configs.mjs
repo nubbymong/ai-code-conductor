@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Seed the "MATRIX TESTS" config section on a FROM machine (harmonise-remote).
+ * Seed the "MATRIX TESTS" config group on a FROM machine (harmonise-remote).
  *
  * CSV-DRIVEN and FROM-SPECIFIC: the master matrix (master-connectivity-cases.csv)
  * is the single source of truth for which FROM→TO×type cells exist; this script
@@ -20,7 +20,7 @@
  * NOTHING IS SKIPPED SILENTLY: every case NOT generated is printed with its
  * reason (Runnable=NO with the CSV's note; a TO role with no hosts.local.json
  * slot; a case shape the app cannot express yet). Idempotent: replaces only
- * ids with the `mx-` prefix and the `sec-matrix` section; everything else
+ * ids with the `mx-` prefix and the `grp-matrix` group; everything else
  * (e.g. a screenshot-staging workspace) survives. Files are backed up first.
  *
  * Passwords are NOT seeded — the app stores them DPAPI/keychain-encrypted per
@@ -110,7 +110,7 @@ for (const r of mine) {
       identityColorKey: COLORS[out.length % COLORS.length],
       sessionType: 'local',
       provider: 'claude',
-      sectionId: 'sec-matrix',
+      groupId: 'grp-matrix',
       claudeOptions,
     })
     continue
@@ -136,7 +136,7 @@ for (const r of mine) {
     identityColorKey: COLORS[out.length % COLORS.length],
     sessionType: 'ssh',
     provider: 'claude',
-    sectionId: 'sec-matrix',
+    groupId: 'grp-matrix',
     claudeOptions,
     sshConfig: {
       host: slot.host,
@@ -158,24 +158,24 @@ for (const r of mine) {
 out.sort((a, b) => Number(a.id.slice(4)) - Number(b.id.slice(4)))
 
 const configsFile = path.join(configDir, 'configs.json')
-const sectionsFile = path.join(configDir, 'config-sections.json')
+const groupsFile = path.join(configDir, 'config-groups.json')
 const configs = fs.existsSync(configsFile) ? JSON.parse(fs.readFileSync(configsFile, 'utf-8')) : []
-const sections = fs.existsSync(sectionsFile) ? JSON.parse(fs.readFileSync(sectionsFile, 'utf-8')) : []
-if (!Array.isArray(configs) || !Array.isArray(sections)) {
-  console.error('configs.json / config-sections.json did not parse to arrays — refusing to touch them')
+const groups = fs.existsSync(groupsFile) ? JSON.parse(fs.readFileSync(groupsFile, 'utf-8')) : []
+if (!Array.isArray(configs) || !Array.isArray(groups)) {
+  console.error('configs.json / config-groups.json did not parse to arrays — refusing to touch them')
   process.exit(1)
 }
 
 const stamp = Date.now()
-for (const f of [configsFile, sectionsFile]) if (fs.existsSync(f)) fs.copyFileSync(f, `${f}.bak-${stamp}`)
+for (const f of [configsFile, groupsFile]) if (fs.existsSync(f)) fs.copyFileSync(f, `${f}.bak-${stamp}`)
 
 const keptConfigs = configs.filter((c) => !(typeof c?.id === 'string' && c.id.startsWith('mx-')))
-const keptSections = sections.filter((s) => s?.id !== 'sec-matrix')
-keptSections.push({ id: 'sec-matrix', name: `MATRIX TESTS — FROM ${fromRole}` })
+const keptGroups = groups.filter((g) => g?.id !== 'grp-matrix')
+keptGroups.push({ id: 'grp-matrix', name: `MATRIX TESTS — FROM ${fromRole}` })
 fs.writeFileSync(configsFile, JSON.stringify([...keptConfigs, ...out], null, 2))
-fs.writeFileSync(sectionsFile, JSON.stringify(keptSections, null, 2))
+fs.writeFileSync(groupsFile, JSON.stringify(keptGroups, null, 2))
 
-console.log(`FROM ${fromRole}: ${mine.length} matrix cases → ${out.length} configs written (section "MATRIX TESTS — FROM ${fromRole}")`)
+console.log(`FROM ${fromRole}: ${mine.length} matrix cases → ${out.length} configs written (group "MATRIX TESTS — FROM ${fromRole}")`)
 console.log(`Preserved ${keptConfigs.length} existing configs; backups .bak-${stamp}`)
 if (skipped.length) {
   console.log(`\nNOT generated (${skipped.length}) — every one has a reason, none silent:`)

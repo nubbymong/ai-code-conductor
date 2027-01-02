@@ -14,7 +14,7 @@
 //     which the tab's login shell builds too (login-shell.ts, its existing
 //     process), else in the absolute folders of this process's PATH.
 import { findOnWindowsPathAsync } from './windows-programs'
-import { absolutePosixPathEntries, defaultLoginShell, findOnPosixPathAsync, loginShellPathAsync } from './login-shell'
+import { absolutePosixPathEntries, findOnPosixPathAsync, loginShellPathFor } from './login-shell'
 
 export interface NodeToolsDeps {
   platform: string
@@ -28,10 +28,12 @@ export interface NodeToolsDeps {
 }
 
 const WINDOWS_TOOLS = ['npm.cmd', 'node.exe'] as const
-const POSIX_TOOLS = ['npm', 'node'] as const
+// node first: the login shell is asked for it by name (login-shell.ts
+// findInLoginShell), and npm on the same PATH.
+const POSIX_TOOLS = ['node', 'npm'] as const
 
 const loginShellPathOf = (env: NodeJS.ProcessEnv, platform: string) =>
-  loginShellPathAsync(defaultLoginShell(env, platform as NodeJS.Platform), env)
+  loginShellPathFor(env, platform as NodeJS.Platform, POSIX_TOOLS)
 
 /** Both programs found, as the install tab would find them. */
 export async function nodeToolsFoundWith(deps: NodeToolsDeps): Promise<boolean> {

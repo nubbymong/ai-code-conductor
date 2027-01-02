@@ -11,7 +11,7 @@ export type ChannelSource = ChannelSourceBase | `rule:${string}`
 export interface ChannelEnvelopeMeta {
   source: ChannelSource
   ts: string            // ISO-8601, unique per send
-  from?: string         // sending-session label (manual/codex routing only)
+  from?: string         // sending-session label (manual sends only)
   firedBy?: 'system'    // rule-fired with no human origin
 }
 

@@ -1,8 +1,7 @@
 // [host] ADR-025: how the main process starts the first-start worker thread
 // and hears from it. The Worker class is a stand-in that records what it was
-// given (the test isolation guard refuses a real eval worker thread); the
-// worker's own body runs for real in first-start-worker.test.ts. Nothing is
-// started.
+// given; the worker's own body, and the real thread, run in
+// first-start-worker.test.ts. Nothing is started here.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 // The module itself, not tests/unit/setup.ts's default fake of its warmFirstStart.
 vi.unmock('../../../src/main/first-start-warmup')

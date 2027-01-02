@@ -1,84 +1,75 @@
-import React, { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import TitleBar from './components/TitleBar'
 import Sidebar from './components/Sidebar'
 import TabBar from './components/TabBar'
 import SessionHeader from './components/SessionHeader'
 import TerminalView, { killSessionPty } from './components/TerminalView'
 import PartnerTerminalPane from './components/PartnerTerminalPane'
+import { usePartnerView } from './hooks/usePartnerView'
+import { partnerPlaceFor } from './utils/partnerShell'
+import { logPageOpened } from './utils/logMarks'
+import { partnerPtyIdOf } from '../shared/multi-spawn-rule'
 import CommandBar from './components/CommandBar'
 import SessionStatusStrip from './components/SessionStatusStrip'
-import WebviewPane from './components/WebviewPane'
-import AgentCanvasPane from './components/AgentCanvasPane'
+import { LateAgentCanvasPane as AgentCanvasPane, LateWebviewPane as WebviewPane } from './components/latePanes'
 import LogsPane from './components/LogsPane'
 import { PaneFade } from './components/PaneFade'
+import { unavailableTabPane } from './components/UnavailableAssistantPane'
+import { unavailableAssistantOf } from '../shared/providers/ids'
+import { terminalPaneStyle, useTerminalSizeWaitStore, useStartNowStore, tabStartsNow, TAB_STARTS_NOW_STYLE } from './components/terminal/coveredPane'
+import { terminalSize } from './components/terminal/terminalSize'
 import { useWebviewStore } from './stores/webviewStore'
-import { usePaneOcclusionStore, useOccludesNativePanes } from './stores/paneOcclusionStore'
+import { usePaneOcclusionStore, useOccludesNativePanes, TabOnScreen } from './stores/paneOcclusionStore'
 import { useExcalidrawStore } from './stores/excalidrawStore'
 import { setupCanvasListener } from './stores/canvasStore'
 import { setupCodexMarkerNoticeListener } from './stores/codexMarkerNoticeStore'
+import { setupCanvasDecisionNoticeListener } from './stores/canvasDecisionNoticeStore'
 import { setupCanvasReviewListener } from './stores/canvasReviewStore'
 import { setupCanvasSnapshotHost } from './canvas/canvas-snapshot-host'
 import { setupClaudeMarkerHost } from './lib/claudePrompt'
+import './lib/windowMotion' // #555: marks the page hidden or unfocused, so styles.css stills its loops
 import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
-import UsageDashboard from './components/UsageDashboard'
-import SettingsPage, { openSettingsHandler, type SettingsTab } from './components/SettingsPage'
-import GlobalLogsView from './components/GlobalLogsView'
-import InsightsPage from './components/InsightsPage'
-import CloudAgentsPage from './components/CloudAgentsPage'
-import TokenomicsPage from './components/TokenomicsPage'
-import ConductorMcpPage from './components/ConductorMcpPage'
-import MemoryPage from './components/MemoryPage'
-import SetupDialog from './components/SetupDialog'
+import { openSettingsHandler, type SettingsSection, type SettingsTab, type SettingsTabRequest } from './components/SettingsPage'
+import { PageHost, PageBody, type PageActions } from './components/PageHost'
+import { SetupFlow } from './setup/SetupFlow'
+import { setupCovers } from './setup/due'
+import { createAndStartConfig } from './components/config-editor/create-config'
 import { AppLoadingScreen } from './components/AppLoadingScreen'
-import { shouldShowWhatsNew, seenVersionOf } from './onboarding/whats-new-gate'
 import AccountLaunchGate from './components/AccountLaunchGate'
+import HostSignInNotice from './components/HostSignInNotice'
+import RemoteSignInDialog from './components/RemoteSignInDialog'
+import { AskAppStatePublisher } from './components/AskAppStatePublisher'
 import LaunchAckConfirm from './components/LaunchAckConfirm'
-import { grantLaunchAcknowledgement } from './stores/launchAckStore'
 import NewAccountPrompt from './components/NewAccountPrompt'
-import SentinelPanel from './components/sentinel/SentinelPanel'
 import { useAddAccount } from './hooks/useAddAccount'
-import TrainingWalkthrough from './components/TrainingWalkthrough'
-import SessionDialog from './components/SessionDialog'
-import GuidedTour from './components/GuidedTour'
-import FeatureGuidePage from './components/FeatureGuidePage'
-import AccountUsagePanel from './components/AccountUsagePanel'
+import ConfigEditor from './components/ConfigEditor'
+import { OPEN_GUIDE_EVENT, guideCardOf, type GuideCardRequest } from './utils/openGuide'
+import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
 import { useTipsStore, trackUsage, VIEW_FEATURE_IDS } from './stores/tipsStore'
 import ErrorBoundary from './components/ErrorBoundary'
-import CloseDialog from './components/CloseDialog'
+import KeepRunningDialog from './components/KeepRunningDialog'
 import SshCloseDialog from './components/SshCloseDialog'
 import SshEndNoticeDialog from './components/SshEndNoticeDialog'
-import SshReattachGoneNotice from './components/SshReattachGoneNotice'
+import { SwitchAccountTabHost } from './components/SwitchAccountChoice'
+import { PaneCornerStack } from './components/PaneCornerStack'
 import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
-import { pingAllDetachedHosts } from './stores/hostReachability'
-import { probeGoneSessions } from './stores/livenessStore'
 import { DialogOverlay, WINDOW_CLOSE_Z } from './components/ui/Dialog'
+import { ClosingCover } from './components/ClosingCover'
 import { useSessionStore, structuralSessionsEqual } from './stores/sessionStore'
-import { useStoreWithEqualityFn } from 'zustand/traditional'
+import { useSessionsKept } from './lib/sessionsOn'
 import { useConfigStore } from './stores/configStore'
 import { configsToEnableMultiSpawn, type RestoreCopyTally } from './utils/multiSpawn'
-import { MultiSpawnStartupPage } from './components/MultiSpawnStartupPage'
-import { decideMultiSpawnIntro, markMultiSpawnIntroSeen } from './onboarding/multi-spawn-intro-gate'
+import { sessionViewKey, tabViewKey } from './utils/tabViewKeys'
 import { useCommandBarStore } from './stores/commandBarStore'
 import { useCommandStore } from './stores/commandStore'
-import { useMagicButtonStore } from './stores/magicButtonStore'
 import { useAppMetaStore } from './stores/appMetaStore'
 import { useConfigWriteLockStore } from './stores/configWriteLockStore'
 import { useSettingsStore } from './stores/settingsStore'
-import { OnboardingHarness } from './onboarding/OnboardingHarness'
-import { CodexReconfirmPage } from './onboarding/CodexReconfirmPage'
-import { decideCodexReconfirm, codexAnswered, codexReconfirmDue } from './onboarding/codex-reconfirm-gate'
-import { CodexReplacePage } from './onboarding/CodexReplacePage'
-import { decideCodexReplace } from './onboarding/codex-replace-gate'
-import { noteCodexChosenOnUpgrade } from './onboarding/provider-choice'
-import { HelloCodexHost, helloCodexShowing, useHeldCodexSessionStart } from './onboarding/HelloCodex'
-import { useHelloCodexStore } from './onboarding/hello-codex'
-import { deriveOnboarding, shouldReonboardForVersion } from './onboarding/gate'
-import { finishSetup, harnessRun, cliSetupAtStart } from './onboarding/setup-handoff'
-import { bootWhatsNewSurface, lastRunVersionOf } from './onboarding/upgrade-flow'
 import { useAccountProfilesStore } from './stores/accountProfilesStore'
 import { useProviderAccountsStore } from './stores/providerAccountsStore'
+import { useConfigAccountsStore } from './stores/configAccountsStore'
 import { useRegistryStore } from './stores/registryStore'
 import { useSentinelStore } from './stores/sentinelStore'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
@@ -89,140 +80,120 @@ import { sessionAgentName } from './utils/sessionLaunch'
 import StageEmptyState from './components/StageEmptyState'
 import { flushPendingConfigSaves } from './utils/config-saver'
 import { gatherLocalStorageData, clearMigratedLocalStorage, hydrateStores, applyConfigColourMigration, retireAskConfig, readFailureLockReason } from './utils/configHydration'
-import { isGitHubOnboardingDue as isGitHubOnboardingDuePredicate } from './utils/githubOnboarding'
-import { setupCloudAgentListener } from './stores/cloudAgentStore'
 import { setupInsightsListener } from './stores/insightsStore'
 import { setupConductorMcpListener, useConductorMcpStore } from './stores/conductorMcpStore'
 import { setupGitHubListener, useGitHubStore } from './stores/githubStore'
 import { setupChannelListeners } from './stores/channelStore'
 import { setupSleepListeners } from './stores/sleepStore'
 import { setupActiveListeners } from './stores/activeStore'
+import { setupSessionsAtWorkPush } from './lib/sessionsAtWork'
 import LoggingConsentPrompt from './components/LoggingConsentPrompt'
-import LogsWipeModal from './components/LogsWipeModal'
-import { bootChain, launchDialogsSuppressed } from './utils/bootGates'
-import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
+import { UpdateFlow } from './setup/UpdateFlow'
+import { SetUpMachineDialog } from './setup/SetUpMachineDialog'
+import { useHostAccountsStore } from './stores/hostAccountsStore'
+import { updateDue, type UpdateDue } from './setup/update-due'
+import type { WaitingSession } from './setup/finish-rows'
+import { changelog } from './changelog'
+import { pickBootGate, appReadyWord, pageDueNotDrawn, type BootGate } from './utils/bootGates'
+import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
+import { AppReady } from './components/AppReady'
+import ResumeWindow from './components/ResumeWindow'
+import { useOfferStanding, answeredAs } from './hooks/useOfferStanding'
+import { RestoringCover } from './components/RestoringCover'
+import { restoreRunner, useRestoreView, hearFirstOutput, stopHearing } from './lib/restore-run-app'
+import { coverHoldMs, type RestoreView } from './lib/restore-run'
+import { setFrontCovered } from './stores/restoreCoverStore'
+import UpdateHandoverNotice from './components/UpdateHandoverNotice'
 import GitHubPanel from './components/github/GitHubPanel'
-import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
-import { buildSessionState, buildSessionStateWithResumeTargets, persistDetachedOnlyOrClear, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore } from './session-persistence'
+import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreForRun, applyResumeChoice, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen } from './session-persistence'
+import { reportCrashRestore, reportUpdateHandover } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
+import { useTellFrontShown, useFrontCovered } from './hooks/useTellFrontShown'
 import { listenGoToSession } from './lib/goToSession'
+import { listenOpenPage } from './lib/openPage'
 import { loggingConsentDue } from './utils/logging-consent'
 
 import type { ViewType } from './types/views'
+import { usePageTabs } from './hooks/usePageTabs'
+import { NoKeyStoreAsk } from './components/NoKeyStoreAsk'
 
 declare const __APP_VERSION__: string
 
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [view, setViewRaw] = useState<ViewType>('sessions')
+  // The pages (Tokenomics, Logs, Feature Guide, …) share ONE tab at the right
+  // end of the strip, and a pin keeps a page as a tab of its own (page-tabs.ts,
+  // through the one hook). A page that holds unfinished work (a part-filled
+  // form, a running sign-in) is pinned, not closed, when another page opens: the
+  // pane tells the hook (PageHost's onKept) and hands it a way to ask what the
+  // page holds now (onKeptReader). `view` is what is on screen:
+  // 'sessions' means a session tab is active, any other value means that
+  // page's tab is. In memory only, never saved.
+  const { view, pages, openPageTabs, panes, show, close: closePageTab, pin: pinPageTab, keep: keepPage, keepReader: keepPageReader } = usePageTabs()
   // The native panes (browser, claude.ai account) are painted by main above all
   // HTML, so they have to be TOLD when a page tab is on top of the session
   // area; this is the one publication of the active tab they read. A LAYOUT
   // effect, so the store update is flushed before the browser paints the new
   // tab -- a passive effect would let one frame show the pane over the page.
   useLayoutEffect(() => { usePaneOcclusionStore.getState().setActiveView(view) }, [view])
-  // Pages (Tokenomics, Logs, Feature Guide, …) open as TABS in the main strip
-  // alongside sessions, in open order, and persist until closed. `view` is the
-  // active tab: 'sessions' means a session tab is active, any other value means
-  // that page tab is active. Opening a page adds it here if not already open.
-  const [openPageTabs, setOpenPageTabs] = useState<ViewType[]>([])
-  const setView = (v: ViewType) => {
-    setViewRaw(v)
-    if (v !== 'sessions') setOpenPageTabs((prev) => (prev.includes(v) ? prev : [...prev, v]))
+  // One function for the life of the window: the page pane hands it to pages
+  // that must not be given a new callback on every render (PageBody). A page
+  // opens in its own tab if it is pinned, else in the page tab, which then
+  // shows it.
+  const setView = useCallback((v: ViewType) => {
+    show(v)
+    logPageOpened(v)
     // Track view usage for the tips system. The map lives in the tips store
     // beside the prune that has to know which ids are still live -- a copy here
     // would drift, and a drifted id gets its usage row deleted on next launch.
     const featureId = VIEW_FEATURE_IDS[v]
     if (featureId) trackUsage(featureId)
-  }
-  // Close a page tab. If it was the active tab, fall back to the last remaining
-  // page tab, else the sessions view.
-  const closePageTab = (v: ViewType) => {
-    setOpenPageTabs((prev) => prev.filter((x) => x !== v))
-    setViewRaw((cur) => {
-      if (cur !== v) return cur
-      const remaining = openPageTabs.filter((x) => x !== v)
-      return remaining.length ? remaining[remaining.length - 1] : 'sessions'
-    })
-  }
+  }, [show])
+  // A machine the Accounts page's Machines row asked the Machines page to
+  // show (null: This computer). Forgotten when that tab leaves (closed, or
+  // replaced in the page tab), so a tab opened later opens on its default.
+  const machineFocus = useMachineFocus(() => setView('machines'))
+  const machinesOpen = openPageTabs.includes('machines')
+  useEffect(() => { if (!machinesOpen) machineFocus.clear() }, [machinesOpen, machineFocus.clear])
   // Activate a session tab: switch the pane back to sessions and select it.
   const activateSessionTab = (id: string) => {
     useSessionStore.getState().setActiveSession(id)
-    setViewRaw('sessions')
+    show('sessions')
   }
-  const [setupComplete, setSetupComplete] = useState<boolean | null>(null)
   const [configLoaded, setConfigLoaded] = useState(false)
-  // Logs v2 first-run wipe gate: null = not yet detected, >0 = old artifacts
-  // present (show the blocking modal), 0 = nothing to wipe (or already wiped).
-  const [logsWipeBytes, setLogsWipeBytes] = useState<number | null>(null)
-  const [needsCliSetup, setNeedsCliSetup] = useState(false)
+  // 2.1.3-beta.42 (WAIT42 PR 6, #825): the splash is up while the address says so and main has not said splash-gone. Under it the window draws
+  // its ground and its buttons, the app, or the Restoring cover, and nothing that waits for the user (lib/splash-hold.ts).
+  const splashUp = useSplashUp()
   const [isClosing, setIsClosing] = useState(false)
   const [isUpdating, setIsUpdating] = useState(false)
+  // Whether the window itself saves the sessions first (Keep running, an update with sessions open): the cover then opens on Saving sessions.
+  const [closeSaves, setCloseSaves] = useState(false)
   const [closeDialog, setCloseDialog] = useState<'close' | 'update' | null>(null)
-  /** Run the harness purely to deliver release notes: the user has already
-   *  completed the flow, but has not seen the notes for the build now running.
-   *  Armed once in postConfigInit, cleared when the harness completes. */
-  const [whatsNewOnly, setWhatsNewOnly] = useState(false)
-  /** The version the user had seen the notes for, from the meta loaded at
-   *  boot, BEFORE this launch stamps lastRunVersion (O2): What's New diffs
-   *  from it. Read after that stamp, the #369 clamp has nothing to clamp
-   *  against. Captured once in postConfigInit; undefined on a fresh install,
-   *  and until then (the harness then reads the live, still unstamped, meta). */
-  const [bootSeenVersion, setBootSeenVersion] = useState<string | undefined>(undefined)
-  /** WP2: a setup screen in this run (the first-run or the version-change
-   *  one) ended with "Use Codex only". Upgraders (including a new computer
-   *  pointed at an existing resources folder, on the first-run screen) never
-   *  see the fresh-install assistants and Codex setup pages, so the harness
-   *  hands them the Codex setup page once, now: alone when nothing else is
-   *  due, or inside the run that is; a fresh install meets it in the full
-   *  flow anyway. In memory only, so a later start never shows it again.
-   *  Cleared when the harness completes. */
-  const [codexSetupHandOff, setCodexSetupHandOff] = useState(false)
-  /** The Allow Multi Spawn startup page is due this launch. Decided ONCE in
-   *  postConfigInit from meta read before anything stamps — by the time the
-   *  release-notes harness has closed, a first install is indistinguishable
-   *  from an upgrade. Cleared by either of the page's buttons. */
-  const [multiSpawnIntroDue, setMultiSpawnIntroDue] = useState(false)
-  /** "Do you use Codex?", asked once of everyone who updates (owner decision
-   *  2026-09-26; onboarding/codex-reconfirm-gate.ts). Armed ONCE in
-   *  postConfigInit from meta read before anything stamps (a fresh install
-   *  answers in its setup instead); due while unanswered (codexReconfirmDue).
-   *  `shown`: the page is on screen, so only its own answer closes it. */
-  const [codexReconfirmArmed, setCodexReconfirmArmed] = useState(false)
-  const [codexReconfirmShown, setCodexReconfirmShown] = useState(false)
-  /** O5: "Replace this sign-in with a Codex account", shown once to someone
-   *  who chose the Codex sign-in already on this computer in 2.1.1-beta.2
-   *  (onboarding/codex-replace-gate.ts). Armed ONCE per start, from the
-   *  first accounts snapshot it receives (the snapshot arrives after the
-   *  config, so not in postConfigInit); cleared when the page is left. */
-  const [codexReplaceArmed, setCodexReplaceArmed] = useState(false)
-  const codexReplaceDecided = useRef(false)
-  const providerAccountsLoaded = useProviderAccountsStore((s) => s.loaded)
-  useEffect(() => {
-    if (!configLoaded || !providerAccountsLoaded || codexReplaceDecided.current) return
-    codexReplaceDecided.current = true
-    if (decideCodexReplace({
-      snapshot: useProviderAccountsStore.getState().snapshot,
-      seenVersion: useAppMetaStore.getState().meta.codexReplaceSeenVersion,
-    })) setCodexReplaceArmed(true)
-  }, [configLoaded, providerAccountsLoaded])
-  /** Config ids the grandfathering migration turned on THIS START — the rows
-   *  the startup page marks "auto · N copies found". Accumulated because the
-   *  page mounts after the migration has already written `true`, at which point
-   *  a stored `true` no longer says who set it. */
-  const [multiSpawnAutoEnabled, setMultiSpawnAutoEnabled] = useState<string[]>([])
-  const [showTraining, setShowTraining] = useState(false)
-  const [showTrainingAll, setShowTrainingAll] = useState(false)
-  const [showGitHubOnboarding, setShowGitHubOnboarding] = useState(false)
+  /** "After an update" (setup/UpdateFlow.tsx): undefined until the start's marks are first read, null when there
+   *  is nothing to show. `updateSessions` are the saved sessions about to come back (null until they are read). */
+  const [updateRun, setUpdateRun] = useState<UpdateDue | null | undefined>(undefined)
+  const [updateSessions, setUpdateSessions] = useState<WaitingSession[] | null>(null)
+  /** Set by a start that shows those pages, and kept for as long as the app runs. */
+  const [startedAfterUpdate, setStartedAfterUpdate] = useState(false)
   const [newAccountDetected, setNewAccountDetected] = useState<{ sessionId: string; profileId: string; email: string } | null>(null)
+  // Ends one account's offer only: another account found while it is being added keeps its own (#979).
+  const newAccountAnswered = (answered: NonNullable<typeof newAccountDetected>) => setNewAccountDetected((now) => (now?.email === answered.email ? null : now))
   const addAccount = useAddAccount()
   // Deep-link the Settings page to a specific tab the next time it opens.
   // Set by the onboarding "Set up now" button and the auto-detect banner
   // Accept/Edit actions; consumed once by SettingsPage's initialTab prop.
-  const [pendingSettingsTab, setPendingSettingsTab] = useState<SettingsTab | null>(null)
+  // An ask is a REQUEST, not a value (SettingsTabRequest): every one is counted,
+  // so the same tab asked for again opens it again, and the clear below, which
+  // a hidden Settings page does not see, cannot make the next ask look like the
+  // last one.
+  const [pendingSettingsTab, setPendingSettingsTab] = useState<SettingsTabRequest | null>(null)
+  const settingsAsks = useRef(0)
+  const askSettingsTab = useCallback((tab: SettingsTab, section?: SettingsSection) => {
+    setPendingSettingsTab({ tab, ...(section ? { section } : {}), n: ++settingsAsks.current })
+  }, [])
 
   // Clear the pending tab once SettingsPage has consumed it (i.e. we've
   // navigated away from the settings view). A return visit then defaults to
@@ -234,8 +205,8 @@ export default function App() {
     }
   }, [view, pendingSettingsTab])
 
-  // Deep-link from the Memory page: navigate to Logs and pre-select the slot
-  // for a specific sessionId. Consumed once by GlobalLogsView's initialSessionId prop.
+  // Kept for a link that opens Logs on one session's conversation; nothing sets it
+  // today. Consumed once by GlobalLogsView's initialSessionId prop.
   const [pendingLogsSessionId, setPendingLogsSessionId] = useState<string | null>(null)
 
   // Clear the pending sessionId when navigating away from Logs (mirror of the
@@ -253,14 +224,14 @@ export default function App() {
   // it, and a malformed CustomEvent detail opens none, since SettingsPage
   // would otherwise have no matching tab content).
   useEffect(() => {
-    const onOpenSettings = openSettingsHandler({ openTab: setPendingSettingsTab, showSettings: () => setView('settings') })
+    const onOpenSettings = openSettingsHandler({ openTab: askSettingsTab, showSettings: () => setView('settings') })
     window.addEventListener('app:openSettings', onOpenSettings)
     return () => window.removeEventListener('app:openSettings', onOpenSettings)
   }, [])
 
-  // Settings → Accounts "Internal browser pane" sign-in (#439): bring the
+  // The Accounts page's "In-app browser pane" sign-in (#439): bring the
   // sessions view forward and open the target session's pane on its account
-  // surface. The dispatcher (AccountWebSession) has already validated that the
+  // surface. The dispatcher (the page's web sign-in) has already validated that the
   // session exists and belongs to this flow; a stale id is simply a no-op.
   useEffect(() => {
     const onOpenAccountPane = (e: Event) => {
@@ -270,53 +241,105 @@ export default function App() {
       if (!store.sessions.some((s) => s.id === detail.sessionId)) return
       store.setActiveSession(detail.sessionId)
       setView('sessions')
-      useWebviewStore.getState().openAccountPane(detail.sessionId, detail.profileId)
+      useWebviewStore.getState().openAccountPane(detail.sessionId, detail.profileId, { forSignIn: true })
     }
     window.addEventListener('app:openAccountPane', onOpenAccountPane)
     return () => window.removeEventListener('app:openAccountPane', onOpenAccountPane)
   }, [])
 
+  // app:openAccounts: a link that means an
+  // account (sign it in again, add or remove one) opens the Accounts page,
+  // as a page tab like the rail's button.
+  useEffect(() => {
+    const onOpenAccounts = () => setView('accounts')
+    window.addEventListener('app:openAccounts', onOpenAccounts)
+    return () => window.removeEventListener('app:openAccounts', onOpenAccounts)
+  }, [])
+
+  // app:openPage (lib/openPage.ts): the app brings a page forward itself, by
+  // the rail's own call (a sign-in tab that closed takes the user back).
+  useEffect(() => listenOpenPage(setView), [setView])
+
+  // app:openGuide (2.1.3-beta.34, lane ND; utils/openGuide.ts): opens the
+  // Feature Guide's page tab on one of its cards (the Machines page's How it
+  // works opens its Machines card). The guide shows the card's section and
+  // brings the card into view.
+  const [guideCard, setGuideCard] = useState<GuideCardRequest | null>(null)
+  useEffect(() => {
+    const onOpenGuide = (e: Event) => {
+      const card = guideCardOf(e)
+      if (card) setGuideCard({ id: card })
+      setView('help')
+    }
+    window.addEventListener(OPEN_GUIDE_EVENT, onOpenGuide)
+    return () => window.removeEventListener(OPEN_GUIDE_EVENT, onOpenGuide)
+  }, [])
+
+  // The partner terminals' view, per open session (Command buttons v1,
+  // ADR-040; hooks/usePartnerView.ts): which pane is in view and which
+  // partners are open. A closed tab forgets both of its partners.
+  const sessionIdsKey = useSessionStore((s) => s.sessions.map((x) => x.id).join('\n'))
+  const openSessionIds = useMemo(() => (sessionIdsKey === '' ? [] : sessionIdsKey.split('\n')), [sessionIdsKey])
+  const partnerView = usePartnerView(openSessionIds)
+  const showPartnerOf = partnerView.show
+
   // Settings, Accounts "Go to <session>" (P3.2, design 5.3): a refused
   // inactivate, archive or removal names the sessions holding the account;
   // each one's button brings its tab forward. A stale id is a no-op.
-  useEffect(() => listenGoToSession(() => setView('sessions')), [])
+  // The Machines page's Re-attach of a partner terminal shows that partner
+  // (this computer's, of a far tab, when it names that place).
+  useEffect(() => listenGoToSession((id, opts) => {
+    setView('sessions')
+    if (!opts.partner) return
+    const tab = useSessionStore.getState().sessions.find((s) => s.id === id)
+    showPartnerOf(id, partnerPlaceFor(tab, opts.place ?? 'session'))
+  }), [showPartnerOf])
 
   const [showGuidedConfig, setShowGuidedConfig] = useState(false)
-  /** The provider card the first-config dialog opens on. Set only by Hello
-   *  Codex's "Start a Codex session" (WP2 commit 6f); cleared when the
-   *  dialog closes, so every other way in opens it as before. */
-  const [guidedConfigProvider, setGuidedConfigProvider] = useState<'codex' | undefined>(undefined)
-  const startCodexSession = () => {
-    setGuidedConfigProvider('codex')
-    setShowGuidedConfig(true)
-  }
-  // Live-app guided tour that follows the onboarding finish step (or the
-  // Feature Guide button). Anchored coach-marks over the real UI, ending by
-  // opening the first-config dialog.
-  const [tourActive, setTourActive] = useState(false)
   // The Feature Guide is a page tab (ViewType 'help'), opened from the sidebar ?
   // button — it opens in the main tab strip like any other page, no longer a
   // portal modal that covered whatever page was open.
   const [showTipCard, setShowTipCard] = useState(false)
-  const [partnerActive, setPartnerActive] = useState<Set<string>>(new Set())
-  // Sessions whose partner terminal has been opened at least once — gates the
-  // lazy mount of the partner TerminalView (see togglePartner).
-  const [partnerEverActivated, setPartnerEverActivated] = useState<Set<string>>(new Set())
-  // Saved sessions awaiting the user's Resume / Don't-open choice (startup gate —
+  // Saved sessions awaiting the Resume sessions window's answer (startup gate —
   // previously every boot force-resumed the whole saved set). Boot-only: the
-  // startup load (postConfigInit, once) is the only thing that sets it, the
-  // prompt's Refresh only replaces it while it is still unanswered, and
+  // startup load (postConfigInit, once) is the only thing that sets it, and
   // Resume / Don't open clear it, so once answered the gate never comes back
   // this run. It is the whole saved set: a session whose provider cannot
-  // launch is restored too and reopens as Not started (the prompt tags it).
+  // launch is restored too and reopens as Not started (its chip says so).
   const [pendingRestore, setPendingRestore] = useState<SessionState | null>(null)
-  // P3.5 (a C item): while the prompt is unanswered, every write of the
+  // The saved set came from an app update the user chose
+  // Save sessions for, and this is a newer version (restoreOfferAtStart). Set
+  // with pendingRestore at the startup load: at the restoring turn it is
+  // restored with nothing asked, each tab on its own account.
+  const [restoreAtOnce, setRestoreAtOnce] = useState(false)
+  // 2.1.3-beta.38 (crash recovery phase 3): after a run that did not quit,
+  // the saved tabs whose session main kept live (restorePlanAtStart). Set
+  // with pendingRestore at the startup load: at the restoring turn they are
+  // restored with nothing asked (resumeLive), each on its
+  // own account, and the Resume sessions window then offers the rest alone.
+  const [liveAtOnce, setLiveAtOnce] = useState<ReadonlySet<string> | null>(null)
+  // The live tabs restored before the window's answer, for its tally.
+  const liveBackRef = useRef<SessionState['sessions']>([])
+  // 2.1.3-beta.42 (#825): every session back behind one cover. From the moment a restore is decided (Resume, or the turn of one that asks nothing) until
+  // the cover has gone: the restoring turn stands, the app under it is inert, the launch dialogs wait, and app:ready says a restore is under way.
+  const [restoreRunOn, setRestoreRunOn] = useState(false)
+  const restoreView = useRestoreView()
+  const restoreStartedRef = useRef(false)
+  // Fix round 1: the saved order of the offer a live restore split, so the
+  // rest's restore keeps it; and the tabs the load found stopped (a session
+  // ended before this start), which the restore notice names after Resume.
+  const savedOrderRef = useRef<ReadonlyArray<string> | null>(null)
+  const crashStoppedRef = useRef<ReadonlySet<string> | null>(null)
+  // P3.5 (a C item): while the offer is unanswered, every write of the
   // session file keeps the set it offers (session-persistence), so a tab
   // launched meanwhile never overwrites it on disk.
   useEffect(() => { setUnansweredRestore(pendingRestore) }, [pendingRestore])
+  // 2.1.3-beta.43 (#825): the machines the offered sessions are kept on are asked, under the splash, whether they still hold them; the window never
+  // waits for the answer. An offer restored with nothing asked asks nothing.
+  const offerStanding = useOfferStanding(restoreAtOnce ? null : pendingRestore)
   // What this start brought back, tallied once when the restore is decided
   // (Resume, Don't open, or nothing saved to ask about): the Allow Multi Spawn
-  // grandfathering and its startup page count copies from it alone.
+  // grandfathering counts copies from it alone.
   const [restoreTally, setRestoreTally] = useState<RestoreCopyTally | null>(null)
   const configs = useConfigStore((s) => s.configs)
   const launchConfig = useLaunchConfig()
@@ -325,39 +348,24 @@ export default function App() {
   // sessions the user already closed. Resume still reads pendingRestore in-memory.
   useSessionAutosave()
   // onCreateConfigFromStage: App owns the first-config dialog via showGuidedConfig.
-  // Sidebar receives onShowFirstRun={() => setShowGuidedConfig(true)}, so we use the
-  // same setter here to open the real create dialog from the stage empty state.
+  // The setter here opens the real create dialog from the stage empty state.
   const onCreateConfigFromStage = () => setShowGuidedConfig(true)
   // P3.12 round 1 (B5): the conversation-indexing notice is due (never seen,
   // or once more for a Codex user who saw only the earlier notice).
   const loggingConsentDueNow = useSettingsStore((s) => loggingConsentDue(s.settings))
-  // Whether "do you use Codex?" has been answered, live: an answer given
-  // before the one-time page's turn (a setup screen's "Use Codex only") means
-  // it never shows.
-  const codexAnsweredNow = useSettingsStore((s) => codexAnswered(s.settings))
   // Reactive onboarding-gate input. MUST be a top-level hook (above the
-  // Loading/SetupDialog early returns) — the reactive subscription is what lets
-  // the finish step's completion stamp dismiss the harness, but a hook placed
-  // after a conditional return breaks the Rules of Hooks and blanks the app.
+  // Loading early return) — the reactive subscription is what lets the setup's
+  // end take it down, but a hook placed after a conditional return breaks the
+  // Rules of Hooks and blanks the app.
   const onboardingMeta = useAppMetaStore((s) => s.meta)
-  // WP2 commit 6f: the Codex introduction's takeover, once HelloCodexHost has
-  // latched it open, takes the last turn in the boot chain (pickBootGate).
-  const helloCodexTakeoverOpen = useHelloCodexStore((s) => s.open === 'takeover')
-  // What the introduction has open (the takeover or a replay), and whether
-  // the onboarding pages have stepped aside for a terminal they opened: the
-  // two things that decide whether the app behind the window-covering
-  // surfaces is inert (appCovered, below).
-  const helloCodexOpen = useHelloCodexStore((s) => s.open)
-  const [onboardingAside, setOnboardingAside] = useState(false)
+  const configReadFailed = useConfigWriteLockStore((s) => s.lockedReason !== null)
   // The "Closing..." overlay (rendered below) is on the top layer with the
   // close dialogs; the native panes, which main paints above all HTML, hide
   // while it shows. Its DialogOverlay is `absolute`, which holds no flag.
   useOccludesNativePanes(isClosing)
-  // Its "Start a Codex session", held while the resume prompt is unanswered
-  // (New saved config outranks that prompt, and a launch would autosave over
-  // the restore set it is asking about).
-  const requestCodexSession = useHeldCodexSessionStart(pendingRestore !== null, startCodexSession)
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
+  // The tab in front says it is shown when the Restoring cover goes (#825), so main's limit for a session kept for it starts then.
+  useTellFrontShown(activeSessionId)
   // Subscribe to sessions through a STRUCTURAL equality so the root shell does
   // NOT re-render on the statusline bridge's ~1-3×/s telemetry ticks (which only
   // touch contextPercent / cost / tokens / rate-limit / status). Telemetry is
@@ -365,14 +373,18 @@ export default function App() {
   // the shell only needs to re-render on structural changes (add/remove/reorder,
   // configId, cwd, github state, …). This is the one cut that stops the whole
   // tree re-rendering per tick — see structuralSessionsEqual.
-  const sessions = useStoreWithEqualityFn(
-    useSessionStore,
-    (s) => s.sessions,
-    structuralSessionsEqual,
-  )
+  const sessions = useSessionsKept(structuralSessionsEqual)
   const webviewBySession = useWebviewStore((s) => s.bySessionId)
   const excalidrawBySession = useExcalidrawStore((s) => s.bySessionId)
   const logsBySession = useLogsStore((s) => s.bySessionId)
+  // 2.1.3-beta.19 fix round: terminal views waiting for a size to start in
+  // (a Restart with another pane in front): terminal/coveredPane.ts.
+  const sizeWaits = useTerminalSizeWaitStore((s) => s.waiting)
+  // The tabs asked to start now, without showing them (terminal/coveredPane.ts):
+  // the restore run's (2.1.3-beta.42, #825) and those the app restarts itself
+  // (#877). The restore notice's Start the rest, the store's first user, is gone.
+  const startNow = useStartNowStore((s) => s.ids)
+  const anyStartsNow = sessions.some((s) => tabStartsNow(s.id, s.id === activeSessionId, startNow, sizeWaits))
   const activeSession = sessions.find((s) => s.id === activeSessionId)
   const hasRestoredRef = useRef(false)
   // ADR-009 (Lens C, R7; round 3 Codex finding 4): the saved-state recovery is
@@ -419,7 +431,10 @@ export default function App() {
   // button and leave the user with no in-pane way out. This handler
   // runs at document level so it fires regardless of where focus is in
   // the renderer (the inner page only consumes Esc when *it* has focus).
-  const activeSessionHasWebview = !!activeSessionId && !!webviewBySession[activeSessionId]?.isOpen
+  // Only while the session area is the tab on screen: behind a page tab the
+  // pane is already hidden (nothing can be buried), and an Escape pressed in a
+  // page's field must not close the session's browser pane unseen.
+  const activeSessionHasWebview = view === 'sessions' && !!activeSessionId && !!webviewBySession[activeSessionId]?.isOpen
   const closeActiveWebview = useCallback(() => {
     if (!activeSessionId) return
     useWebviewStore.getState().setOpen(activeSessionId, false)
@@ -474,30 +489,16 @@ export default function App() {
     return () => off?.()
   }, [])
 
-  const togglePartner = (sessionId: string) => {
-    setPartnerActive(prev => {
-      const next = new Set(prev)
-      if (next.has(sessionId)) next.delete(sessionId)
-      else next.add(sessionId)
-      return next
-    })
-    // Record first activation so the partner PTY mounts LAZILY. The partner
-    // terminal is available for every session (2 Aug decision), but eagerly
-    // mounting its TerminalView spawned a second PTY per session at creation —
-    // 2N PTYs whether or not the pane was ever opened (adversarial review,
-    // #188). Mount on first toggle instead, and keep it mounted afterwards so
-    // toggling back and forth costs nothing.
-    setPartnerEverActivated(prev => prev.has(sessionId) ? prev : new Set(prev).add(sessionId))
-  }
+  // The partner terminals' view, per session (Command buttons v1, ADR-040:
+  // hooks/usePartnerView.ts). A partner mounts LAZILY, once first opened, and
+  // stays mounted so switching back and forth costs nothing: mounting every
+  // session's up front spawned a PTY per session whether or not it was ever
+  // opened (adversarial review, #188).
+  const togglePartner = (sessionId: string) => partnerView.toggle(sessionId)
 
-  // Load config and hydrate stores after setup is complete
+  // Load config and hydrate stores, once main says the window hears keys (window-hears.ts).
   useEffect(() => {
-    window.electronAPI.setup.isComplete().then(async (complete) => {
-      setSetupComplete(complete)
-      if (complete) {
-        await loadAndHydrateConfig()
-      }
-    })
+    void window.electronAPI.setup.windowHears().catch(() => undefined).then(() => loadAndHydrateConfig())
   }, [])
 
   async function loadAndHydrateConfig() {
@@ -558,24 +559,6 @@ export default function App() {
     }
   }
 
-  // Logs v2 first-run wipe detection. Runs once after config loads: detect the
-  // OLD log artifacts and, if present, surface the blocking LogsWipeModal (which
-  // performs the deletion on confirm). Detection-driven + idempotent — once wiped
-  // nothing is detected, so this is a no-op on every subsequent launch.
-  useEffect(() => {
-    if (!configLoaded || logsWipeBytes !== null) return
-    let cancelled = false
-    void (async () => {
-      try {
-        const inv = await window.electronAPI.logsWipe.detect()
-        if (!cancelled) setLogsWipeBytes(inv.present ? inv.totalBytes : 0)
-      } catch {
-        if (!cancelled) setLogsWipeBytes(0)   // fail-open: never block boot on a detect error
-      }
-    })()
-    return () => { cancelled = true }
-  }, [configLoaded, logsWipeBytes])
-
   // ── Allow Multi Spawn grandfathering (phase 4) ───────────────────────────
   // Configs created before Allow Multi Spawn existed had no such limit, and
   // some of them are legitimately running several copies right now. Turning the
@@ -603,14 +586,9 @@ export default function App() {
     const ids = configsToEnableMultiSpawn(configs, restoreTally.sessions, restoreTally.detached)
     if (ids.length === 0) return
     const { updateConfig } = useConfigStore.getState()
+    // The write flips the same configs to `true`, so the next pass returns
+    // nothing and this settles at once.
     for (const id of ids) updateConfig(id, { allowMultiSpawn: true })
-    // Remembered for the startup page (phase 5), which shows these rows a
-    // "auto · N copies found" chip. Appended only when something new appears —
-    // the write above flips the same configs to `true`, so the next pass
-    // returns nothing and this settles immediately.
-    setMultiSpawnAutoEnabled((prev) =>
-      ids.every((id) => prev.includes(id)) ? prev : [...new Set([...prev, ...ids])],
-    )
   }, [configLoaded, configs, restoreTally])
 
   // Post-config-load initialization
@@ -620,74 +598,13 @@ export default function App() {
 
     async function postConfigInit() {
       const appMeta = useAppMetaStore.getState().meta
-      // What's New diffs from this (O2): taken from the same pre-stamp
-      // snapshot as every boot decision below, before lastRunVersion is
-      // stamped further down. Set in this same synchronous block, so it is
-      // in place by the render that mounts the harness.
-      setBootSeenVersion(seenVersionOf(appMeta))
-
-      // Re-fire the first-run tour when the VERSION warrants it: an
-      // ONBOARDING_VERSION bump, or a crossed release line (2.0.x → 2.1.x) on
-      // any channel — see shouldReonboardForVersion; a beta bump alone no
-      // longer does (2026-08-21). Clearing completedSteps +
-      // onboardingCompletedVersion flips deriveOnboarding back to due (the
-      // harness re-runs); its finish step re-stamps onboardingAppVersion so it
-      // will not re-fire until the next one that qualifies. A first install
-      // runs through deriveOnboarding already.
-      const reonboard = shouldReonboardForVersion(appMeta, __APP_VERSION__, useSettingsStore.getState().settings.updateChannel)
-      if (reonboard) {
-        useAppMetaStore.getState().update({ completedSteps: {}, onboardingCompletedVersion: undefined })
-      }
-
-      // Release notes. ONE surface — the full-screen harness — for both the
-      // cohort that is walking the flow anyway and the far commoner one that
-      // has already finished it and only needs the notes. The second case used
-      // to fall to a wall-of-text modal, and did so on every build whose
-      // changelog head sat ahead of its own version (see whats-new-gate.ts).
-      //
-      // Read BEFORE the harness can stamp anything.
-      const alreadyRunning = reonboard || deriveOnboarding(useAppMetaStore.getState().meta, {}).due
-      const surface = bootWhatsNewSurface({
-        tourWillRun: alreadyRunning,
-        whatsNewDue: shouldShowWhatsNew(),
+      // Whether "after an update" is shown, decided once from the marks as this start found them, BEFORE anything
+      // stamps (update-due.ts). Never on a start whose configuration could not be read.
+      const updateNow = useConfigWriteLockStore.getState().lockedReason !== null ? null : updateDue({
+        meta: appMeta, current: __APP_VERSION__, releases: changelog, savedConfigs: useConfigStore.getState().configs.length,
       })
-      // Only arm the notes-only mode when the harness is not already coming up
-      // for its own reasons; there, whatsNewV2 is simply its first page.
-      if (surface === 'tour' && !alreadyRunning) setWhatsNewOnly(true)
-
-      // Allow Multi Spawn's post-install page (phase 5). Decided from the SAME
-      // pre-stamp `appMeta` snapshot the release-notes decision above used, and
-      // for the same reason: the harness stamps `lastSeenVersion` when it
-      // closes, so a first install read after that is indistinguishable from an
-      // upgrade. Its own marker (`multiSpawnIntroVersion`) is separate — the two
-      // surfaces are dismissed independently, one after the other.
-      //
-      // The gate only ARMS it; `pickBootGate` holds it behind the release notes
-      // and the resume prompt (bootGates: it is last in the chain).
-      const introDecision = decideMultiSpawnIntro({
-        lastSeenVersion: appMeta.lastSeenVersion,
-        lastRunVersion: lastRunVersionOf(appMeta),
-        multiSpawnIntroVersion: appMeta.multiSpawnIntroVersion,
-        currentVersion: __APP_VERSION__,
-        configCount: useConfigStore.getState().configs.length,
-        channel: useSettingsStore.getState().settings.updateChannel,
-      })
-      if (introDecision.markSeen) markMultiSpawnIntroSeen()
-      if (introDecision.show) setMultiSpawnIntroDue(true)
-
-      // "Do you use Codex?" (owner decision 2026-09-26). From the same pre-stamp
-      // `appMeta` snapshot, for the same reason: a fresh install is told apart
-      // from an upgrade only before the harness stamps. Nothing is stamped here:
-      // the marker is the answer itself (settings.codexAnswered), written only
-      // when the user answers, so an app closed before that asks again.
-      const reconfirm = decideCodexReconfirm({
-        answered: codexAnswered(useSettingsStore.getState().settings),
-        lastSeenVersion: appMeta.lastSeenVersion,
-        lastRunVersion: lastRunVersionOf(appMeta),
-        currentVersion: __APP_VERSION__,
-        channel: useSettingsStore.getState().settings.updateChannel,
-      })
-      if (reconfirm.show) setCodexReconfirmArmed(true)
+      setUpdateRun(updateNow)
+      if (updateNow !== null) setStartedAfterUpdate(true)
 
       // Record that THIS build ran — AFTER the decision above has read the
       // previous value, which is the whole point of it. It is the witness
@@ -699,39 +616,50 @@ export default function App() {
         useAppMetaStore.getState().update({ lastRunVersion: __APP_VERSION__ })
       }
 
+      // Which version's start this is: main reads it too.
       if (appMeta.setupVersion !== __APP_VERSION__) {
-        const hasExistingConfig = useConfigStore.getState().configs.length > 0 ||
-          useCommandStore.getState().commands.length > 0
-        // Claude Code turned off (a Codex-only install, WP2): there is no
-        // Claude CLI whose folder trust this step would set up, so it would
-        // only show the "not installed" screen again on every new version.
-        const cliStep = await cliSetupAtStart({
-          hasExistingConfig,
-          settings: useSettingsStore.getState().settings,
-          isCliReady: () => window.electronAPI.setup.isCliReady(),
-        })
-        if (cliStep === 'stamp') useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ })
-        else setNeedsCliSetup(true)
+        useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ })
       }
 
       // Resume opt-out: LOAD the saved state but do not auto-restore — the
-      // ResumeSessionsPrompt lets the user decline ("Don't open") instead of
+      // Resume sessions window lets the user choose (or decline) instead of
       // being forced to resume every boot.
       try {
-        // rc.15 review R7 (aicc_planning#53): the left-running registry is
-        // hydrated for BOTH startup shapes, before the restore prompt is decided
+        // rc.15 review R7: the left-running registry is
+        // hydrated for BOTH startup shapes, before the Resume sessions window is decided
         // (rc.14 review F9 did it only for the no-cards shape).
         const savedState = await loadSavedStateAtStartup({
           load: () => window.electronAPI.session.load() as Promise<SessionState | null>,
-          pingHosts: () => { void pingAllDetachedHosts() },
           reconcile: () => useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id)),
         })
-        if (savedState) setPendingRestore(savedState)
+        if (savedState) {
+          // Saved for an update by an older version, it is
+          // restored at the restoring turn with nothing asked. The offer never
+          // carries the mark, and it is written back at once, so a quit or a
+          // crash before that turn leaves a set the next start asks about.
+          // Main hears now which tabs come back (restorePlanAtStart), so a
+          // session the update kept for one waits for it with no time limit
+          // however long the pages ahead of the restore stay open.
+          // 2.1.3-beta.38: after a crash, the tabs whose session main kept
+          // live (`live`) come back at that turn with nothing asked, and the
+          // prompt offers the rest. A normal start says so only at Resume.
+          // 2.1.3-beta.45: after an update nothing is asked (a page shown a second time is an ordinary start).
+          const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__, updateNow !== null && !updateNow.again)
+          setUpdateSessions((offer?.sessions ?? []).map((s) => ({ id: s.id, label: s.label, configId: s.configId, customName: s.customName, color: s.color, identityColorKey: s.identityColorKey, provider: s.provider, shellOnly: s.shellOnly })))
+          setRestoreAtOnce(atOnce)
+          setLiveAtOnce(live)
+          crashStoppedRef.current = stopped
+          setPendingRestore(offer)
+          void dropUpdateMarkOnDisk(savedState, offer)
+        }
         // Nothing to ask about: nothing is restored, and what this start
         // brought back is the left-running registry just hydrated.
-        else setRestoreTally({ sessions: [], detached: useDetachedRemotesStore.getState().entries })
+        else {
+          setUpdateSessions([])
+          setRestoreTally({ sessions: [], detached: useDetachedRemotesStore.getState().entries })
+        }
         // R7 (Codex finding 4): startup load + registry hydration completed. From
-        // here a zero-session close is a real decision (the prompt, if any, is up
+        // here a zero-session close is a real decision (the window, if any, is up
         // and covered by pendingRestore); the transient-empty window is over.
         restoreUnsettledRef.current = false
       } catch (err) {
@@ -739,20 +667,23 @@ export default function App() {
         // Leave restoreUnsettledRef TRUE: the load failed, so the on-disk recovery
         // state is unknown and a zero-session close must not clear it.
       }
+      // A load that failed leaves no session to set a machine up for.
+      setUpdateSessions((read) => read ?? [])
 
-      // Start cloud agent IPC listener early so status updates are
-      // never missed (previously only started when CloudAgentsPage mounted)
-      setupCloudAgentListener()
+      // Cloud agents is retired in 2.1.3 (replaced in a later version): main sends no
+      // agent's status or output, so nothing listens for one here.
       setupInsightsListener()
       setupConductorMcpListener()
       setupGitHubListener()
       setupChannelListeners()
       setupSleepListeners()
       setupActiveListeners()
+      setupSessionsAtWorkPush()
       setupCanvasListener()
       // WP2 PR 4, P4.1 (review A-1): canvas markers a session did not get (Codex
       // or Claude Code), kept while the canvas page is closed.
       setupCodexMarkerNoticeListener()
+      setupCanvasDecisionNoticeListener()
       setupCanvasReviewListener()
       setupCanvasSnapshotHost()
       // A canvas marker into a Claude Code session is typed
@@ -762,26 +693,15 @@ export default function App() {
       useConductorMcpStore.getState().loadConfig()
       useConductorMcpStore.getState().fetchStatus()
       useAccountProfilesStore.getState().hydrate()
+      // The added machines: a remote config of one that is not set up asks for it at its start.
+      void useHostAccountsStore.getState().load().catch(() => undefined)
       // WP2: the provider Accounts snapshot. Its change subscription is
       // armed here once and lives for the renderer's lifetime.
       useProviderAccountsStore.getState().hydrate().catch((err) => console.warn('[provider-accounts] hydrate failed:', err))
+      // 2.1.3-beta.37: each config's last account (main's record), kept current.
+      useConfigAccountsStore.getState().hydrate().catch((err) => console.warn('[config-accounts] hydrate failed:', err))
       useRegistryStore.getState().hydrate().catch((err) => console.warn('[registry] hydrate failed:', err))
       useSentinelStore.getState().hydrate().catch((err) => console.warn('[sentinel] hydrate failed:', err))
-
-      const magicSettings = useMagicButtonStore.getState().settings
-      if (magicSettings.autoDeleteDays != null && magicSettings.autoDeleteDays > 0) {
-        window.electronAPI.screenshot.cleanup(magicSettings.autoDeleteDays)
-      }
-
-      // NOTE (v2): the legacy first-run auto-popups — the 800ms machine-name
-      // prompt, and the 500ms What's-New / training-tour arm — are intentionally
-      // GONE. The onboarding harness is their single replacement: it collects the
-      // machine name (Transparency step), and its finish step stamps
-      // lastSeenVersion + lastTrainingVersion so neither the What's-New modal nor
-      // the tour auto-fire this release. The tour remains reachable on demand via
-      // the Feature Guide button, and What's-New via a future changelog bump for
-      // ALREADY-onboarded users. Machine-name / training-due state is no longer
-      // armed here.
 
       // Pick a tip for this session (one per app launch). Gated on the setting:
       // hiding tips switches the FEATURE off, so with it off nothing is picked
@@ -796,84 +716,10 @@ export default function App() {
     postConfigInit()
   }, [configLoaded])
 
-  // Show GitHub sidebar onboarding once per version bump after config
-  // hydrates. `seenOnboardingVersion === 'permanent'` opts out forever —
-  // MUST be checked before the version compare so dismissed users don't
-  // see the modal on every app update.
-  const githubConfig = useGitHubStore((s) => s.config)
-  // Session-scoped dismissal guard. Needed because dismissGitHubOnboarding's
-  // updateConfig IPC can fail (swallowed in its catch). Without this ref,
-  // a later unrelated githubConfig mutation would re-fire the effect,
-  // find seenOnboardingVersion still unpersisted, and re-open the modal —
-  // trapping the user in a loop. The ref survives re-renders but resets
-  // on reload, which is the intended behavior: persist failure shouldn't
-  // silently suppress the modal across restarts.
-  const onboardingDismissedThisSessionRef = useRef(false)
-
-  // Decides whether github onboarding is due right now. Reads persistent
-  // config state plus the session dismissal ref and component `needsCliSetup`
-  // — NOT a pure persistent-state read, but stable across React render
-  // timing in a way that `showWhatsNew` / `showTraining` are not (those flip
-  // after a 500ms postConfigInit timer).
-  const isGitHubOnboardingDue = (): boolean =>
-    isGitHubOnboardingDuePredicate({
-      githubConfig,
-      dismissedThisSession: onboardingDismissedThisSessionRef.current,
-      appVersion: __APP_VERSION__,
-      needsCliSetup,
-    })
-
-  // Single source of truth for when the GitHub onboarding modal opens. The
-  // previous design also had handleWhatsNewClose / handleTrainingClose
-  // scheduling setShowGitHubOnboarding(true) via setTimeout — but this effect
-  // already re-runs when showWhatsNew/showTraining flip to false, which meant
-  // the effect opened onboarding immediately and the handler's delay was
-  // bypassed (a double setState with the first one winning). Keep the 120ms
-  // gap here in the effect so it applies uniformly regardless of which
-  // earlier modal just closed, and clean up the timer if the conditions
-  // change before it fires.
-  useEffect(() => {
-    if (!isGitHubOnboardingDue()) return
-    if (logsWipeBytes !== 0) return
-    // v2: never arm the legacy GitHub modal while the onboarding harness is (or
-    // could still be) the active flow — its own GitHub step replaces it, and the
-    // finish step stamps seenOnboardingVersion. Without this guard the modal
-    // could arm in the background mid-flow and then surface the instant
-    // onboarding completes.
-    if (deriveOnboarding(useAppMetaStore.getState().meta, {}).due) return
-    if (whatsNewOnly || showTraining || showTrainingAll) return
-    // Not on the tour: nothing opens it by itself, so waiting on an unseen
-    // card would never arm this page and hold the boot chain (PR 4 VM final).
-    if (shouldShowWhatsNew()) return
-    const t = setTimeout(() => setShowGitHubOnboarding(true), 120)
-    return () => clearTimeout(t)
-  }, [githubConfig, logsWipeBytes, whatsNewOnly, showTraining, showTrainingAll, needsCliSetup])
-
-  // useCallback: passed to OnboardingModal as `onClose`, which forwards it
-  // to useFocusTrap. Without stable identity, the focus-trap effect re-runs
-  // every App render — which resets previouslyFocused to the currently-
-  // focused node (a button inside the modal) and yanks focus back to the
-  // first focusable on every parent re-render. Stable identity fixes both.
-  const dismissGitHubOnboarding = useCallback(async () => {
-    // Flip the ref BEFORE the setState so any render-pass that reads
-    // the effect deps sees the guard already in place, not just the
-    // showGitHubOnboarding flip.
-    onboardingDismissedThisSessionRef.current = true
-    setShowGitHubOnboarding(false)
-    try {
-      await useGitHubStore
-        .getState()
-        .updateConfig({ seenOnboardingVersion: __APP_VERSION__ })
-    } catch {
-      // Persist failure falls back to the in-session ref guard above.
-      // A restart will show the modal again, which is fine — the user
-      // never actually opted out of future reminders from the server side.
-    }
-  }, [])
-
   const handleSaveAndClose = async () => {
     const isUpdate = closeDialog === 'update'
     setCloseDialog(null)
+    setCloseSaves(true)
     setIsClosing(true)
     if (isUpdate) setIsUpdating(true)
     try {
@@ -889,6 +735,17 @@ export default function App() {
       } catch {
         stateToSave = buildSessionState()
       }
+      if (isUpdate) {
+        // Saved for this update, by this version, so the
+        // newer version's start reopens the set with nothing asked. A pending
+        // autosave would write the set again without the mark.
+        cancelSessionAutosave()
+        // Only with no offer pending: while the Resume sessions window is unanswered
+        // the set written keeps the tabs it offers (buildSessionState, P3.5),
+        // which nobody answered and the update dialog did not count. Unmarked,
+        // the newer version asks about the set as before.
+        if (pendingRestore === null) stateToSave = markSavedForUpdate(stateToSave, __APP_VERSION__)
+      }
       await window.electronAPI.session.save(stateToSave)
       console.log('[App] Session state saved')
       if (isUpdate) {
@@ -901,13 +758,21 @@ export default function App() {
     } catch (err) {
       console.error('[App] Error during graceful shutdown:', err)
       if (!isUpdate) window.electronAPI.window.allowClose()
+      // The update failed and the app stays, so the saved
+      // set is written again without the update's mark: a later start of this
+      // or another version asks as before.
+      else void persistSessionState()
       setIsClosing(false)
+      // The update failed and the app stays: a later plain close must read
+      // Closing..., not Updating...
+      setIsUpdating(false)
     }
   }
 
   const handleCloseWithoutSaving = async () => {
     const isUpdate = closeDialog === 'update'
     setCloseDialog(null)
+    setCloseSaves(false)
     setIsClosing(true)
     if (isUpdate) setIsUpdating(true)
     // rc.15 review R6: the sessions are ENDED (gracefulExit) before the window is
@@ -918,27 +783,38 @@ export default function App() {
       flush: flushPendingConfigSaves,
       cancelAutosave: cancelSessionAutosave,
       gracefulExit: () => window.electronAPI.session.gracefulExit(),
-      installAndRestart: () => window.electronAPI.update.installAndRestart(),
+      // Section B3: main is told the sessions were discarded, so it also ends
+      // the held terminals kept after a crash that no tab shows.
+      installAndRestart: () => window.electronAPI.update.installAndRestart({ discarded: true }),
       allowClose: () => window.electronAPI.window.allowClose(),
     })
-    if (!ok) setIsClosing(false)
+    if (!ok) {
+      setIsClosing(false)
+      setIsUpdating(false)
+    }
   }
+
+  // True while an update is under way: its dialog is showing or an install is
+  // running. Settings > Check for Updates reads it, so Install now can be
+  // pressed again once a cancelled or failed update is over.
+  const updateBusy = closeDialog === 'update' || (isClosing && isUpdating)
 
   // Single entry point for "install the update now", shared by the bottom-bar
   // Update pill and the Settings > Check for Updates button (#142). Never call
   // update.installAndRestart() directly from a component: with sessions open the
   // restart must go through the 'update' close dialog so session state is saved
   // (and pending config writes flushed) first.
-  const handleUpdateRequested = () => {
+  const handleUpdateRequested = useCallback(() => {
     const state = useSessionStore.getState()
     if (state.sessions.length === 0) {
+      setCloseSaves(false)
       setIsClosing(true)
       setIsUpdating(true)
       window.electronAPI.update.installAndRestart().catch(() => { setIsClosing(false); setIsUpdating(false) })
     } else {
       setCloseDialog('update')
     }
-  }
+  }, [])
 
   // Main process sends 'closeRequested' when window close is attempted
   useEffect(() => {
@@ -947,7 +823,7 @@ export default function App() {
       const state = useSessionStore.getState()
       if (state.sessions.length === 0) {
         // No dialog on the zero-session path (#397 round-2, rc.14 review F9), and
-        // rc.15 review R7: while the restore prompt is still unanswered the saved
+        // rc.15 review R7: while the Resume sessions window is still unanswered the saved
         // file is left exactly as it is -- cards and remotes intact for the next
         // boot -- instead of being cleared under an empty live registry.
         void closeWithNoSessions({
@@ -968,31 +844,28 @@ export default function App() {
     return () => unsub()
   }, [isClosing, pendingRestore])
 
-  // Render one page for a given view. Each open page tab renders its own
-  // instance, kept mounted (display-toggled) so it persists while another tab is
-  // active — the same way sessions stay alive.
-  const renderPage = (v: ViewType) => {
-    if (v === 'logs') return <GlobalLogsView initialSessionId={pendingLogsSessionId} onInitialSessionConsumed={() => setPendingLogsSessionId(null)} />
-    if (v === 'settings') return <SettingsPage initialTab={pendingSettingsTab ?? undefined} onNavigateToSessions={() => setView('sessions')} onUpdateRequested={handleUpdateRequested} />
-    if (v === 'insights') return <InsightsPage onNavigateToSessions={() => setView('sessions')} />
-    if (v === 'cloud-agents') return <CloudAgentsPage />
-    if (v === 'tokenomics') return <TokenomicsPage />
-    if (v === 'vision') return <ConductorMcpPage />
-    if (v === 'memory') return <MemoryPage
-      onClose={() => setView('sessions')}
-      onOpenSessionLogs={(sessionId) => { setPendingLogsSessionId(sessionId); setView('logs') }}
-      onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}
-    />
-    if (v === 'account-usage') return <AccountUsagePanel onClose={() => setView('sessions')} onReauthNavigate={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} />
-    if (v === 'help') return <FeatureGuidePage onNavigateToSessions={() => setView('sessions')} onStartTour={() => { setShowTrainingAll(true); setShowTraining(true) }} />
-    return null
-  }
+  // What every page is handed (PageBody): one object, every member stable,
+  // so a page that is not on screen is not rendered again when App is.
+  const pageActions = useMemo<PageActions>(() => ({
+    onNavigateToSessions: () => setView('sessions'),
+    onClosePage: closePageTab,
+    onOpenTokenomics: () => setView('tokenomics'),
+    onOpenMachine: machineFocus.open,
+    onJumpToSession: (sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') },
+    onLogsSessionConsumed: () => setPendingLogsSessionId(null),
+    onUpdateRequested: handleUpdateRequested,
+    onGuideCardShown: () => setGuideCard(null),
+  }), [setView, closePageTab, machineFocus.open, handleUpdateRequested])
 
-  // Sessions are ALWAYS rendered (kept alive) but hidden when another view is active.
+  // Sessions are ALWAYS rendered (kept alive) but hidden when another view is
+  // active. The same condition tells TabOnScreen whether the session area is
+  // on screen (where renderSessions is called), so a menu or dialog left open
+  // there holds no flag while a page tab shows.
+  const sessionsShown = view === 'sessions'
   const renderSessions = () => {
     if (!activeSessionId || sessions.length === 0 || !activeSession) {
       return (
-        <div className="flex-1 flex flex-col" style={{ display: view === 'sessions' ? 'flex' : 'none' }}>
+        <div className="flex-1 flex flex-col" style={{ display: sessionsShown ? 'flex' : 'none' }}>
           <StageEmptyState
             configs={configs}
             onLaunch={(c) => { launchConfig(c); setView('sessions') }}
@@ -1003,8 +876,11 @@ export default function App() {
       )
     }
 
+    // An assistant this version does not have: its tab shows that, and none of a session's surfaces.
+    const activeMissing = unavailableAssistantOf(activeSession) !== undefined
+
     return (
-      <div className="flex-1 flex flex-col" style={{ display: view === 'sessions' ? 'flex' : 'none', minHeight: 0 }}>
+      <div className="flex-1 flex flex-col" style={{ display: sessionsShown ? 'flex' : 'none', minHeight: 0 }}>
         <SessionHeader session={activeSession} />
         {(() => {
           const gi = activeSession.githubIntegration
@@ -1012,6 +888,7 @@ export default function App() {
             // The Ask help session carries no GitHub surface at all (#465) —
             // its cwd is the staged help workspace, not a project.
             activeSession.kind !== 'ask' &&
+            !activeMissing &&
             !gi?.enabled &&
             !gi?.repoUrl &&
             !gi?.dismissedAutoDetect &&
@@ -1019,6 +896,7 @@ export default function App() {
           if (!shouldShow) return null
           return (
             <AutoDetectBanner
+              sessionId={activeSession.id}
               cwd={activeSession.workingDirectory!}
               onAccept={async (slug) => {
                 // Logic lives in utils/githubAutoDetectAccept so it is unit-
@@ -1046,7 +924,7 @@ export default function App() {
                       useConfigStore.getState().updateConfig(id, patch),
                     profiles: useGitHubStore.getState().profiles,
                     navigateToGitHubSettings: () => {
-                      setPendingSettingsTab('github')
+                      askSettingsTab('github')
                       setView('settings')
                     },
                     // #441: flush the session store to disk first so the
@@ -1065,7 +943,7 @@ export default function App() {
                 )
               }}
               onEdit={() => {
-                setPendingSettingsTab('github')
+                askSettingsTab('github')
                 setView('settings')
               }}
               onDismiss={async () => {
@@ -1087,119 +965,157 @@ export default function App() {
             />
           )
         })()}
-        <div className="relative flex-1 flex flex-row" style={{ minHeight: 0 }}>
-          <div className="flex-1 flex flex-col" style={{ minWidth: 0, minHeight: 0 }}>
+        {/* The one width every tab's terminal columns come from (#848): this row, less the panel each tab has
+            (terminal/terminalSize.ts). */}
+        <div ref={terminalSize.watchRow} className="relative flex-1 flex flex-row" style={{ minHeight: 0 }}>
+          <div className="flex-1 flex flex-col" style={{ minWidth: 0, minHeight: 0, ...(anyStartsNow ? { position: 'relative' as const } : {}) }}>
             {sessions.map((session) => {
-              const isShowingPartner = partnerActive.has(session.id)
+              const unavailable = unavailableTabPane(session, tabViewKey(session), session.id === activeSessionId)
+              if (unavailable) return unavailable
               // Partner terminal is permanent for every config type (2 Aug):
-              // no per-config opt-in. A local session's opens on this PC in
-              // its working directory; an SSH session's (#86) is a plain shell
-              // on the session's own host, its own plain connection, in the
-              // config's remote folder (PartnerTerminalPane, utils/partnerShell). Mounted LAZILY on
-              // first activation so its PTY isn't spawned for every session up
-              // front (adversarial review, #188); once opened it stays mounted.
-              const hasPartner = partnerEverActivated.has(session.id)
-              const partnerPtyId = session.id + '-partner'
-              // The assistant the partner strip names: the tab's own.
-              const agentName = sessionAgentName(session.provider)
+              // no per-config opt-in. A local session's opens on this computer
+              // in its working directory; an SSH session's is a plain
+              // shell on the session's own host, its own plain connection, in
+              // the config's remote folder; a session on another machine has a
+              // second, on this computer (Command buttons v1, ADR-040). Each is
+              // mounted LAZILY, once first opened, so no PTY is spawned for
+              // every session up front (adversarial review, #188); once opened
+              // it stays mounted (PartnerTerminalPane, utils/partnerShell).
+              const partners = partnerView.viewOf(session.id)
+              const partnerInView = partners.view === 'agent' ? null : partners.view
+              const isShowingPartner = partnerInView !== null
+              const hasPartner = partners.open.length > 0
+              const partnerPtyId = partnerPtyIdOf(session.id, partnerInView ?? 'session')
+              // The assistant the partner header's way back names: the tab's
+              // own; a Terminal only tab's main pane is its terminal (the
+              // command bar's Partner tool reads the same).
+              const agentName = session.shellOnly ? 'Terminal' : sessionAgentName(session.provider)
               const isShowingWebview = !!webviewBySession[session.id]?.isOpen
               const isShowingExcalidraw = !!excalidrawBySession[session.id]?.isOpen
               const isShowingLogs = !!logsBySession[session.id]?.isOpen
               // Priority: logs > webview > excalidraw > partner > claude. Logs
               // sits TOP so an open log view isn't suppressed by Draw/Web/Partner.
               const altPaneShowing = isShowingLogs || isShowingWebview || isShowingExcalidraw
+              // One condition shows the tab AND says it is on screen, so a
+              // drawer or modal left open in a background session (the Freeze
+              // modal) holds no flag over the active session's pane (TabOnScreen).
+              const tabShown = session.id === activeSessionId
+              // 2.1.3-beta.34 (lane UH): a tab asked to start now (a restored one,
+              // a restarted one), laid out behind the shown one until its view has
+              // fitted and started (terminal/coveredPane.ts).
+              const startsNow = tabStartsNow(session.id, tabShown, startNow, sizeWaits)
+              // A terminal the pane in front covers, whose view waits for a size
+              // to start in (a Restart pressed there): laid out behind that pane,
+              // invisible, so it starts at once (terminal/coveredPane.ts). One that
+              // was asked to start now is laid out behind a partner terminal too,
+              // whether its tab is shown or not.
+              const mainStartsBehind = sizeWaits[session.id] === true && (startNow[session.id] === true || (altPaneShowing && !isShowingPartner))
+              const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true
               return (
                 <div
-                  key={session.id + '-' + session.createdAt}
+                  key={tabViewKey(session)}
                   className="flex-1 flex flex-col"
                   style={{
-                    display: session.id === activeSessionId ? 'flex' : 'none',
+                    display: tabShown ? 'flex' : 'none',
                     minHeight: 0,
+                    ...(mainStartsBehind || partnerStartsBehind ? { position: 'relative' as const } : {}),
+                    ...(startsNow ? TAB_STARTS_NOW_STYLE : {}),
                   }}
                 >
-                  {/* W23: the way back from the canvas fades in, the same
-                      150ms the pane fades in with. PaneFade is the div this
-                      used to be — a wrapper, never a re-key: re-keying here
-                      would remount xterm and take the scrollback with it. */}
-                  <PaneFade
-                    covered={isShowingExcalidraw}
-                    className="relative flex-1 flex flex-col"
-                    style={{
-                      display: isShowingPartner || altPaneShowing ? 'none' : 'flex',
-                      minHeight: 0,
-                    }}
-                  >
-                    <TerminalView
-                      key={session.id + '-main-' + session.createdAt}
-                      sessionId={session.id}
-                      configId={session.configId}
-                      cwd={session.sessionType === 'local' ? session.workingDirectory : undefined}
-                      shellOnly={session.shellOnly}
-                      elevated={session.terminalOptions?.elevated}
-                      terminalOptions={session.terminalOptions}
-                      ssh={session.sshConfig}
-                      isActive={session.id === activeSessionId && view === 'sessions' && !isShowingPartner && !altPaneShowing}
-                      legacyVersion={session.legacyVersion}
-                      agentIds={session.agentIds}
-                      effortLevel={session.effortLevel}
-                      permissionMode={session.permissionMode}
-                      extraArgs={session.extraArgs}
-                      disableAutoMemory={session.disableAutoMemory}
-                      enableCodexReview={session.enableCodexReview}
-                      loggingEnabled={session.loggingEnabled}
-                      model={session.model}
-                      provider={session.provider}
-                      codexOptions={session.codexOptions}
-                    />
-                    {/* SSH Persistent (resume liveness): the app-restart "remote
-                        session ended" notice. Self-subscribes by id and renders
-                        nothing until a probe confirms the reattach target is gone
-                        (the flag is not a structural field the shell re-renders
-                        on). The PaneFade is `relative`, so it parks top-right of
-                        the pane like the flow overlay. */}
-                    {session.sessionType === 'ssh' && <SshReattachGoneNotice sessionId={session.id} />}
-                  </PaneFade>
-                  {hasPartner && (
+                  <TabOnScreen shown={tabShown}>
+                    {/* W23: the way back from the canvas fades in, the same
+                        150ms the pane fades in with. PaneFade is the div this
+                        used to be — a wrapper, never a re-key: re-keying here
+                        would remount xterm and take the scrollback with it. */}
                     <PaneFade
                       covered={isShowingExcalidraw}
-                      className="flex-1 flex flex-col"
-                      style={{
-                        display: isShowingPartner && !altPaneShowing ? 'flex' : 'none',
-                        minHeight: 0,
-                      }}
+                      className="relative flex-1 flex flex-col"
+                      style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}
                     >
-                      {/* The partner's identity strip (which terminal, and #86
-                          WHERE it runs: this PC, or the SSH session's host) and
-                          its shell: PartnerTerminalPane. */}
-                      <PartnerTerminalPane
-                        session={session}
-                        ptyId={partnerPtyId}
-                        agentName={agentName}
-                        isActive={session.id === activeSessionId && view === 'sessions' && isShowingPartner && !altPaneShowing}
-                        onBack={() => togglePartner(session.id)}
+                      <TerminalView
+                        key={sessionViewKey(session)}
+                        sessionId={session.id}
+                        configId={session.configId}
+                        cwd={session.sessionType === 'local' ? session.workingDirectory : undefined}
+                        shellOnly={session.shellOnly}
+                        elevated={session.terminalOptions?.elevated}
+                        terminalOptions={session.terminalOptions}
+                        ssh={session.sshConfig}
+                        isActive={session.id === activeSessionId && view === 'sessions' && !isShowingPartner && !altPaneShowing}
+                        legacyVersion={session.legacyVersion}
+                        agentIds={session.agentIds}
+                        effortLevel={session.effortLevel}
+                        permissionMode={session.permissionMode}
+                        extraArgs={session.extraArgs}
+                        disableAutoMemory={session.disableAutoMemory}
+                        enableCodexReview={session.enableCodexReview}
+                        loggingEnabled={session.loggingEnabled}
+                        model={session.model}
+                        provider={session.provider}
+                        codexOptions={session.codexOptions}
                       />
+                      {/* The pane's top-right corner is ONE column of cards
+                          (PaneCornerStack): the Switch Account question's notes on
+                          Claude Code's account prompt first, then the restore notice
+                          after an update below them. Two cards that each parked at
+                          that corner by themselves painted one over the other, and
+                          the later one hid the earlier one's actions. */}
+                      <PaneCornerStack>
+                        <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
+                        {/* 2.1.3-beta.34 (lane UH, frames b and c): the
+                            restore notice after an update, over the shown tab's
+                            terminal at its top right. Inside this pane, not the row,
+                            so it never covers the GitHub rail, and this pane is not
+                            displayed while the Logs pane, the partner terminal, the
+                            browser or the canvas is in front, whose Close or way back
+                            button sits in that corner. One at a time (the shown tab's);
+                            it reads the store, so it carries through a Go to. */}
+                        {tabShown && <UpdateHandoverNotice />}
+                      </PaneCornerStack>
                     </PaneFade>
-                  )}
-                  {/* Alt-pane priority: Logs > Webview > Agent Canvas. Each
-                      alternative pane replaces the underlying terminal panes.
-                      Toggle buttons are independent so multiple flags can be
-                      true; render only the highest-priority one. (The canvas
-                      with no rendered content is the classic Excalidraw
-                      scratchpad — spec D2.) */}
-                  {isShowingLogs ? (
-                    <LogsPane sessionId={session.id} />
-                  ) : isShowingWebview ? (
-                    <WebviewPane sessionId={session.id} isActive={session.id === activeSessionId} />
-                  ) : isShowingExcalidraw ? (
-                    <AgentCanvasPane
-                      sessionId={session.id}
-                      // Load-bearing, not cosmetic: the notes panel reports "the
-                      // user has seen this round addressed" only from the pane
-                      // that is actually on screen, and that report is what lets
-                      // the agent close a round at all.
-                      isActive={session.id === activeSessionId && view === 'sessions'}
-                    />
-                  ) : null}
+                    {hasPartner && (
+                      <PaneFade
+                        covered={isShowingExcalidraw}
+                        className="flex-1 flex flex-col"
+                        style={terminalPaneStyle({ shown: isShowingPartner && !altPaneShowing, startsBehind: partnerStartsBehind })}
+                        data-ux-id="cb-partner"
+                      >
+                        {/* The partner header (which terminal, and WHERE it
+                            runs: the session's machine or This computer, the
+                            switch between them, its folder, the way back) and
+                            each open partner's shell: PartnerTerminalPane. */}
+                        <PartnerTerminalPane
+                          session={session}
+                          inView={partnerInView}
+                          open={partners.open}
+                          agentName={agentName}
+                          isActive={session.id === activeSessionId && view === 'sessions' && isShowingPartner && !altPaneShowing}
+                          onShow={(place) => partnerView.show(session.id, place)}
+                          onBack={() => partnerView.back(session.id)}
+                        />
+                      </PaneFade>
+                    )}
+                    {/* Alt-pane priority: Logs > Webview > Agent Canvas. Each
+                        alternative pane replaces the underlying terminal panes.
+                        Toggle buttons are independent so multiple flags can be
+                        true; render only the highest-priority one. (The canvas
+                        with no rendered content is the classic Excalidraw
+                        scratchpad — spec D2.) */}
+                    {isShowingLogs ? (
+                      <LogsPane sessionId={session.id} />
+                    ) : isShowingWebview ? (
+                      <WebviewPane sessionId={session.id} isActive={session.id === activeSessionId} />
+                    ) : isShowingExcalidraw ? (
+                      <AgentCanvasPane
+                        sessionId={session.id}
+                        // Load-bearing, not cosmetic: the notes panel reports "the
+                        // user has seen this round addressed" only from the pane
+                        // that is actually on screen, and that report is what lets
+                        // the agent close a round at all.
+                        isActive={session.id === activeSessionId && view === 'sessions'}
+                      />
+                    ) : null}
+                  </TabOnScreen>
                 </div>
               )
             })}
@@ -1216,6 +1132,7 @@ export default function App() {
               panel), which is the whole GitHub surface. */}
           {activeSession
             && activeSession.kind !== 'ask'
+            && !activeMissing
             && !excalidrawBySession[activeSession.id]?.isOpen
             && !webviewBySession[activeSession.id]?.isOpen && (
             <GitHubPanel sessionId={activeSession.id} />
@@ -1228,10 +1145,10 @@ export default function App() {
             `activeSession`. Shell-only sessions render a minimal variant of the
             strip — just a Restart control, no telemetry (the strip handles that
             internally). */}
-        {activeSession && (
+        {activeSession && !activeMissing && (
           <SessionStatusStrip sessionId={activeSession.id} />
         )}
-        {activeSession && (
+        {activeSession && !activeMissing && (
           <CommandBar
             key={activeSession.id + '-commandbar'}
             sessionId={activeSession.id}
@@ -1240,9 +1157,12 @@ export default function App() {
             // #465: the Ask help session has no partner shell — it is a help
             // surface, not a workspace. Every other session keeps it.
             partnerEnabled={activeSession.kind !== 'ask'}
-            isPartnerActive={partnerActive.has(activeSession.id)}
+            isPartnerActive={partnerView.viewOf(activeSession.id).view !== 'agent'}
             onTogglePartner={() => togglePartner(activeSession.id)}
-            partnerSessionId={activeSession.id + '-partner'}
+            partnerSessionId={partnerPtyIdOf(activeSession.id)}
+            partnerInView={(() => { const v = partnerView.viewOf(activeSession.id).view; return v === 'agent' ? null : v })()}
+            openPartners={partnerView.viewOf(activeSession.id).open}
+            onShowPartner={(place) => partnerView.show(activeSession.id, partnerPlaceFor(activeSession, place))}
             parentSessionId={activeSession.id}
             mainPaneIsShell={!!activeSession.shellOnly}
             configCount={configs.length}
@@ -1252,183 +1172,176 @@ export default function App() {
     )
   }
 
-  // Show loading while checking setup status or loading config. Also hold
-  // until logsWipe detection resolves: pickBootGate returns null while
-  // logsWipeBytes === null, so rendering the shell here would flash an
-  // ungated, interactive app for a few frames before a due gate (onboarding,
-  // wipe) pops over it. No title bar here, so the screen draws the window's
-  // own buttons and a drag bar (AppLoadingScreen).
-  if (setupComplete === null || (setupComplete && (!configLoaded || logsWipeBytes === null))) {
+  // Show loading while loading config. No title bar here, so the screen draws the
+  // window's own buttons and a drag bar (AppLoadingScreen).
+  if (!configLoaded) {
     return <AppLoadingScreen />
   }
 
-  // Show setup dialog on first run
-  if (!setupComplete) {
-    // "Use Codex only" is saved once the stores hold the loaded config, and
-    // hands this run to the Codex setup page (setup-handoff.ts): a fresh
-    // install meets it in the full flow anyway; a new computer pointed at an
-    // existing resources folder is an upgrader, who never sees the
-    // assistants page.
-    return <SetupDialog onComplete={(outcome) => finishSetup(outcome, {
-      loadConfig: loadAndHydrateConfig,
-      handOffCodexSetup: () => setCodexSetupHandOff(true),
-      stampSetupVersion: () => useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ }),
-      close: () => { setSetupComplete(true); setNeedsCliSetup(false) },
-    })} />
+  // The restore of the saved set: the Resume sessions window's Resume, and
+  // (`afterUpdate`) the restore after an app update the
+  // user chose Save sessions for, which asks nothing and carries each tab on
+  // on its own account.
+  const resumeSaved = (saved: SessionState, afterUpdate: boolean, report: 'update' | 'crash' | 'none' = 'none', silent: ReadonlyArray<string> = []) => {
+    // Every saved session, as before: one whose provider cannot
+    // launch reopens as Not started and keeps its conversation, so a
+    // Restart once the provider is on carries on.
+    // What this start brings back, from the saved set itself (every
+    // session in it reopens, Not started or not), before the restore
+    // lands and before anything else can launch; with the live tabs
+    // restored before it (2.1.3-beta.38, resumeLive).
+    setRestoreTally({ sessions: [...liveBackRef.current, ...saved.sessions], detached: saved.detachedRemotes ?? [] })
+    // ADR-009 (Lens C, R7): mark the restore in flight BEFORE clearing
+    // the offer, so a close before it lands keeps the saved file.
+    restoreUnsettledRef.current = true
+    beginRestoreRun()
+    setPendingRestore(null)
+    // P3.5: answered -- the file no longer keeps the offer (at once,
+    // before the restore's own write).
+    setUnansweredRestore(null)
+    // 2.1.3-beta.34 (lane UH): its promise says whether it landed, which
+    // the run (runRestored) waits for before it starts the tabs.
+    // 2.1.3-beta.38 (fix round 1): in the saved order after a live restore;
+    // and once it lands after a crash whose load found a session ended, the
+    // restore notice says so (reportCrashRestore).
+    hearFirstOutput(saved.sessions.map((s) => s.id))
+    const { tabsIn, landed } = restoreForRun(saved, restoreUnsettledRef, { afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })
+    runRestored(tabsIn, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report, silent)
+    return landed
   }
 
-  // Show setup dialog on version change — CLI not trusted
-  if (needsCliSetup) {
-    return <SetupDialog initialStep={2} onComplete={(outcome) => finishSetup(outcome, {
-      handOffCodexSetup: () => setCodexSetupHandOff(true),
-      stampSetupVersion: () => useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ }),
-      close: () => setNeedsCliSetup(false),
-    })} />
+  // 2.1.3-beta.43 (WAIT42 PR 8, #825): the Resume sessions window's answer. The ticked sessions come back behind the cover; each left out goes by its
+  // own rule (applyResumeChoice), and none ticked is Don't open. A machine that did not answer is not waited for.
+  const answerResume = (offer: SessionState, chosen: ReadonlySet<string>) => {
+    setPendingRestore(null)
+    setUnansweredRestore(null)
+    const saved = applyResumeChoice(offer, chosen, answeredAs(offerStanding, 'ended'))
+    if (saved) {
+      void resumeSaved(saved, false, 'none', [...answeredAs(offerStanding, 'no-answer')])
+      return
+    }
+    useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id))
+    // #397 round-2: a pending autosave is cancelled first, so it cannot write the declined set back into the file.
+    cancelSessionAutosave()
+    // Nothing more reopens: what this start brought back is the live tabs restored before it (2.1.3-beta.38) and the left-running remotes.
+    setRestoreTally({ sessions: liveBackRef.current, detached: useDetachedRemotesStore.getState().entries })
+    // 2.1.3-beta.38: a tab open now is saved, not cleared with the rest.
+    void persistAfterDontOpen()
   }
 
-  const handleTrainingClose = () => {
-    setShowTraining(false)
-    setShowTrainingAll(false)
-    // Onboarding is handled by the useEffect above; no need to schedule it
-    // here.
+  /** The restore is decided: the restoring turn stands from now (its cover is the run's), and the tabs the restore puts in the store are not yet there. */
+  const beginRestoreRun = () => {
+    setFrontCovered(true)
+    setRestoreRunOn(true)
   }
+
+  /** Once the restored tabs are in the store (not once their set is written: restoreForRun), bring them back behind the cover: the run
+   *  (lib/restore-run.ts) starts them, the front tab first, three at a time. What ended is told to the notice after it (reportUpdateHandover), never
+   *  before: the tabs have started by then. */
+  const runRestored = (tabsIn: Promise<boolean>, ids: ReadonlyArray<string>, report: 'update' | 'crash' | 'none', silent: ReadonlyArray<string> = []) => {
+    void tabsIn.then(async (ok) => {
+      const saved = new Set(ids)
+      const store = useSessionStore.getState()
+      // A tab that cannot open has nothing to bring back, so the cover draws none for it.
+      const tabs = ok ? store.sessions.filter((s) => saved.has(s.id) && unavailableAssistantOf(s) === undefined).map((s) => s.id) : []
+      if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }
+      stopHearing(ids.filter((id) => !tabs.includes(id)))
+      await restoreRunner.run({ ids: tabs, front: store.activeSessionId, silent })
+      if (report === 'update') await reportUpdateHandover(useSessionStore.getState().sessions)
+      else if (report === 'crash') await reportCrashRestore()
+    }).catch(() => { stopHearing(ids); setRestoreRunOn(false) })
+  }
+
+  // The cover stands a while after the run ends (0.5 s whole, 2 s with one kept; under the splash at least 0.8 s or until it is gone), then goes: the app is
+  // there, and the tab in front says it is shown (useTellFrontShown). A run that was never drawn leaves no cover to hold. That is RestoreCoverHold, at the
+  // end of this file: App returns early (loading, setup) and a hook of its own below those returns changes the order of its hooks between the loading
+  // render and the next, which React refuses; a child has its own.
+
+  // 2.1.3-beta.38 (crash recovery phase 3): at the restoring turn after a run
+  // that did not quit, the live tabs are restored with nothing asked, each
+  // on its own account (the restore after an update's, `afterUpdate`), and
+  // the Resume sessions window then offers the rest alone. The rest stays offered on disk
+  // meanwhile (the offer is the whole set until this restore's own save).
+  // None left: the restore is the whole answer (resumeSaved). Fix round 1:
+  // the offer's saved order is kept (savedOrderRef), so the rest's restore
+  // puts each tab back where it was.
+  const resumeLive = (offer: SessionState, live: ReadonlySet<string>) => {
+    const parts = splitRestoreOffer(offer, live)
+    setLiveAtOnce(null)
+    savedOrderRef.current = offer.sessions.map((s) => s.id)
+    if (!parts.rest) return resumeSaved(parts.live, true, 'crash')
+    liveBackRef.current = parts.live.sessions
+    restoreUnsettledRef.current = true
+    beginRestoreRun()
+    setPendingRestore(parts.rest)
+    hearFirstOutput(parts.live.sessions.map((s) => s.id))
+    const { tabsIn, landed } = restoreForRun(parts.live, restoreUnsettledRef, { afterUpdate: true, order: savedOrderRef.current })
+    runRestored(tabsIn, parts.live.sessions.map((s) => s.id), 'crash')
+    return landed
+  }
+
+  // A restore that asks nothing (after an update the user chose Save sessions for, and the live tabs after a crash) is due from the startup load: it takes
+  // the restoring turn, and starts when that turn stands (below, after the chain is read).
+  const unaskedRestore = pendingRestore !== null && (restoreAtOnce || liveAtOnce !== null)
 
   // First-launch gates each have an independent trigger (wipe detection IPC,
   // version compare, settings flags, staggered boot timers); without a shared
   // priority they mount simultaneously and stack, with DOM order deciding who
   // paints on top. Exactly one gate renders at a time — see pickBootGate.
-  // Forced first-run harness gate. onboardingMeta is subscribed at the top of
-  // the component (reactive) so the finish step's completion stamp
-  // (settleOnboardingFinish) flips due->false and unmounts the harness on the
-  // next render. Settings view kept minimal — the provider-choice when()s
-  // only narrow the applicable set, never the due decision.
-  // harnessRun: due for the full flow; or for the release notes (the harness
-  // is also the notes surface), even though no step is outstanding; or for
-  // this run's "Use Codex only", which hands the user to the Codex setup
-  // page: on its own (codexSetupOnly) only when neither of the others is
-  // due, otherwise the page joins that run.
-  const harness = harnessRun({ fullFlowDue: deriveOnboarding(onboardingMeta, {}).due, whatsNewOnly, codexSetupHandOff })
-  const onboardingDue = harness.due
   const bootGateState = {
     configLoaded,
-    onboardingDue,
-    logsWipeBytes,
-    showTraining,
-    showTrainingAll,
-    tourActive,
+    setupDue: setupCovers(onboardingMeta, configs.length, configReadFailed),
+    updateDue: !!updateRun,
+    updateUndecided: updateRun === undefined,
+    restoring: unaskedRestore || restoreRunOn,
     showGuidedConfig,
-    showGitHubOnboarding,
     loggingConsentSeen: !loggingConsentDueNow,
-    codexReconfirmDue: codexReconfirmDue({ armed: codexReconfirmArmed, shown: codexReconfirmShown, answered: codexAnsweredNow }),
-    resumePending: pendingRestore !== null,
-    multiSpawnIntroDue,
-    codexReplaceDue: codexReplaceArmed,
-    helloCodexOpen: helloCodexTakeoverOpen,
-    whatsNewDue: shouldShowWhatsNew(),
-    githubOnboardingDue: isGitHubOnboardingDue(),
+    resumePending: pendingRestore !== null && !unaskedRestore,
   }
-  // bootChain: the gate that renders now, and for the Codex introduction
-  // whether every gate above it has had its turn and whether it is its turn.
-  const boot = bootChain(bootGateState)
-  const bootGate = boot.gate
-  // The onboarding pages (unless they stepped aside for a terminal they
-  // opened), the Multi Spawn page and the introduction's takeover or replay
-  // cover the whole window. Behind them the app is inert: no Tab stop, click
-  // or screen reader reaches the title bar, sidebar or sessions they hide
-  // (VM audit, 2026-09-25: Tab walked out of the pages into hidden
-  // controls), and the hidden title bar declares no drag regions over the
-  // page's own bar and window buttons (styles.css; aicc_planning #211). The
-  // dialogs that open above them (the close dialogs) are outside it.
-  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn)
+  // The turn that stands, and the one that is DRAWN: none while the splash is up, so no page, prompt or Resume window is shown (or takes the focus) behind
+  // it; each comes at splash-gone. What runs on its own (a restore with nothing asked) keeps the turn that stands.
+  const turnGate = pickBootGate(bootGateState)
+  const bootGate = shownGate(turnGate, splashUp)
+  // The restoring turn stands: start the restore that asks nothing, once (it is behind every page that decides how a session starts). RestoreStarter,
+  // at the end of this file, is where its effect lives (not a hook of App's: see RestoreCoverHold).
+  // The setup and the pages after an update cover the whole window. Behind them the app is inert: no Tab stop, click
+  // or screen reader reaches the title bar, sidebar or sessions they hide, and the hidden title bar declares no drag
+  // regions over the page's own bar and window buttons (styles.css). The dialogs that open above them (the close
+  // dialogs) are outside it.
+  const appCovered = bootGate === 'setup' || bootGate === 'update' || bootGate === 'resume' || bootGate === 'restoring'
 
   return (
+    <>
     <ErrorBoundary>
       <div className="flex flex-col h-screen bg-base text-text">
-        {bootGate === 'logsWipe' && logsWipeBytes !== null && (
-          <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
+        {/* What the splash is told (app:ready): a screen that needs the user is due, or nothing is restoring, or the run is under way (true while it is, false
+            from its end: the cover stands a little longer). A restore decided and not yet landed counts as under way. */}
+        <AppReady word={appReadyWord({ boot: bootGateState, restoring: restoreRunOn && (restoreView === null || restoreView.running) })} />
+        {bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}
+        <RestoreCoverHold restoreRunOn={restoreRunOn} restoreView={restoreView} splashUp={splashUp} setRestoreRunOn={setRestoreRunOn} />
+        <RestoreStarter turnGate={turnGate} pendingRestore={pendingRestore} restoreAtOnce={restoreAtOnce} liveAtOnce={liveAtOnce} restoreStartedRef={restoreStartedRef} resumeSaved={resumeSaved} resumeLive={resumeLive} />
+        {/* What stands over the front tab: the run's cover, then whatever holds the launch dialogs, or a page due and not yet drawn. The tab says
+            it is shown when none of these does. */}
+        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState)} />
+        {bootGate === 'setup' && <SetupFlow onDone={() => setView('sessions')} />}
+        {/* Mounted as soon as its turn stands, so its reads are under way while the splash is up; drawn when the page is. */}
+        {turnGate === 'update' && updateRun && (
+          <UpdateFlow due={updateRun} current={__APP_VERSION__} sessions={updateSessions} shown={bootGate === 'update'} onDone={() => { setUpdateRun(null); setView('sessions') }} />
         )}
-        {bootGate === 'onboarding' && (
-          <OnboardingHarness
-            whatsNewOnly={whatsNewOnly}
-            bootSeenVersion={bootSeenVersion}
-            codexSetupOnly={harness.codexSetupOnly}
-            onAsideChange={setOnboardingAside}
-            onComplete={(startTour, extra) => {
-              // The settle already stamped this run (the harness unmounts on
-              // this render). Clear the notes-only arm explicitly: unlike the
-              // full flow, nothing it writes is read back by deriveOnboarding,
-              // so the gate would otherwise stay open on this state alone.
-              // The Codex setup hand-off is cleared the same way: shown once.
-              setWhatsNewOnly(false)
-              setCodexSetupHandOff(false)
-              // Launch the live-app tour if chosen.
-              if (startTour) setTourActive(true)
-              // Hello Codex's "Start a Codex session": New saved config with
-              // Codex chosen, after the tour when one was chosen too (the
-              // tour outranks the dialog in pickBootGate), and after the
-              // resume prompt when saved sessions are waiting (held).
-              if (extra?.startCodexSession) requestCodexSession()
-            }}
-          />
-        )}
-        {bootGate === 'guidedTour' && (
-          <GuidedTour
-            onClose={() => setTourActive(false)}
-            onCreateConfig={() => {
-              setTourActive(false)
-              setShowGuidedConfig(true)
-            }}
-          />
-        )}
-        {showTipCard && bootGate === null && <TipCard onClose={() => setShowTipCard(false)} onNavigate={(v) => setView(v)} sidebarCollapsed={!sidebarOpen} />}
-        {bootGate === 'githubOnboarding' && (
-          <OnboardingModal
-            onClose={dismissGitHubOnboarding}
-            onSetup={() => {
-              // Dismiss-and-navigate: persist seenOnboardingVersion and
-              // open the GitHub settings tab so users immediately land where
-              // they can sign in. The pendingSettingsTab handoff is required
-              // because SettingsPage's activeTab is local state that
-              // otherwise defaults to 'general' on mount.
-              void dismissGitHubOnboarding()
-              setPendingSettingsTab('github')
-              setView('settings')
-            }}
-          />
-        )}
-
-        {/* Suppressed under the guided tour and the first-config dialog too:
-            the tour's centered steps paint a click-capturing full-viewport dim
-            (z-60) over these (z-40/z-50), stranding a real decision prompt
-            underneath. State is kept, so they surface once the overlay closes. */}
+        {showTipCard && bootGate === null && !splashUp && <TipCard onClose={() => setShowTipCard(false)} onNavigate={(v) => setView(v)} sidebarCollapsed={!sidebarOpen} />}
+        {/* Suppressed while any boot gate is up, the first-config dialog
+            included. State is kept, so they surface once the gate closes. */}
         {/* darwin: multi-account is Windows-only (Keychain token can't be
             isolated per profile), so never offer to capture a second account. */}
-        {newAccountDetected && window.electronPlatform !== 'darwin' && bootGate === null && (
+        {newAccountDetected && window.electronPlatform !== 'darwin' && bootGate === null && !splashUp && (
           <NewAccountPrompt
             email={newAccountDetected.email}
-            onDismiss={() => setNewAccountDetected(null)}
+            onDismiss={() => newAccountAnswered(newAccountDetected)}
             onAdd={async (name) => {
               const np = await window.electronAPI.accountProfiles.captureDetected(newAccountDetected.sessionId, name || undefined)
               await useAccountProfilesStore.getState().hydrate()
               if (np) useSessionStore.getState().updateSession(newAccountDetected.sessionId, { profileId: np.id })
-              setNewAccountDetected(null)
-            }}
-          />
-        )}
-
-        {/* "Do you use Codex?" (bootGates: after the release notes and the
-            upgrade harness, before the rest). Yes hands the user to the Codex
-            setup page: the harness, alone, for that page (codexSetupOnly),
-            which outranks this gate once the answer is saved. */}
-        {bootGate === 'codexReconfirm' && (
-          <CodexReconfirmPage
-            onShown={() => setCodexReconfirmShown(true)}
-            onAnswered={(usesCodex) => {
-              if (usesCodex) {
-                noteCodexChosenOnUpgrade()
-                setCodexSetupHandOff(true)
-              }
-              setCodexReconfirmArmed(false)
+              newAccountAnswered(newAccountDetected)
             }}
           />
         )}
@@ -1437,164 +1350,76 @@ export default function App() {
           <LoggingConsentPrompt />
         )}
 
-        {/* Now a proper gate (bootGates: 'resume', lowest priority) rather than
-            a surface that merely stepped around onboarding. It used to be
-            gated on `bootGate !== 'onboarding'` alone, so a launch that showed
-            release notes painted this prompt over them. */}
-        {bootGate === 'resume' && pendingRestore && (
-          <ResumeSessionsPrompt
+        {/* A proper gate (bootGates: 'resume') rather than a surface that merely
+            stepped around onboarding. It used to be gated on `bootGate !==
+            'onboarding'` alone, so a launch that showed release notes painted
+            this prompt over them. 2.1.3-beta.42 (#825): it comes before the
+            release notes, and what asks nothing (after an update the user chose
+            Save sessions for, the live tabs after a crash) is the restoring turn
+            instead: every session back behind one cover (RestoringCover), each
+            tab on its own account. */}
+        {turnGate === 'resume' && pendingRestore && (
+          bootGate === 'resume' && <ResumeWindow
             sessions={pendingRestore.sessions}
-            onResume={() => {
-              // Every saved session, as before: one whose provider cannot
-              // launch reopens as Not started and keeps its conversation, so a
-              // Restart once the provider is on carries on.
-              const saved = pendingRestore
-              // What this start brings back, from the saved set itself (every
-              // session in it reopens, Not started or not), before the restore
-              // lands and before anything else can launch.
-              setRestoreTally({ sessions: saved.sessions, detached: saved.detachedRemotes ?? [] })
-              // ADR-009 (Lens C, R7): mark the restore in flight BEFORE clearing
-              // the prompt, so a close before it lands keeps the saved file.
-              restoreUnsettledRef.current = true
-              setPendingRestore(null)
-              // P3.5: answered -- the file no longer keeps the offer (at once,
-              // before the restore's own write).
-              setUnansweredRestore(null)
-              void restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts })
-            }}
-            onDontOpen={() => {
-              const saved = pendingRestore
-              setPendingRestore(null)
-              setUnansweredRestore(null)
-              useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id))
-              // Discard the saved cards so the next boot doesn't re-prompt; the
-              // conversations themselves stay resumable from inside Claude.
-              // #397 round-2: cancel a pending autosave first so it can't rewrite
-              // the discarded set into the file after the clear.
-              cancelSessionAutosave()
-              // rc.14 review F9: declining the CARDS must not forget the remotes
-              // still running on their hosts -- hydrate the registry from the
-              // declined state and persist it on its own.
-              if (hydrateDetachedFromSavedState(saved) > 0) void pingAllDetachedHosts()
-              // Nothing reopens: what this start brought back is the
-              // left-running remotes just kept.
-              setRestoreTally({ sessions: [], detached: useDetachedRemotesStore.getState().entries })
-              void persistDetachedOnlyOrClear()
-            }}
-            onRefresh={async () => {
-              // The list is a boot-time snapshot; re-read the saved set so a
-              // session restarted since launch shows up (#130). Keep the current
-              // list on a transient empty read rather than dismissing the prompt.
-              // Boot-only: a read that lands after the prompt was answered
-              // (prev is null by then) never brings it back. P3.5: a tab
-              // launched while the prompt was open is never offered again.
-              try {
-                const saved = await window.electronAPI.session.load() as SessionState | null
-                const open = new Set(useSessionStore.getState().sessions.map((s) => s.id))
-                setPendingRestore((prev) => refreshRestoreOffer(prev, saved, open))
-              } catch (err) {
-                console.error('[App] Resume refresh failed:', err)
-              }
-            }}
+            standing={offerStanding}
+            onResume={(chosen) => answerResume(pendingRestore, chosen)}
+            onDontOpen={() => answerResume(pendingRestore, new Set())}
           />
         )}
 
-        {/* Last in the boot chain (bootGates): the second page of one upgrade
-            story — release notes, then this — and its per-row copy counts read
-            the sessions the resume prompt has just brought back. */}
-        {bootGate === 'multiSpawnIntro' && (
-          <MultiSpawnStartupPage
-            autoEnabledIds={multiSpawnAutoEnabled}
-            tally={restoreTally}
-            onDone={() => setMultiSpawnIntroDue(false)}
-          />
-        )}
-
-        {/* O5: "Replace this sign-in with a Codex account" (bootGates:
-            after the Multi Spawn page, before the Codex introduction). Shown
-            once; the launches of sessions on that sign-in wait behind it. */}
-        {bootGate === 'codexReplace' && (
-          <CodexReplacePage onDone={() => setCodexReplaceArmed(false)} />
-        )}
-
-        {/* WP2 commit 6f: the Codex introduction outside onboarding. The
-            host opens the one-time takeover on the first accounts snapshot
-            that makes it due, once the boot gates are through and no dialog
-            is open; it renders on its own turn (bootGate 'helloCodex'). A
-            replay from the Feature Guide or Settings, Accounts shows here
-            too, and writes the seen stamp only if the page was still due.
-            Rendered BEFORE the close dialogs below, at z-50; they are on the
-            top layer (WINDOW_CLOSE_Z), so they paint above it. */}
-        <HelloCodexHost
-          gatesClear={boot.helloCodexGatesClear}
-          takeoverTurn={boot.helloCodexTurn}
-          onStartSession={requestCodexSession}
-        />
-
-        <SshCloseDialog />
-        {closeDialog && (
-          <CloseDialog
-            mode={closeDialog}
-            sessionCount={sessions.length}
-            onSaveAndClose={handleSaveAndClose}
-            onCloseWithoutSaving={handleCloseWithoutSaving}
-            onCancel={() => { setCloseDialog(null); window.electronAPI.window.cancelClose() }}
-          />
-        )}
-        {/* What End could not do by itself (Claude left running in a rootful
-            container that needs a sudo password): the one surface for it. On
-            the same top layer (WINDOW_CLOSE_Z) and AFTER both close dialogs,
-            so it paints above them and has the keys (it can open while
-            either is showing). */}
-        <SshEndNoticeDialog />
-
-        {/* On the top layer with the close dialogs (WINDOW_CLOSE_Z), above
-            the onboarding pages and the introduction too. */}
-        {isClosing && (
-          <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.9} testId="closing-overlay">
-            <div className="text-center">
-              <div className="text-2xl font-mono mb-4 animate-pulse" style={{ color: 'var(--brand)' }}>
-                {isUpdating ? 'Updating...' : 'Closing...'}
-              </div>
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                {isUpdating ? 'Installing update and restarting' : 'Please wait'}
-              </p>
-            </div>
-          </DialogOverlay>
-        )}
         {/* The app behind the window-covering surfaces (appCovered): inert
             while one of them shows. display: contents, so the layout is
             exactly what it was; the dialogs above them are siblings, not
             inside it. */}
-        <div className="contents" inert={appCovered} data-testid="app-behind">
-          <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
+        <div className="contents" inert={appCovered} data-drag-stays={bootGate === 'resume' || undefined} data-testid="app-behind">
+          <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} onOpenMachine={machineFocus.open} />
           <div className="flex flex-1 overflow-hidden">
-            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowAccountUsage={() => setView('account-usage')} onShowTip={() => setShowTipCard((v) => !v)} />
+            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} onShowTip={() => setShowTipCard((v) => !v)} afterUpdate={startedAfterUpdate} />
             <main className="flex-1 flex flex-col overflow-hidden titlebar-no-drag">
-              {/* One tab strip for the whole main window: session tabs + any open
-                  page tabs (Tokenomics, Logs, Feature Guide, …). Always visible so
-                  a page is a peer of a session, never a full-pane takeover. */}
+              {/* One tab strip for the whole main window: the session tabs, then the
+                  page tabs at its right end (the pinned pages, and the one page tab
+                  that shows the rest). Always visible so a page is a peer of a
+                  session, never a full-pane takeover. */}
               <TabBar
                 activeView={view}
                 openPageTabs={openPageTabs}
+                pinnedPages={pages.pinned}
                 onActivateSession={activateSessionTab}
                 onActivatePage={(v) => setView(v)}
                 onClosePage={closePageTab}
+                onPinPage={pinPageTab}
               />
               <div className="flex-1 flex flex-col overflow-hidden min-h-0 relative">
                 {/* The live app is always what's behind — the first-config flow is
-                    the REAL SessionDialog rendered as an overlay (below), so the
+                    the REAL config editor rendered as an overlay (below), so the
                     user sees the workbench while creating their first session.
                     (The old full-column GuidedConfigView is retired.) */}
-                {renderSessions()}
-                {/* Every open page tab is kept mounted and display-toggled, so
-                    switching to a session and back preserves its state — the same
-                    discipline the session list uses to keep PTYs alive. */}
-                {openPageTabs.map((v) => (
-                  <div key={`page-pane:${v}`} className="flex-1 flex flex-col min-h-0" style={{ display: view === v ? 'flex' : 'none' }}>
-                    {renderPage(v)}
-                  </div>
-                ))}
+                <TabOnScreen shown={sessionsShown}>{renderSessions()}</TabOnScreen>
+                {/* Every open page tab is kept (PageHost): switching to a session
+                    and back preserves its state; the page the page tab held is
+                    closed when another replaces it, unless it holds unfinished
+                    work (then it is pinned). A page that is not on
+                    screen runs nothing. The one condition that shows a page also
+                    tells TabOnScreen it is on screen: a drawer or popover left
+                    open on a page the user switched away from holds no flag over
+                    a session's pane. */}
+                {panes.map((v) => {
+                  const pageShown = view === v
+                  return (
+                    <PageHost key={`page-pane:${v}`} shown={pageShown} onKept={(on) => keepPage(v, on)} onKeptReader={(read) => keepPageReader(v, read)}>
+                      <PageBody
+                        page={v}
+                        shown={pageShown}
+                        actions={pageActions}
+                        logsSession={v === 'logs' ? pendingLogsSessionId : null}
+                        settingsTab={v === 'settings' ? pendingSettingsTab : null}
+                        updateBusy={v === 'settings' && updateBusy}
+                        machineFocus={v === 'machines' ? machineFocus.focus : undefined}
+                        guideCard={v === 'help' ? guideCard : null}
+                      />
+                    </PageHost>
+                  )
+                })}
               </div>
             </main>
           </div>
@@ -1606,66 +1431,152 @@ export default function App() {
             <BottomBar currentView={view} onViewChange={setView} onUpdateRequested={handleUpdateRequested} />
           </div>
         </div>
-        {bootGate === 'training' && (
-          <TrainingWalkthrough
-            onClose={handleTrainingClose}
-            showAll={showTrainingAll}
-            mode={showTrainingAll ? 'help' : 'first-run'}
-          />
-        )}
-        {/* First-config creation (from the onboarding tour, the sidebar
-            FirstRunCard, or the empty-state button). The REAL SessionDialog over
-            the live app — same create + launch path as the sidebar's New Session,
-            so there is no behaviour drift and no dead controls (retires the old
-            GuidedConfigView). */}
+        {/* First-config creation (from the empty-state button). The REAL config
+            editor over the live app — same create + launch path as the sidebar's
+            New Session, so there is no behaviour drift and no dead controls
+            (retires the old GuidedConfigView). */}
         {bootGate === 'guidedConfig' && (
-          <SessionDialog
-            initialProvider={guidedConfigProvider}
-            onCancel={() => { setShowGuidedConfig(false); setGuidedConfigProvider(undefined) }}
+          <ConfigEditor
+            onCancel={() => setShowGuidedConfig(false)}
             onConfirm={async (data, password, sudoPassword, argSecret, launchAck) => {
-              const { generateId } = await import('./utils/id')
-              const config = { ...data, id: generateId() }
-              useConfigStore.getState().addConfig(config)
-              if (password) await window.electronAPI.credentials.save(config.id, password)
-              if (sudoPassword) await window.electronAPI.credentials.save(config.id + '_sudo', sudoPassword)
-              if (argSecret) await window.electronAPI.credentials.save(config.id + '_argsecret', argSecret)
-              useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
-              trackUsage('sessions.create-config')
-              setShowGuidedConfig(false)
-              setGuidedConfigProvider(undefined)
-              const sessionId = launchConfig(config)
-              // The dialog's ticked "launch with the sign-in already on this
-              // computer" covers exactly this launch, never a later one.
-              if (sessionId && launchAck) grantLaunchAcknowledgement(sessionId, launchAck.accountId)
+              await createAndStartConfig(
+                { config: data, password, sudoPassword, argSecret, launchAck },
+                { launch: launchConfig, saved: () => setShowGuidedConfig(false) },
+              )
               setView('sessions')
             }}
           />
         )}
         {/* Pre-spawn account launch gate: asks which account a session runs
             under on its first spawn (multi-account only). App-root so it
-            overlays every view -- but NOT on top of a boot gate. Like
-            SentinelPanel it owns no turn in the sequence, so it is suppressed
-            while a gate is up; unlike SentinelPanel it holds spawns awaiting
-            a promise, and those simply keep waiting (no timeout on that path),
+            overlays every view -- but NOT on top of a boot gate. It owns no
+            turn in the sequence, so it is suppressed while a gate is up; it
+            holds spawns awaiting a promise, and those simply keep waiting (no
+            timeout on that path),
             so the queue surfaces intact once the chain clears. Without this a
-            restore painted its per-session account pickers over the Multi Spawn
-            startup page, which by design comes AFTER resume. The resume offer
-            itself does not suppress it: a session launched while the offer is
-            up shows its dialog (launchDialogsSuppressed, P3.5 VM finding V1). */}
-        <AccountLaunchGate suppressed={launchDialogsSuppressed(bootGate)} />
+            restore painted its per-session account pickers over a page that by
+            design comes AFTER resume. The Resume
+            sessions window suppresses it too: it covers the whole app, so a
+            dialog drawn then could not be seen (launchDialogsSuppressed). */}
+        <AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />
+        {/* 2.1.3-beta.20 section 5 (frame 2): a helper tab whose account is
+            not signed in on its machine asks how it signs in there. Same
+            placement and suppression as the account gate beside it. */}
+        <HostSignInNotice suppressed={launchDialogsHeld(turnGate, splashUp)} />
+        {/* 2.1.3-beta.26: a key passphrase or a password the session helper's ssh asks for. 2.1.3-beta.42 (#825): not drawn while the
+            sessions are restored, nor while the splash still covers the window (it can be up after the run has ended), nor under the Resume sessions
+            window: a password field under any of them could not be seen and would take the keyboard. Not held at the launch turns: the Machines page
+            asks here. */}
+        <RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring' || turnGate === 'resume'} />
+        <SetUpMachineDialog suppressed={launchDialogsHeld(turnGate, splashUp)} />
+        {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
+        <AskAppStatePublisher />
         {/* WP2: the per-launch confirm for an unverified sign-in (a
             provider's own home shared with other apps on this computer).
             Same placement and the same suppression rule as the account gate
             above. */}
-        <LaunchAckConfirm suppressed={launchDialogsSuppressed(bootGate)} />
-        {/* Sentinel findings panel: global overlay, driven by sentinelStore.
-            Suppressed while ANY boot gate is up — it is not a gate itself (it
-            owns no turn in the sequence and can arrive at any time), but it
-            used to render unconditionally, which is how a first launch could
-            paint findings on top of the release notes. Its state is kept, so
-            it surfaces the moment the gates clear. */}
-        {bootGate === null && <SentinelPanel />}
+        <LaunchAckConfirm suppressed={launchDialogsHeld(turnGate, splashUp)} />
+        {/* 2.1.3-beta.44: asked before a secret is saved on a computer with no key store; over whichever place it is saved from. */}
+        <NoKeyStoreAsk />
+        {/* 2.1.3-beta.36 (lane SVS): Sentinel's overlay opens from the title
+            bar (TitleBar.tsx, beside Services) on a press, never by itself,
+            so no boot gate can be painted over by it. */}
       </div>
     </ErrorBoundary>
+    {/* The layers of a close, in a boundary of their own (2.1.3-beta.43, FLT43 PR 7): after a crash of the app they
+        still stand, so a close asks what it always asks, over the crash page. They stand AFTER the app's: what covers
+        the window in the app (the Resume sessions window, the restoring cover) is on their layer (WINDOW_CLOSE_Z) too,
+        and on one layer the later one paints above and has the keys. The end notice still takes Escape first: it
+        listens from a layout effect, before the passive effects of the app's dialogs run. */}
+    <ErrorBoundary>
+      <SshCloseDialog />
+      {closeDialog && (
+        // 2.1.3-beta.32 (lane L15):
+        // the approved mockup's Update and restart, and Close the app.
+        // Keep running saves the sessions (Save sessions before), Close
+        // all closes them (Close sessions before).
+        <KeepRunningDialog
+          mode={closeDialog}
+          // The tabs as the store holds them now. The
+          // shell's own list skips changes that are not structural, such as
+          // an SSH tab's run state; the dialog reads them once, when it opens.
+          tabs={useSessionStore.getState().sessions}
+          onKeepRunning={handleSaveAndClose}
+          onCloseAll={handleCloseWithoutSaving}
+          onCancel={() => { setCloseDialog(null); window.electronAPI.window.cancelClose() }}
+        />
+      )}
+      {/* What End could not do by itself (Claude left running in a rootful
+          container that needs a sudo password): the one surface for it. On
+          the same top layer (WINDOW_CLOSE_Z) and AFTER both close dialogs,
+          so it paints above them and has the keys (it can open while
+          either is showing). */}
+      <SshEndNoticeDialog />
+
+      {/* On the top layer with the close dialogs (WINDOW_CLOSE_Z), above
+          the onboarding pages too. */}
+      {isClosing && (
+        <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.97} testId="closing-overlay">
+          {/* The window while it closes or updates: the waiting part's cover, there at once, on 97% of the scrim (the page behind must not read
+              through its words). It says the steps main sends (app:step) and the window's own first one, Saving sessions. */}
+          <ClosingCover updating={isUpdating} saves={closeSaves} />
+        </DialogOverlay>
+      )}
+    </ErrorBoundary>
+    </>
   )
+}
+/** The one writer of the front-cover flag (hooks/useTellFrontShown.ts), a child of App for the reason RestoreCoverHold is. */
+function FrontCover({ restoreRunOn, dialogsHeld, pageDue }: { restoreRunOn: boolean; dialogsHeld: boolean; pageDue: boolean }) {
+  useFrontCovered(restoreRunOn, dialogsHeld, pageDue)
+  return null
+}
+
+/**
+ * The cover's hold (2.1.3-beta.42, #825): after the run ends the cover stands 0.5 s whole, 2 s with a session kept (under the splash, at least 0.8 s or until
+ * it is gone), counted from the run's end, then goes. A child of App and not a hook in it: App returns early below its hooks, and a hook placed after those
+ * returns is called on the render that gets past them and not on the loading render before it, so React stops the window with "Rendered more hooks than
+ * during the previous render" (the first Restoring build did exactly that; every start of the built app stayed on its loading screen).
+ */
+function RestoreCoverHold({ restoreRunOn, restoreView, splashUp, setRestoreRunOn }: {
+  restoreRunOn: boolean
+  restoreView: RestoreView | null
+  splashUp: boolean
+  setRestoreRunOn: (on: boolean) => void
+}): null {
+  const restoreEndedAtRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!restoreRunOn || restoreView === null || restoreView.running) { restoreEndedAtRef.current = null; return }
+    restoreEndedAtRef.current ??= Date.now()
+    // The hold counts from the run's end; the splash going sooner shortens it to the time already held (splashUp is a dependency).
+    const hold = restoreView.drawn ? Math.max(0, coverHoldMs({ kept: restoreView.kept, splashUp }) - (Date.now() - restoreEndedAtRef.current)) : 0
+    const timer = setTimeout(() => { restoreEndedAtRef.current = null; restoreRunner.release(); setRestoreRunOn(false) }, hold)
+    return () => clearTimeout(timer)
+  }, [restoreRunOn, restoreView?.running, restoreView?.kept, restoreView?.drawn, splashUp])
+  return null
+}
+
+/** The restore that asks nothing, started once when the restoring turn stands (a child for the reason RestoreCoverHold is). */
+function RestoreStarter({ turnGate, pendingRestore, restoreAtOnce, liveAtOnce, restoreStartedRef, resumeSaved, resumeLive }: {
+  turnGate: BootGate | null
+  pendingRestore: SessionState | null
+  restoreAtOnce: boolean
+  liveAtOnce: ReadonlySet<string> | null
+  restoreStartedRef: { current: boolean }
+  resumeSaved: (saved: SessionState, afterUpdate: boolean, report?: 'update' | 'crash' | 'none') => unknown
+  resumeLive: (offer: SessionState, live: ReadonlySet<string>) => unknown
+}): null {
+  useEffect(() => {
+    // Behind "after an update" too: nothing on its pages holds a session back.
+    if ((turnGate !== 'restoring' && turnGate !== 'update') || restoreStartedRef.current || !pendingRestore) return
+    if (restoreAtOnce) {
+      restoreStartedRef.current = true
+      void resumeSaved(pendingRestore, true, 'update')
+    } else if (liveAtOnce) {
+      restoreStartedRef.current = true
+      void resumeLive(pendingRestore, liveAtOnce)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnGate, pendingRestore, restoreAtOnce, liveAtOnce])
+  return null
 }

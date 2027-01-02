@@ -49,8 +49,11 @@
  * - `read(realm)` (usage track MP8; ADR-022): a fresh reading of a closed
  *   managed account through the auth operations' one short-lived
  *   `codex app-server` helper (readUsage, which holds every other bound).
- *   Tried only for a CLI discovery proved whose version is `supported`
- *   (classifyCodexVersion: never too-new, too-old or unknown). A CLI that
+ *   Tried only for a CLI discovery proved at a version this app may use
+ *   (codexCompatibilityAllowsUse over classifyCodexVersion, the rule the
+ *   model list read has: a Codex newer than the tested range too, since
+ *   2.1.3-beta.45; never too-old or unknown). A refusal for the version is
+ *   said in the app log once per start. A CLI that
  *   answered `unsupported` (only an answer about its version or protocol:
  *   method not found, an invalid request, a schema mismatch; a wrong
  *   `codexHome` is transient) is not asked again until the executable
@@ -64,11 +67,12 @@ import fsp from 'node:fs/promises'
 import fs from 'node:fs'
 import type { AllowanceReading } from '../../../shared/usage-types'
 import { planLabelFor } from '../../../shared/usage-types'
-import type { ProviderUsageOperations, RealmRef, UsageLookup, UsageReading, UsageReadResult, UsageReadOptions } from '../core'
-import { normaliseCodexRateLimits, mergeAllowanceReadings, readingToBuckets, zonedTimeMs } from './rate-limits'
+import type { ProviderUsageOperations, RealmRef, TabUsageSession, UsageLookup, UsageReading, UsageReadResult, UsageReadOptions, ModelListReadResult, ModelCatalogueResult } from '../core'
+import { creditsShowAFigure, mergeAllowanceReadings, mergeRolloutRateLimits, readingToBuckets, zonedTimeMs } from './rate-limits'
 import { classifyCodexVersion } from './cli-contract'
+import { codexCompatibilityAllowsUse } from './discovery'
 import { findCodexRollout } from './rollout-lookup'
-import type { CodexUsageRead, CodexUsageReadOptions } from './auth-operations'
+import type { CodexUsageRead, CodexUsageReadOptions, CodexModelsRead } from './auth-operations'
 
 /** The first tail read of a rollout. */
 export const CODEX_USAGE_TAIL_BYTES = 256 * 1024
@@ -203,7 +207,9 @@ export function realCodexUsageFsPort(platform: NodeJS.Platform = process.platfor
 }
 
 /** The allowance in one tail of a rollout: every token_count that carries
- *  rate_limits (a pre-response one included), newest reading of each limit.
+ *  rate_limits (a pre-response one included), newest reading of each limit,
+ *  merged as the live tail merges them (mergeRolloutRateLimits: a later
+ *  report of no credits ends an earlier figure here too).
  *  The first line of a partial tail is cut and never read. `after` (a carried
  *  conversation's mark: ADR-023) keeps only the events dated after it; an event
  *  with no zoned time is then no event. */
@@ -213,7 +219,7 @@ function allowanceInTail(text: string, whole: boolean, now: number, after: numbe
     const nl = body.indexOf('\n')
     body = nl < 0 ? '' : body.slice(nl + 1)
   }
-  const readings: (AllowanceReading | null)[] = []
+  let merged: AllowanceReading | null = null
   for (const raw of body.split('\n')) {
     // Cheap test first: most lines are not token_count events.
     if (!raw.includes('"token_count"') || !raw.includes('"rate_limits"')) continue
@@ -229,10 +235,10 @@ function allowanceInTail(text: string, whole: boolean, now: number, after: numbe
       if (zoned === null || zoned <= after) continue
       at = zoned
     }
-    readings.push(normaliseCodexRateLimits(payload.rate_limits, 'rollout', Number.isFinite(at) ? at : null, now))
+    merged = mergeRolloutRateLimits(merged, payload.rate_limits, Number.isFinite(at) ? at : null, now)
   }
-  const merged = mergeAllowanceReadings(readings)
-  return merged && merged.limits.length > 0 ? merged : null
+  // A credits figure alone is an allowance too (CXF38 part 2, 2.1.3-beta.38).
+  return merged && (merged.limits.length > 0 || creditsShowAFigure(merged.credits)) ? merged : null
 }
 
 /** One rollout's allowance: a 256 KiB tail, then once a 2 MiB one.
@@ -964,12 +970,14 @@ export function createCodexCarryMarks(opts: { port?: CodexCarryMarksPort; platfo
 
 /** A reading as the port reports it: buckets, time, plan name and, when the
  *  reading carries them, the credits count (ADR-023; the key is omitted
- *  otherwise); null when it has nothing to draw. Never throws. */
+ *  otherwise); null when it has nothing to draw: no bucket and no credits
+ *  figure (a credits figure alone is the page's figure, CXF38 part 2,
+ *  2.1.3-beta.38). Never throws. */
 function toUsageReading(r: AllowanceReading | null): UsageReading | null {
   try {
     if (!r) return null
     const buckets = readingToBuckets(r)
-    if (buckets.length === 0) return null
+    if (buckets.length === 0 && !creditsShowAFigure(r.credits)) return null
     const out: UsageReading = { buckets, readingAt: r.readingAt, planLabel: planLabelFor(r.planType) }
     if (r.credits) out.credits = r.credits
     return out
@@ -993,9 +1001,14 @@ export interface CodexUsageDeps {
   /** Usage track MP8: the auth operations' one helper read. Absent: the
    *  port has no `read`. */
   readUsage?(realm: RealmRef, opts: CodexUsageReadOptions): Promise<CodexUsageRead>
+  /** CXF38 (ADR-052): the auth operations' account model list read. Absent:
+   *  the port has no `readModels`. */
+  readModels?(realm: RealmRef, opts: CodexUsageReadOptions): Promise<CodexModelsRead>
   /** The executable discovery proved, now: a key naming its identity and
    *  version, and the version. Null when none is proved. */
   executable?(): { key: string; version: string | null } | null
+  /** The app log, for a read refused for the version. */
+  log?: (message: string) => void
 }
 
 /** `p`, or `late` once `ms` have passed or when it rejects. */
@@ -1051,6 +1064,13 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
   const realmKey = (realm: RealmRef) => String((realm as { authRealmId?: unknown } | null)?.authRealmId ?? '')
   // MP8: executables that answered `unsupported`, oldest dropped first.
   const unsupported = new Set<string>()
+  // Said once per start of the app, with no account and no figure.
+  let saidVersion = false
+  const sayRefusedForVersion = (): void => {
+    if (saidVersion) return
+    saidVersion = true
+    try { deps.log?.('[codex] usage: not read, because the version of Codex here is too old or not known. An account keeps its last reading, with its age.') } catch { /* a log that fails changes nothing */ }
+  }
   const executable = (): { key: string; version: string | null } | null => {
     try {
       const e = deps.executable?.()
@@ -1061,6 +1081,7 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
   }
   const settledNow: Promise<void> = Promise.resolve()
   const readUsage = deps.readUsage
+  const readModels = deps.readModels
   return {
     // Memory only, but locating the realm checks its home on disk: that goes
     // through the same guard.
@@ -1068,6 +1089,22 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
       const dir = await shared(locating, realmKey(realm), () => locate(realm), null)
       if (!dir) return { ok: false }
       return { ok: true, reading: toUsageReading(deps.live.get(dir)) }
+    },
+    // 2.1.3-beta.42 (PARI42 PR 5, D36): a session on a machine in this account's own folder there reports into the realm's live
+    // figure, as a session here does: it is one more source of the figure (the realm's is forgotten when its last one lets go), and
+    // what it reports is merged into what is held, so a limit by model that a session here reported stays.
+    async tabSession(realm): Promise<TabUsageSession | null> {
+      try {
+        const dir = await shared(locating, realmKey(realm), () => locate(realm), null)
+        if (!dir) return null
+        const release = deps.live.open(dir)
+        return {
+          record: (r) => { try { deps.live.record(dir, mergeAllowanceReadings([deps.live.get(dir), r]) ?? r) } catch { /* a report that fails is no report */ } },
+          close: release,
+        }
+      } catch {
+        return null
+      }
     },
     lastSeen(realm) {
       return shared(reading, realmKey(realm), async (): Promise<UsageLookup> => {
@@ -1085,7 +1122,11 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
       const answer = (outcome: UsageReadResult['outcome']): UsageReadResult => ({ outcome, ended })
       try {
         const exe = executable()
-        if (!exe || classifyCodexVersion(exe.version) !== 'supported') return answer({ ok: false, failure: 'refused' })
+        if (!exe) return answer({ ok: false, failure: 'refused' })
+        if (!codexCompatibilityAllowsUse(classifyCodexVersion(exe.version))) {
+          sayRefusedForVersion()
+          return answer({ ok: false, failure: 'refused' })
+        }
         if (unsupported.has(exe.key)) return answer({ ok: false, failure: 'unsupported' })
         const v = await readUsage(realm, {
           ...(opts.signal ? { signal: opts.signal } : {}),
@@ -1107,9 +1148,33 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
           }
           return answer({ ok: false, failure: 'unsupported' })
         }
-        return answer({ ok: false, failure: kind === 'transient' ? 'transient' : 'refused' })
+        if (v && v.ok === false && v.kind === 'refused' && v.reason === 'version') sayRefusedForVersion()
+        if (kind !== 'transient') return answer({ ok: false, failure: 'refused' })
+        return answer({ ok: false, failure: 'transient', ...(v && v.ok === false && v.reason === 'rate-limited' ? { rateLimited: true as const } : {}) })
       } catch {
         return answer({ ok: false, failure: 'refused' })
+      }
+    } } : {}),
+    // CXF38 (ADR-052): present only when the account's model list read is
+    // wired. The auth operations hold every bound; a refusal before any
+    // start is `not-started`, anything after it `failed` or `unreadable`.
+    // Never rejects; `ended` is the run's own end when one started.
+    ...(readModels ? { readModels: async (realm: RealmRef, opts: UsageReadOptions = {}): Promise<ModelListReadResult> => {
+      let ended: Promise<void> = settledNow
+      const answer = (outcome: ModelCatalogueResult): ModelListReadResult => ({ outcome, ended })
+      try {
+        let started = false
+        const v = await readModels(realm, {
+          ...(opts.signal ? { signal: opts.signal } : {}),
+          ...(opts.mayStart ? { mayStart: opts.mayStart } : {}),
+          onEnded: (p) => { started = true; ended = Promise.resolve(p).then(() => undefined, () => undefined) },
+        })
+        if (v && v.ok === true) return answer({ ok: true, version: v.version, models: v.models })
+        const reason = v && v.ok === false && typeof v.reason === 'string' ? v.reason : 'no answer'
+        if (!started) return answer({ ok: false, code: 'not-started', detail: `the account's model list was not read (${reason})` })
+        return answer({ ok: false, code: reason === 'unreadable' ? 'unreadable' : 'failed', detail: `the account's model list could not be read (${reason})` })
+      } catch {
+        return answer({ ok: false, code: 'not-started', detail: "the account's model list was not read" })
       }
     } } : {}),
   }

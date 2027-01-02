@@ -48,5 +48,5 @@ overlays nest and release once); `tests/unit/renderer/webview-pane-occlusion.tes
 tab, session-level flag still rules); `tests/unit/renderer/dialog-primitives.test.tsx`
 (a fixed DialogOverlay holds the flag for its mounted life, an absolute one does not).
 
-**Tracking.** aicc_planning#44 (bug, 2.1 line, rc.15). Ships in the same PR as the
-aicc_planning#43 fix: one PR for the rc.14-feedback fixes, per owner.
+**Tracking.** A bug on the 2.1 line, for rc.15. Ships in the same PR as the
+other rc.14-feedback fixes: one PR for them, per owner.

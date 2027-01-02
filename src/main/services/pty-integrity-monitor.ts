@@ -1,23 +1,38 @@
-import type {
-  PtyIntegritySnapshot, PtySessionIntegrity, PtyIntegrityEvent, PtyIntegrityReport, ServiceLogEntry,
-} from '../../shared/service-health'
+/**
+ * The terminal watch: main's count of the bytes it read for each terminal and
+ * the width it gave it, against what the window says it received. Its two
+ * findings are lines of the app log, one when found and one when over: a width
+ * that does not match, and bytes missing on the way to the window.
+ *
+ * A width that stays apart for five seconds is put right by the app: the size
+ * the window has is sent to the program once more. Only if it is still apart five
+ * seconds after that is the terminal out of step, which its tab says until the two
+ * agree (the services picture carries the ids; nothing else of it leaves main).
+ * The wait is this module's own, one timer for a terminal that is apart and none
+ * for one in step.
+ */
+import type { PtyIntegrityReport } from '../../shared/service-health'
 
 interface SessionRec {
   sessionId: string
   bytesFromPty: number
-  chunksFromPty: number
-  resizeCount: number
   lastAppliedCols: number | null
-  lastAppliedRows: number | null
   bytesReceived: number
-  bytesWritten: number
-  strippedBytes: number
+  /** What main had sent when the window's last report arrived (checkByteGap). */
+  sentAtReport: number
   lastRendererCols: number | null
-  lastRendererRows: number | null
-  rendererResizeCount: number
-  widthDesyncCount: number
   byteGapFlagged: boolean
   desyncFlagged: boolean
+  lastAppliedRows: number | null
+  lastRendererRows: number | null
+  /** A size main applied since the last report, which may be older than it. */
+  reportStale: boolean
+  /** When a report first showed the two apart, and when the size was sent again. */
+  apartAt: number | null
+  resentAt: number | null
+  /** Still apart after the send: the tab says it. */
+  outOfStep: boolean
+  wait: ReturnType<typeof setTimeout> | null
   /** The renderer mount (PtyIntegrityReport.generation) whose counts the
    *  record holds: null until a report names one, and again after a reset. */
   mountGeneration: string | null
@@ -29,13 +44,18 @@ interface SessionRec {
 
 function freshRec(sessionId: string, retiredGenerations: string[] = []): SessionRec {
   return {
-    sessionId, bytesFromPty: 0, chunksFromPty: 0, resizeCount: 0,
-    lastAppliedCols: null, lastAppliedRows: null,
-    bytesReceived: 0, bytesWritten: 0, strippedBytes: 0,
-    lastRendererCols: null, lastRendererRows: null, rendererResizeCount: 0,
-    widthDesyncCount: 0, byteGapFlagged: false, desyncFlagged: false,
-    mountGeneration: null, retiredGenerations,
+    sessionId, bytesFromPty: 0, lastAppliedCols: null, bytesReceived: 0, sentAtReport: 0, lastRendererCols: null,
+    byteGapFlagged: false, desyncFlagged: false, mountGeneration: null, retiredGenerations,
+    lastAppliedRows: null, lastRendererRows: null, reportStale: false, apartAt: null, resentAt: null, outOfStep: false, wait: null,
   }
+}
+
+/** How long two widths stay apart before the app sends the window's size again, and again before the tab says it. */
+export const WIDTH_WAIT_MS = 5_000
+
+/** A columns or rows figure main may send to a program. */
+function isSize(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= 10_000
 }
 
 /** P3.16a round 2 (Q5): how many replaced mounts a record remembers. */
@@ -60,44 +80,41 @@ function isByteCount(v: unknown): v is number {
 }
 
 export interface PtyIntegrityMonitorOptions {
-  emit: () => void              // push a merged diagnostics snapshot to the renderer
-  now?: () => number
-  eventCap?: number             // recent-events ring (default 100)
-  logCap?: number               // notable-log ring (default 50)
-  emitDebounceMs?: number       // default 250
   byteGapThreshold?: number     // default 4096
+  /** Writes a finding's line to the app log (index.ts hands logAt; this module loads nothing). */
+  say?: (level: 'info' | 'warn', line: string) => void
+  /** The one sender of a size to a terminal's program (pty-manager's resizePty). */
+  resend?: (sessionId: string, cols: number, rows: number) => void
+  /** The terminals that are out of step changed (index.ts pushes the services picture, which carries them). */
+  changed?: () => void
 }
-
-const LOG_SERVICE = 'pty'
 
 export class PtyIntegrityMonitor {
   private sessions = new Map<string, SessionRec>()
   /** P3.16 final-head VM finding D3: the sessions whose process ended (oldest
    *  first, at most ENDED_SESSIONS_MAX). The renderer's report about 1 s after
    *  a terminal's last bytes, and a resize of an ended tab's view, reach main
-   *  after the end; for these ids they are ignored, so they do not list the
+   *  after the end; for these ids they are ignored, so they do not count the
    *  session again (main's count 0, the renderer's N). The id's next process's
    *  first output takes it off: only a live process's bytes reach
    *  recordPtyData. Not cleared by resetSession, which the natural exit runs
    *  right after endSession. */
   private ended = new Set<string>()
-  private events: PtyIntegrityEvent[] = []
-  private logs: ServiceLogEntry[] = []
-  private now: () => number
-  private emitFn: () => void
-  private eventCap: number
-  private logCap: number
-  private debounceMs: number
   private gapThreshold: number
-  private emitTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly say: (level: 'info' | 'warn', line: string) => void
+  private readonly resend: (sessionId: string, cols: number, rows: number) => void
+  private readonly changed: () => void
 
   constructor(opts: PtyIntegrityMonitorOptions) {
-    this.emitFn = opts.emit
-    this.now = opts.now ?? (() => Date.now())
-    this.eventCap = opts.eventCap ?? 100
-    this.logCap = opts.logCap ?? 50
-    this.debounceMs = opts.emitDebounceMs ?? 250
     this.gapThreshold = opts.byteGapThreshold ?? 4096
+    this.say = opts.say ?? (() => { /* none */ })
+    this.resend = opts.resend ?? (() => { /* none */ })
+    this.changed = opts.changed ?? (() => { /* none */ })
+  }
+
+  /** The terminals whose width stayed apart after the app sent their size again. */
+  outOfStep(): string[] {
+    return [...this.sessions.values()].filter((r) => r.outOfStep).map((r) => r.sessionId)
   }
 
   private rec(sessionId: string): SessionRec {
@@ -109,42 +126,18 @@ export class PtyIntegrityMonitor {
     return r
   }
 
-  private pushEvent(kind: PtyIntegrityEvent['kind'], sessionId: string, detail: string): void {
-    this.events.push({ ts: this.now(), kind, sessionId, detail })
-    if (this.events.length > this.eventCap) this.events.splice(0, this.events.length - this.eventCap)
-  }
-
-  private pushLog(level: ServiceLogEntry['level'], code: string, message: string): void {
-    this.logs.push({ ts: this.now(), serviceId: LOG_SERVICE, level, code, message })
-    if (this.logs.length > this.logCap) this.logs.splice(0, this.logs.length - this.logCap)
-  }
-
-  private scheduleEmit(): void {
-    if (this.debounceMs <= 0) { try { this.emitFn() } catch { /* window gone */ } ; return }
-    if (this.emitTimer) return
-    this.emitTimer = setTimeout(() => {
-      this.emitTimer = null
-      try { this.emitFn() } catch { /* window gone */ }
-    }, this.debounceMs)
-  }
-
   recordPtyData(sessionId: string, byteLength: number): void {
     this.ended.delete(sessionId)
-    const r = this.rec(sessionId)
-    r.bytesFromPty += byteLength
-    r.chunksFromPty += 1
-    this.scheduleEmit()
+    this.rec(sessionId).bytesFromPty += byteLength
   }
 
   recordResizeApplied(sessionId: string, cols: number, rows: number): void {
     if (this.ended.has(sessionId)) return
+    // The width is judged at the window's next report, never here (#848): its last report is older than the size just applied.
     const r = this.rec(sessionId)
-    r.resizeCount += 1
     r.lastAppliedCols = cols
     r.lastAppliedRows = rows
-    this.pushEvent('resize', sessionId, `applied ${cols}x${rows}`)
-    this.checkDesync(r)
-    this.scheduleEmit()
+    r.reportStale = true
   }
 
   recordRendererReport(report: PtyIntegrityReport): void {
@@ -152,14 +145,11 @@ export class PtyIntegrityMonitor {
     const r = this.rec(report.sessionId)
     if (!this.noteMount(r, report)) return
     r.bytesReceived = report.bytesReceived
-    r.bytesWritten = report.bytesWritten
-    r.strippedBytes = report.strippedBytes
     r.lastRendererCols = report.cols
-    r.lastRendererRows = report.rows
-    r.rendererResizeCount = report.resizeCount
+    r.lastRendererRows = isSize(report.rows) ? report.rows : null
+    r.reportStale = false
     this.checkDesync(r)
     this.checkByteGap(r)
-    this.scheduleEmit()
   }
 
   /**
@@ -168,7 +158,7 @@ export class PtyIntegrityMonitor {
    * respawn: a Restart pressed from the partner view re-keys the main view)
    * restarts main's count there: the bytes main read are set to the mount's
    * count, so the gap is measured from this report on, and checkByteGap then
-   * finds none (it clears the flag). Quiet: no event, no log. The mount it
+   * finds none (a gap it had said is said over, and nothing else). The mount it
    * replaced is retired (round 2, Q5): a late report of it is ignored whole,
    * so reports of two mounts that keep coming cannot keep re-basing the count
    * and hide a real gap of the live one. A record with no mount yet (a new
@@ -192,16 +182,16 @@ export class PtyIntegrityMonitor {
   /**
    * The session's PTY process ended and its id may spawn again (pty-manager's
    * per-spawn teardown, which a Restart and every respawn run). The record's
-   * counts and mount start again from 0, quietly: the record stays, with no
-   * event and no log; the mounts it retired stay retired. endSession is the
-   * session's end (its event, and the record goes). A session with no record
-   * has nothing to reset.
+   * counts and mount start again from 0, quietly; the mounts it retired stay
+   * retired. endSession is the session's end (the record goes). A session with
+   * no record has nothing to reset.
    */
   resetSession(sessionId: string): void {
     const r = this.sessions.get(sessionId)
     if (!r) return
+    this.stopWait(r)
     this.sessions.set(sessionId, freshRec(sessionId, r.retiredGenerations))
-    this.scheduleEmit()
+    if (r.outOfStep) this.changed()
   }
 
   endSession(sessionId: string): void {
@@ -209,72 +199,96 @@ export class PtyIntegrityMonitor {
     this.ended.delete(sessionId)
     this.ended.add(sessionId)
     if (this.ended.size > ENDED_SESSIONS_MAX) this.ended.delete(this.ended.values().next().value as string)
-    if (!this.sessions.has(sessionId)) return
+    const r = this.sessions.get(sessionId)
+    if (r) this.stopWait(r)
     this.sessions.delete(sessionId)
-    this.pushEvent('end', sessionId, 'session ended')
-    this.scheduleEmit()
+    if (r?.outOfStep) this.changed()
   }
 
-  private checkDesync(r: SessionRec): void {
-    // Hysteresis (mirrors checkByteGap): count + log ONE event per desync EPISODE
-    // (a synced->desynced transition), not once per report tick. Persistent
-    // mismatches would otherwise inflate widthDesyncCount and flood the rings,
-    // evicting the genuinely-useful timeline.
-    const isDesynced =
-      r.lastAppliedCols != null && r.lastRendererCols != null && r.lastAppliedCols !== r.lastRendererCols
-    if (isDesynced && !r.desyncFlagged) {
-      r.desyncFlagged = true
-      r.widthDesyncCount += 1
-      this.pushEvent('desync', r.sessionId, `cols main=${r.lastAppliedCols} renderer=${r.lastRendererCols}`)
-      this.pushLog('warn', 'pty-width-desync', `${r.sessionId}: cols main=${r.lastAppliedCols} renderer=${r.lastRendererCols}`)
-    } else if (!isDesynced && r.desyncFlagged) {
-      r.desyncFlagged = false
+  /** The width finding: one line when a report of the window's shows the two apart, one when a report shows them agree.
+   *  A size change in order reaches main first and the window's next report carries it, so it writes nothing. A window
+   *  that has not said a size yet (0) is no finding. While the two stay apart, the app puts it right (putRight).
+   *  `waited`: this module's own wait is over. */
+  private checkDesync(r: SessionRec, waited = false): void {
+    const apart = r.lastAppliedCols != null && !!r.lastRendererCols && r.lastAppliedCols !== r.lastRendererCols
+    if (apart !== r.desyncFlagged) {
+      r.desyncFlagged = apart
+      if (apart) this.say('warn', `[pty] ${r.sessionId}: the width does not match: cols main=${r.lastAppliedCols} renderer=${r.lastRendererCols}`)
+      else this.say('info', `[pty] ${r.sessionId}: the width matches again: cols ${r.lastAppliedCols}`)
     }
+    if (apart) { this.putRight(r, waited); return }
+    this.stopWait(r)
+    r.apartAt = r.resentAt = null
+    if (r.outOfStep) { r.outOfStep = false; this.changed() }
+  }
+
+  /** Five seconds apart: the window's size goes to the program once more. Five seconds more: the tab says it. */
+  private putRight(r: SessionRec, waited: boolean): void {
+    const now = Date.now()
+    if (r.apartAt === null) { r.apartAt = now; this.startWait(r); return }
+    if (r.outOfStep) return
+    if (!waited && now - (r.resentAt ?? r.apartAt) < WIDTH_WAIT_MS) return
+    if (r.resentAt !== null) {
+      this.stopWait(r)
+      r.outOfStep = true
+      this.changed()
+      return
+    }
+    r.resentAt = now
+    const cols = r.lastRendererCols
+    const rows = r.lastRendererRows ?? r.lastAppliedRows
+    if (isSize(cols) && isSize(rows)) {
+      this.say('info', `[pty] ${r.sessionId}: the width is sent again: cols ${cols}`)
+      this.resend(r.sessionId, cols, rows)
+      // The send can end the terminal (a broken pipe), and its record with it.
+      if (this.sessions.get(r.sessionId) !== r) return
+      // What it applied is no newer than the report it was judged from.
+      r.reportStale = false
+    }
+    this.startWait(r)
+  }
+
+  private startWait(r: SessionRec): void {
+    this.stopWait(r)
+    r.wait = setTimeout(() => {
+      r.wait = null
+      // A size applied since the last report: the window's next one says where the two stand.
+      if (this.sessions.get(r.sessionId) === r && !r.reportStale) this.checkDesync(r, true)
+    }, WIDTH_WAIT_MS)
+    ;(r.wait as { unref?: () => void }).unref?.()
+  }
+
+  private stopWait(r: SessionRec): void {
+    if (r.wait) clearTimeout(r.wait)
+    r.wait = null
   }
 
   private checkByteGap(r: SessionRec): void {
     const gap = r.bytesFromPty - r.bytesReceived
-    if (gap > this.gapThreshold && !r.byteGapFlagged) {
+    // A loss is what main had sent by the last report and the window still has not: later bytes may be on their way.
+    // (A new mount's count starts main's again, below what was sent by the last report: never more than is sent now.)
+    const lost = Math.min(r.sentAtReport, r.bytesFromPty) - r.bytesReceived
+    r.sentAtReport = r.bytesFromPty
+    if (lost > this.gapThreshold && !r.byteGapFlagged) {
       r.byteGapFlagged = true
-      this.pushEvent('byte-gap', r.sessionId, `gap ${gap} bytes (sent ${r.bytesFromPty}, received ${r.bytesReceived})`)
-      this.pushLog('warn', 'pty-byte-gap', `${r.sessionId}: ${gap} bytes unaccounted (sent ${r.bytesFromPty}, received ${r.bytesReceived})`)
+      this.say('warn', `[pty] ${r.sessionId}: ${gap} bytes unaccounted (sent ${r.bytesFromPty}, received ${r.bytesReceived})`)
     } else if (gap <= 0 && r.byteGapFlagged) {
       r.byteGapFlagged = false
+      this.say('info', `[pty] ${r.sessionId}: no bytes unaccounted any more (sent ${r.bytesFromPty}, received ${r.bytesReceived})`)
     }
   }
 
-  snapshot(): PtyIntegritySnapshot {
-    const sessions: PtySessionIntegrity[] = [...this.sessions.values()].map((r) => ({
-      sessionId: r.sessionId,
-      bytesFromPty: r.bytesFromPty,
-      bytesReceived: r.bytesReceived,
-      bytesWritten: r.bytesWritten,
-      strippedBytes: r.strippedBytes,
-      byteGap: r.bytesReceived > 0 ? r.bytesFromPty - r.bytesReceived : 0,
-      chunksFromPty: r.chunksFromPty,
-      appliedCols: r.lastAppliedCols,
-      rendererCols: r.lastRendererCols,
-      resizeCount: r.resizeCount,
-      widthDesyncCount: r.widthDesyncCount,
-    }))
-    return {
-      sessions,
-      totals: {
-        activeSessions: sessions.length,
-        bytesFromPty: sessions.reduce((a, s) => a + s.bytesFromPty, 0),
-        resizes: sessions.reduce((a, s) => a + s.resizeCount, 0),
-        desyncs: sessions.reduce((a, s) => a + s.widthDesyncCount, 0),
-      },
-      // Shallow array copies are safe: event/log entries are write-once (pushed,
-      // never mutated), and the only consumer is IPC structured-clone. Matches the
-      // ServiceSupervisor's own shallow `[...this.log]` pattern.
-      recentEvents: [...this.events],
-    }
+  /** beta.34 S2.1.2: whether each per-session store
+   *  holds `sessionId`, and whether its count read any byte, for the teardown
+   *  ledger only. Reads; never writes. */
+  storesForTest(sessionId: string): Readonly<Record<string, boolean>> {
+    return { sessions: this.sessions.has(sessionId), counted: (this.sessions.get(sessionId)?.bytesFromPty ?? 0) > 0, ended: this.ended.has(sessionId) }
   }
 
-  /** Snapshot + the notable-log ring (serviceId 'pty'), for the diagnostics merge. */
-  diagnostics(): { snapshot: PtyIntegritySnapshot; logs: ServiceLogEntry[] } {
-    return { snapshot: this.snapshot(), logs: [...this.logs] }
+  /** A record's counts as they stand, for tests only; undefined with no record. */
+  countsForTest(sessionId: string): { bytesFromPty: number; bytesReceived: number; byteGap: number; appliedCols: number | null } | undefined {
+    const r = this.sessions.get(sessionId)
+    return r && { bytesFromPty: r.bytesFromPty, bytesReceived: r.bytesReceived, byteGap: r.bytesReceived > 0 ? r.bytesFromPty - r.bytesReceived : 0, appliedCols: r.lastAppliedCols }
   }
 }
 

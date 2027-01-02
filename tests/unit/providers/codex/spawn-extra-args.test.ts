@@ -12,7 +12,7 @@ import { tmpdir } from 'os'
 
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
-  return { ...actual, execSync: vi.fn(() => (process.platform === 'win32' ? 'C:\\node\\node.exe\n' : '/usr/local/bin/node\n')) }
+  return { ...actual, execFile: vi.fn((_f: unknown, a: string[], _o: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => { cb(null, String(a[2]).startsWith('which ') ? '/usr/local/bin/node\n' : '__CCC_LOGIN_PATH_BEGIN__/usr/local/bin/node__CCC_LOGIN_PATH_NEXT__/usr/local/bin__CCC_LOGIN_PATH_END__', ''); return { stdin: { end: () => {} } } }), spawn: vi.fn(() => { throw new Error('no real process in this test') }) }
 })
 // The disk, for the picker route's node lookup on Windows: one fixed node.exe
 // (named in the picker launches' PATH below) answers as a file; every other
@@ -54,7 +54,13 @@ vi.mock('../../../../src/main/providers/codex/rollout-lookup', async (importOrig
 }))
 
 import { CodexProvider } from '../../../../src/main/providers/codex'
+import { warmNodeExeOnPosix } from '../../../../src/main/providers/codex/spawn'
 import { __markScriptFoldersCheckedForTests } from '../../../../src/main/script-folders'
+import { flatBuild } from '../../../helpers/flat-launch'
+
+// macOS and Linux (2.1.3-beta.5): the picker's node comes from the answer kept by
+// the one login-shell question asked off the main thread; the fake answers it.
+await warmNodeExeOnPosix({ platform: 'linux' })
 
 const TEST_PREFIX = 'p311-extra-args-'
 const made: string[] = []
@@ -93,7 +99,7 @@ function withPlatform<T>(p: NodeJS.Platform, fn: () => T): T {
 const posix = { executable: '/opt/codex/bin/codex', env: { PATH: '/usr/bin', CODEX_HOME: '/res/r1' }, sessionsDir: '/res/r1/sessions' }
 const winEnv = { SystemRoot: 'C:\\Windows', CODEX_HOME: 'C:\\res\\r1' }
 const co = (extraArgs?: string) => ({ model: 'gpt-5.5', reasoningEffort: 'high' as const, permissionsPreset: 'standard' as const, ...(extraArgs !== undefined ? { extraArgs } : {}) })
-const build = (opts: Record<string, unknown>) => new CodexProvider().buildSpawnCommand({ sessionId: 'sid', realmLaunch: posix, ...opts } as any)
+const build = (opts: Record<string, unknown>) => flatBuild(new CodexProvider(), { sessionId: 'sid', realmLaunch: posix, ...opts } as any)
 
 describe('a direct launch', () => {
   it('appends each word as one argument, after every flag the app sets (the MCP server included)', () => {
@@ -163,7 +169,7 @@ describe('the npm .cmd shim through cmd.exe', () => {
   const shim = { ...posix, executable: 'C:\\npm\\codex.cmd', env: winEnv }
   it('carries the words at the end of the one verbatim line', () => {
     const out = withWin32(() => build({ realmLaunch: shim, codexOptions: { permissionsPreset: 'standard', extraArgs: '--add-dir=F:\\shared_libs --search' } }))
-    expect(out.commandLine).toBe('/d /v:off /s /c ""C:\\npm\\codex.cmd" --sandbox workspace-write --ask-for-approval on-request --add-dir=F:\\shared_libs --search"')
+    expect(out.commandLine).toBe('/d /v:off /s /c ""C:\\npm\\codex.cmd" --sandbox workspace-write --ask-for-approval on-request -c approvals_reviewer=user -c features.daemon_auto_start=false --add-dir=F:\\shared_libs --search"')
   })
   it('the picker on that route carries them too', () => {
     resources(['codex-resume-picker.js'])
@@ -174,7 +180,7 @@ describe('the npm .cmd shim through cmd.exe', () => {
   it('a resume by id carries them at the end of the line, after resume, the id and the app flags', () => {
     const out = withWin32(() => build({ realmLaunch: shim, resume: { uuid: RESUME_ID, cwd: 'C:\\w' }, codexOptions: { permissionsPreset: 'standard', extraArgs: '--search --add-dir=F:\\shared_libs' } }))
     expect(out.resumeId).toBe(RESUME_ID)
-    expect(out.commandLine).toBe(`/d /v:off /s /c ""C:\\npm\\codex.cmd" resume ${RESUME_ID} --sandbox workspace-write --ask-for-approval on-request --search --add-dir=F:\\shared_libs"`)
+    expect(out.commandLine).toBe(`/d /v:off /s /c ""C:\\npm\\codex.cmd" resume ${RESUME_ID} --sandbox workspace-write --ask-for-approval on-request -c approvals_reviewer=user -c features.daemon_auto_start=false --search --add-dir=F:\\shared_libs"`)
   })
   // Round 1 (A3): the picker starts the same executable through cmd.exe, so the
   // launch is refused before the picker is started when that line could not
@@ -194,13 +200,13 @@ describe('words carrying every allowed punctuation character arrive exactly', ()
   const value = WORDS.join(' ')
   it('as argv on the direct route', () => {
     const out = withWin32(() => build({ realmLaunch: { ...posix, executable: 'C:\\codex\\codex.exe', env: winEnv }, codexOptions: { permissionsPreset: 'standard', extraArgs: value } }))
-    expect(out.args).toEqual(['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', ...WORDS])
+    expect(out.args).toEqual(['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user', '-c', 'features.daemon_auto_start=false', ...WORDS])
     const posixOut = withPlatform('linux', () => build({ codexOptions: { permissionsPreset: 'standard', extraArgs: value } }))
-    expect(posixOut.args).toEqual(['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', ...WORDS])
+    expect(posixOut.args).toEqual(['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user', '-c', 'features.daemon_auto_start=false', ...WORDS])
   })
   it('in the one cmd.exe line', () => {
     const out = withWin32(() => build({ realmLaunch: { ...posix, executable: 'C:\\npm\\codex.cmd', env: winEnv }, codexOptions: { permissionsPreset: 'standard', extraArgs: value } }))
-    expect(out.commandLine).toBe(`/d /v:off /s /c ""C:\\npm\\codex.cmd" --sandbox workspace-write --ask-for-approval on-request ${value}"`)
+    expect(out.commandLine).toBe(`/d /v:off /s /c ""C:\\npm\\codex.cmd" --sandbox workspace-write --ask-for-approval on-request -c approvals_reviewer=user -c features.daemon_auto_start=false ${value}"`)
   })
 })
 

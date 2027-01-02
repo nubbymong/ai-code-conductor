@@ -7,7 +7,9 @@
 // THREE-WAY choice made here:
 //
 //   container   — claude runs one hop deeper, inside a container
-//   persistent  — tmux-wrapped; a dropped connection reattaches
+//   persistent  — kept in tmux, or by the session helper on its machine
+//                 (2.1.3-beta.19: PersistentKeeper below); a dropped
+//                 connection reattaches
 //   ssh         — a plain remote session
 //   none        — not an SSH row at all
 //
@@ -22,13 +24,14 @@
 // badge rule is the same either way: container wins.)
 import type { SshConfig, SshRuntime } from '../../../shared/types'
 import { isContainerRuntime, parseDockerPostCommand } from '../../../shared/container-command'
+import { readContainerRef } from '../../../shared/container-entries'
 
 export type TransportBadgeKind = 'none' | 'container' | 'persistent' | 'ssh'
 
 /** The SSH fields any of these surfaces actually has — a saved config's
  *  `sshConfig` and a live session's `sshConfig` are the same shape, and both
  *  reach us off a JSON file, so nothing here trusts a field's declared type. */
-export type SshBadgeInput = Partial<Pick<SshConfig, 'runtime' | 'postCommand' | 'dockerContainer' | 'detachable'>>
+export type SshBadgeInput = Partial<Pick<SshConfig, 'runtime' | 'postCommand' | 'dockerContainer' | 'containerRef' | 'detachable'>>
 
 /**
  * The runtime main would actually use, including the #572 legacy fallback: a
@@ -44,6 +47,12 @@ function legacyContainerName(ssh?: SshBadgeInput): string {
   return typeof ssh?.dockerContainer === 'string' ? ssh.dockerContainer.trim() : ''
 }
 
+/** 2.1.3-beta.39 (containers under machines): the container a config names under its machine, as the route
+ *  reads it (one reader: nothing trimmed); '' where none or where it does not read. */
+function containerRefName(ssh?: SshBadgeInput): string {
+  return readContainerRef(ssh?.containerRef) ?? ''
+}
+
 /**
  * Does this SSH config/session run claude inside a container?
  *
@@ -54,7 +63,7 @@ function legacyContainerName(ssh?: SshBadgeInput): string {
  * must not claim a hop the session never takes).
  */
 export function isContainerSsh(ssh?: SshBadgeInput): boolean {
-  return isContainerRuntime(effectiveSshRuntime(ssh)) || legacyContainerName(ssh).length > 0
+  return isContainerRuntime(effectiveSshRuntime(ssh)) || legacyContainerName(ssh).length > 0 || containerRefName(ssh).length > 0
 }
 
 /** The container's name for the tooltip, or undefined when only the hop is
@@ -62,7 +71,7 @@ export function isContainerSsh(ssh?: SshBadgeInput): boolean {
 export function containerNameOf(ssh?: SshBadgeInput): string | undefined {
   const runtime = effectiveSshRuntime(ssh)
   const structured = isContainerRuntime(runtime) && typeof runtime?.container === 'string' ? runtime.container.trim() : ''
-  return structured || legacyContainerName(ssh) || undefined
+  return structured || containerRefName(ssh) || legacyContainerName(ssh) || undefined
 }
 
 /**
@@ -85,7 +94,44 @@ export function resolveTransportBadge(args: {
 }
 
 /** A SAVED config's predicted persistence: detachable is opt-OUT, so anything
- *  but an explicit `false` means the tmux ladder will be attempted. */
+ *  but an explicit `false` means its session is kept (the tmux ladder, or the
+ *  session helper where main's route sends it: persistentKeeperOf). */
 export function configIsPersistent(ssh?: SshBadgeInput): boolean {
   return ssh?.detachable !== false
+}
+
+/** What keeps a persistent SSH session, for its chip's title: tmux (the usual
+ *  path), the session helper on its machine, or, for a saved config whose path
+ *  nothing has decided yet, either one. 'notKept',
+ *  nothing: its sessions go through the helper on a machine that does not
+ *  keep them (no re-attach; the Machines page's card says why). */
+export type PersistentKeeper = 'tmux' | 'helper' | 'either' | 'notKept'
+
+/**
+ * What keeps a SAVED config's persistent sessions (2.1.3-beta.19 section 1.2,
+ * the Rocky host line's finding 2), by the mark the session card and the
+ * header pill read for a live one (remoteVia 'helper'), lifted to the config:
+ * - 'helper' when a session of it is kept by the session helper: an open tab
+ *   marked so, or one left running there (a registry entry with mux 'helper');
+ * - 'notKept' when, with none kept, an open tab of
+ *   it goes through the helper not kept (its mark 'notKept': the session's
+ *   remoteNotKept), on a machine that does not keep it;
+ * - 'tmux' when it is on the usual path: a session of it runs on that path
+ *   (an open tab not marked, or a tmux entry), and main's route keeps every
+ *   launch of such a config there;
+ * - 'either' when nothing has decided it: no session of it is open or left
+ *   running, so its next start's route decides. (2.1.3-beta.38, the remote
+ *   cutover: the remote sessions switch, read here until then, is gone.)
+ */
+export function persistentKeeperOf(i: {
+  /** The marks of this config's open SSH tabs, one per tab: remoteVia, else
+   *  'notKept' for one not kept (remoteNotKept). */
+  openTabs: ReadonlyArray<string | undefined>
+  /** The multiplexers (mux) of this config's left-running registry entries. */
+  leftRunning: ReadonlyArray<string | undefined>
+}): PersistentKeeper {
+  if (i.openTabs.includes('helper') || i.leftRunning.includes('helper')) return 'helper'
+  if (i.openTabs.includes('notKept')) return 'notKept'
+  if (i.openTabs.length > 0 || i.leftRunning.length > 0) return 'tmux'
+  return 'either'
 }

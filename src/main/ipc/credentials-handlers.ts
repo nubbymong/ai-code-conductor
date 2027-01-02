@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { saveCredential, deleteCredential, readCredentialsFile } from '../credential-store'
 import { isAllowedCredentialKey } from '../credential-key'
+import { keyStoreKind } from '../key-store'
 import { logWarn } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
 
@@ -32,6 +33,8 @@ export function registerCredentialHandlers(getWindow: () => BrowserWindow | null
     }
     return saveCredential(key, password)
   })
+
+  ipcMain.handle('keyStore:kind', async (event) => (trusted(event) ? keyStoreKind() : null))
 
   ipcMain.handle('credentials:delete', async (event, key: unknown) => {
     if (!trusted(event)) {

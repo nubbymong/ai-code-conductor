@@ -1,0 +1,41 @@
+{
+  "sessions": [
+    {
+      "id": "abcdef0123456789abcdee21",
+      "configId": "cfg-codex",
+      "label": "Codex work",
+      "workingDirectory": "C:\\Users\\someone\\project",
+      "color": "#89B4FA",
+      "identityColorKey": "indigo",
+      "sessionType": "local",
+      "shellOnly": false,
+      "provider": "codex",
+      "codexOptions": {
+        "permissionsPreset": "read-only"
+      },
+      "providerAccountId": "acct-b1"
+    },
+    {
+      "id": "abcdef0123456789abcdee22",
+      "configId": "cfg-claude",
+      "label": "Claude work",
+      "workingDirectory": "C:\\Users\\someone\\project",
+      "color": "#89B4FA",
+      "identityColorKey": "slate-blue",
+      "sessionType": "local",
+      "shellOnly": false,
+      "provider": "claude",
+      "profileId": "profile-abcd1234-0a1b2c",
+      "claudeOptions": {
+        "effortLevel": "high",
+        "permissionMode": "default"
+      }
+    }
+  ],
+  "activeSessionId": "abcdef0123456789abcdee21",
+  "savedAt": 1797933600000,
+  "detachedRemotes": [],
+  "savedForUpdate": {
+    "fromVersion": "2.1.3-beta.41"
+  }
+}

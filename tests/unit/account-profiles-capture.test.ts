@@ -1,5 +1,6 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import {
   _setRootsForTest, captureGlobalLogin, getAccountIdentityDir, getProfileConfigDir, readCanonicalIdentityEmail,
@@ -28,7 +29,7 @@ describe('captureGlobalLogin', () => {
     expect(profile!.accountEmail).toBe('me@live.co.uk')
     expect(profile!.name).toBe('Live')
     expect(readCanonicalIdentityEmail(profile!.id)).toBe('me@live.co.uk')
-    expect(fs.existsSync(path.join(getAccountIdentityDir(profile!.id), '.credentials.json'))).toBe(true)
+    expect(fs.existsSync(path.join(getAccountIdentityDir(profile!.id), '.credentials.json'))).toBe(false) // no second copy of the sign-in
     // per-account-home layout (USERPROFILE=<profileDir>) also seeded
     const homeDir = getProfileConfigDir(profile!.id)
     expect(fs.readFileSync(path.join(homeDir, '.claude.json'), 'utf8')).toContain('me@live.co.uk')

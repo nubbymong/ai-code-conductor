@@ -1,6 +1,7 @@
 // HOST QUARANTINE: plants junctions and symbolic links; changes ACLs on temp folders. [CI] [VM] only -- never run on the owner's machine.
 // tests/unit/account-profiles.test.ts
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -122,22 +123,32 @@ describe('createProfile', () => {
     expect(sharedAfter).toEqual(sharedBefore)
   })
 
-  it('leaves the name BLANK by default (identified by email once /login resolves it)', () => {
+  // 2.1.3-beta.31 (the owner's note of 6 Dec
+  // 2026): an account ADDED with no name takes the default one, the provider's
+  // name and the next number, marked as the default. That replaces the
+  // 2026-07-03 rule (the name left blank until a name is set); an account
+  // that has no name today keeps none, and its email shows.
+  it('names an account added with no name by default ("Claude Code 1"), marked as the default', () => {
     const profile = createProfile()
-    expect(profile.name).toBe('')
+    expect(profile.name).toBe('Claude Code 1')
+    expect(profile.nameIsDefault).toBe(true)
     expect(profile.accountEmail).toBe('')
     expect(isValidProfileId(profile.id)).toBe(true)
+    expect(listProfiles().find((p) => p.id === profile.id)).toMatchObject({ name: 'Claude Code 1', nameIsDefault: true })
+    expect(createProfile()).toMatchObject({ name: 'Claude Code 2', nameIsDefault: true })
   })
 
-  it('leaves the name blank when only whitespace is provided', () => {
+  it('takes the default name when only whitespace is provided', () => {
     const profile = createProfile('   ')
-    expect(profile.name).toBe('')
+    expect(profile.name).toBe('Claude Code 1')
+    expect(profile.nameIsDefault).toBe(true)
     expect(isValidProfileId(profile.id)).toBe(true)
   })
 
   it('keeps a real provided name', () => {
     const profile = createProfile('  Work  ')
     expect(profile.name).toBe('Work')
+    expect(profile.nameIsDefault).toBeUndefined()
   })
 })
 

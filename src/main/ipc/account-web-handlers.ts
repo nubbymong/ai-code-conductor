@@ -16,7 +16,7 @@ import { ipcMain } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { z } from 'zod'
 import { IPC } from '../../shared/ipc-channels'
-import { PROFILE_ID_RE } from '../../shared/account-web-session'
+import { PROFILE_ID_RE, isWebSessionAccountId, webPartitionForProfile } from '../../shared/account-web-session'
 import { logError, logWarn } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
 import { getDataDirectory } from '../data-paths'
@@ -34,13 +34,19 @@ import {
   viewFor,
   NEWER_WEB_STORE_REASON,
 } from '../account-web/session-store'
+import { flushPartitionCookies } from '../account-web/flush-cookies'
 import { refreshClaudeWebExpiry } from '../account-web/web-session-expiry'
 import { readClaudeCliAuth, claudeAuthCommand } from '../account-web/claude-cli-auth'
 import type { ClaudeCliAuthStatus } from '../account-web/claude-cli-auth'
 import { providerProbeRefusal } from '../provider-launch-gate'
 import { closeArtifacts, openArtifacts } from '../account-web/artifacts'
+import { openSignInLink } from '../account-web/sign-in-link'
+import { setWindowsOver } from '../account-web/window-place'
+import { noteWebSignedIn } from '../account-web/signed-in'
+import { keyStoreThenAccount } from '../account-web/key-store-wait'
 import { listProfiles } from '../account-profiles'
 import {
+  captureAccountPane,
   closeAccountPane,
   closeAccountPanesForProfile,
   getAccountPaneState,
@@ -74,6 +80,11 @@ function isKnownProfile(profileId: string): boolean {
   }
 }
 
+/** What a handler answers for an account that is not listed now, else null. */
+function goneAccountRefusal(profileId: string): string | null {
+  return isKnownProfile(profileId) ? null : 'unknown account'
+}
+
 /** What a request from anywhere but the app window is answered. */
 const NOT_APP_WINDOW: Err = { ok: false, error: 'refused: not the app window' }
 
@@ -82,6 +93,8 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   // (trusted-sender.ts), checked first; a refusal is answered, logged once
   // without the request, and does nothing else.
   const trusted = appWindowSender(getWindow)
+  // The windows these handlers open stand over the app's own.
+  setWindowsOver(getWindow)
   const refused = (scope: string): Err => {
     logWarn(`[account-web] ${scope} refused: not the app window`)
     return NOT_APP_WINDOW
@@ -106,12 +119,19 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   // Only a record that reads expired waits for that check (a partition cookie
   // read, up to LIVE_EXPIRY_READ_BOUND_MS); any other answers from the local
   // JSON read alone, and its check runs on behind the answer.
+  //
+  // The reply also carries the account's saved sign-in settings (the CLI's
+  // sign-in flow, the SSO browser, and the web sign-in mode it chose before
+  // that choice was one for every account), so the Accounts page names them
+  // on an account's line without running `claude auth status` to learn a
+  // setting. Each is a read of the same local
+  // JSON.
   ipcMain.handle(IPC.ACCOUNT_WEB_WEB_STATUS, async (e, profileId: unknown) => {
     if (!trusted(e)) return refused('webStatus')
     try {
       const id = profileIdSchema.parse(profileId)
       await refreshClaudeWebExpiry(id)
-      return { ok: true, web: viewFor(id) }
+      return { ok: true, web: viewFor(id), authMethod: getAuthMethod(id), authBrowser: getAuthBrowser(id), webSignInMode: getWebSignInMode(id) }
     } catch (err) {
       return fail('webStatus', err)
     }
@@ -157,6 +177,9 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
       // A record store written by a newer build cannot take this sign-in's
       // record: refused up front, with the reason, before any window opens.
       if (claudeWebStoreIsNewer()) return { ok: false, error: NEWER_WEB_STORE_REASON }
+      // No window opens on the account's store until the key store has answered, and the account is still there.
+      const refusal = await keyStoreThenAccount(webPartitionForProfile(id), () => goneAccountRefusal(id))
+      if (refusal !== null) return { ok: false, error: refusal }
       const state = await runSignIn({
         profileId: id,
         dataDir: getDataDirectory(),
@@ -174,6 +197,10 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
         discardSignInRun(id, error)
         try { await clearWebSession(id) } catch (err) { logError(`[account-web] could not clear an unrecorded sign-in for ${id}: ${(err as Error)?.message ?? err}`) }
         return { ok: true, state: { phase: 'failed', profileId: id, error } }
+      }
+      if (state.phase === 'done' && state.session) {
+        flushPartitionCookies(webPartitionForProfile(id), id)
+        noteWebSignedIn({ profileId: id }, state.session.accountEmail)
       }
       return { ok: true, state }
     } catch (err) {
@@ -264,11 +291,60 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
     if (!trusted(e)) return refused('openArtifacts')
     try {
       const id = profileIdSchema.parse(profileId)
+      const refusal = await keyStoreThenAccount(webPartitionForProfile(id), () => goneAccountRefusal(id))
+      if (refusal !== null) return { ok: false, error: refusal }
       // Parented on the app window itself, never on the window a request came from.
       const res = openArtifacts(id, getWindow() ?? undefined)
       return res.ok ? { ok: true } : { ok: false, error: res.error ?? 'could not open artifacts' }
     } catch (err) {
       return fail('openArtifacts', err)
+    }
+  })
+
+  // Plan 2.1.3-beta.32, L9.3: a link a sign-in tab's terminal shows. The
+  // CLI's sign-in address opens in the account's own window (its partition,
+  // never another account's). The account must be one this computer holds
+  // before a partition is touched (an unknown id would mint a partition
+  // nothing owns). The address is never logged: its query carries one-time
+  // values and the e-mail. The account's window is the app window's child, as
+  // the artifacts window is. The account's own sign-in method goes with it
+  // (the store is the one authority on it): an SSO account's address does
+  // not take that window.
+  //
+  // The sign-in guard (owner, 12 Dec 2026): every other sign-in link the app
+  // opens comes here too, and opens in a private window of the default
+  // browser, else the normal browser with one short reason
+  // (sign-in-link.ts openSignInLink). The request names a Claude account
+  // profile (`profileId`: a sign-in tab on another machine; with `local`, a
+  // sign-in tab on this computer) or an account the provider registry holds
+  // (`accountId`: its sign-in tab on another machine, or its device sign-in
+  // on this computer), never both and nothing else. A registry account and a
+  // sign-in tab on this computer never touch a Claude partition: their links
+  // go to a private window. Same trust check as every handler here.
+  const signInLinkUrl = z.string().min(1).max(8192)
+  const signInLinkRequest = z.union([
+    z.object({ profileId: profileIdSchema, url: signInLinkUrl }).strict(),
+    z.object({ profileId: profileIdSchema, url: signInLinkUrl, local: z.literal(true) }).strict(),
+    z.object({ accountId: z.string().max(80).refine((v) => isWebSessionAccountId(v)), url: signInLinkUrl }).strict(),
+  ])
+  ipcMain.handle(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, async (e, args: unknown) => {
+    if (!trusted(e)) return refused('openSignInLink')
+    let req: z.infer<typeof signInLinkRequest>
+    try {
+      req = signInLinkRequest.parse(args)
+    } catch {
+      // Not the error's text: a parse error can quote the request.
+      logError('[account-web] openSignInLink: refused a request that did not parse')
+      return { ok: false, error: 'invalid request' }
+    }
+    try {
+      if ('accountId' in req) return await openSignInLink(req.accountId, req.url, { known: false, kind: 'registry' })
+      if ('local' in req) return await openSignInLink(req.profileId, req.url, { known: false, kind: 'local' })
+      const known = isKnownProfile(req.profileId)
+      return await openSignInLink(req.profileId, req.url, { known, parent: getWindow() ?? undefined, ...(known ? { method: getAuthMethod(req.profileId) } : {}) })
+    } catch {
+      logError('[account-web] openSignInLink: the link did not open')
+      return { ok: false, error: 'the link did not open' }
     }
   })
 
@@ -305,8 +381,8 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   ipcMain.handle(IPC.ACCOUNT_WEB_PANE_OPEN, async (e, args: unknown) => {
     if (!trusted(e)) return refused('paneOpen')
     try {
-      const { sessionId, profileId, bounds } = z
-        .object({ sessionId: sessionIdSchema, profileId: profileIdSchema, bounds: boundsSchema })
+      const { sessionId, profileId, bounds, forSignIn } = z
+        .object({ sessionId: sessionIdSchema, profileId: profileIdSchema, bounds: boundsSchema, forSignIn: z.unknown().optional() })
         .parse(args)
       // A real account only: opening the surface for an unknown id would
       // materialise a partition with no owner and no cleanup path (#439).
@@ -318,7 +394,7 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
       // rectangle and must never both be attached (#439). The ordinary view is
       // an arbitrary-URL surface; it goes first.
       closeWebview(sessionId)
-      return openAccountPane(win, sessionId, profileId, bounds)
+      return openAccountPane(win, sessionId, profileId, bounds, forSignIn === true)
     } catch (err) {
       return fail('paneOpen', err)
     }
@@ -362,6 +438,18 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
       return { ok: true }
     } catch (err) {
       return fail('paneReload', err)
+    }
+  })
+
+  // #501: a still image of the session's own account view, for the renderer to
+  // show in its place while a menu is open over the pane. The same answer
+  // rule as every pane control here: the app window's main frame only.
+  ipcMain.handle(IPC.ACCOUNT_WEB_PANE_CAPTURE, async (e, sessionId: unknown) => {
+    if (!trusted(e)) return refused('paneCapture')
+    try {
+      return { ok: true, image: await captureAccountPane(sessionIdSchema.parse(sessionId)) }
+    } catch (err) {
+      return fail('paneCapture', err)
     }
   })
 

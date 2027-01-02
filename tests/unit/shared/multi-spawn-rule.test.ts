@@ -17,6 +17,11 @@ import {
   partnerSshOf,
   isPartnerSshOf,
   PARTNER_NEEDS_SESSION_MESSAGE,
+  HERE_PARTNER_PTY_SUFFIX,
+  partnerPlaceOfPtyId,
+  partnerPtyIdOf,
+  isHerePartnerOverSsh,
+  PARTNER_HERE_ONLY_MESSAGE,
 } from '../../../src/shared/multi-spawn-rule'
 import { refusedTabText, launchRefusalOf, spawnRefusalOf, PROVIDER_LAUNCH_REFUSAL_CODES, SPAWN_REFUSAL_CODES } from '../../../src/shared/providers'
 
@@ -49,14 +54,14 @@ describe('the words', () => {
 
   it('main\'s refusal says it and then what to do, and reads as a whole sentence in the tab', () => {
     const message = alreadyRunningRefusalMessage('App Dev')
-    expect(message).toBe("App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Allow Multi Spawn for it.")
-    expect(refusedTabText({ message })).toBe("Not started. App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Allow Multi Spawn for it, then Restart this tab.")
+    expect(message).toBe("App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Multi spawn for it.")
+    expect(refusedTabText({ message })).toBe("Not started. App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Multi spawn for it, then Restart this tab.")
   })
 
-  it('the words name the setting by the label the config dialog shows', () => {
-    const dialog = readFileSync(resolve(ROOT, 'src/renderer/components/SessionDialog.tsx'), 'utf8')
-    expect(dialog).toContain('Allow Multi Spawn')
-    expect(alreadyRunningRefusalMessage('x')).toContain('Allow Multi Spawn')
+  it('the words name the setting by the label the config editor shows', () => {
+    const editor = readFileSync(resolve(ROOT, 'src/renderer/components/config-editor/groups.tsx'), 'utf8')
+    expect(editor).toContain('<MoreRow name="Multi spawn"')
+    expect(alreadyRunningRefusalMessage('x')).toContain('turn on Multi spawn for it')
   })
 
   it('every refusal is plain ASCII', () => {
@@ -72,15 +77,76 @@ describe('the partner terminal id', () => {
     expect(isPartnerPtyId('')).toBe(false)
   })
 
-  it('is the suffix every renderer site that names a partner terminal uses', () => {
-    // main recognises the shell of a session by this shape; a renderer that
-    // named it another way would make the shell count as a copy of its config.
-    for (const file of ['src/renderer/App.tsx', 'src/renderer/hooks/useRestartSession.ts', 'src/renderer/ptyTracker.ts']) {
+  it('no renderer site spells a partner id itself: each asks partnerPtyIdOf', () => {
+    // main recognises the shells of a session by this shape; a renderer that
+    // named one another way would make the shell count as a copy of its
+    // config. Command buttons v1: a far session has two, so the one rule
+    // builds both ids (partnerPtyIdOf) and no site keeps a literal suffix.
+    expect(PARTNER_PTY_SUFFIX).toBe('-partner')
+    const files = [
+      'src/renderer/App.tsx', 'src/renderer/hooks/useRestartSession.ts', 'src/renderer/ptyTracker.ts',
+      'src/renderer/components/TabToast.tsx', 'src/renderer/hooks/useKeyboardShortcuts.ts', 'src/renderer/utils/imagePaste.ts',
+      'src/renderer/utils/heldTerminalLost.ts', 'src/renderer/components/CommandBar.tsx', 'src/renderer/components/ConductorServicesPanel.tsx',
+      'src/renderer/components/PartnerTerminalPane.tsx', 'src/renderer/components/services/servicesModel.ts', 'src/renderer/utils/helperUpdate.ts',
+    ]
+    for (const file of files) {
       const text = readFileSync(resolve(ROOT, file), 'utf8')
-      const named = [...text.matchAll(/\+\s*'(-[a-z]+)'/g)].map((m) => m[1]).filter((s) => /partner/.test(s))
-      expect(named.length, file).toBeGreaterThan(0)
-      for (const s of named) expect(s, file).toBe(PARTNER_PTY_SUFFIX)
+      expect(text, file).not.toMatch(/'-partner(-here)?'/)
+      expect(text, file).not.toMatch(/\+\s*PARTNER_PTY_SUFFIX/)
+      expect(text, file).not.toMatch(/endsWith\(PARTNER_PTY_SUFFIX\)/)
     }
+  })
+})
+
+/**
+ * Command buttons v1 (approved 2026-12-11): a session that runs on another
+ * machine can hold two partner terminals, the session's machine's
+ * (`<id>-partner`) and this computer's (`<id>-partner-here`). Every rule that
+ * reads isPartnerPtyId holds for both by itself.
+ */
+describe('the second partner terminal, on this computer', () => {
+  it('both ids are partner ids; an id that only contains the word is not one', () => {
+    expect(HERE_PARTNER_PTY_SUFFIX).toBe('-partner-here')
+    expect(isPartnerPtyId('s1-partner')).toBe(true)
+    expect(isPartnerPtyId('s1-partner-here')).toBe(true)
+    for (const id of ['s1-partner-herex', 's1-partner-her', 's1-partnerhere', 's1-here', 's1-partner-here-partner-x', 's1-PARTNER-HERE', 'partner-here', '-partner-here', '']) {
+      expect(isPartnerPtyId(id) && parentOfPartnerPtyId(id) !== null, id).toBe(false)
+    }
+  })
+
+  it('the parent strips either suffix, the longer one first: never a partner id', () => {
+    expect(parentOfPartnerPtyId('s1-partner-here')).toBe('s1')
+    expect(parentOfPartnerPtyId('s1-partner')).toBe('s1')
+    expect(parentOfPartnerPtyId('s1-partner-here')).not.toBe('s1-partner')
+    expect(parentOfPartnerPtyId('-partner-here')).toBeNull()
+    expect(parentOfPartnerPtyId('s1-partner-herex')).toBeNull()
+    // A partner's partner names no session: its parent would be a partner id.
+    expect(parentOfPartnerPtyId('s1-partner-here-partner')).toBeNull()
+    expect(parentOfPartnerPtyId('s1-partner-partner-here')).toBeNull()
+  })
+
+  it('the place of each id, and the id of each place', () => {
+    expect(partnerPlaceOfPtyId('s1-partner')).toBe('session')
+    expect(partnerPlaceOfPtyId('s1-partner-here')).toBe('here')
+    expect(partnerPlaceOfPtyId('s1')).toBeNull()
+    expect(partnerPlaceOfPtyId('s1-partner-herex')).toBeNull()
+    expect(partnerPlaceOfPtyId('-partner-here')).toBeNull()
+    expect(partnerPtyIdOf('s1', 'session')).toBe('s1-partner')
+    expect(partnerPtyIdOf('s1', 'here')).toBe('s1-partner-here')
+    for (const place of ['session', 'here'] as const) {
+      expect(parentOfPartnerPtyId(partnerPtyIdOf('abc', place))).toBe('abc')
+      expect(partnerPlaceOfPtyId(partnerPtyIdOf('abc', place))).toBe(place)
+    }
+  })
+
+  it('this computer\'s partner with an ssh block is the one shape main refuses, in one short line', () => {
+    expect(isHerePartnerOverSsh('s1-partner-here', { ssh: { host: 'h' } })).toBe(true)
+    expect(isHerePartnerOverSsh('s1-partner-here', { ssh: undefined })).toBe(false)
+    expect(isHerePartnerOverSsh('s1-partner-here', undefined)).toBe(false)
+    expect(isHerePartnerOverSsh('s1-partner', { ssh: { host: 'h' } })).toBe(false)
+    expect(isHerePartnerOverSsh('s1', { ssh: { host: 'h' } })).toBe(false)
+    expect(PARTNER_HERE_ONLY_MESSAGE).toMatch(/^[\x20-\x7e]+$/)
+    expect(spawnRefusalOf({ refused: { code: 'partner-needs-session', providerId: 'claude', message: PARTNER_HERE_ONLY_MESSAGE } })?.message).toBe(PARTNER_HERE_ONLY_MESSAGE)
   })
 })
 
@@ -92,9 +158,9 @@ describe('the partner terminal id', () => {
  */
 describe('the partner of an SSH session (#86)', () => {
   const session = {
-    host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj',
+    host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj',
     postCommand: 'sudo docker exec -it app bash', runtime: { type: 'container', engine: 'docker', container: 'app' },
-    dockerContainer: 'app', detachable: true, remoteOs: 'unix', hasPassword: true, hasSudoPassword: true,
+    dockerContainer: 'app', containerRef: 'app', detachable: true, remoteOs: 'unix', hasPassword: true, hasSudoPassword: true,
   } as const
 
   it('the parent id is the partner id without the suffix, and nothing for any other id', () => {
@@ -106,7 +172,7 @@ describe('the partner of an SSH session (#86)', () => {
 
   it('is the session\'s own host, port, user and folder as a plain connection: no post-connect command, no container, persistence off', () => {
     expect(partnerSshOf(session)).toEqual({
-      host: 'build-box', port: 2222, username: 'nick', remotePath: '~/proj',
+      host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj',
       remoteOs: 'unix', hasPassword: true, hasSudoPassword: true, detachable: false,
     })
     // persistence off whatever the session says, and nothing reconnects
@@ -133,6 +199,7 @@ describe('the partner of an SSH session (#86)', () => {
     not({ postCommand: 'sudo docker exec -it app bash' }, 'post-connect command')
     not({ runtime: session.runtime }, 'container')
     not({ dockerContainer: 'app' }, 'legacy container')
+    not({ containerRef: 'app' }, 'a container under its machine (2.1.3-beta.39)')
     not({ detachable: true }, 'persistence')
     not({ detachable: undefined }, 'persistence unsaid')
     not({ reconnect: true }, 'reconnect')

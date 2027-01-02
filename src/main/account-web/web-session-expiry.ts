@@ -8,7 +8,11 @@
  * nothing rewrote the record, so the session chip read "expired" while the
  * account worked, and "Open artifacts" in the sidebar and Settings stayed
  * disabled with it (owner report, 2026-10-11). The status handlers call this
- * before they read the record, so every status read follows the live cookie.
+ * before they read the record. A status read asks the key store nothing, so it
+ * reads the live cookie only once this run's door is open (browser-store/door.ts);
+ * until then the record stands. The record is also brought up while the door is
+ * open: when the account's page or its artifacts window closes, and when the
+ * save of the stores (browser-store/wiring.ts) has read that account's store.
  *
  * What is read is the cookie's METADATA only: its name and its expiry, mapped
  * straight to webSessionFromElectronCookies's { hasSessionCookie, expiresAt }.
@@ -43,12 +47,12 @@
  * Never throws or rejects. No default export (project convention).
  */
 
-import { session as electronSession } from 'electron'
 import { CLAUDE_SESSION_COOKIE, webPartitionForProfile, type AccountWebSession } from '../../shared/account-web-session'
 import { logError, logInfo } from '../debug-logger'
 import { webSessionFromElectronCookies } from './cookie-harvest'
 import { getWebSession, refreshWebSessionExpiry, statusOf } from './session-store'
 import { isClaudeWebClearing } from './sign-in'
+import { keptSession, keyDoorOpen } from '../browser-store/door'
 
 /** How long a status read on an expired record waits for the partition's
  *  cookie store. */
@@ -68,7 +72,10 @@ const DONE: Promise<void> = Promise.resolve()
 /** The partition's session cookie, as metadata only; null when the read did
  *  not land within the bound or failed. */
 function readLiveSession(profileId: string): Promise<LiveSession | null> {
-  const ses = electronSession.fromPartition(webPartitionForProfile(profileId))
+  // A status read asks the key store nothing: until a page has, the record stands.
+  const partition = webPartitionForProfile(profileId)
+  if (!keyDoorOpen(partition)) return Promise.resolve(null)
+  const ses = keptSession(partition)
   // Mapped to metadata in the same step: the cookie objects (which carry the
   // value) go no further than this callback.
   const read = ses.cookies

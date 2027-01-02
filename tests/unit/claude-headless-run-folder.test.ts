@@ -15,6 +15,11 @@ vi.mock('../../src/main/windows-programs', async (importOriginal) => ({
 }))
 import * as path from 'path'
 
+// Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
+}))
 const spawnCalls: Array<{ executable: string; args: string[]; opts: any }> = []
 
 vi.mock('child_process', () => ({
@@ -51,7 +56,7 @@ describe('spawnClaudeHeadless: the run\'s own folder and switches (P3.9 round 2)
     expect(r.code).toBe(0)
     const { executable, args, opts } = spawnCalls[0]
     // Windows: Claude Code by its full path from PATH's folders (stubbed above), no shell.
-    expect(executable).toBe(process.platform === 'win32' ? 'C:\\Tools\\claude.exe' : 'claude')
+    expect(executable).toBe(process.platform === 'win32' ? 'C:\\Tools\\claude.exe' : '/opt/test/bin/claude')
     expect(args).toEqual([...CLAUDE_ANALYSIS_ARGS])
     expect(opts.cwd).toBe(FOLDER)
     expect(opts.env).toMatchObject({ FROM_PROFILE: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1' })

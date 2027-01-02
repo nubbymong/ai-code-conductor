@@ -20,10 +20,10 @@
  *                                         has no transcript to tail.
  *  - NOT shellOnly                      — plain shells + the add-account /login
  *                                         flow never produce a transcript.
- *  - NOT the SSH spawn path             — remote sessions write transcripts on
- *                                         the remote host; nothing local to tail
- *                                         (same `options.ssh` signal the OSC
- *                                         sentinel SSH statusline branch keys on).
+ *  - 2.1.3-beta.44: a tab on another machine answers as a tab here (the
+ *    `ssh` of its options changes nothing). Its spawn records no run
+ *    (sessions/launch-bindings.ts): its words come with the copy of its
+ *    conversation, and the run with them (machine-conversations.ts).
  *  - NOT an Ask Conductor session       — the help session is an ephemeral
  *                                         utility surface (#465): its chatter
  *                                         must not fill the Logs index. Claude's
@@ -33,12 +33,19 @@
  *  - a Codex run: the notice that names Codex's indexing was seen (P3.12
  *    round 2, W9: `loggingConsentSeen` and `loggingConsentVersion` at least
  *    LOGGING_CONSENT_VERSION); a Claude run keeps its rule.
+ *  - the harness is not turned off in Settings (LOGS40: `loggingOffProviders`, a
+ *    list of provider ids, none by default; providerIndexingOff).
  *  - per-config loggingEnabled !== false  — DEFAULT-TRUE (undefined => ON).
  *  - global  loggingEnabled !== false     — DEFAULT-TRUE (undefined => ON).
  *
  * No default export (project convention).
  */
 import { LOGGING_CONSENT_VERSION } from '../../shared/logging-consent-version'
+import { providerIndexingOff } from '../../shared/logs-retention'
+
+/** LOGS40: whether Settings turned a harness's indexing off: shared/logs-retention.ts, the one rule a launch (here),
+ *  a session already running (pty-manager applyLoggingSwitches) and a tab's Conversation pane share. */
+export { providerIndexingOff }
 
 export function shouldRegisterRun(
   opts: {
@@ -50,14 +57,14 @@ export function shouldRegisterRun(
     /** Per-config logging opt-out. DEFAULT-TRUE: only `false` disables. */
     loggingEnabled?: boolean
   },
-  settings: { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number },
+  settings: { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number; loggingOffProviders?: unknown },
 ): boolean {
   // Claude or Codex (P3.12); any other or missing provider is excluded.
   if (opts.provider !== 'claude' && opts.provider !== 'codex') return false
   if (opts.shellOnly) return false
-  if (opts.ssh) return false
   if (opts.isAsk === true) return false
   if (opts.provider === 'codex' && !(settings.loggingConsentSeen === true && typeof settings.loggingConsentVersion === 'number' && settings.loggingConsentVersion >= LOGGING_CONSENT_VERSION)) return false
+  if (providerIndexingOff(settings, opts.provider)) return false
   if (opts.loggingEnabled === false) return false
   if (settings.loggingEnabled === false) return false
   return true

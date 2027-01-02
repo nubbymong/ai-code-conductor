@@ -486,6 +486,7 @@ describe('AutoDetectBanner + handleAutoDetectAccept end-to-end click', () => {
 
     const Harness: React.FC = () => (
       <AutoDetectBanner
+        sessionId="sess-1"
         cwd="F:/repo"
         onAccept={async (slug) => {
           await handleAutoDetectAccept(
@@ -533,6 +534,7 @@ describe('AutoDetectBanner + handleAutoDetectAccept end-to-end click', () => {
 
     const Harness: React.FC = () => (
       <AutoDetectBanner
+        sessionId="sess-1"
         cwd="F:/repo"
         onAccept={async (slug) => {
           await handleAutoDetectAccept(

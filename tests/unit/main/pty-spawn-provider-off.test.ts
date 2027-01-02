@@ -1,6 +1,6 @@
 /**
  * WP2: main refuses every launch of a provider that is switched off, at
- * pty:spawn and at the SSH flow's "Launch Claude", BEFORE anything starts.
+ * pty:spawn, BEFORE anything starts.
  * Driven through the REAL handlers on a fake ipcMain and the REAL launch gate
  * (src/main/provider-launch-gate.ts); only the accounts service's answer is
  * scripted here (its rule is proven against real settings in
@@ -15,6 +15,14 @@
  * A terminal-only session runs no provider and always goes ahead.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// The Ask Conductor mod's look-ahead and folder build write under the resources
+// folder; this file mocks that folder to a bare path, which on Windows is the
+// drive root (C:\res, F:\res). Answered at once here, so nothing is written.
+vi.mock('../../../src/main/ask-conductor/ask-mod', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ask-conductor/ask-mod')>()),
+  askModAhead: vi.fn(async () => null),
+  askModForLaunch: vi.fn(() => null),
+}))
 
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({
@@ -24,11 +32,10 @@ vi.mock('electron', () => ({
 }))
 const spawnPty = vi.fn()
 const beginSpawnPreparation = vi.fn((win: unknown, sid: string) => ({ current: true, spawn: (o: unknown) => spawnPty(win, sid, o), abandon: vi.fn() }))
-const flow = { launchClaude: vi.fn(), runPostCommand: vi.fn() }
 // Session ids with a live PTY (what pty-manager's isSessionWritable answers).
 const live = new Set<string>()
 vi.mock('../../../src/main/pty-manager', () => ({
-  spawnPty, writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(), getSshFlow: () => flow, endSshRemote: vi.fn(),
+  spawnPty, writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(),
   beginSpawnPreparation, holdsCodexLaunchLease: () => false, codexLaunchLeaseTaken: () => false,
   isSessionWritable: (id: string) => live.has(id),
   // P3.13: what the one-at-a-time rule asks, from the same live PTYs.
@@ -40,7 +47,6 @@ vi.mock('../../../src/main/pty-manager', () => ({
   // ADR-009 round 1: no run is working in the help folder.
   endAgentRunsInFolder: async () => true,
 }))
-vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 const installVersion = vi.fn(async () => ({ ok: true }))
 const isVersionInstalled = vi.fn((_v: string) => false)
@@ -83,15 +89,14 @@ vi.mock('../../../src/main/provider-accounts', () => ({
   } : null,
 }))
 
-const { registerPtyHandlers, countSshClaudeLaunches } = await import('../../../src/main/ipc/pty-handlers')
+const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { startCodexHookFolders, stopCodexHookFolders } = await import('../../../src/main/codex-hook-folders')
+const { registerProvider, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
-const launchClaude = handlers.get('ssh:flow:launchClaude')!
-const runPostCommand = handlers.get('ssh:flow:runPostCommand')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const CLAUDE_OFF = { started: false, refused: { code: 'provider-off', providerId: 'claude', message: 'Claude Code is off. Turn it on in Settings, Accounts.' } }
-const SSH = { host: 'build-box', port: 22, username: 'nick', remotePath: '~/proj' }
+const SSH = { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' }
 const lease = { release: vi.fn() }
 
 const set = (claude: State, codex: State = 'on') => { acct.state = { claude, codex } }
@@ -102,8 +107,6 @@ beforeEach(() => {
   installVersion.mockClear()
   isVersionInstalled.mockClear()
   loadCredential.mockClear()
-  flow.launchClaude.mockClear()
-  flow.runPostCommand.mockClear()
   lease.release.mockClear()
   acct.present = true
   set('on')
@@ -209,6 +212,44 @@ describe('pty:spawn refuses a launch of a provider that is off', () => {
     expect(spawnPty).toHaveBeenCalledTimes(1)
   })
 
+  // A sign-in tab on this computer is shell-only, but the
+  // app starts Claude Code in it, so it is a Claude launch for the rule.
+  // Whose tab it can be is the provider registry's answer
+  // (SessionProvider.localSignInTab, local-sign-in-tab.ts), so the Claude
+  // Code provider is registered here saying so; nothing else of it is asked.
+  describe('a sign-in tab on this computer', () => {
+    const signIn = { cwd: 'C:/w', shellOnly: true, provider: 'claude', profileId: 'profile-abc', localAccountSignIn: true }
+    beforeEach(() => {
+      _resetProviderRegistryForTest()
+      registerProvider({ id: 'claude', localSignInTab: true } as never)
+    })
+    afterEach(() => { _resetProviderRegistryForTest() })
+
+    it('a sign-in tab on this computer starts Claude Code: refused while Claude Code is off, started while it is on', async () => {
+      set('off')
+      await expect(spawn({}, SID, signIn)).resolves.toEqual(CLAUDE_OFF)
+      expect(spawnPty).not.toHaveBeenCalled()
+      set('on')
+      await spawn({}, SID, signIn)
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      expect(spawnPty.mock.calls[0][2].localAccountSignIn).toBe(true)
+    })
+
+    it('the mark on an elevated terminal is no sign-in tab (pty-manager starts nothing in one): it starts while Claude Code is off', async () => {
+      set('off')
+      await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, provider: 'claude', localAccountSignIn: true, elevated: true })
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+    })
+
+    it('the mark on a tab whose provider does not say its accounts sign in in such a tab is no sign-in tab: it starts while Claude Code is off', async () => {
+      _resetProviderRegistryForTest()
+      registerProvider({ id: 'claude' } as never)
+      set('off')
+      await spawn({}, SID, signIn)
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('a shell-only SSH session still connects while Claude Code is off', async () => {
     set('off')
     await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfgssh', ssh: { ...SSH } })
@@ -217,100 +258,22 @@ describe('pty:spawn refuses a launch of a provider that is off', () => {
   })
 })
 
-describe('the SSH flow\'s "Launch Claude" is a Claude launch', () => {
-  it('refused while Claude Code is off: the flow writes nothing, and the overlay is told why', async () => {
-    set('off')
-    await expect(launchClaude({}, SID)).resolves.toEqual({ refused: CLAUDE_OFF.refused })
-    expect(flow.launchClaude).not.toHaveBeenCalled()
+// 2.1.3-beta.40 (lane LEG39, PR 6): the manual flow's three actions acted on the old SSH path's flow controller, which is
+// deleted. A stale click on one of them resolves with nothing started and nothing written, so no Claude launch is accepted
+// there and none counts as Claude Code in use.
+describe('the SSH flow\'s three manual actions are stale clicks: nothing starts, nothing is written, nothing is counted', () => {
+  it.each([['ssh:flow:launchClaude'], ['ssh:flow:runPostCommand'], ['ssh:flow:skip']])('%s resolves with no answer, Claude Code on or off', async (channel) => {
+    for (const state of ['on', 'off', 'unreadable'] as const) {
+      set(state)
+      await expect(handlers.get(channel)!({}, SID)).resolves.toBeUndefined()
+    }
+    expect(spawnPty).not.toHaveBeenCalled()
+    expect(installVersion).not.toHaveBeenCalled()
+    expect(acct.prepareLaunch).not.toHaveBeenCalled()
   })
 
-  it('refused when the setting cannot be read', async () => {
-    set('unreadable')
-    const r = await launchClaude({}, SID) as { refused: { code: string } }
-    expect(r.refused.code).toBe('provider-state-unknown')
-    expect(flow.launchClaude).not.toHaveBeenCalled()
-  })
-
-  it('goes ahead while Claude Code is on', async () => {
-    await expect(launchClaude({}, SID)).resolves.toBeUndefined()
-    expect(flow.launchClaude).toHaveBeenCalledTimes(1)
-  })
-})
-
-// #86: the partner shell of an SSH session is
-// let past the one-at-a-time rule because it is a PLAIN shell. Main keeps it
-// one: the flow never types the config's post-connect command into it and
-// never starts Claude in it, whatever the renderer asks.
-describe('the partner shell of an SSH session stays a plain shell', () => {
-  const P = SID + '-partner'
-  // Mutation to prove this can fail: drop the isPartnerPtyId guard in SSH_FLOW_LAUNCH_CLAUDE.
-  it('Launch Claude does nothing: the flow writes nothing, and no Claude use is counted', async () => {
-    await spawn({}, P, { cwd: 'C:/w', shellOnly: true, configId: 'cfgssh', ssh: { ...SSH, detachable: false } })
-    live.add(P)
-    await expect(launchClaude({}, P)).resolves.toBeUndefined()
-    expect(flow.launchClaude).not.toHaveBeenCalled()
-    expect(countSshClaudeLaunches()).toBe(0)
-    live.delete(P)
-  })
-
-  // Mutation to prove this can fail: drop the isPartnerPtyId guard in SSH_FLOW_RUN_POSTCOMMAND.
-  it('the post-connect command is never run in it', async () => {
-    await runPostCommand({}, P)
-    expect(flow.runPostCommand).not.toHaveBeenCalled()
-  })
-
-  it('the session itself keeps both (the control)', async () => {
-    await runPostCommand({}, SID)
-    expect(flow.runPostCommand).toHaveBeenCalledTimes(1)
-    await launchClaude({}, SID)
-    expect(flow.launchClaude).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('a shell-only SSH session\'s accepted "Launch Claude" is Claude Code in use', () => {
-  const OTHER = 'b1b2c3d4e5f6a1b2c3d4e5f6'
-  const shellSsh = { cwd: 'C:/w', shellOnly: true, configId: 'cfgssh', ssh: { ...SSH } }
-  const kill = () => handlers.get('pty:kill')!({}, SID)
-  beforeEach(() => { live.clear(); kill() })
-
-  it('counted once main accepts it, while its PTY runs; not once the PTY is gone', async () => {
-    await spawn({}, SID, shellSsh)
-    live.add(SID)
-    expect(countSshClaudeLaunches()).toBe(0)
-    await launchClaude({}, SID)
-    expect(countSshClaudeLaunches()).toBe(1)
-    live.delete(SID)
-    expect(countSshClaudeLaunches()).toBe(0)
-  })
-
-  it('not counted when main refused it', async () => {
-    await spawn({}, SID, shellSsh)
-    live.add(SID)
-    set('off')
-    await launchClaude({}, SID)
-    expect(countSshClaudeLaunches()).toBe(0)
-  })
-
-  it('not counted for a Claude SSH session (pty-manager counts that one already), nor for a session that is not shell-only SSH', async () => {
-    await spawn({}, SID, { cwd: 'C:/w', configId: 'cfgssh', ssh: { ...SSH } })
-    live.add(SID)
-    await launchClaude({}, SID)
-    await launchClaude({}, OTHER)
-    live.add(OTHER)
-    expect(countSshClaudeLaunches()).toBe(0)
-  })
-
-  it('a kill, or a new spawn of the same id, ends it', async () => {
-    await spawn({}, SID, shellSsh)
-    live.add(SID)
-    await launchClaude({}, SID)
-    kill()
-    expect(countSshClaudeLaunches()).toBe(0)
-    await spawn({}, SID, shellSsh)
-    await launchClaude({}, SID)
-    expect(countSshClaudeLaunches()).toBe(1)
-    await spawn({}, SID, shellSsh)
-    expect(countSshClaudeLaunches()).toBe(0)
+  it('a session id that is not one is refused by the schema, as before', async () => {
+    await expect(handlers.get('ssh:flow:launchClaude')!({}, 42)).rejects.toThrow()
   })
 })
 
@@ -399,6 +362,122 @@ describe('pty:kill says whether it is a Restart\'s kill (P3.16a round 2, Q5)', (
       if (arg === undefined) kill({}, SID)
       else kill({}, SID, arg)
       expect(killed, JSON.stringify(arg)).toHaveBeenCalledWith(SID, { reason })
+    }
+  })
+})
+
+// L5.2; plan D32; the review's open point 3: a start that asks
+// for a new conversation (the spawn option `freshConversation: true`, from a
+// Switch Account's "Start a new conversation") makes the door tell every place
+// that keeps a conversation for the tab to let go of it, FIRST, before the
+// provider rule (or any other refusal) can refuse the start. A refused start
+// then leaves nothing for a later plain Restart to carry on with. Driven
+// through the real door and the real registry (src/main/fresh-conversation.ts);
+// the keepers' own drops are proven in pty-held-restart-resume.test.ts (the
+// terminal manager's) and claude-remote-resume.test.ts (the session helper's).
+describe('pty:spawn lets go of the tab\'s conversation before it can refuse a start that asks for a new one', () => {
+  const told: string[] = []
+  it('registered keepers are told by a refused start: the provider is off, and nothing started', async () => {
+    const { onFreshStart } = await import('../../../src/main/fresh-conversation')
+    onFreshStart((id) => { told.push(id) })
+    told.length = 0
+    set('off')
+    await expect(spawn({}, SID, { cwd: 'C:/w', freshConversation: true })).resolves.toEqual(CLAUDE_OFF)
+    expect(told).toEqual([SID])
+    expect(spawnPty).not.toHaveBeenCalled()
+  })
+
+  it('and by one that goes ahead', async () => {
+    told.length = 0
+    expect(await spawn({}, SID, { cwd: 'C:/w', freshConversation: true })).toBeUndefined()
+    expect(told).toEqual([SID])
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+  })
+
+  it('a plain start, or one whose option is false, tells nobody, refused or not', async () => {
+    told.length = 0
+    for (const state of ['off', 'on'] as const) {
+      set(state)
+      await spawn({}, SID, { cwd: 'C:/w' })
+      await spawn({}, SID, { cwd: 'C:/w', freshConversation: false })
+    }
+    expect(told).toEqual([])
+  })
+
+  it('an option of another type is refused by the schema before anything is told', async () => {
+    told.length = 0
+    await expect(spawn({}, SID, { cwd: 'C:/w', freshConversation: 'true' })).rejects.toThrow(/Invalid parameters/)
+    expect(told).toEqual([])
+    expect(spawnPty).not.toHaveBeenCalled()
+  })
+})
+
+// A config's New conversation each time (the spawn option `freshConversation:
+// 'when-started'`): on this computer the door turns it into a new conversation
+// behind every refusal, and lets go of the kept one only once the start has
+// happened. A session the helper kept for the tab is taken over instead.
+describe('pty:spawn lets go of the tab\'s conversation for \'when-started\' only once the start happens', () => {
+  const told: string[] = []
+  it('a refused start tells no keeper: the conversation stays the tab\'s', async () => {
+    const { onFreshStart } = await import('../../../src/main/fresh-conversation')
+    onFreshStart((id) => { told.push(id) })
+    told.length = 0
+    set('off')
+    await expect(spawn({}, SID, { cwd: 'C:/w', freshConversation: 'when-started' })).resolves.toEqual(CLAUDE_OFF)
+    expect(told).toEqual([])
+    expect(spawnPty).not.toHaveBeenCalled()
+  })
+
+  // Letting go is the start's own, where its process runs (pty-manager; launch-bindings-take-over.test.ts), so a
+  // held start that is refused after its wait has let go of nothing.
+  it('a start that goes ahead is one for a new conversation; the door itself lets go of nothing', async () => {
+    told.length = 0
+    await spawn({}, SID, { cwd: 'C:/w', freshConversation: 'when-started' })
+    expect((spawnPty.mock.calls[0] as unknown[])[2]).toMatchObject({ freshConversation: true })
+    expect(told).toEqual([])
+  })
+
+  // A restored tab's start carries the conversation it was saved on, in the folder that ran in.
+  const SAVED = { uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: 'C:/old-folder' }
+  async function canvasToldOf(freshConversation: true | 'when-started'): Promise<{ told: unknown; launched: Record<string, unknown> }> {
+    const { noteSessionSpawnForCanvas } = await import('../../../src/main/canvas/canvas-session-link')
+    const note = vi.mocked(noteSessionSpawnForCanvas)
+    note.mockClear()
+    spawnPty.mockClear()
+    await spawn({}, SID, { cwd: 'C:/w', resume: SAVED, freshConversation })
+    return { told: note.mock.calls[0]?.[1], launched: (spawnPty.mock.calls[0] as unknown[])[2] as Record<string, unknown> }
+  }
+
+  it('from the door on it is a start for a new conversation: the canvas is told the tab\'s folder and no conversation', async () => {
+    const { told: note, launched } = await canvasToldOf('when-started')
+    expect(note).toMatchObject({ cwd: 'C:/w' })
+    expect((note as { resumeUuid?: string }).resumeUuid).toBeUndefined()
+    expect(launched.freshConversation).toBe(true)
+    expect(launched.resume).toBeUndefined()
+  })
+
+  it('a session the helper kept keeps its saved conversation on the start and on the canvas', async () => {
+    const { setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
+    setKeptTabSignals({ restored: () => {}, shown: () => {}, closed: () => {}, waits: (id) => id === SID })
+    try {
+      const { told: note, launched } = await canvasToldOf('when-started')
+      expect(note).toMatchObject({ cwd: SAVED.cwd, resumeUuid: SAVED.uuid })
+      expect(launched.resume).toEqual(SAVED)
+    } finally {
+      setKeptTabSignals(null)
+    }
+  })
+
+  it('a session the helper kept for the tab is taken over: nothing is let go of', async () => {
+    const { setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
+    setKeptTabSignals({ restored: () => {}, shown: () => {}, closed: () => {}, waits: (id) => id === SID })
+    try {
+      told.length = 0
+      await spawn({}, SID, { cwd: 'C:/w', freshConversation: 'when-started' })
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      expect(told).toEqual([])
+    } finally {
+      setKeptTabSignals(null)
     }
   })
 })

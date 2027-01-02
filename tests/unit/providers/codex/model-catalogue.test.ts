@@ -1,6 +1,7 @@
 // P3.9 (row 39): the model list the installed Codex CLI offers in its own
-// picker, read from the CLI (`codex debug models --bundled`) for Sentinel's
-// live model check. PURE: every port is faked; no process is started, no
+// picker, read from the CLI (`codex debug models --bundled`) for the Codex
+// model picker and Sentinel's live check. PURE:
+// every port is faked; no process is started, no
 // folder is made and no network is touched. The real-process run through an
 // npm-style shim is tests/wp1/fake-cli.test.ts (CI and the VM).
 import { describe, it, expect } from 'vitest'
@@ -8,17 +9,19 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   parseCodexModelCatalogue, readCodexModelCatalogue, codexCommandLine, codexShellEnv,
-  CODEX_CATALOGUE_TIMEOUT_MS, CODEX_CATALOGUE_MAX_CHARS, CODEX_CATALOGUE_MAX_MODELS, CODEX_CATALOGUE_LABEL_MAX,
+  CODEX_CATALOGUE_TIMEOUT_MS, CODEX_CATALOGUE_MAX_CHARS, CODEX_CATALOGUE_MAX_MODELS, CODEX_CATALOGUE_LABEL_MAX, CODEX_CATALOGUE_MAX_LEVELS,
 } from '../../../../src/main/providers/codex'
 import type { CodexCatalogueDeps, CodexDiscovery, CodexCommand, CodexRunOptions, CodexRunResult, CodexFileStat } from '../../../../src/main/providers/codex'
 import { harness, EXE } from '../../../wp1/accounts-harness'
 import shipped from '../../../../resources/codex-model-catalogue.json'
+import registryJson from '../../../../resources/model-registry.json'
 
 const FIXTURE = join(__dirname, '../../../fixtures/codex/cli/0.153.4/debug-models-bundled.trimmed.json')
 const REAL_0153 = readFileSync(FIXTURE, 'utf8')
 // The shipped list is the union over the supported versions; a model's own
 // cliVersions names the versions that list it (gpt-6-sol and gpt-6-luna:
-// 0.156.1 only), so 0.153.4's share is every model with none or with it.
+// 0.156.1, 0.157.1, 0.170.0, 0.171.0 and 0.172.0; the four 0.170.0 adds: 0.170.0, 0.171.0 and 0.172.0), so
+// 0.153.4's share is every model with none or with it.
 const SHIPPED_0153 = (shipped.models as Array<{ id: string; label: string; cliVersions?: string[] }>)
   .filter((m) => !m.cliVersions || m.cliVersions.includes('0.153.4'))
 
@@ -107,6 +110,37 @@ describe('parseCodexModelCatalogue: what the picker lists, in its order', () => 
   })
 })
 
+// The Codex picker's effort list comes from this list too,
+// so each model's reasoning levels are read, as strictly as the rest.
+describe('parseCodexModelCatalogue: each model\'s reasoning levels', () => {
+  it('reads the 0.153.4 levels, which are the ones the registry gives those models', () => {
+    const models = parseCodexModelCatalogue(REAL_0153)!
+    const registryLevels = new Map((registryJson as unknown as { models: Array<{ id: string; efforts?: string[] }> }).models.map((m) => [m.id, m.efforts]))
+    for (const m of models) expect(m.efforts, m.id).toEqual(registryLevels.get(m.id))
+    expect(models.find((m) => m.id === 'gpt-5.6-luna')!.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+  })
+
+  it('a model with no levels has none; a repeated level is read once, in the list\'s order', () => {
+    const out = parseCodexModelCatalogue(JSON.stringify({ models: [
+      { slug: 'a', visibility: 'list' },
+      { slug: 'b', visibility: 'list', supported_reasoning_levels: [{ effort: 'high', description: 'x' }, { effort: 'low' }, { effort: 'high' }] },
+      { slug: 'c', visibility: 'list', supported_reasoning_levels: [] },
+    ] }))!
+    expect(out).toEqual([{ id: 'a', label: 'a' }, { id: 'b', label: 'b', efforts: ['high', 'low'] }, { id: 'c', label: 'c', efforts: [] }])
+  })
+
+  it('levels that are not a list this app reads make the whole list unreadable (fail closed); a hidden model\'s are not read', () => {
+    const listedWith = (levels: unknown) => JSON.stringify({ models: [{ slug: 'a', visibility: 'list', supported_reasoning_levels: levels }] })
+    for (const levels of [null, 'high', {}, [null], ['high'], [{}], [{ effort: 7 }], [{ effort: 'High' }], [{ effort: 'a b' }], [{ effort: 'x'.repeat(33) }],
+      Array.from({ length: CODEX_CATALOGUE_MAX_LEVELS + 1 }, (_, i) => ({ effort: `l${i}` }))]) {
+      expect(parseCodexModelCatalogue(listedWith(levels)), JSON.stringify(levels)).toBeNull()
+    }
+    expect(parseCodexModelCatalogue(listedWith(Array.from({ length: CODEX_CATALOGUE_MAX_LEVELS }, (_, i) => ({ effort: `l${i}` }))))![0].efforts).toHaveLength(CODEX_CATALOGUE_MAX_LEVELS)
+    const hidden = JSON.stringify({ models: [{ slug: 'h', visibility: 'hide', supported_reasoning_levels: 'broken' }, { slug: 'a', visibility: 'list' }] })
+    expect(parseCodexModelCatalogue(hidden)).toEqual([{ id: 'a', label: 'a' }])
+  })
+})
+
 // ---------------------------------------------------------------------------
 
 const STAT: CodexFileStat = { size: 10, mtimeMs: 5, ctimeMs: 6, dev: '1', ino: '2', isFile: true }
@@ -156,6 +190,40 @@ describe('readCodexModelCatalogue: the proven CLI, a fixed command, an empty hom
     expect(r.runs[0].opts.maxOutput).toBe(CODEX_CATALOGUE_MAX_CHARS)
     expect(r.runs[0].opts.stdin).toBeUndefined()
     expect(r.runs[0].opts.openStdin).toBeUndefined()
+  })
+
+  // Mutation to prove this can fail: ask the lookup in place in the pre-use check.
+  it('the executable is looked up off the main thread, before the run and after it, and the read waits for each answer: nothing runs until the first has answered', async () => {
+    const r = rig()
+    const asked: string[] = []
+    const answers: Array<(found: string | null) => void> = []
+    r.deps.executablePorts = {
+      ...r.deps.executablePorts,
+      resolve: () => { asked.push('in place'); return 'C:\\elsewhere\\codex.exe' },
+      lookUp: () => { asked.push('off the main thread'); return new Promise((resolve) => { answers.push(resolve) }) },
+    }
+    let done = false
+    const reading = readCodexModelCatalogue(r.deps).finally(() => { done = true })
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    expect(asked).toEqual(['off the main thread'])
+    expect(r.runs).toHaveLength(0)
+    answers[0](WIN_EXE)
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    // The run has started, and the check after it is waiting for its lookup.
+    expect(r.runs).toHaveLength(1)
+    expect(asked).toEqual(['off the main thread', 'off the main thread'])
+    expect(done).toBe(false)
+    answers[1](WIN_EXE)
+    expect(await reading).toMatchObject({ ok: true, version: '0.155.1' })
+  })
+
+  it('a lookup off the main thread that names another file, or none, is an executable that changed, and nothing runs', async () => {
+    for (const found of ['C:\\elsewhere\\codex.exe', null]) {
+      const r = rig()
+      r.deps.executablePorts = { ...r.deps.executablePorts, lookUp: async () => found }
+      expect(await readCodexModelCatalogue(r.deps), String(found)).toMatchObject({ ok: false, code: 'executable-changed' })
+      expect(r.runs, String(found)).toHaveLength(0)
+    }
   })
 
   it("the home is a fresh empty folder made for the read (never ~/.codex or an account's), removed after it", async () => {
@@ -323,6 +391,6 @@ describe("the accounts service's model catalogue read: the launch rule, then the
 
   it('the Codex package states the range its managed flows support', async () => {
     const h = await harness()
-    expect(h.codex.setup?.supportedVersions).toEqual({ minimum: '0.153.4', maximumTested: '0.156.1' })
+    expect(h.codex.setup?.supportedVersions).toEqual({ minimum: '0.153.4', maximumTested: '0.180.0' })
   })
 })

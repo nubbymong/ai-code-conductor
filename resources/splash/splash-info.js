@@ -10,6 +10,16 @@
 //
 // textContent only — the value is never interpreted as markup. No network,
 // no inline script (the page's own CSP forbids both).
+
+// The line's light runs on the clock (WAIT42 PR 6, design 8.2): it starts at minus (Date.now() mod 1600) ms, 1600 being its cycle in the page
+// (index.html, .wt-light). The Restoring cover's light starts the same way, so the two are at the same place of their travel when the mark
+// docks, with no message between the pages. Here, in the classic script, so that it runs at parse time, before the first frame, and does not
+// wait for three.js (nor fail with it).
+(function () {
+  var light = document.querySelector('.wt-light');
+  if (light) light.style.animationDelay = '-' + (Date.now() % 1600) + 'ms';
+})();
+
 (function () {
   var el = document.getElementById('buildinfo');
   if (!el) return;

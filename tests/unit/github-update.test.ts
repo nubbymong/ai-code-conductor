@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 // ── Mock https.get ──────────────────────────────────────────────────────
 // Supports:
@@ -70,36 +70,17 @@ vi.mock('https', () => {
   return { default: { get }, get }
 })
 
-// ── Mock execFile (used as fallback for gh CLI) ────────────────────────
+// -- No program starts (2.1.3-beta.40) --
+// The updater no longer has a gh fallback, so nothing here starts a program.
+// Any start is recorded, and the cases that used to answer as gh did assert
+// that none was made (update-check-public-only.test.ts holds the same rule over
+// the whole check, with timing).
 const { mockExecFile } = vi.hoisted(() => ({ mockExecFile: vi.fn() }))
 vi.mock('child_process', () => ({
   execFile: (cmd: string, args: string[], opts: any, cb: any) => mockExecFile(cmd, args, opts, cb),
   spawn: vi.fn(),
   spawnSync: vi.fn(),
 }))
-// Which gh starts is github-update-gh-lookup.test.ts's (on Windows: the full
-// path found in PATH's folders named in full; that walk would read the fs
-// mocked below). Here every gh start is `gh`, on every platform, so these
-// cases check the fallback cascade alone.
-vi.mock('../../src/main/github/gh-program', () => ({
-  ghStartCommand: async (args: readonly string[]) => ({ file: 'gh', args: [...args], windowsVerbatimArguments: false }),
-}))
-
-// promisify(execFile) returns a promise; we shim by having execFile call back synchronously.
-// vitest hoists vi.mock so we need util.promisify to honor the standard call signature.
-vi.mock('util', async () => {
-  const actual = await vi.importActual<any>('util')
-  return {
-    ...actual,
-    promisify: (fn: any) => (...args: any[]) =>
-      new Promise((resolve, reject) => {
-        fn(...args, (err: Error | null, stdout: string, stderr: string) => {
-          if (err) return reject(err)
-          resolve({ stdout, stderr })
-        })
-      }),
-  }
-})
 
 // ── Mock fs ─────────────────────────────────────────────────────────────
 // Download tests need a working createWriteStream that emits 'finish' after
@@ -199,6 +180,9 @@ vi.mock('../../src/main/registry', () => ({
 
 // ── Mock electron + config-manager ─────────────────────────────────────
 let currentChannel: string = 'stable'
+/** The whole settings file, when a case sets it (null: no file); otherwise
+ *  the file holds `{ updateChannel: currentChannel }`. */
+let settingsOnDisk: Record<string, unknown> | null | undefined = undefined
 vi.mock('electron', async () => {
   const actual = await vi.importActual<any>('electron')
   return {
@@ -217,14 +201,15 @@ vi.mock('../../src/main/data-paths', () => ({
 }))
 
 vi.mock('../../src/main/config-manager', () => ({
-  readConfig: vi.fn(() => ({ updateChannel: currentChannel })),
+  readConfig: vi.fn(() => (settingsOnDisk !== undefined ? settingsOnDisk : { updateChannel: currentChannel })),
 }))
 vi.mock('../../src/main/debug-logger', () => ({
   logInfo: vi.fn(),
   logError: vi.fn(),
 }))
 
-import { checkGitHubRelease, downloadGitHubRelease, downloadInstallerFile, InstallerIntegrityError, installerExtForPlatform, prepareLinuxAppImageUpdate, isPathOnNoexecMount } from '../../src/main/github-update'
+import { logInfo } from '../../src/main/debug-logger'
+import { checkGitHubRelease, downloadGitHubRelease, downloadInstallerFile, InstallerIntegrityError, installerExtForPlatform, prepareLinuxAppImageUpdate, isPathOnNoexecMount, getUpdateChannel } from '../../src/main/github-update'
 
 // Helper to build release fixtures with installers for ALL platforms.
 // checkGitHubRelease returns null if no matching asset exists for the current
@@ -243,29 +228,6 @@ function releaseWithBothAssets(tagName: string, version: string, isPrerelease = 
   }
 }
 
-/**
- * An execFile stand-in that answers as gh does for the update check's fallback:
- * no token, `gh release list` with only the fields it supports (it has no
- * assets field, and asking for one fails as it does in gh), and
- * `gh release view <tag>` with the downloads. github-update-gh-release-fields
- * .test.ts covers this fallback in full.
- */
-function ghAnswering(releases: Array<{ tagName: string; isPrerelease: boolean; isDraft: boolean; assets: unknown[] }>) {
-  return (_cmd: string, args: string[], _opts: any, cb: any) => {
-    const fields = (args[args.indexOf('--json') + 1] ?? '').split(',')
-    const project = (r: Record<string, unknown>) => Object.fromEntries(fields.map((f) => [f, r[f]]))
-    if (args[0] === 'release' && args[1] === 'list') {
-      if (fields.includes('assets')) return cb(new Error('Unknown JSON field: "assets"'), '', '')
-      return cb(null, JSON.stringify(releases.map(project)), '')
-    }
-    if (args[0] === 'release' && args[1] === 'view') {
-      const rel = releases.find((r) => r.tagName === args[2])
-      return rel ? cb(null, JSON.stringify(project(rel)), '') : cb(new Error('release not found'), '', '')
-    }
-    return cb(null, '', '')
-  }
-}
-
 describe('github-update', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -274,6 +236,7 @@ describe('github-update', () => {
     httpsState.callUrls = []
     httpsState.destroyed = 0
     currentChannel = 'stable'
+    settingsOnDisk = undefined
     mockReadRegistry.mockReturnValue(null)
     mockExistsSync.mockReturnValue(true)
     mockMkdtempSync.mockImplementation((prefix: string) => `${prefix}TEST`)
@@ -311,14 +274,15 @@ describe('github-update', () => {
       expect(result).toContain(ASSET)
     })
 
-    it('passes the staging directory, not ~/Downloads, to the gh CLI fallback', async () => {
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => cb(null, '', ''))
+    it('with no download address nothing is fetched and no program is started: null, and the staging directory it made is removed', async () => {
+      // This used to hand the staging directory to `gh release download`.
+      mockExistsSync.mockReturnValue(false)
       const result = await downloadInstallerFile('v1.2.125', ASSET, null)
-      expect(result).not.toBeNull()
-      const args = mockExecFile.mock.calls[0][1] as string[]
-      const dir = args[args.indexOf('--dir') + 1]
-      expect(dir.replace(/\\/g, '/')).toContain('/ccc-upd-')
-      expect(dir.replace(/\\/g, '/').toLowerCase()).not.toContain('/downloads/')
+      expect(result).toBeNull()
+      expect(httpsState.callUrls).toEqual([])
+      expect(mockExecFile).not.toHaveBeenCalled()
+      const removed = mockRmSync.mock.calls.map((c) => String(c[0]).replace(/\\/g, '/'))
+      expect(removed.some((p) => p.endsWith('ccc-upd-TEST'))).toBe(true)
     })
 
     it('refuses an asset name that would escape the staging directory', async () => {
@@ -348,7 +312,6 @@ describe('github-update', () => {
     it('removes its own staging directory when nothing could be downloaded', async () => {
       httpsState.nextResponse = { statusCode: 500 }
       mockExistsSync.mockReturnValue(false)
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => cb(new Error('gh missing'), '', ''))
       const result = await downloadInstallerFile('v1.2.125', ASSET, 'https://x/y.exe')
       expect(result).toBeNull()
       const removed = mockRmSync.mock.calls.map((c) => String(c[0]).replace(/\\/g, '/'))
@@ -365,12 +328,8 @@ describe('github-update', () => {
     // could fill the disk before the check ever ran. Driven through
     // downloadGitHubRelease rather than a helper, because the cap has to hold at
     // the call site that actually fetches.
-    const failGh = () => {
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => cb(new Error('gh missing'), '', ''))
-    }
 
     it('aborts a manifest that exceeds the cap mid-stream, before it lands', async () => {
-      failGh()
       const chunk = Buffer.alloc(512 * 1024, 0x61)
       httpsState.nextResponse = { statusCode: 200, bodyChunks: [chunk, chunk, chunk, chunk] } // 2 MiB
       await expect(
@@ -386,7 +345,6 @@ describe('github-update', () => {
     })
 
     it('rejects an oversized Content-Length without reading any body', async () => {
-      failGh()
       httpsState.nextResponse = {
         statusCode: 200,
         headers: { 'content-length': String(50 * MiB) },
@@ -455,7 +413,6 @@ describe('github-update', () => {
       // pre-planting a symlink that createWriteStream (no O_NOFOLLOW) follows —
       // after which renameSync moves the LINK to the destination and the
       // attacker still owns the bytes readManifest reads.
-      failGh()
       httpsState.nextResponse = { statusCode: 200, bodyBuffer: Buffer.from('nope') }
       await expect(
         downloadGitHubRelease('v1.2.125', ASSET, 'https://h/r/download/v1.2.125/' + ASSET)
@@ -616,8 +573,254 @@ describe('github-update', () => {
     })
   })
 
+  // A beta build asked the stable channel until the
+  // first-run Review page saved beta, and kept asking it on an install that
+  // never shows that page (a beta installed over a finished stable install).
+  // The channel is now the saved choice, or else the running build's own
+  // (effectiveUpdateChannel). The running version is the build-time define,
+  // set here as the build sets it. Each release carries the Mac download named
+  // with its macOS 13 floor (see the block below), so the macOS CI leg
+  // answers as the others do.
+  describe('the channel a build starts on', () => {
+    const proc = process as unknown as { getSystemVersion?: () => string }
+    const realGetSystemVersion = proc.getSystemVersion
+    beforeEach(() => {
+      settingsOnDisk = null
+      vi.stubGlobal('__APP_VERSION__', '2.1.3-beta.22')
+      proc.getSystemVersion = () => '15.0'
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      if (realGetSystemVersion) proc.getSystemVersion = realGetSystemVersion
+      else delete proc.getSystemVersion
+    })
+
+    function built(tag: string) {
+      const version = tag.slice(1)
+      const rel = releaseWithBothAssets(tag, version, tag.includes('-'))
+      rel.assets.push({ name: `AICodeConductor-${version}-macos13.dmg`, browser_download_url: `https://x/${version}-macos13.dmg` })
+      return rel
+    }
+    async function checkAgainst(tags: string[]) {
+      httpsState.nextResponse = { statusCode: 200, body: tags.map(built) }
+      return checkGitHubRelease()
+    }
+    const logLines = () => vi.mocked(logInfo).mock.calls.map((c) => String(c[0]))
+
+    it('a beta build with no saved settings checks the beta channel and is offered the newer beta', async () => {
+      const result = await checkAgainst(['v2.1.3-beta.23', 'v2.1.2'])
+      expect(result?.tagName).toBe('v2.1.3-beta.23')
+      expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3-beta.22, channel: beta)')
+      expect(logLines().some((l) => l.includes('Up to date'))).toBe(false)
+    })
+
+    it('a beta installed over a finished stable install (stable saved, never chosen) checks the beta channel', async () => {
+      settingsOnDisk = { updateChannel: 'stable', theme: 'dark' }
+      const result = await checkAgainst(['v2.1.3-beta.23', 'v2.1.2'])
+      expect(result?.tagName).toBe('v2.1.3-beta.23')
+      expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3-beta.22, channel: beta)')
+    })
+
+    it('an rc build with no saved settings checks the beta channel too', async () => {
+      vi.stubGlobal('__APP_VERSION__', '2.1.3-rc.1')
+      const result = await checkAgainst(['v2.1.3-rc.2', 'v2.1.2'])
+      expect(result?.tagName).toBe('v2.1.3-rc.2')
+      expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3-rc.1, channel: beta)')
+    })
+
+    it('a stable choice on a beta build is kept: nothing is offered', async () => {
+      settingsOnDisk = { updateChannel: 'stable', updateChannelChosen: true }
+      expect(await checkAgainst(['v2.1.3-beta.23', 'v2.1.2'])).toBeNull()
+      expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3-beta.22, channel: stable)')
+      expect(logLines()).toContain('[github-update] Up to date (channel: stable)')
+    })
+
+    it('a stable build with no saved settings stays on stable: a newer beta is not offered', async () => {
+      vi.stubGlobal('__APP_VERSION__', '2.1.3')
+      expect(await checkAgainst(['v2.1.3-beta.23', 'v2.1.4-beta.1'])).toBeNull()
+      expect(logLines()).toContain('[github-update] Checking for updates (current: v2.1.3, channel: stable)')
+    })
+
+    it('a stable build keeps a saved beta, with or without the flag', async () => {
+      vi.stubGlobal('__APP_VERSION__', '2.1.3')
+      for (const saved of [{ updateChannel: 'beta' }, { updateChannel: 'beta', updateChannelChosen: true }]) {
+        settingsOnDisk = saved
+        expect((await checkAgainst(['v2.1.4-beta.1']))?.tagName, JSON.stringify(saved)).toBe('v2.1.4-beta.1')
+      }
+    })
+
+    // Never a downgrade, on either channel: isOfferableTag needs a tag strictly
+    // newer than the running build, prerelease part included.
+    it('never offers 2.1.3-beta.22 an older release or itself, whatever the channel', async () => {
+      for (const saved of [null, { updateChannel: 'stable' }, { updateChannel: 'beta' }, { updateChannel: 'stable', updateChannelChosen: true }, { updateChannel: 'beta', updateChannelChosen: true }]) {
+        settingsOnDisk = saved
+        expect(await checkAgainst(['v2.1.2', 'v2.1.3-beta.21', 'v2.1.3-beta.22', 'v2.1.3-beta.3', 'v2.0.9-rc.1']), JSON.stringify(saved)).toBeNull()
+      }
+    })
+
+    it('the final release of the same line is offered to its beta on both channels', async () => {
+      for (const saved of [null, { updateChannel: 'stable', updateChannelChosen: true }]) {
+        settingsOnDisk = saved
+        expect((await checkAgainst(['v2.1.3', 'v2.1.2']))?.tagName, JSON.stringify(saved)).toBe('v2.1.3')
+      }
+    })
+
+    it('the channel in effect is the saved choice, or else the build\'s own', () => {
+      expect(getUpdateChannel()).toBe('beta')
+      settingsOnDisk = { updateChannel: 'stable' }
+      expect(getUpdateChannel()).toBe('beta')
+      settingsOnDisk = { updateChannel: 'stable', updateChannelChosen: true }
+      expect(getUpdateChannel()).toBe('stable')
+      vi.stubGlobal('__APP_VERSION__', '2.1.3')
+      settingsOnDisk = null
+      expect(getUpdateChannel()).toBe('stable')
+    })
+  })
+
+  // The release that was to be 2.1.3 ships as 2.2.0 (26 December 2026): the betas published as 2.1.3 stay as
+  // they are and the next one is 2.2.0-beta.1. The updater orders by these numbers, so the order is held here through
+  // the check it runs, from every one of them to every one of them, on each channel.
+  describe('the order from the 2.1 releases to 2.2.0', () => {
+    const proc = process as unknown as { getSystemVersion?: () => string }
+    const realGetSystemVersion = proc.getSystemVersion
+    const ORDER = ['2.1.2', '2.1.3-beta.44', '2.2.0-beta.1', '2.2.0-rc.1', '2.2.0']
+    beforeEach(() => { proc.getSystemVersion = () => '15.0' })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      if (realGetSystemVersion) proc.getSystemVersion = realGetSystemVersion
+      else delete proc.getSystemVersion
+    })
+
+    async function offered(running: string, channel: 'stable' | 'beta', releases: string[]): Promise<string | null> {
+      vi.stubGlobal('__APP_VERSION__', running)
+      settingsOnDisk = { updateChannel: channel, updateChannelChosen: true }
+      httpsState.nextResponse = {
+        statusCode: 200,
+        body: releases.map((version) => {
+          const release = releaseWithBothAssets(`v${version}`, version, version.includes('-'))
+          release.assets.push({ name: `AICodeConductor-${version}-macos13.dmg`, browser_download_url: `https://x/${version}-macos13.dmg` })
+          return release
+        }),
+      }
+      return (await checkGitHubRelease())?.tagName ?? null
+    }
+
+    it.each(ORDER)('on the stable channel %s is offered a newer final release, never a beta or an rc', async (running) => {
+      for (const [at, version] of ORDER.entries()) {
+        const want = at > ORDER.indexOf(running) && !version.includes('-') ? `v${version}` : null
+        expect(await offered(running, 'stable', [version]), `${version} from ${running}`).toBe(want)
+      }
+    })
+
+    it.each(ORDER)('on the beta channel %s is offered every newer one and no older one', async (running) => {
+      for (const [at, version] of ORDER.entries()) {
+        const want = at > ORDER.indexOf(running) ? `v${version}` : null
+        expect(await offered(running, 'beta', [version]), `${version} from ${running}`).toBe(want)
+      }
+    })
+
+    it('with several newer releases the newest is offered, whichever order the list has them in', async () => {
+      for (let newest = 1; newest < ORDER.length; newest++) {
+        const some = ORDER.slice(0, newest + 1)
+        for (const list of [some, [...some].reverse()]) {
+          expect(await offered('2.1.2', 'beta', list), list.join(' ')).toBe(`v${ORDER[newest]}`)
+        }
+      }
+    })
+  })
+
+  // The screen showed a beta offer as "v2.1.3" (the base
+  // version), which reads as the stable release. displayVersion keeps the
+  // prerelease part; version is unchanged. The logs named version then; now
+  // they name the full label (the offer-line cases at the end
+  // of this block, and the skip-line case under 'asset matching').
+  //
+  // A 2.1.3 release needs macOS 13 (resources/macos-release-floors.json, from
+  // v2.1.1-beta.2 on), so a Mac is offered one only when its Mac download is
+  // named with that floor and the Mac's own macOS meets it
+  // (update-macos-floor.test.ts holds that rule). Each release here carries
+  // that download, the Mac reports macOS 15 (Node has no
+  // process.getSystemVersion; Electron adds it, and it is read only on a Mac),
+  // and each case asks twice: on this host, and as a Mac. Without the floored
+  // download the macOS CI leg was offered nothing at all.
+  describe('the version the user is shown', () => {
+    const proc = process as unknown as { getSystemVersion?: () => string }
+    const realPlatform = process.platform
+    const realGetSystemVersion = proc.getSystemVersion
+    beforeEach(() => { proc.getSystemVersion = () => '15.0' })
+    afterEach(() => {
+      Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
+      if (realGetSystemVersion) proc.getSystemVersion = realGetSystemVersion
+      else delete proc.getSystemVersion
+    })
+
+    /** A release as it is built now: every platform's installer, and the Mac download named with its macOS 13 floor. */
+    function offer(tagName: string, version: string, isPrerelease = false) {
+      const rel = releaseWithBothAssets(tagName, version, isPrerelease)
+      rel.assets.push({ name: `AICodeConductor-${version}-macos13.dmg`, browser_download_url: `https://x/${version}-macos13.dmg` })
+      return rel
+    }
+
+    /** What the update check answers for `rel`: on this host, then as a Mac. */
+    async function answers(rel: ReturnType<typeof offer>) {
+      currentChannel = 'beta'
+      httpsState.nextResponse = { statusCode: 200, body: [rel] }
+      const here = await checkGitHubRelease()
+      Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+      const mac = await checkGitHubRelease()
+      expect(mac?.installerName).toBe(`AICodeConductor-${rel.tag_name.slice(1)}-macos13.dmg`)
+      return [['here', here], ['mac', mac]] as const
+    }
+
+    it('a beta offer keeps its prerelease part', async () => {
+      for (const [where, result] of await answers(offer('v2.1.3-beta.11', '2.1.3-beta.11', true))) {
+        expect(result, where).not.toBeNull()
+        expect(result!.displayVersion, where).toBe('2.1.3-beta.11')
+        expect(result!.version, where).toBe('2.1.3')
+        expect(result!.tagName, where).toBe('v2.1.3-beta.11')
+      }
+    })
+
+    it('an rc offer keeps its prerelease part', async () => {
+      for (const [where, result] of await answers(offer('v2.1.3-rc.1', '2.1.3-rc.1', true))) {
+        expect(result, where).not.toBeNull()
+        expect(result!.displayVersion, where).toBe('2.1.3-rc.1')
+        expect(result!.version, where).toBe('2.1.3')
+      }
+    })
+
+    it('a stable offer is its version', async () => {
+      for (const [where, result] of await answers(offer('v2.1.3', '2.1.3'))) {
+        expect(result, where).not.toBeNull()
+        expect(result!.displayVersion, where).toBe('2.1.3')
+        expect(result!.version, where).toBe('2.1.3')
+      }
+    })
+
+    // The log said "Update available: v2.1.3" for a beta, so
+    // a reader of the log could not tell which beta was offered. The line names
+    // the full label; version, which orders nothing, is still the base version.
+    it.each([
+      ['a beta', 'v2.1.3-beta.12', 'v2.1.3-beta.12'],
+      ['an rc', 'v2.1.3-rc.1', 'v2.1.3-rc.1'],
+      ['a stable release', 'v2.1.3', 'v2.1.3'],
+    ])('the log line for %s names the offer in full', async (_what, tag, label) => {
+      const isPrerelease = tag.includes('-')
+      for (const [where, result] of await answers(offer(tag, tag.slice(1), isPrerelease))) {
+        expect(result, where).not.toBeNull()
+        expect(result!.version, where).toBe('2.1.3')
+      }
+      const lines = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.includes('Update available'))
+      // One line for the check on this host, one for the check as a Mac.
+      expect(lines).toHaveLength(2)
+      for (const line of lines) {
+        expect(line).toContain(`[github-update] Update available: ${label} (tag: ${tag}, channel: `)
+      }
+    })
+  })
+
   describe('public API path', () => {
-    it('uses public API and does not invoke gh CLI when API returns data', async () => {
+    it('uses the public API and starts no program when it returns data', async () => {
       currentChannel = 'stable'
       httpsState.nextResponse = {
         statusCode: 200,
@@ -639,31 +842,14 @@ describe('github-update', () => {
       expect(result).toBeNull()
     })
 
-    it('falls back to gh CLI when public API returns 404 (private repo)', async () => {
+    // 2.1.3-beta.36: a check that could not ask fails with a reason; it is
+    // never null (Up to date). 2.1.3-beta.40: a 404 is the answer, with nothing
+    // behind it to fall back to, so it is not-found, from one request.
+    it('a 404 fails the check as not-found, never Up to date: one request, no program', async () => {
       httpsState.nextResponse = { statusCode: 404, body: null as any }
-      mockExecFile.mockImplementation(ghAnswering([
-        { tagName: 'v1.2.125', isPrerelease: false, isDraft: false, assets: [
-          { name: 'ClaudeCommandCenter-Beta-1.2.125.exe', url: 'https://x/y.exe', size: 100 },
-          { name: 'ClaudeCommandCenter-Beta-1.2.125-mac.dmg', url: 'https://x/y.dmg', size: 100 },
-          { name: 'ClaudeCommandCenter-Beta-1.2.125-linux-x86_64.AppImage', url: 'https://x/y.AppImage', size: 100 },
-        ] },
-      ]))
-      const result = await checkGitHubRelease()
-      expect(result).not.toBeNull()
-      expect(result!.version).toBe('1.2.125')
-      expect(mockExecFile).toHaveBeenCalled()
-      // Verify execFile was called with array args (no shell interpolation)
-      expect(mockExecFile.mock.calls[0][0]).toBe('gh')
-      expect(Array.isArray(mockExecFile.mock.calls[0][1])).toBe(true)
-    })
-
-    it('returns null when public API and gh CLI both fail', async () => {
-      httpsState.nextResponse = { statusCode: 404, body: null as any }
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh: command not found'), '', '')
-      })
-      const result = await checkGitHubRelease()
-      expect(result).toBeNull()
+      await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'not-found' })
+      expect(httpsState.callUrls).toHaveLength(1)
+      expect(mockExecFile).not.toHaveBeenCalled()
     })
   })
 
@@ -745,6 +931,24 @@ describe('github-update', () => {
       const result = await checkGitHubRelease()
       expect(result).toBeNull()
     })
+
+    // The skip line names the full label too, so a log that
+    // says why a beta was not offered says which beta it was.
+    it('names the skipped release in full in the log', async () => {
+      currentChannel = 'beta'
+      httpsState.nextResponse = {
+        statusCode: 200,
+        body: [
+          { tag_name: 'v1.2.125-beta.3', draft: false, prerelease: true, assets: [
+            { name: 'CHECKSUMS.txt', browser_download_url: 'https://x/c.txt' },
+          ] },
+        ],
+      }
+      expect(await checkGitHubRelease()).toBeNull()
+      const lines = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.includes('Skipping'))
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toContain('[github-update] Skipping v1.2.125-beta.3 (tag: v1.2.125-beta.3)')
+    })
   })
 
   describe('prerelease ordering', () => {
@@ -812,7 +1016,7 @@ describe('github-update', () => {
   })
 
   describe('rate limit handling', () => {
-    it('gives up and does NOT fall back to gh CLI when API rate-limited (403 with x-ratelimit-remaining: 0)', async () => {
+    it('gives up when API rate-limited (403 with x-ratelimit-remaining: 0)', async () => {
       httpsState.nextResponse = {
         statusCode: 403,
         headers: {
@@ -820,24 +1024,81 @@ describe('github-update', () => {
           'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 3600),
         },
       }
-      const result = await checkGitHubRelease()
-      expect(result).toBeNull()
-      // Crucial: gh CLI should NOT have been called — it wouldn't help with a public API rate limit
+      // 2.1.3-beta.36: the limit is a check that could not ask, not Up to date.
+      await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'rate-limited' })
+      // No program is started: nothing but waiting helps with a public API rate limit.
+      expect(httpsState.callUrls).toHaveLength(1)
       expect(mockExecFile).not.toHaveBeenCalled()
     })
 
-    it('falls back to gh CLI on 403 without rate-limit header', async () => {
+    it('a 403 without the rate-limit header is an answer too: unreachable, one request, no program', async () => {
       httpsState.nextResponse = { statusCode: 403, body: null as any }
-      mockExecFile.mockImplementation(ghAnswering([
-        { tagName: 'v1.2.125', isPrerelease: false, isDraft: false, assets: [
-          { name: 'ClaudeCommandCenter-Beta-1.2.125.exe', url: 'https://x/y.exe', size: 100 },
-          { name: 'ClaudeCommandCenter-Beta-1.2.125-mac.dmg', url: 'https://x/y.dmg', size: 100 },
-          { name: 'ClaudeCommandCenter-Beta-1.2.125-linux-x86_64.AppImage', url: 'https://x/y.AppImage', size: 100 },
-        ] },
-      ]))
-      const result = await checkGitHubRelease()
-      expect(result).not.toBeNull()
-      expect(mockExecFile).toHaveBeenCalled()
+      await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'unreachable' })
+      expect(httpsState.callUrls).toHaveLength(1)
+      expect(mockExecFile).not.toHaveBeenCalled()
+    })
+  })
+
+  // 2.1.3-beta.36 (lane RNU): the updater takes the next installer names too,
+  // and the newest name when a release holds two. Which file it picks changes
+  // nothing about verification: CHECKSUMS.txt from the same release must name
+  // the picked file, or nothing is downloaded.
+  describe('a release holding two installer names: the newest is picked, and CHECKSUMS.txt still decides', () => {
+    const proc = process as unknown as { getSystemVersion?: () => string }
+    const realGetSystemVersion = proc.getSystemVersion
+    beforeEach(() => { proc.getSystemVersion = () => '15.0' })
+    afterEach(() => {
+      if (realGetSystemVersion) proc.getSystemVersion = realGetSystemVersion
+      else delete proc.getSystemVersion
+    })
+    const NAMES = [
+      'AI-Code-Conductor-1.2.125.exe', 'AI-Dev-Conductor-1.2.125.exe',
+      'AI-Code-Conductor-1.2.125-linux-x86_64.AppImage', 'AI-Dev-Conductor-1.2.125-linux-x86_64.AppImage',
+      'AICodeConductor-1.2.125-macos13.dmg', 'AIDevConductor-1.2.125-macos13.dmg',
+    ]
+    /** The file of the next name this host's updater must pick. */
+    const wanted = (): string => (process.platform === 'darwin'
+      ? 'AIDevConductor-1.2.125-macos13.dmg'
+      : NAMES.find((n) => n.startsWith('AI-Dev-Conductor-') && n.endsWith(installerExtForPlatform(process.platform)))!)
+    const older = (name: string): string => name.replace('AI-Dev-Conductor-', 'AI-Code-Conductor-').replace('AIDevConductor-', 'AICodeConductor-')
+    async function picked(): Promise<{ name: string; url: string }> {
+      httpsState.nextResponse = {
+        statusCode: 200,
+        body: [{ tag_name: 'v1.2.125', draft: false, prerelease: false, assets: NAMES.map((name) => ({ name, browser_download_url: `https://h/r/download/v1.2.125/${name}` })) }],
+      }
+      const r = await checkGitHubRelease()
+      return { name: r!.installerName!, url: r!.installerUrl! }
+    }
+
+    it('the check offers the installer of the newest name', async () => {
+      expect((await picked()).name).toBe(wanted())
+    })
+
+    it('a CHECKSUMS.txt that names only the older file refuses the picked one, and nothing is downloaded', async () => {
+      const { name, url } = await picked()
+      const manifest = `${'a'.repeat(64)}  ${older(name)}\n`
+      mockReadFileSync.mockReturnValue(manifest)
+      mockStatSync.mockReturnValue({ size: manifest.length })
+      httpsState.callUrls = []
+      httpsState.responses = [{ statusCode: 200, bodyBuffer: Buffer.from(manifest) }]
+      await expect(downloadGitHubRelease('v1.2.125', name, url)).rejects.toThrow(InstallerIntegrityError)
+      expect(httpsState.callUrls.every((u: string) => u.endsWith('/CHECKSUMS.txt'))).toBe(true)
+    })
+
+    it('a CHECKSUMS.txt that names the picked file verifies it', async () => {
+      const { name, url } = await picked()
+      const body = Buffer.from('the next-name installer bytes')
+      const digest = require('crypto').createHash('sha256').update(body).digest('hex')
+      const manifest = `${'b'.repeat(64)}  ${older(name)}\n${digest}  ${name}\n`
+      mockReadFileSync.mockReturnValue(manifest)
+      mockStatSync.mockReturnValue({ size: manifest.length })
+      mockExistsSync.mockImplementation((p: string) => !String(p).endsWith('.part'))
+      httpsState.responses = [
+        { statusCode: 200, bodyBuffer: Buffer.from(manifest) },
+        { statusCode: 200, bodyBuffer: body },
+      ]
+      const verified = await downloadGitHubRelease('v1.2.125', name, url)
+      expect(verified?.sha256).toBe(digest)
     })
   })
 
@@ -849,11 +1110,8 @@ describe('github-update', () => {
     // returned -- an exception is raised instead, so the caller cannot mistake
     // it for "no update available".
     it('throws rather than downloading when CHECKSUMS.txt cannot be fetched', async () => {
-      // Manifest fetch fails (404), gh CLI fallback also fails.
+      // Manifest fetch fails (404), and there is no other source for it.
       httpsState.nextResponse = { statusCode: 404, body: null as any }
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh not available'), '', '')
-      })
       await expect(
         downloadGitHubRelease('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', 'https://x/y.exe')
       ).rejects.toThrow(InstallerIntegrityError)
@@ -861,9 +1119,6 @@ describe('github-update', () => {
 
     it('names the asset and the release in the failure, not the network', async () => {
       httpsState.nextResponse = { statusCode: 404, body: null as any }
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh not available'), '', '')
-      })
       // Regression guard for the real complaint in review: an integrity failure
       // used to surface as "check your internet connection".
       await expect(
@@ -873,9 +1128,6 @@ describe('github-update', () => {
 
     it('does not attempt the installer download at all when unverifiable', async () => {
       httpsState.nextResponse = { statusCode: 404, body: null as any }
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh not available'), '', '')
-      })
       httpsState.callUrls = []
       await expect(
         downloadGitHubRelease('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', 'https://x/y.exe')
@@ -888,7 +1140,7 @@ describe('github-update', () => {
 
   describe('downloadInstallerFile (transport half)', () => {
     // #111 split verification out of downloadGitHubRelease. These five cases
-    // always tested the TRANSPORT -- redirects, gh fallback, stale-path
+    // always tested the TRANSPORT -- redirects, stale-path
     // handling -- so they target the transport function directly. Verification
     // has its own coverage in github-update-integrity.test.ts.
     it('downloads via direct HTTPS when directUrl is provided', async () => {
@@ -899,7 +1151,7 @@ describe('github-update', () => {
       const result = await downloadInstallerFile('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', 'https://x/y.exe')
       expect(result).not.toBeNull()
       expect(result).toContain('ClaudeCommandCenter-Beta-1.2.125.exe')
-      // gh CLI should NOT have been called since direct download succeeded
+      // No program is started.
       expect(mockExecFile).not.toHaveBeenCalled()
     })
 
@@ -922,11 +1174,8 @@ describe('github-update', () => {
       httpsState.responses = [
         { statusCode: 302, headers: { location: 'http://malicious.example.com/file.exe' } },
       ]
-      // Direct download fails due to unsafe redirect, then falls back to gh CLI
+      // Direct download fails due to the unsafe redirect, and nothing else is tried.
       mockExistsSync.mockReturnValue(false)
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh not available'), '', '')
-      })
       const result = await downloadInstallerFile('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', 'https://x/redirect.exe')
       expect(result).toBeNull()
     })
@@ -956,19 +1205,6 @@ describe('github-update', () => {
       expect(httpsState.callUrls[1]).toBe('https://origin.example.com/assets/real-file.exe')
     })
 
-    it('falls back to gh CLI when direct download fails (no directUrl)', async () => {
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(null, '', '')  // gh exits cleanly
-      })
-      mockExistsSync.mockReturnValue(true)
-      const result = await downloadInstallerFile('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', null)
-      expect(result).not.toBeNull()
-      expect(mockExecFile).toHaveBeenCalled()
-      expect(mockExecFile.mock.calls[0][0]).toBe('gh')
-      // Verify args are an array — no shell string interpolation
-      expect(Array.isArray(mockExecFile.mock.calls[0][1])).toBe(true)
-    })
-
     it('removes stale destPath before rename (Windows retry safety)', async () => {
       httpsState.nextResponse = {
         statusCode: 200,
@@ -983,14 +1219,12 @@ describe('github-update', () => {
       expect(mockRenameSync).toHaveBeenCalled()
     })
 
-    it('returns null when both direct download and gh CLI fail', async () => {
+    it('returns null when the direct download fails, with no other source tried', async () => {
       httpsState.nextResponse = { statusCode: 500, body: null as any }
       mockExistsSync.mockReturnValue(false)
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh: command not found'), '', '')
-      })
       const result = await downloadInstallerFile('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', 'https://x/y.exe')
       expect(result).toBeNull()
+      expect(mockExecFile).not.toHaveBeenCalled()
     })
   })
 
@@ -1208,5 +1442,117 @@ describe('github-update', () => {
       // for; the try/catch returns false rather than throwing.
       expect(isPathOnNoexecMount('/home/u/x.AppImage')).toBe(false)
     })
+  })
+})
+
+// ── The download says how far it is (2.1.3-beta.42, WAIT42 PR 5, #823) ───────────
+//
+// The cover of an update reads "Downloading, 76 of 152 MB": httpsDownload counts the bytes it reads already, and gains an optional progress
+// call, at most four a second, with the length the server gave or none, and no call after the download has ended. The manifest is no
+// download the user waits for: nothing is said for it. The clock is the test's own: each read of Date.now moves it by 100 ms.
+describe('the installer download tells how far it is (WAIT42 PR 5)', () => {
+  const ASSET = 'ClaudeCommandCenter-Beta-1.2.125.exe'
+  const URL = 'https://h/r/download/v1.2.125/' + ASSET
+  let clock = 0
+  const seen: Array<{ at: number; done: number; total: number | null }> = []
+  const record = (done: number, total: number | null): void => { seen.push({ at: clock, done, total }) }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    httpsState.nextResponse = { statusCode: 200, body: [] }
+    httpsState.responses = []
+    httpsState.callUrls = []
+    httpsState.destroyed = 0
+    mockExistsSync.mockReturnValue(true)
+    mockMkdtempSync.mockImplementation((prefix: string) => `${prefix}TEST`)
+    mockReaddirSync.mockReturnValue([])
+    mockStatSync.mockReturnValue({ size: 256 })
+    mockReadFileSync.mockReturnValue('')
+    writtenBytes.total = 0
+    fileBodies.clear()
+    clock = 1_000_000
+    seen.length = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 100))
+  })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  const chunks = (n: number, size = 1000): Buffer[] => Array.from({ length: n }, () => Buffer.alloc(size, 0x61))
+
+  it('says nothing is read and the length the server gave, once the answer starts, then the bytes read so far', async () => {
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '10000' }, bodyChunks: chunks(10) }
+    const path = await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)
+    expect(path).not.toBeNull()
+    expect(seen[0]).toMatchObject({ done: 0, total: 10000 })
+    expect(seen.length).toBeGreaterThan(2)
+    for (let i = 1; i < seen.length; i++) {
+      expect(seen[i].done).toBeGreaterThan(seen[i - 1].done)
+      expect(seen[i].done).toBeLessThanOrEqual(10000)
+      expect(seen[i].total).toBe(10000)
+    }
+  })
+
+  it('at most four a second: no two calls are less than 250 ms apart', async () => {
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '40000' }, bodyChunks: chunks(40) }
+    await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)
+    expect(seen.length).toBeGreaterThan(3)
+    for (let i = 1; i < seen.length; i++) expect(seen[i].at - seen[i - 1].at, `call ${i}`).toBeGreaterThanOrEqual(250)
+    // 40 reads, 100 ms apart, make 4 s: at 4 a second that is 16 calls at the most (and the first one at the start)
+    expect(seen.length).toBeLessThanOrEqual(17)
+  })
+
+  it('no total where the server gave no length, or one that cannot be a length', async () => {
+    for (const header of [undefined, '0', '-5', 'abc', '', '1.5']) {
+      seen.length = 0
+      httpsState.nextResponse = { statusCode: 200, headers: header === undefined ? {} : { 'content-length': header }, bodyChunks: chunks(6) }
+      await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)
+      expect(seen.length, String(header)).toBeGreaterThan(0)
+      for (const x of seen) expect(x.total, String(header)).toBeNull()
+    }
+  })
+
+  it('nothing is said for an answer that is not a download (a status that is not 200, a length over the limit), and none after the end', async () => {
+    httpsState.nextResponse = { statusCode: 500 }
+    expect(await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)).toBeNull()
+    expect(seen).toEqual([])
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '99999999999999999999' }, bodyChunks: chunks(3) }
+    expect(await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)).toBeNull()
+    expect(seen).toEqual([])
+    clock += 10_000
+    await new Promise((r) => setImmediate(r))
+    expect(seen).toEqual([])
+  })
+
+  it('a call that throws never fails the download', async () => {
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '5000' }, bodyChunks: chunks(5) }
+    const path = await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, () => { throw new Error('the window is gone') })
+    expect(path).not.toBeNull()
+  })
+
+  it('with no call given nothing changes: the download is what it was', async () => {
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '5000' }, bodyChunks: chunks(5) }
+    expect(await downloadInstallerFile('v1.2.125', ASSET, URL)).not.toBeNull()
+  })
+
+  it('downloadGitHubRelease: the progress is the installer\'s alone (not the manifest\'s), and the check of the digest is said after the last of it, before the file is returned', async () => {
+    const body = Buffer.concat(chunks(6))
+    const digest = require('crypto').createHash('sha256').update(body).digest('hex')
+    const manifest = `${digest}  ${ASSET}\n`
+    mockReadFileSync.mockReturnValue(manifest)
+    mockStatSync.mockReturnValue({ size: manifest.length })
+    mockExistsSync.mockImplementation((p: string) => !String(p).endsWith('.part'))
+    httpsState.responses = [
+      { statusCode: 200, headers: { 'content-length': String(manifest.length) }, bodyBuffer: Buffer.from(manifest) },
+      { statusCode: 200, headers: { 'content-length': String(body.length) }, bodyChunks: chunks(6) },
+    ]
+    const order: string[] = []
+    const verified = await downloadGitHubRelease('v1.2.125', ASSET, URL, {
+      onProgress: (done, total) => { order.push(`progress ${done}/${total}`) },
+      onDigest: () => { order.push('digest') },
+    })
+    expect(verified?.sha256).toBe(digest)
+    expect(order[0]).toBe(`progress 0/${body.length}`)
+    expect(order.at(-1)).toBe('digest')
+    expect(order.filter((x) => x === 'digest')).toHaveLength(1)
+    expect(order.filter((x) => x.startsWith('progress')).every((x) => x.endsWith(`/${body.length}`))).toBe(true)
   })
 })

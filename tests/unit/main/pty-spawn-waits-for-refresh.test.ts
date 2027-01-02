@@ -1,14 +1,17 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening); its managed launch asks Claude Code for its version (on Windows the suite's empty stand-in, found first on PATH, which cannot start; on Linux and macOS a login shell and the claude it finds, real processes). [CI] [VM] only -- never run on the owner's machine.
-// rc.15 review R3 (Codex, 2026-09-06; aicc_planning#49): the reviewer's
+// rc.15 review R3 (Codex, 2026-09-06): the reviewer's
 // characterization (evidence/accounts-refresh-pty.review.test.ts) flipped into
 // the desired behaviour, credit Codex rc.15 stability review; RED against
 // 7ef62a2e before this change.
 //
-// The usage page refreshes an idle non-primary account's token (a POST that
-// rotates the single-use refresh token). A profile-pinned login shell or an
+// The usage page refreshed an idle non-primary account's token (a POST that
+// rotated the single-use refresh token). A profile-pinned login shell or an
 // interactive session that spawned while that POST was pending read the
 // credential generation being replaced, and registering it afterwards could not
-// retract the POST. Both local spawn paths now wait the refresh out: the hold
+// retract the POST. The app renews no sign-in
+// at all, so nothing registers a refresh today; the wait stays for any that
+// does (profile-consumers.ts noteProfileRefreshInFlight), and these cases
+// register one directly. Both local spawn paths wait a refresh out: the hold
 // is taken first, the PTY exists only once the refresh settled, a kill during
 // the wait releases the hold and spawns nothing, and writes during the wait are
 // dropped, never queued.
@@ -28,7 +31,9 @@
 // once; the real one started the stand-in claude.exe in a worker thread, which the home
 // guard refuses (a TEST_ISOLATION_VIOLATION on Windows CI).
 //
-// Real fetchAccountUsage held at a mocked POST; real spawnPty with node-pty mocked.
+// A refresh in flight registered directly and held until the case settles it;
+// real spawnPty with node-pty mocked.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -52,7 +57,7 @@ class FakePty {
   clear() {}
 }
 const ptys: FakePty[] = []
-const held: { answer: (() => void) | null; methods: string[] } = { answer: null, methods: [] }
+const held: { answer: (() => void) | null } = { answer: null }
 /** Fault injection for the deferred re-entry (quality round 3, M2): make the
  *  next spawn throw BEFORE the PTY is registered (node-pty refuses) or right
  *  AFTER it (the registry write that follows `ptySessions.set` throws). */
@@ -77,23 +82,20 @@ vi.mock('../../../src/main/session-registry', async (importOriginal) => {
   }
 })
 vi.mock('../../../src/main/usage/usage-snapshots', () => ({ loadSnapshots: () => new Map(), saveSnapshots() {} }))
-vi.mock('https', () => {
-  const request = (opts: any, cb: (res: any) => void) => {
-    held.methods.push(opts.method)
-    const res: any = { statusCode: 400, headers: {}, on: (event: string, fn: () => void) => { if (event === 'end') fn(); return res } }
-    held.answer = () => cb(res)
-    const req: any = { on: () => req, write() {}, end() {}, destroy() {} }
-    return req
-  }
-  return { request, default: { request } }
-})
+
+// Main's launch rule says the provider may start: a launch that was held
+// asks it again when its wait ends, which has its own suite
+// (pty-held-launch-provider-off.test.ts). A probe keeps the real rule.
+vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/provider-launch-gate')>()),
+  providerLaunchRefusal: () => null,
+}))
 
 const profiles = await import('../../../src/main/account-profiles')
 const { spawnPty, killPty, writePty, isSessionWritable, killAllPty, gracefulExitAllPty } = await import('../../../src/main/pty-manager')
 const { registerFakeClaudePackage } = await import('../../helpers/claude-package')
 const identity = await import('../../../src/main/claude-account-identity')
 const consumers = await import('../../../src/main/profile-consumers')
-const { fetchAccountUsage, _resetLiveUsageForTest, _resetSnapshotsForTest } = await import('../../../src/main/usage/account-usage')
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const canvasLink = await import('../../../src/main/canvas/canvas-session-link')
 // On Windows an interactive (Claude) launch names Claude Code by the full path
@@ -108,7 +110,6 @@ const fakeProvider = {
   buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }), detectUiRunning: () => false,
   ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
   resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
-  getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
 } as never
 const sent: Array<[string, unknown]> = []
 const win = { webContents: { send: (ch: string, payload?: unknown) => { sent.push([ch, payload]) } }, isDestroyed: () => false } as never
@@ -132,12 +133,19 @@ const untilSpawned = (n: number) => until(() => ptys.length === n, `${n} PTY(s) 
  *  less than this window. */
 const gateSettled = async () => { for (let i = 0; i < 30; i++) await new Promise((resolve) => setTimeout(resolve, 5)) }
 
-/** Start the usage refresh and park it at its POST. (Returned inside an object:
- *  an async function returning the promise itself would adopt it and deadlock.) */
+/** A refresh of `id` in flight, parked until `held.answer()` settles it. */
+function holdRefresh(id: string): Promise<unknown> {
+  let settleIt!: () => void
+  const refresh = new Promise<void>((resolve) => { settleIt = resolve })
+  held.answer = settleIt
+  consumers.noteProfileRefreshInFlight(id, refresh)
+  return refresh
+}
+
+/** Park a refresh of the case's profile. (Returned inside an object: an async
+ *  function returning the promise itself would adopt it and deadlock.) */
 async function refreshInFlight(): Promise<{ fetching: Promise<unknown> }> {
-  const fetching = fetchAccountUsage(profileId)
-  for (let i = 0; i < 100 && !held.answer; i++) await new Promise((resolve) => setTimeout(resolve, 5))
-  expect(held.methods).toEqual(['POST'])
+  const fetching = holdRefresh(profileId)
   expect(consumers.pendingProfileRefresh(profileId)).not.toBeNull()
   return { fetching }
 }
@@ -164,10 +172,7 @@ beforeEach(() => {
   registerFakeClaudePackage(fakeProvider)
   identity._resetClaudeAccounts()
   consumers._resetProfileConsumersForTest()
-  _resetLiveUsageForTest()
-  _resetSnapshotsForTest()
   held.answer = null
-  held.methods = []
   ptys.length = 0
   sent.length = 0
   inject.spawnThrows = false
@@ -268,8 +273,7 @@ describe('a local spawn waits out an in-flight refresh of its profile (Codex R3,
     spawnPty(win, 'rc15switch', { shellOnly: true, profileId, cwd: sandbox })
     await untilSpawned(1)   // deferred by the project gate, as every managed spawn is
     const old = ptys[0]
-    const fetching = fetchAccountUsage(q.id)
-    for (let i = 0; i < 100 && !held.answer; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+    const fetching = holdRefresh(q.id)
     expect(consumers.pendingProfileRefresh(q.id)).not.toBeNull()
     spawnPty(win, 'rc15switch', { shellOnly: true, profileId: q.id, cwd: sandbox })
     expect(ptys).toHaveLength(1) // deferred
@@ -295,8 +299,7 @@ describe('a local spawn waits out an in-flight refresh of its profile (Codex R3,
     await untilSpawned(1)
     expect(isPtySessionLive('rc15abandon')).toBe(true)
     const old = ptys[0]
-    const fetching = fetchAccountUsage(q.id)
-    for (let i = 0; i < 100 && !held.answer; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+    const fetching = holdRefresh(q.id)
     spawnPty(win, 'rc15abandon', { shellOnly: false, profileId: q.id, cwd: sandbox }) // Switch account onto Q: deferred
     old.exitCb?.({ exitCode: 0 }) // suppressed: the deferred spawn is the successor...
     expect(sent.filter(([ch]) => ch === 'pty:exit:rc15abandon')).toHaveLength(0)
@@ -347,8 +350,7 @@ describe('a local spawn waits out an in-flight refresh of its profile (Codex R3,
     const otherFile = path.join(profiles.getProfileConfigDir(other.id), '.claude', '.credentials.json')
     fs.mkdirSync(path.dirname(otherFile), { recursive: true })
     fs.writeFileSync(otherFile, JSON.stringify({ claudeAiOauth: { accessToken: 'x', refreshToken: 'y', expiresAt: 1 } }))
-    const fetching = fetchAccountUsage(other.id)
-    for (let i = 0; i < 100 && !held.answer; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+    const fetching = holdRefresh(other.id)
     expect(consumers.pendingProfileRefresh(other.id)).not.toBeNull()
     sids.push('rc15refreshother')
     spawnPty(win, 'rc15refreshother', { shellOnly: true, profileId, cwd: sandbox })
@@ -377,8 +379,7 @@ async function switchedOntoMidRefresh(sid: string, q: string): Promise<{ fetchin
   await untilSpawned(1)   // deferred by the project gate, as every managed spawn is
   expect(isPtySessionLive(sid)).toBe(true)
   const old = ptys[0]
-  const fetching = fetchAccountUsage(q)
-  for (let i = 0; i < 100 && !held.answer; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+  const fetching = holdRefresh(q)
   expect(consumers.pendingProfileRefresh(q)).not.toBeNull()
   spawnPty(win, sid, { shellOnly: false, profileId: q, cwd: sandbox })
   expect(ptys).toHaveLength(1) // deferred
@@ -388,7 +389,7 @@ async function switchedOntoMidRefresh(sid: string, q: string): Promise<{ fetchin
 }
 const exits = (sid: string) => sent.filter(([ch]) => ch === `pty:exit:${sid}`)
 
-describe('quality round 3: a superseding spawn carries the handed-over teardown; a failed re-entry ends only a PTY-less session', () => {
+describe('quality round 3: a superseding spawn carries the handed-over teardown; a failed re-entry ends its session once, its PTY too (S2.6 H3)', () => {
   it('M1: a second spawn of the id while the first waits (Switch again) neither reports an exit nor wipes the canvas stamps pty:spawn just wrote; a kill of the NEW wait still ends the session exactly once', async () => {
     const q = makeIdleProfile('M1a')
     const { fetching } = await switchedOntoMidRefresh('rc16supersede', q)
@@ -488,19 +489,23 @@ describe('quality round 3: a superseding spawn carries the handed-over teardown;
     expect(consumers.hasTransientProfileConsumer(q)).toBe(false)
   })
 
-  it('M2: a re-entry that throws AFTER registering its PTY leaves that PTY as the session (no exit reported, still writable, ended by killPty later) instead of tearing it down under itself', async () => {
+  // S2.6 H3 (a behaviour change): a launch that throws after its process was adopted no longer leaves that process
+  // running with no exit handler. Its run ends as `failed` (killed), then the session's end runs once (the tab told
+  // once), and the error reaches the caller, which writes only its reason: nothing is torn down or told twice.
+  it('M2: a re-entry that throws AFTER registering its PTY ends that PTY and the session once (S2.6 H3), never twice and never left running', async () => {
     const q = makeIdleProfile('M2b')
     const { fetching } = await switchedOntoMidRefresh('rc16registered', q)
     sids.push('rc16registered')
     inject.registryThrows = true
     await settle(fetching)
     expect(ptys).toHaveLength(2) // the re-entry spawned and registered before it threw
-    expect(exits('rc16registered')).toHaveLength(0) // f737d411: the catch ran the teardown -> exit reported, entry deleted under a live PTY
-    expect(isSessionWritable('rc16registered')).toBe(true)
-    expect(ptys[1].kill).not.toHaveBeenCalled()
-    killPty('rc16registered')
-    expect(ptys[1].kill).toHaveBeenCalled()
+    expect(ptys[1].kill).toHaveBeenCalledTimes(1) // H3: the failed run's end killed it
+    expect(exits('rc16registered')).toHaveLength(1) // the session's end told the tab once; the caller added no second exit
     expect(isSessionWritable('rc16registered')).toBe(false)
+    expect(isPtySessionLive('rc16registered')).toBe(false)
+    killPty('rc16registered') // nothing left to end
+    expect(ptys[1].kill).toHaveBeenCalledTimes(1)
+    expect(exits('rc16registered')).toHaveLength(1)
   })
 })
 

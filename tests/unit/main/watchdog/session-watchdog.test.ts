@@ -35,7 +35,7 @@ const hasClaudeInputChrome = vi.mocked(patterns.hasClaudeInputChrome)
 const parseResetTime = vi.mocked(timeParser.parseResetTime)
 const calculateWaitMs = vi.mocked(timeParser.calculateWaitMs)
 
-function makeAdapter(opts: { requireClaudeChrome?: boolean } = {}) {
+function makeAdapter(opts: { requireCliChrome?: boolean } = {}) {
   let currentNow = 0
   let tail = ''
   let alive = true
@@ -45,7 +45,7 @@ function makeAdapter(opts: { requireClaudeChrome?: boolean } = {}) {
   const adapter: WatchdogAdapter = {
     getTail: () => tail,
     isSessionAlive: () => alive,
-    requireClaudeChrome: opts.requireClaudeChrome,
+    requireCliChrome: opts.requireCliChrome,
     send: (text: string) => sent.push(text),
     now: () => currentNow,
     log: (level, msg) => logs.push({ level, msg }),
@@ -973,11 +973,11 @@ describe('the send gate (#266 BLOCKER-2 / MAJOR-3) — no automated line into a 
 
 // Adversarial pass (2026-08-31): over SSH the pane is drawn by a REMOTE host and
 // may be a shell, pager, REPL, or auth/confirm prompt — none of which canSendNow
-// (a denylist of Claude chrome) refuses. An SSH watchdog (requireClaudeChrome)
+// (a denylist of Claude chrome) refuses. An SSH watchdog (requireCliChrome)
 // must require positive Claude input chrome before it types, and must read the
 // gate RAW (the dim companion is remote-controlled). These pin BLOCKER-2 and
 // MAJOR-2 (claude-exited-to-shell).
-describe('SessionWatchdog — SSH send hardening (requireClaudeChrome)', () => {
+describe('SessionWatchdog — SSH send hardening (requireCliChrome)', () => {
   function drivenToDue(t: ReturnType<typeof makeAdapter>, wd: SessionWatchdog) {
     isRateLimited.mockReturnValue(true)
     isWorking.mockReturnValue(false)
@@ -989,18 +989,18 @@ describe('SessionWatchdog — SSH send hardening (requireClaudeChrome)', () => {
   }
 
   it('does NOT send when the remote pane shows no Claude chrome (a bare shell / auth prompt), even though the retry is due', () => {
-    const t = makeAdapter({ requireClaudeChrome: true })
+    const t = makeAdapter({ requireCliChrome: true })
     const wd = new SessionWatchdog('ssh1', t.adapter)
-    hasClaudeInputChrome.mockReturnValue(false) // e.g. "nicholas@rocky:~$ "
+    hasClaudeInputChrome.mockReturnValue(false) // e.g. "developer@rocky:~$ "
     drivenToDue(t, wd)
     wd.tick()
     expect(t.sent).toHaveLength(0)
     expect(wd.getState().attempts).toBe(0) // deferred, no attempt consumed
-    expect(t.logs.some((l) => l.msg.includes('not showing Claude'))).toBe(true)
+    expect(t.logs.some((l) => l.msg.includes("not showing the session's CLI"))).toBe(true)
   })
 
   it('DOES send when Claude chrome is present and the pane is sendable', () => {
-    const t = makeAdapter({ requireClaudeChrome: true })
+    const t = makeAdapter({ requireCliChrome: true })
     const wd = new SessionWatchdog('ssh1', t.adapter)
     hasClaudeInputChrome.mockReturnValue(true)
     canSendNow.mockReturnValue({ ok: true })
@@ -1012,7 +1012,7 @@ describe('SessionWatchdog — SSH send hardening (requireClaudeChrome)', () => {
   })
 
   it('reads the gate RAW over SSH — canSendNow is called WITHOUT the remote-controlled non-dim companion', () => {
-    const t = makeAdapter({ requireClaudeChrome: true })
+    const t = makeAdapter({ requireCliChrome: true })
     const wd = new SessionWatchdog('ssh1', t.adapter)
     hasClaudeInputChrome.mockReturnValue(true)
     drivenToDue(t, wd)
@@ -1022,12 +1022,76 @@ describe('SessionWatchdog — SSH send hardening (requireClaudeChrome)', () => {
   })
 
   it('a local session is unchanged: no chrome precondition, non-dim companion still used', () => {
-    const t = makeAdapter() // requireClaudeChrome undefined
+    const t = makeAdapter() // requireCliChrome undefined
     const wd = new SessionWatchdog('local1', t.adapter)
     hasClaudeInputChrome.mockReturnValue(false) // must be IGNORED for local
     drivenToDue(t, wd)
     wd.tick()
     expect(t.sent).toEqual(['continue'])
     expect(hasClaudeInputChrome).not.toHaveBeenCalled()
+  })
+})
+
+// PR 763 fix round 9 (the 2.1.3-beta.19 release smoke re-read): a running
+// watchdog kept the retry message it started with. setRetryMessages takes the
+// saved one (the manager hands it on each save), resolved and sanitized as at
+// the start, for the next retry of each kind; nothing else in its state moves.
+// Red on 38e0edcb, which had no setRetryMessages.
+describe('SessionWatchdog.setRetryMessages (PR 763 fix round 9)', () => {
+  it('the next safeguard retry types the message saved since the last one', () => {
+    const t = makeAdapter()
+    const wd = new SessionWatchdog('s1', t.adapter, { safeguard: { maxRetries: 3, retryDelaySeconds: 8 } })
+    detectSafeguard.mockReturnValue(true)
+    t.setTail('safeguards flagged this message')
+    wd.feed()
+    t.setNow(8_001)
+    wd.tick()
+    expect(t.sent).toEqual(['continue'])
+    wd.setRetryMessages({ retryMessage: 'carry on from where you stopped' })
+    expect(wd.getState().safeguardAttempts).toBe(1)
+    t.setNow(16_002)
+    wd.tick()
+    expect(t.sent).toEqual(['continue', 'carry on from where you stopped'])
+    expect(wd.getState().safeguardAttempts).toBe(2)
+  })
+
+  it('the next usage-limit retry too, and a block\'s own message still wins for its kind', () => {
+    const t = makeAdapter()
+    const wd = new SessionWatchdog('s1', t.adapter)
+    wd.setRetryMessages({ retryMessage: 'carry on', safeguard: { retryMessage: 'try that again' } })
+    isRateLimited.mockReturnValue(true)
+    findRateLimitMessage.mockReturnValue('resets 3pm')
+    calculateWaitMs.mockReturnValue(60_000)
+    t.setTail('You have hit your limit, resets 3pm')
+    wd.feed()
+    t.setNow(60_001)
+    wd.tick()
+    expect(t.sent).toEqual(['carry on'])
+    const fresh = makeAdapter()
+    const sg = new SessionWatchdog('s2', fresh.adapter)
+    sg.setRetryMessages({ retryMessage: 'carry on', safeguard: { retryMessage: 'try that again' } })
+    isRateLimited.mockReturnValue(false)
+    detectSafeguard.mockReturnValue(true)
+    fresh.setTail('safeguards flagged this message')
+    sg.feed()
+    fresh.setNow(9_000)
+    sg.tick()
+    expect(fresh.sent).toEqual(['try that again'])
+  })
+
+  it('a message with control characters is sanitized, and an empty one keeps the default', () => {
+    const t = makeAdapter()
+    const wd = new SessionWatchdog('s1', t.adapter, { safeguard: { maxRetries: 3, retryDelaySeconds: 8 } })
+    wd.setRetryMessages({ retryMessage: 'go\r\n on\u001b[201~' })
+    detectSafeguard.mockReturnValue(true)
+    t.setTail('safeguards flagged this message')
+    wd.feed()
+    t.setNow(8_001)
+    wd.tick()
+    expect(t.sent).toEqual(['go on[201~'])
+    wd.setRetryMessages({ retryMessage: '' })
+    t.setNow(16_002)
+    wd.tick()
+    expect(t.sent).toEqual(['go on[201~', 'continue'])
   })
 })

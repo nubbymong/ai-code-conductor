@@ -4,19 +4,23 @@ import { join } from 'path'
 import {
   modelCoverageFindings,
   modelCheckFailedFinding,
-  fixtureAgeDays,
-  FIXTURE_STALE_DAYS,
   EXPECTED_MODEL_SET,
   registryCoveredModelFindingIds,
   staleModelFindingIds,
+  retiredModelNoticeIds,
 } from '../../src/main/sentinel/sentinel-models'
-import { parseArticleModelIds, MIN_PLAUSIBLE_IDS } from '../../src/main/sentinel/sentinel-model-article'
+import { parseArticleModelIds, parseModelStatusTable, offeredModels, MIN_PLAUSIBLE_IDS, MODEL_ARTICLE_URL } from '../../src/main/sentinel/sentinel-model-article'
 import type { ModelRegistry, ExpectedModelSet } from '../../src/shared/model-registry'
 import type { FindingStatus } from '../../src/shared/sentinel-types'
 import baselineJson from '../../resources/model-registry.json'
 
 const reg = baselineJson as unknown as ModelRegistry
 const NOW = Date.parse('2026-08-22T00:00:00Z')
+// The source page (#844) as it was read on 2026-12-23, and the support article
+// the app read before, as it was the same day.
+const SAVED = join(__dirname, '..', 'fixtures', 'model-article')
+const PAGE = readFileSync(join(SAVED, 'model-deprecations.trimmed.md'), 'utf8')
+const OLD_ARTICLE = readFileSync(join(SAVED, 'support-article-no-ids.trimmed.html'), 'utf8')
 
 function registryOf(ids: string[]): ModelRegistry {
   return {
@@ -88,13 +92,13 @@ describe('Sentinel model-coverage check (#385)', () => {
     expect(f[0].evidence).toContain('fail closed')
   })
 
-  it('reports a stale snapshot as info, not as an alarm', () => {
-    const old = { ...expectedOf(['claude-opus-5']), fetchedAt: '2026-01-01' }
-    const f = modelCoverageFindings(registryOf(['claude-opus-5']), old, NOW)
-    expect(f).toHaveLength(1)
-    expect(f[0].id).toContain('models:fixture-stale')
-    expect(f[0].severity).toBe('info')
-    expect(f[0].kind).toBe('info')
+  // #844: a user can do nothing about the age of a list shipped with a build,
+  // so no build says it (the release gate warns the person cutting instead).
+  it('a list shipped long ago raises no notice about its age, read or not', () => {
+    const old = { ...expectedOf(['claude-opus-5']), fetchedAt: '2025-01-01' }
+    for (const live of [null, ['claude-opus-5']]) {
+      expect(modelCoverageFindings(registryOf(['claude-opus-5']), old, NOW, live), String(live)).toEqual([])
+    }
   })
 
   // ── S1: the live arm, which is the only way "Anthropic added a model" can
@@ -121,12 +125,6 @@ describe('Sentinel model-coverage check (#385)', () => {
     expect(f[0].evidence).toContain('shipped with this build')
     expect(f[0].evidence).not.toContain('just now')
     expect(f[0].evidence).not.toContain('read online')
-  })
-
-  it('a successful live read suppresses the staleness note — it just answered first-hand', () => {
-    const old = { ...expectedOf(['claude-opus-5']), fetchedAt: '2026-01-01' }
-    const f = modelCoverageFindings(registryOf(['claude-opus-5']), old, NOW, ['claude-opus-5'])
-    expect(f).toEqual([])
   })
 
   it('the RETIRED arm stays on the human-verified snapshot, never on the live parse', () => {
@@ -164,10 +162,6 @@ describe('Sentinel model-coverage check (#385)', () => {
     expect(f.evidence).toContain('boom')
   })
 
-  it('does not report a freshly-fetched snapshot as stale', () => {
-    expect(modelCoverageFindings(registryOf(['claude-opus-5']), expectedOf(['claude-opus-5']), NOW)).toEqual([])
-  })
-
   it('finding ids are stable across runs so a dismissal sticks', () => {
     const args = [registryOf(['claude-opus-5']), expectedOf(['claude-opus-5', 'claude-opus-6']), NOW] as const
     expect(modelCoverageFindings(...args).map((f) => f.id))
@@ -182,146 +176,93 @@ describe('Sentinel model-coverage check (#385)', () => {
   })
 })
 
-describe('parseArticleModelIds (#385 S1)', () => {
-  it('pulls the model ids out of article markup, in order, deduped', () => {
-    const html = `
-      <h2>Supported models</h2>
-      <p>claude-opus-5</p><p>claude-sonnet-5</p><p>claude-opus-4-5-20251101</p>
-      <p>claude-opus-5</p>
-    `
-    expect(parseArticleModelIds(html)).toEqual([
-      'claude-opus-5', 'claude-sonnet-5', 'claude-opus-4-5-20251101',
-    ])
+// #844: the live list is the "Model status" table of the model deprecations
+// page, read in its plain-text form: the one public page that lists the models
+// by id (docs/versioning.md says how that was checked).
+describe('the model page is read as its status table (#844)', () => {
+  const ACTIVE = [
+    'claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5',
+    'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5',
+    'claude-sonnet-4-6', 'claude-haiku-5-5', 'claude-haiku-4-5-20251001',
+  ]
+
+  it('reads each row: the id as written and its state', () => {
+    const rows = parseModelStatusTable(PAGE)
+    expect(rows).toHaveLength(23)
+    expect(rows).toContainEqual({ id: 'claude-opus-5-6', state: 'active' })
+    expect(rows).toContainEqual({ id: 'claude-opus-4-5-20251101', state: 'deprecated' })
+    expect(rows).toContainEqual({ id: 'claude-sonnet-4-5-20250929', state: 'retired' })
   })
 
-  it('does not mistake "claude-code" for a model — a digit must follow the family', () => {
-    const html = 'Claude Code (claude-code) docs. Use claude-code-router. Try claude-opus-5.'
-    expect(parseArticleModelIds(html)).toEqual(['claude-opus-5'])
+  it('a new model is one listed as active, of a family the app offers: not retired, not deprecated, not limited access', () => {
+    expect(parseArticleModelIds(PAGE)).toEqual(ACTIVE)
+    expect(parseArticleModelIds(PAGE).length).toBeGreaterThanOrEqual(MIN_PLAUSIBLE_IDS)
   })
 
-  it('is case-insensitive', () => {
-    expect(parseArticleModelIds('CLAUDE-OPUS-5 and claude-haiku-4-5')).toEqual([
-      'claude-opus-5', 'claude-haiku-4-5',
-    ])
-  })
-
-  it('rejects a token that CONTINUES past the id instead of trimming it back', () => {
-    // Was: a trailing hyphen was trimmed off, which is how `claude-fable-5` got
-    // carved out of the slug `claude-fable-5-on-your-plan`. A hyphen (or any
-    // further word) after the version means this is not a model id, so the whole
-    // token is dropped (ADR-009 MAJOR-1 on #404).
-    expect(parseArticleModelIds('claude-opus-5- and claude-fable-5-on-your-plan')).toEqual([])
-    expect(parseArticleModelIds('claude-opus-5-preview claude-haiku-4-5x')).toEqual([])
-  })
-
-  it('finds nothing in a page with no model ids, so the caller falls back', () => {
-    expect(parseArticleModelIds('<html><body>Sorry, page moved.</body></html>').length)
-      .toBeLessThan(MIN_PLAUSIBLE_IDS)
-  })
-
-  it('reads the shipped snapshot ids out of article-shaped markup', () => {
-    // Round-trip: the ids we ship must be exactly what this parser would find.
-    const html = EXPECTED_MODEL_SET.models.map((m) => `<td>${m.label}</td><td>${m.id}</td>`).join('\n')
-    expect(parseArticleModelIds(html)).toEqual(EXPECTED_MODEL_SET.models.map((m) => m.id))
-  })
-
-  it('never reads a model id out of a tag — only out of visible text', () => {
-    const html = `
-      <h2>Supported models</h2>
-      <a title="Claude Fable 9 on your plan"
-         href="https://support.claude.com/en/articles/15424964-claude-fable-9">Read more</a>
-      <div data-model="claude-opus-9" class="claude-sonnet-9">
-        <p>claude-opus-5</p><p>claude-sonnet-5</p><p>claude-haiku-4-5</p>
-      </div>
-    `
-    // Note claude-fable-9 is a WHOLE-token id at the end of that href: the
-    // shape rule alone would take it, and only "text, not markup" keeps it out.
-    expect(parseArticleModelIds(html)).toEqual([
-      'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5',
-    ])
-  })
-
-  it('ignores a model named outside the Supported models section', () => {
-    const html = `
-      <h2>Supported models</h2>
-      <p>claude-opus-5</p><p>claude-sonnet-5</p><p>claude-haiku-4-5</p>
-      <h2>Retired models</h2>
-      <p>claude-opus-3 is no longer available.</p>
-    `
-    expect(parseArticleModelIds(html)).toEqual([
-      'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5',
-    ])
-  })
-
-  it('falls back to the whole page when the Supported models heading is gone', () => {
-    const html = `
-      <h2>Which models can I use?</h2>
-      <p>claude-opus-5</p><p>claude-sonnet-5</p><p>claude-haiku-4-5</p>
-    `
-    expect(parseArticleModelIds(html)).toEqual([
-      'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5',
-    ])
-  })
-
-  it('heals an id that inline markup split in two', () => {
-    const html = '<h2>Supported models</h2><code>claude --model<b> </b>claude-haiku-4-5-20251001</code>'
-    expect(parseArticleModelIds(html)).toEqual(['claude-haiku-4-5-20251001'])
-  })
-})
-
-// The defect this fixture exists for: the parser used to regex the WHOLE ~345 KB
-// page, so it harvested `claude-fable-5-on-your-plan` from a sidebar link's
-// href. registryIdCovers() cannot match that against `claude-fable-5`, so the
-// LIVE arm raised a permanent, stable-id'd `models:missing:...` finding on every
-// startup of every Sentinel-enabled build. See the fixture header for what the
-// three slices are; the markup inside each is the real page, unmodified.
-describe('parseArticleModelIds against the REAL article (ADR-009 MAJOR-1, #404)', () => {
-  const REAL_ARTICLE_HTML = readFileSync(
-    join(__dirname, '..', 'fixtures', 'model-article', 'claude-code-model-configuration.trimmed.html'),
-    'utf8',
-  )
-  const PHANTOM = 'claude-fable-5-on-your-plan'
-
-  it('still contains the sidebar link that produced the phantom', () => {
-    // Guards the fixture itself: if a future trim drops this href, the two tests
-    // below would pass for the wrong reason.
-    expect(REAL_ARTICLE_HTML).toContain(`15424964-${PHANTOM}`)
-  })
-
-  it('does NOT return the phantom id scraped from that link', () => {
-    const ids = parseArticleModelIds(REAL_ARTICLE_HTML)
-    expect(ids).not.toContain(PHANTOM)
-    expect(ids.some((id) => id.includes('on-your-plan'))).toBe(false)
-  })
-
-  it('DOES return every genuine id, in article order', () => {
-    expect(parseArticleModelIds(REAL_ARTICLE_HTML))
+  it('the list shipped with this build is this page\'s list: every model not retired, of a family the app offers', () => {
+    expect(offeredModels(PAGE).filter((m) => m.state !== 'retired').map((m) => m.id))
       .toEqual(EXPECTED_MODEL_SET.models.map((m) => m.id))
+    // And it says it is that page's: the one the app reads.
+    expect(EXPECTED_MODEL_SET.source).toBe(MODEL_ARTICLE_URL)
   })
 
-  it('is well clear of the "unreadable" floor, so the live arm still runs', () => {
-    expect(parseArticleModelIds(REAL_ARTICLE_HTML).length)
-      .toBeGreaterThanOrEqual(MIN_PLAUSIBLE_IDS)
+  it('raises nothing against the shipped registry: the page as it is today is no news', () => {
+    expect(modelCoverageFindings(reg, EXPECTED_MODEL_SET, NOW, parseArticleModelIds(PAGE))).toEqual([])
   })
 
-  it('raises NO finding when the live article is parsed against the shipped registry', () => {
-    // The user-visible symptom, end to end: with the old parser this produced
-    // `models:missing:claude-fable-5-on-your-plan` ("New model: ...") on every
-    // single startup, permanently, because the id is stable and never resolves.
-    const liveIds = parseArticleModelIds(REAL_ARTICLE_HTML)
-    expect(modelCoverageFindings(reg, EXPECTED_MODEL_SET, NOW, liveIds)).toEqual([])
+  it('a new row on the page is a new model', () => {
+    const page = PAGE.replace('| claude-fable-5-2 |', '| claude-opus-6 | Active | N/A | Not sooner than 2028 |\n| claude-fable-5-2 |')
+    expect(parseArticleModelIds(page)).toEqual(['claude-opus-6', ...ACTIVE])
+    expect(modelCoverageFindings(reg, EXPECTED_MODEL_SET, NOW, parseArticleModelIds(page)).map((f) => f.id))
+      .toEqual(['models:missing:claude-opus-6'])
   })
-})
 
-describe('fixtureAgeDays', () => {
-  it('measures whole days and tolerates a missing or unparseable date', () => {
-    expect(fixtureAgeDays('2026-08-12', NOW)).toBe(10)
-    expect(fixtureAgeDays(undefined, NOW)).toBeNull()
-    expect(fixtureAgeDays('not-a-date', NOW)).toBeNull()
+  it('reads Windows line ends the same', () => {
+    expect(parseArticleModelIds(PAGE.replace(/\r?\n/g, '\r\n'))).toEqual(ACTIVE)
   })
-  it('the shipped snapshot is not already stale', () => {
-    const age = fixtureAgeDays(EXPECTED_MODEL_SET.fetchedAt, Date.now())
-    if (age !== null) expect(age).toBeLessThanOrEqual(FIXTURE_STALE_DAYS)
+
+  it('reads only the ids that are a whole cell of that table', () => {
+    const page = [
+      'Run claude-opus-9 with --model claude-sonnet-9.',
+      '| Retirement date | Deprecated model |',
+      '| ----- | ----- |',
+      '| January 22 | claude-haiku-9 |',
+      '',
+      '| API model name | Current state |',
+      '| :---- | :---- |',
+      '| anthropic.claude-opus-9 | Active |',
+      '| global.anthropic.claude-sonnet-9 | Active |',
+      '| claude-haiku-9-v1:0 | Active |',
+      '| claude-mythos-preview | Active |',
+      '| claude-3-9-sonnet-20270101 | Active |',
+      '| [claude-fable-5-on-your-plan](https://example.com/claude-fable-9) | Active |',
+      '| claude-opus-5 and claude-opus-9 | Active |',
+      '| claude-opus-7 | Coming soon |',
+      '| `claude-sonnet-7` | Active |',
+      '| claude-mythos-9 | Active |',
+      '| claude-haiku-7 | Active |',
+      '',
+      'claude-fable-9 is not in the table either.',
+    ].join('\n')
+    expect(parseArticleModelIds(page)).toEqual(['claude-sonnet-7', 'claude-haiku-7'])
+  })
+
+  it('a page with no ids reads as nothing: the support article the app read before, as it is now', () => {
+    expect(OLD_ARTICLE).toContain('Model configuration')
+    expect(parseModelStatusTable(OLD_ARTICLE)).toEqual([])
+    expect(parseArticleModelIds('<html><body>Sorry, page moved.</body></html>')).toEqual([])
+    expect(parseArticleModelIds('')).toEqual([])
+  })
+
+  it('a page that changed its shape reads as nothing, never as a list of what it still names', () => {
+    // The heading row renamed, the rule under it gone, and a page that names
+    // ids in running text only (as the Claude Code model page does).
+    const renamed = PAGE.replace('| API model name | Current state |', '| Model | Status |')
+    expect(renamed).not.toBe(PAGE)
+    const noRule = PAGE.replace(/\| :---- \| :---- \| :---- \| :---- \|\r?\n/, '')
+    expect(noRule).not.toBe(PAGE)
+    const prose = 'To pin a model version, use its full name, such as `claude-opus-5-5`, `claude-sonnet-5` or `claude-haiku-4-5`.'
+    for (const page of [renamed, noRule, prose]) expect(parseArticleModelIds(page)).toEqual([])
   })
 })
 
@@ -331,10 +272,7 @@ describe('fixtureAgeDays', () => {
 // beta.2 added them, and the notices stayed open at every launch. These pin
 // which open findings the check no longer stands behind.
 describe('closing model findings the check no longer stands behind (O8)', () => {
-  const REAL_LIVE = parseArticleModelIds(readFileSync(
-    join(__dirname, '..', 'fixtures', 'model-article', 'claude-code-model-configuration.trimmed.html'),
-    'utf8',
-  ))
+  const REAL_LIVE = parseArticleModelIds(PAGE)
   const FIVE_FIVE = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
   const NOTICES = FIVE_FIVE.map((id) => `models:missing:${id}`).sort()
   // The registry of v2.1.0 and 2.1.1-beta.1: none of the three 5.5 models.
@@ -419,10 +357,15 @@ describe('closing model findings the check no longer stands behind (O8)', () => 
     expect(staleModelFindingIds(findings, reg, modelCoverageFindings(reg, empty, NOW), empty, null)).toEqual(['models:check-failed'])
   })
 
-  it('fixture-stale closes once the shipped snapshot has another date, and not before', () => {
-    const old = open('models:fixture-stale:2026-05-01')
-    const same = open(`models:fixture-stale:${EXPECTED_MODEL_SET.fetchedAt}`)
-    expect(staleModelFindingIds([old, same], reg, [], EXPECTED_MODEL_SET, null)).toEqual([old.id])
+  it('the notices about a list\'s age an earlier build raised are named for closing, a muted one is not', () => {
+    const findings = [
+      open('models:fixture-stale:2026-05-01'), open('models:codex-list-stale:2026-10-12'),
+      open(`models:fixture-stale:${EXPECTED_MODEL_SET.fetchedAt}`), open('models:fixture-stale:2026-01-01', 'muted'),
+      open('models:fixture-unreadable'), open('models:missing:claude-opus-6'),
+    ]
+    expect(retiredModelNoticeIds(findings)).toEqual([
+      'models:fixture-stale:2026-05-01', 'models:codex-list-stale:2026-10-12', `models:fixture-stale:${EXPECTED_MODEL_SET.fetchedAt}`,
+    ])
   })
 
   it('names Claude model findings only: Codex model findings and other findings are not its business', () => {

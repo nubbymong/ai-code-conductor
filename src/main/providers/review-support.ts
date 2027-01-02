@@ -8,6 +8,7 @@
 import { redactSecrets } from '../hooks/hook-payload-redactor'
 import { redactTokens } from '../github/security/token-redactor'
 import { windowsPathFolderIsFullyQualified } from './windows-path-names'
+import { withLoginShellFolders } from '../login-shell'
 
 /** A rule and what a match becomes: a replacement string, or a function
  *  that may keep the match as it is. */
@@ -246,7 +247,10 @@ function judgedFolder(entry: string): string {
 
 /** The environment a reviewer runs with, from its prepared launch's: no
  *  Conductor variable (depth one), only absolute PATH entries, and on
- *  Windows NoDefaultCurrentDirectoryInExePath=1 for cmd.exe. */
+ *  Windows NoDefaultCurrentDirectoryInExePath=1 for cmd.exe. On macOS and
+ *  Linux the folders of the login shell's PATH go behind its own
+ *  (login-shell.ts withLoginShellFolders): a program installed by a node
+ *  manager finds its node in an app opened from the Dock. */
 export function reviewerEnv(source: Readonly<Record<string, string>> | undefined, platform: NodeJS.Platform): Record<string, string> {
   const win32 = platform === 'win32'
   const env: Record<string, string> = {}
@@ -270,8 +274,9 @@ export function reviewerEnv(source: Readonly<Record<string, string>> | undefined
   if (win32) {
     for (const k of Object.keys(env)) if (k.toUpperCase() === 'NODEFAULTCURRENTDIRECTORYINEXEPATH') delete env[k]
     env.NoDefaultCurrentDirectoryInExePath = '1'
+    return env
   }
-  return env
+  return withLoginShellFolders(env, platform)
 }
 
 /** The environment Claude Code's `--version` run gets (its discovery,

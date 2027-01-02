@@ -57,21 +57,18 @@ describe('ConfigRow — relaunch with a running-count indicator', () => {
   // Phase 4 narrows the 2026-08-24 revision: a config is still a template that
   // may relaunch while running, but ONLY when it is marked Allow Multi Spawn.
   // The one-at-a-time case is covered in multi-spawn-blocking.test.tsx.
-  it('a running MULTI SPAWN config can be LAUNCHED AGAIN — Edit live, only Delete refused', () => {
-    const launched = vi.fn()
-    renderRow({ config: { ...config, allowMultiSpawn: true }, runningCount: 2, onLaunchMany: launched, onPin: () => {} })
-    const titles = Array.from(container.querySelectorAll('button')).map((b) => b.getAttribute('title'))
-    expect(titles).toContain('Edit')
-    expect(titles).toContain(DELETE_WHILE_RUNNING_REASON) // Delete refused with the reason
-    expect(titles).not.toContain('Delete')
-    // The plain play button is replaced by the ×N spawn control on a Multi
-    // Spawn row — one launch affordance, never two.
-    expect(titles).not.toContain('Launch')
-    const spawn = container.querySelector('[data-testid="config-row-multi-spawn-launch"]') as HTMLElement
-    act(() => { spawn.click() })
-    expect(launched).toHaveBeenCalledTimes(1)
-    const del = Array.from(container.querySelectorAll('button')).find((b) => b.getAttribute('title') === DELETE_WHILE_RUNNING_REASON)!
-    expect((del as HTMLButtonElement).disabled).toBe(true)
+  // 2.1.3-beta.33 lane SB (mockup v8): the row is the button. A running row
+  // opens its session; starting another is its menu's Start another (the
+  // menu, and Delete refused while it runs: sidebar-v8-rows.test.tsx).
+  it('a running MULTI SPAWN row opens its session on a click; the ×N chip steps aside while it runs', () => {
+    const launched = vi.fn(); const opened = vi.fn()
+    renderRow({ config: { ...config, allowMultiSpawn: true }, runningCount: 2, onLaunchMany: launched, onOpenSession: opened })
+    const row = container.querySelector('[data-testid="config-row"]') as HTMLElement
+    expect(row.getAttribute('title')).toBe(`Open ${config.label}`)
+    expect(container.querySelector('[data-testid="config-row-multi-spawn"]')).toBeNull()
+    act(() => { row.click() })
+    expect(opened).toHaveBeenCalledTimes(1)
+    expect(launched).not.toHaveBeenCalled()
   })
 
   it('the count pill shows N and its click opens the session — not a row-wide hijack', () => {
@@ -88,13 +85,13 @@ describe('ConfigRow — relaunch with a running-count indicator', () => {
     expect(container.querySelector('[data-testid="config-row-running"]')).toBeNull()
   })
 
-  it('an idle config shows no pill and keeps every action, Delete included', () => {
-    renderRow({ runningCount: 0, onPin: () => {} })
+  it('an idle config shows no pill; its one button is More, and a click starts it', () => {
+    const launched = vi.fn()
+    renderRow({ runningCount: 0, onLaunch: launched })
     expect(container.querySelector('[data-testid="config-row-running-count"]')).toBeNull()
     const titles = Array.from(container.querySelectorAll('button')).map((b) => b.getAttribute('title'))
-    expect(titles).toContain('Launch')
-    expect(titles).toContain('Edit')
-    expect(titles).toContain('Delete')
-    expect(titles).toContain('Unpin from Quick Start') // config.pinned = true
+    expect(titles).toEqual(['More'])
+    act(() => { (container.querySelector('[data-testid="config-row"]') as HTMLElement).click() })
+    expect(launched).toHaveBeenCalledTimes(1)
   })
 })

@@ -94,6 +94,9 @@ import {
   type WebServiceDescriptor,
 } from '../../shared/account-web-session'
 import { webSessionFromElectronCookies, type ElectronReadCookie } from './cookie-harvest'
+import { denyPartitionPermissions } from './partition-permissions'
+import { keptPartition, keptSession } from '../browser-store/door'
+import { keepInPlace, signInOverTheApp } from './window-place'
 import { readAccountEmail, readServiceAccountEmail, readServiceIdentityShape, type IdentityAnswerShape, type IdentityShapeRead } from './account-email-read'
 
 /** Upper bound on any single Electron call here, mirroring sign-in.ts. */
@@ -130,7 +133,7 @@ export function toChromeUserAgent(ua: string): string {
   return ua
     .replace(/ Electron\/\S+/g, '')
     // Collapse everything between "(KHTML, like Gecko) " and "Chrome/" — that span
-    // is the app-name token, which can contain spaces ("AI Code Conductor/2.1.0").
+    // is the app-name token, which can contain spaces (the product name, then the version).
     .replace(/(\(KHTML, like Gecko\) ).*?(Chrome\/)/, '$1$2')
     .replace(/\s{2,}/g, ' ')
     .trim()
@@ -373,17 +376,17 @@ async function driveSignInWindow(policy: WindowPolicy, a: DriveArgs): Promise<Dr
     } catch { /* already gone */ }
   }
   try {
-    const s = electronSession.fromPartition(partition)
+    const s = keptSession(partition)
     ses = s
     try { s.setUserAgent(toChromeUserAgent(s.getUserAgent())) } catch { /* non-fatal */ }
 
+    const at = signInOverTheApp(1200, 860)
     const win = new BrowserWindow({
-      width: 1200,
-      height: 860,
+      ...at,
       title: policy.title,
       autoHideMenuBar: true,
       webPreferences: {
-        partition,
+        ...keptPartition(partition),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -393,13 +396,18 @@ async function driveSignInWindow(policy: WindowPolicy, a: DriveArgs): Promise<Dr
     runWindow = win
     handle.window = win
 
+    keepInPlace(win, at)
     policy.guard(win)
     // A page's beforeunload never keeps this window up: a close, a quit or a
     // held close's end is not left waiting on the page (as the account view
     // and the browser pane do).
     win.webContents.on('will-prevent-unload', (e: { preventDefault: () => void }) => { e.preventDefault() })
     // A page has no business reaching a camera/mic/clipboard on its own say-so.
-    win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+    // Through the partition's one handler (partition-permissions.ts), which
+    // grants this window nothing and keeps the grants other surfaces hold by
+    // their own id (the sign-in link window's, the artifacts window's and the
+    // claude.ai pane view's clipboard write).
+    denyPartitionPermissions(win.webContents.session)
     // Nor any download: this window holds an emerging session.
     blockPartitionDownloads(s, 'account-web')
 
@@ -679,7 +687,7 @@ export async function runInAppSignIn(args: InAppSignInArgs): Promise<InAppSignIn
     expiresAt: r.expiresAt,
     origin: 'in-app',
   }
-  logInfo(`[account-web] ${profileId}: signed in as ${r.email ?? '(email pending)'} via in-app window`)
+  logInfo(`[account-web] ${profileId}: signed in via the in-app window`)
   return { ok: true, session }
 }
 

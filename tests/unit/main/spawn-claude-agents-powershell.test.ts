@@ -15,6 +15,7 @@
 // line lets through npm's launcher arrive whole. No Claude Code, no app, no
 // network; every process gets a fresh environment (isolatedProbeEnv). Windows
 // only. Pure models of the same readers: agents-env-launch.test.ts.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 
@@ -38,6 +39,7 @@ import { pathToFileURL } from 'node:url'
 import { AGENTS_ENV, agentsEnvValue } from '../../../src/main/terminal-launch-line'
 import { buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, quoteArgForShell, type BuildClaudeLaunchCommandOptions } from '../../../src/main/spawn-claude-command'
 import { isolatedProbeEnv } from '../../helpers/home-guard-core.mjs'
+import { wholeText } from '../../helpers/started-processes'
 
 const BS = String.fromCharCode(92)
 const SYSROOT = process.env.SystemRoot || process.env.SYSTEMROOT || `C:${BS}Windows`
@@ -82,7 +84,7 @@ const CS_SOURCE = [
   '    string line = Marshal.PtrToStringUni(GetCommandLineW()); int n; IntPtr p = CommandLineToArgvW(line, out n); var w = new string[n];',
   '    for (int i = 0; i < n; i++) w[i] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, i * IntPtr.Size)); LocalFree(p);',
   '    string q = ((char)34).ToString();',
-  '    File.WriteAllText(Environment.GetEnvironmentVariable("CCC_TEST_MARK"), "{" + q + "clr" + q + ":" + A(args, 0) + "," + q + "cltaw" + q + ":" + A(w, 1) + "}", new UTF8Encoding(false));',
+  '    File.WriteAllText(Environment.GetEnvironmentVariable("CCC_TEST_MARK"), "{" + q + "clr" + q + ":" + A(args, 0) + "," + q + "cltaw" + q + ":" + A(w, 1) + "}" + (char)10, new UTF8Encoding(false));',
   '    return 0;',
   '  }',
   '}',
@@ -96,7 +98,7 @@ afterAll(() => { fs.rmSync(ROOT, { recursive: true, force: true }) })
 
 beforeAll(() => {
   if (!onWindows) return
-  fs.writeFileSync(MARKER, "require('fs').writeFileSync(process.env.CCC_TEST_MARK, JSON.stringify({ argv: process.argv.slice(2) }))\n")
+  fs.writeFileSync(MARKER, "require('fs').writeFileSync(process.env.CCC_TEST_MARK, JSON.stringify({ argv: process.argv.slice(2) }) + '\\n')\n")
   fs.writeFileSync(REC, "import { appendFileSync } from 'fs'\nappendFileSync(process.env.CCC_TEST_REC, JSON.stringify({ script: process.argv[1] ?? null, argv: process.argv.slice(2) }) + '\\n')\n")
   fs.mkdirSync(path.dirname(EXE_STANDIN))
   fs.writeFileSync(path.join(ROOT, 'cs', 'dump.cs'), CS_SOURCE)
@@ -170,11 +172,11 @@ async function run(shell: string, launcher: Launcher, route: 'direct' | 'picker'
   Object.assign(env, { CCC_TEST_MARK: mark, CCC_TEST_REC: rec }, add)
   const r = spawnSync(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')],
     { cwd: dir, env, encoding: 'utf8', timeout: 120_000, windowsHide: true })
-  // A child can finish writing a moment after the shell returns.
-  for (let i = 0; i < 100 && !fs.existsSync(mark); i++) await new Promise((res) => setTimeout(res, 100))
+  // A child can finish writing a moment after the shell returns: its text is taken with the line end it writes last.
+  const marked = await wholeText(mark, 10_000)
   const recs = fs.existsSync(rec) ? fs.readFileSync(rec, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as { script: string | null; argv: string[] }) : []
   const p = recs.find((x) => typeof x.script === 'string' && /resume-picker\.js$/i.test(x.script))
-  return { line, stderr: `${r.stdout ?? ''}${r.stderr ?? ''}`, mark: fs.existsSync(mark) ? JSON.parse(fs.readFileSync(mark, 'utf8')) : null, picker: p ? p.argv : null, settings }
+  return { line, stderr: `${r.stdout ?? ''}${r.stderr ?? ''}`, mark: marked === null ? null : JSON.parse(marked), picker: p ? p.argv : null, settings }
 }
 
 /** The arguments the program got, each split it reports: the templates' JSON

@@ -13,13 +13,14 @@
 // count, no verdict and no note text — the search runs main-side precisely so a
 // withheld row's note text never crosses the boundary to be filtered by the
 // renderer.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { IPC } from '../../../src/shared/ipc-channels'
-import type { CanvasLibraryResult, EvidenceStateStamp } from '../../../src/shared/canvas'
+import type { CanvasLibraryResult, CanvasTotalsAnswer, EvidenceStateStamp } from '../../../src/shared/canvas'
 
 const h = vi.hoisted(() => ({ livePtySessions: new Set<string>() }))
 
@@ -59,6 +60,7 @@ const evidence = await import('../../../src/main/canvas/canvas-evidence')
 const completion = await import('../../../src/main/canvas/canvas-completion')
 const link = await import('../../../src/main/canvas/canvas-session-link')
 const { registerCanvasHandlers } = await import('../../../src/main/ipc/canvas-handlers')
+const { resetKeptConfig } = await import('../../../src/main/config-kept')
 
 const OWNER = 'aaaa1111aaaa1111aaaa1111'
 const FOREIGN = 'bbbb2222bbbb2222bbbb2222'
@@ -74,13 +76,19 @@ registerCanvasHandlers(() => APP_WIN as never)
 const listLibrary = async (args: Record<string, unknown>): Promise<CanvasLibraryResult> =>
   (await handlers.get(IPC.CANVAS_LIBRARY_LIST)!(APP_EVENT as never, args)) as CanvasLibraryResult
 
+const askTotals = async (sessionIds: string[], openTileSessionIds: string[] = sessionIds): Promise<CanvasTotalsAnswer> =>
+  (await handlers.get(IPC.CANVAS_TOTALS)!(APP_EVENT as never, { sessionIds, openTileSessionIds })) as CanvasTotalsAnswer
+
 /** configs.json, as config-manager reads it. Written directly so a RENAME is a
  *  plain file edit — which is exactly the scenario the id-not-label design
- *  exists for. */
+ *  exists for. configs.json is answered from memory since 2.1.3-beta.40 (a change
+ *  made outside the app is noticed by a stat at most every 5 s), so a file edit
+ *  made here lets go of what is kept, as a restart does. */
 function writeConfigs(entries: Array<{ id: string; label: string }>): void {
   const dir = path.join(getResourcesDirectory(), 'CONFIG')
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'configs.json'), JSON.stringify(entries))
+  resetKeptConfig()
 }
 
 const extraTempDirs: string[] = []
@@ -352,17 +360,13 @@ describe('THE PRIVACY RULE — in flight is private to the live session holding 
     expect(JSON.stringify(result)).not.toContain(canvasId)
   })
 
-  it('applies the same rule to the totals sweep (canvas:listAll)', async () => {
+  it('applies the same rule to the totals (canvas:totals)', async () => {
     // The button's count reads that channel. A row returned there but withheld
     // here would put somebody else's private work into a number on screen.
     const canvasId = ownerRenders()
     spawn(FOREIGN)
     h.livePtySessions.add(OWNER)
-    const entries = (await handlers.get(IPC.CANVAS_LIST_ALL)!(APP_EVENT as never, {
-      sessionId: FOREIGN,
-      openTileSessionIds: [FOREIGN],
-    })) as Array<{ canvasId: string }>
-    expect(entries.map((e) => e.canvasId)).not.toContain(canvasId)
+    expect(JSON.stringify(await askTotals([FOREIGN]))).not.toContain(canvasId)
   })
 })
 
@@ -606,10 +610,7 @@ describe('delete is guarded at the seam (M4)', () => {
 
 describe('resume, at the IPC seam', () => {
   const listResumables = async (sessionId: string, tiles: string[]) =>
-    (await handlers.get(IPC.CANVAS_LIST_RESUMABLES)!(APP_EVENT as never, {
-      sessionId,
-      openTileSessionIds: tiles,
-    })) as Array<{ canvasId: string; configName?: string; expectedOwnerSessionId: string; noteCount: number }>
+    (await askTotals([sessionId], tiles)).bySessionId[sessionId].resumables
 
   function strandOne(): string {
     spawn(OWNER, { configId: CFG_ID, configLabel: 'Checkout' })

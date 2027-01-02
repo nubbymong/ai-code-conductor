@@ -35,6 +35,13 @@ vi.mock('node:child_process', () => ({
   spawnSync: (...a: any[]) => spawnSyncMock(...a),
 }))
 
+// The browser's port file, as devtools-port-file.ts reads it.
+const portFile = vi.hoisted(() => ({ missing: false }))
+vi.mock('node:fs/promises', () => ({
+  readFile: async () => { if (portFile.missing) throw new Error('ENOENT'); return '51234\n' },
+  rm: async () => {},
+}))
+
 const rmSyncMock = vi.fn()
 const readdirSyncMock = vi.fn(() => [] as string[])
 vi.mock('node:fs', () => ({
@@ -201,10 +208,10 @@ describe('MAJOR — the startup sweep only deletes things shaped like profile di
   })
 
   it('still sweeps a genuine abandoned profile', () => {
-    readdirSyncMock.mockReturnValue(['profile-mrbhy8is-b85405'] as never)
+    readdirSyncMock.mockReturnValue(['profile-mnop3456-9d0e1f'] as never)
     sweepAbandonedProfiles('C:/data')
     expect(rmSyncMock).toHaveBeenCalledTimes(1)
-    expect(String(rmSyncMock.mock.calls[0][0])).toContain('profile-mrbhy8is-b85405')
+    expect(String(rmSyncMock.mock.calls[0][0])).toContain('profile-mnop3456-9d0e1f')
   })
 })
 
@@ -376,10 +383,8 @@ describe('MINOR — a browser that dies on launch does not hold the latch', () =
     const cp: any = await import('node:child_process')
     const realSpawn = cp.spawn
     try {
-      // readFileSync currently returns a port; make the port unreadable instead.
-      const fs: any = await import('node:fs')
-      const realRead = fs.readFileSync
-      ;(fs as any).readFileSync = () => { throw new Error('ENOENT') }
+      // The port file is read as a port; make it unreadable instead.
+      portFile.missing = true
       ;(cp as any).spawn = () => spawnedExited
       _setCdpForTest(cdp('me@example.com', 'ok'))
 
@@ -390,8 +395,8 @@ describe('MINOR — a browser that dies on launch does not hold the latch', () =
       expect(s.phase).toBe('failed')
       expect(elapsed).toBeLessThan(3_000)      // not the full 4s deadline
       expect(s.error).toMatch(/closed before it finished starting up/)
-      ;(fs as any).readFileSync = realRead
     } finally {
+      portFile.missing = false
       ;(cp as any).spawn = realSpawn
     }
   }, 30_000)

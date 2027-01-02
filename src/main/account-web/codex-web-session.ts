@@ -39,7 +39,6 @@
  * No default export (project convention).
  */
 
-import { session as electronSession } from 'electron'
 import { logError, logInfo } from '../debug-logger'
 import {
   CODEX_WEB_SERVICE,
@@ -51,6 +50,8 @@ import {
 import { bounded, closeInAppSignInWindow, createSignInWindowHandle, runServiceSignIn } from './in-app-sign-in'
 import type { CodexWebRecordsForSweep } from './codex-web-store'
 import { registerSignInFlight, signInInFlightElsewhere } from './sign-in-flight'
+import { yieldRewriteOf } from '../browser-store/rewrite-yield'
+import { keptSession, keyDoorOpen, removeKeptStore } from '../browser-store/door'
 
 export type { CodexWebSignInPhase, CodexWebSignInState } from '../../shared/account-web-session'
 
@@ -234,7 +235,15 @@ export async function runCodexWebSignIn(opts: { accountId: string; timeoutMs?: n
  * when its bounded wait gives up first.
  */
 async function wipeCodexPartition(partition: string, accountId: string, unbar: ClearingShare): Promise<void> {
-  const store = electronSession.fromPartition(partition)
+  // No session of it can exist while the door has not opened: the store goes unopened.
+  if (!keyDoorOpen(partition)) {
+    await removeKeptStore(partition)
+    return
+  }
+  const store = keptSession(partition)
+  // A save of this store under way stops first, so nothing comes back after.
+  const saving = yieldRewriteOf(store)
+  if (saving) await saving
   const cleared = Promise.resolve(store.clearStorageData())
   unbar.holdUntil(cleared)
   await bounded(cleared, 'clearStorageData')

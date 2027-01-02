@@ -7,22 +7,30 @@
 // WP1.62 (the injected-port half): version proof, a stdin value written once to
 // a pipe, exit codes, errors, deadlines and an unanchored executable path, with no
 // real CLI and no credential.
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import {
   parseCodexVersion, classifyCodexVersion,
-  CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION,
+  CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION, createCodexPackage,
 } from '../../src/main/providers/codex'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import { makeCodexProcessListerSync } from '../../src/main/providers/codex/cli-runner'
 import { codexLeftoverPids, codexChainAlone, codexRecordRunMembers, CODEX_EXEC_EXIT_SETTLE_MS, CODEX_OBSERVE_AT_MS, CODEX_OBSERVE_MAX_READS, CODEX_OBSERVE_MAX_IN_FLIGHT, CODEX_OBSERVE_QUIET_READS } from '../../src/main/providers/codex'
+import { extractLoginShellPath } from '../../src/main/login-shell'
 import type { CodexRunMember } from '../../src/main/providers/codex'
-import { codexCommandLine, cliCommandLine, codexShellEnv, runCodexCli, discoverCodex, verifyCodexExecutable, codexCompatibilityAllowsUse, makeCodexKillTree, extractMarkedPath, CODEX_TREE_PRIME_MS, CODEX_PRIME_TABLE_TIMEOUT_MS, codexWrapperLinePids } from '../../src/main/providers/codex'
+import { codexCommandLine, cliCommandLine, codexShellEnv, runCodexCli, discoverCodex, verifyCodexExecutable, codexCompatibilityAllowsUse, makeCodexKillTree, CODEX_TREE_PRIME_MS, CODEX_PRIME_TABLE_TIMEOUT_MS, codexWrapperLinePids } from '../../src/main/providers/codex'
 import { codexChainPids, parseWindowsProcessTable, parsePosixProcessTable, parseLinuxStat, makeCodexProcessLister, CODEX_KILL_SETTLE_MS, CODEX_PROCESS_TABLE_TIMEOUT_MS, CODEX_TASKKILL_TIMEOUT_MS, CODEX_KILL_WORST_MS, flushPendingCodexKills, WINDOWS_PROCESS_QUERY } from '../../src/main/providers/codex'
 import type { CodexDiscoveryDeps, CodexRunResult, CodexRunDeps, CodexProcessEntry } from '../../src/main/providers/codex'
 import { createCodexReviewOperations, createCodexExecEventReader, parseCodexExecEvents, REVIEW_MAX_TEXT } from '../../src/main/providers/codex'
-import { harness, addCodexAccount } from './accounts-harness'
+import { codexReviewArgs, CODEX_REVIEW_EFFORTS, CODEX_REVIEW_DEFAULT_EFFORT } from '../../src/main/providers/codex'
+import { EXE, EXT_HOME, harness, addCodexAccount } from './accounts-harness'
+
+// The process tables below hold made-up numbers, and the runner leaves its own process's row out of a table. This
+// test's process gets a number no table here has, so none of them can be its own by chance.
+const ownPid = Object.getOwnPropertyDescriptor(process, 'pid')!
+beforeAll(() => { Object.defineProperty(process, 'pid', { ...ownPid, value: 4_000_000_001 }) })
+afterAll(() => { Object.defineProperty(process, 'pid', ownPid) })
 
 describe('codex --version', () => {
   it('reads the semver from the CLI banner, and nothing else', () => {
@@ -56,9 +64,51 @@ describe('the tested range', () => {
   it('older is too-old (blocked), newer is too-new (warned), unparseable is unknown', () => {
     expect(classifyCodexVersion('0.153.3')).toBe('too-old')
     expect(classifyCodexVersion('0.153.4-alpha.1')).toBe('too-old')
-    expect(classifyCodexVersion('0.156.2')).toBe('too-new')
+    expect(classifyCodexVersion('0.180.1')).toBe('too-new')
     expect(classifyCodexVersion('1.0.0')).toBe('too-new')
     expect(classifyCodexVersion(null)).toBe('unknown')
+  })
+
+  // 2.1.3-beta.11 (0.170.0 made tested): the newest tested version is the
+  // highest one run whose every real-CLI conformance check passed on Windows,
+  // macOS and Linux. 0.157.1 did in CI run 44530382595. 0.170.0, npm's latest
+  // that day, was red in CI run 44530368458 (four models the registry lacked;
+  // on macOS the test suite's home guard refused its launcher's
+  // process.execve, so discovery by PATH read no version) and green on all
+  // three in CI run 44547276658 once both were fixed. 0.171.0, npm's latest
+  // the next day, was green on all three in CI run 44688602365 on that same
+  // code. 0.172.0 was green on all three in CI run 45756034358 (2.1.3-beta.19
+  // section 4), on the two-row footer head cefc6d15.
+  // 0.177.1 was green on all three in CI run 49077551487, attempt 1
+  // (2.1.3-beta.37's Codex 0.177.1 lane, head c7a98160b). 0.180.0 was green
+  // on all three in CI run 51901741958, attempt 1 (head 5a1f0c6cd).
+  // Nothing between these was run. The pin and the minimum do not move
+  // (docs/wp1/evidence/codex-tested-range-2026-11-19.md).
+  it('reaches 0.180.0, the newest version run that passed on all three systems, and no further; the pin and the minimum stay', () => {
+    expect(classifyCodexVersion('0.180.0')).toBe('supported')
+    expect(classifyCodexVersion('0.177.1')).toBe('supported')
+    expect(classifyCodexVersion('0.172.0')).toBe('supported')
+    expect(classifyCodexVersion('0.171.0')).toBe('supported')
+    expect(classifyCodexVersion('0.170.0')).toBe('supported')
+    expect(classifyCodexVersion('0.157.1')).toBe('supported')
+    expect(CODEX_MAX_TESTED_VERSION).toBe('0.180.0')
+    expect(classifyCodexVersion('0.180.1')).toBe('too-new')
+    expect(classifyCodexVersion('0.181.0')).toBe('too-new')
+    expect(CODEX_PINNED_CLI_VERSION).toBe('0.155.1')
+    expect(CODEX_MIN_SUPPORTED_VERSION).toBe('0.153.4')
+    expect(classifyCodexVersion('0.153.3')).toBe('too-old')
+  })
+
+  // Today's behaviour, pinned so that a change to it is made on purpose: two
+  // version texts read as supported without being the tested release. A
+  // pre-release of the top sorts below it (semver order, as 0.153.4-alpha.1
+  // sorts below the minimum), and a zero-padded number passes the parser and
+  // compares as 0.180.0. The ADR-009 pass owed before stable decides whether
+  // either should read otherwise.
+  it('today a pre-release of the top and a zero-padded top read as supported', () => {
+    expect(classifyCodexVersion(parseCodexVersion('codex-cli 0.180.0-alpha.1'))).toBe('supported')
+    expect(parseCodexVersion('codex-cli 0.180.00')).toBe('0.180.00')
+    expect(classifyCodexVersion(parseCodexVersion('codex-cli 0.180.00'))).toBe('supported')
   })
 })
 
@@ -359,7 +409,7 @@ describe('the kill reaches only the run\'s own chain (a browser a sign-in opened
     const calls: Array<readonly string[]> = []
     const list = makeCodexProcessLister('darwin', undefined, { exists: (f) => f === '/bin/ps', execFile: (_f, args, _o, cb) => { calls.push(args); cb(null, '') } })
     void list!()
-    expect(calls[0]).toEqual(['-ww', '-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'comm='])
+    expect(calls[0]).toEqual(['-ww', '-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'lstart=', '-o', 'comm='])
   })
 
   const child = (pid = 10) => Object.assign(new EventEmitter(), { pid, exitCode: null as number | null, signalCode: null, kill: vi.fn() })
@@ -1111,7 +1161,7 @@ describe('the kill reaches only the run\'s own chain (a browser a sign-in opened
 
   it('parses /proc stat lines, a name with spaces and parentheses included', () => {
     const tail = 'S 100 7 7 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 424242 1 2 3'
-    expect(parseLinuxStat(`123 (codex) ${tail}`)).toEqual({ pid: 123, ppid: 100, name: 'codex', created: 424242 })
+    expect(parseLinuxStat(`123 (codex) ${tail}`)).toEqual({ pid: 123, ppid: 100, name: 'codex', created: 424242, pgid: 7, session: 7 })
     expect(parseLinuxStat(`124 (a) (b c) ${tail}`)).toMatchObject({ pid: 124, ppid: 100, name: 'a) (b c' })
     expect(parseLinuxStat('garbage')).toBeNull()
     expect(parseLinuxStat('x (y) S z')).toBeNull()
@@ -1237,34 +1287,34 @@ describe('executable re-verification before use (WP1.49)', () => {
   const st = { size: 100, mtimeMs: 5.9, ctimeMs: 6.1, dev: '1', ino: '2', isFile: true }
   const base = { resolve: () => 'C:\\npm\\codex.cmd', realpath: (p: string) => p, stat: () => st, platform: 'win32' as const }
 
-  it('the same file at the same path passes (case-insensitively on Windows) and returns the path to run', () => {
-    expect(verifyCodexExecutable(recorded, base)).toEqual({ ok: true, executable: 'C:\\npm\\codex.cmd' })
-    expect(verifyCodexExecutable(recorded, { ...base, resolve: () => 'c:\\NPM\\codex.cmd' })).toEqual({ ok: true, executable: 'c:\\NPM\\codex.cmd' })
+  it('the same file at the same path passes (case-insensitively on Windows) and returns the path to run', async () => {
+    expect(await verifyCodexExecutable(recorded, base)).toEqual({ ok: true, executable: 'C:\\npm\\codex.cmd' })
+    expect(await verifyCodexExecutable(recorded, { ...base, resolve: () => 'c:\\NPM\\codex.cmd' })).toEqual({ ok: true, executable: 'c:\\NPM\\codex.cmd' })
   })
 
-  it('a shadowing executable, a replaced file (even with size and mtime kept) or a vanished one blocks', () => {
-    expect(verifyCodexExecutable(recorded, { ...base, resolve: () => 'C:\\evil\\codex.cmd' })).toMatchObject({ ok: false, reason: 'moved' })
-    expect(verifyCodexExecutable(recorded, { ...base, stat: () => ({ ...st, size: 101 }) })).toMatchObject({ ok: false, reason: 'replaced' })
-    expect(verifyCodexExecutable(recorded, { ...base, stat: () => ({ ...st, ino: '9' }) })).toMatchObject({ ok: false, reason: 'replaced' })
-    expect(verifyCodexExecutable(recorded, { ...base, stat: () => ({ ...st, ctimeMs: 60 }) })).toMatchObject({ ok: false, reason: 'replaced' })
-    expect(verifyCodexExecutable(recorded, { ...base, resolve: () => null })).toMatchObject({ ok: false, reason: 'missing' })
-    expect(verifyCodexExecutable({ ...recorded, path: '/usr/bin/codex' }, { ...base, platform: 'linux', resolve: () => '/usr/bin/Codex' })).toMatchObject({ ok: false, reason: 'moved' })
+  it('a shadowing executable, a replaced file (even with size and mtime kept) or a vanished one blocks', async () => {
+    expect(await verifyCodexExecutable(recorded, { ...base, resolve: () => 'C:\\evil\\codex.cmd' })).toMatchObject({ ok: false, reason: 'moved' })
+    expect(await verifyCodexExecutable(recorded, { ...base, stat: () => ({ ...st, size: 101 }) })).toMatchObject({ ok: false, reason: 'replaced' })
+    expect(await verifyCodexExecutable(recorded, { ...base, stat: () => ({ ...st, ino: '9' }) })).toMatchObject({ ok: false, reason: 'replaced' })
+    expect(await verifyCodexExecutable(recorded, { ...base, stat: () => ({ ...st, ctimeMs: 60 }) })).toMatchObject({ ok: false, reason: 'replaced' })
+    expect(await verifyCodexExecutable(recorded, { ...base, resolve: () => null })).toMatchObject({ ok: false, reason: 'missing' })
+    expect(await verifyCodexExecutable({ ...recorded, path: '/usr/bin/codex' }, { ...base, platform: 'linux', resolve: () => '/usr/bin/Codex' })).toMatchObject({ ok: false, reason: 'moved' })
   })
 })
 
 describe('the login-shell PATH (macOS/Linux)', () => {
-  const O = '__CCC_CODEX_PATH_BEGIN__'
-  const C = '__CCC_CODEX_PATH_END__'
+  const O = '__CCC_LOGIN_PATH_BEGIN__'
+  const C = '__CCC_LOGIN_PATH_END__'
   it('reads only what lies between the markers, whatever a profile prints around them', () => {
-    expect(extractMarkedPath(`banner\n${O}/opt/homebrew/bin:/usr/bin${C}bye\n`)).toBe('/opt/homebrew/bin:/usr/bin')
-    expect(extractMarkedPath(`${O}/usr/bin${C}\n`)).toBe('/usr/bin')
+    expect(extractLoginShellPath(`banner\n${O}/opt/homebrew/bin:/usr/bin${C}bye\n`)).toBe('/opt/homebrew/bin:/usr/bin')
+    expect(extractLoginShellPath(`${O}/usr/bin${C}\n`)).toBe('/usr/bin')
   })
   it('keeps absolute entries only, and refuses no marker, an unclosed one or a broken value', () => {
-    expect(extractMarkedPath(`${O}:.:/usr/bin::rel/bin${C}`)).toBe('/usr/bin')
-    expect(extractMarkedPath('/usr/bin')).toBeNull()
-    expect(extractMarkedPath(`${O}/usr/bin`)).toBeNull()
-    expect(extractMarkedPath(`${O}/usr/bin\n/x${C}`)).toBeNull()
-    expect(extractMarkedPath(`${O}.:rel${C}`)).toBeNull()
+    expect(extractLoginShellPath(`${O}:.:/usr/bin::rel/bin${C}`)).toBe('/usr/bin')
+    expect(extractLoginShellPath('/usr/bin')).toBeNull()
+    expect(extractLoginShellPath(`${O}/usr/bin`)).toBeNull()
+    expect(extractLoginShellPath(`${O}/usr/bin\n/x${C}`)).toBeNull()
+    expect(extractLoginShellPath(`${O}.:rel${C}`)).toBeNull()
   })
 })
 
@@ -1276,14 +1326,21 @@ describe('the login-shell PATH (macOS/Linux)', () => {
 // request (the reviewer could run no command on Windows: Codex's exec policy
 // refuses every command of a read-only run with no Windows sandbox set), it
 // runs no tool: the analysis run's --disable features and web search off,
-// with --disable hooks (D3), the two ignore flags and the model kept.
+// with --disable hooks (D3) and the two ignore flags. 2.1.3-beta.8: no -m (the
+// reviewer account's default Codex model) at medium reasoning effort, and
+// more agent features off (multi_agent_v2, sleep_tool, agents.enabled=false).
 const REVIEW_ARGV = [
   'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--disable', 'hooks', '--sandbox', 'read-only',
   '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'apps', '--disable', 'plugins', '--disable', 'browser_use',
   '--disable', 'computer_use', '--disable', 'image_generation', '--disable', 'view_image', '--disable', 'multi_agent',
-  '--disable', 'code_mode', '--disable', 'code_mode_host',
-  '-c', 'web_search=disabled', '-m', 'gpt-5.5', '-',
+  '--disable', 'multi_agent_v2', '--disable', 'sleep_tool', '--disable', 'code_mode', '--disable', 'code_mode_host',
+  '-c', 'web_search=disabled', '-c', 'model_reasoning_effort=medium', '-c', 'agents.enabled=false', '-',
 ]
+/** 2.1.3-beta.35 (CXSB): on Windows a run that runs no command carries the
+ *  non-admin Windows sandbox just before its prompt's `-`
+ *  (cli-runner.ts CODEX_NO_COMMAND_RUN_SANDBOX); elsewhere nothing. */
+const onWindows = (argv: readonly string[]): string[] => [...argv.slice(0, -1), '-c', 'windows.sandbox=unelevated', '-']
+
 describe('the Codex reviewer (WP2 5a)', () => {
   const jsonl = (...events: unknown[]) => events.map((e) => JSON.stringify(e)).join('\n') + '\n'
   const turn = (input: number, cached: number, output: number) => ({ type: 'turn.completed', usage: { input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: 0, output_tokens: output, reasoning_output_tokens: 0 } })
@@ -1312,7 +1369,7 @@ describe('the Codex reviewer (WP2 5a)', () => {
     const p = createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run(input())
     const s = spawned[0]
     expect(s.file).toBe('C:\\Tools\\codex.exe')
-    expect(s.args).toEqual(REVIEW_ARGV)
+    expect(s.args).toEqual(onWindows(REVIEW_ARGV))
     expect(s.opts).toMatchObject({ cwd: 'D:\\proj', shell: false, windowsVerbatimArguments: false })
     expect(s.child.stdin!.end).toHaveBeenCalledWith(input().prompt)
     expect(s.args.join(' ')).not.toContain('OPENAI_API_KEY')
@@ -1340,7 +1397,7 @@ describe('the Codex reviewer (WP2 5a)', () => {
     void createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run(input({ executable: 'C:\\npm\\codex.cmd' }))
     const s = spawned[0]
     expect(s.file).toBe('C:\\Windows\\System32\\cmd.exe')
-    expect(s.args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + REVIEW_ARGV.join(' ') + '"'])
+    expect(s.args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + onWindows(REVIEW_ARGV).join(' ') + '"'])
     expect(s.opts).toMatchObject({ cwd: 'D:\\proj', windowsVerbatimArguments: true })
     expect(s.child.stdin!.end).toHaveBeenCalledWith(input().prompt)
   })
@@ -1450,6 +1507,83 @@ describe('the Codex reviewer (WP2 5a)', () => {
         expect(done, how).toBe(true)
       }
     } finally { vi.useRealTimers() }
+  })
+})
+
+// ADR-031 (a chosen reviewer model and effort): a review's argv is the `review`
+// constant plus two allow-listed values, the model (`-m <id>`, just before
+// the effort override) and the reasoning effort (that override's level).
+// Main has already taken each from its allow-list; the package checks them
+// again, and a value outside them starts nothing, on either route.
+describe('the Codex reviewer: a chosen model and effort (ADR-031)', () => {
+  const at = REVIEW_ARGV.indexOf('model_reasoning_effort=medium')
+  const chosen = (model: string | undefined, effort: string) => [...REVIEW_ARGV.slice(0, at - 1), ...(model ? ['-m', model] : []), '-c', `model_reasoning_effort=${effort}`, ...REVIEW_ARGV.slice(at + 1)]
+  const input = (over: Record<string, unknown> = {}) => ({
+    executable: 'C:\\Tools\\codex.exe', cwd: 'D:\\proj', prompt: 'Review this.', timeoutMs: 1000,
+    env: { PATH: 'C:\\Windows', SystemRoot: 'C:\\Windows', CODEX_HOME: 'C:\\res\\codex-realms\\r1' },
+    ...over,
+  })
+
+  it('nothing chosen is the constant, word for word; a choice adds -m and sets the level, and the rest is the constant unchanged', () => {
+    expect(at).toBeGreaterThan(10)
+    expect(codexReviewArgs()).toEqual(REVIEW_ARGV)
+    expect(codexReviewArgs({})).toEqual(REVIEW_ARGV)
+    const cmd = codexCommandLine('/usr/bin/codex', 'review', 'linux', {})
+    expect('refused' in cmd ? null : cmd.args).toEqual(REVIEW_ARGV)
+    expect(CODEX_REVIEW_DEFAULT_EFFORT).toBe('medium')
+    for (const effort of CODEX_REVIEW_EFFORTS) {
+      const args = codexReviewArgs({ model: 'gpt-6.1-sol', effort }) as string[]
+      expect(args).toEqual(chosen('gpt-6.1-sol', effort))
+      // Take the two values out again: what is left is the constant, byte for byte.
+      const back = [...args]
+      back.splice(back.indexOf('-m'), 2)
+      back[back.indexOf(`model_reasoning_effort=${effort}`)] = 'model_reasoning_effort=medium'
+      expect(back).toEqual(REVIEW_ARGV)
+      expect(args.filter((a) => a === '-m')).toHaveLength(1)
+      expect(args.filter((a) => a.startsWith('model_reasoning_effort='))).toHaveLength(1)
+    }
+    expect(codexReviewArgs({ model: 'gpt-6.1-sol' })).toEqual(chosen('gpt-6.1-sol', 'medium'))
+    expect(codexReviewArgs({ effort: 'high' })).toEqual(chosen(undefined, 'high'))
+    expect([...CODEX_REVIEW_EFFORTS]).toEqual(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+  })
+
+  it('runs the chosen values on the direct route and through a Windows shim, each its own argv element; the request stays on stdin', async () => {
+    const { deps, spawned } = fakeDeps()
+    void createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run(input({ model: 'gpt-6.1-sol', effort: 'high' }) as never)
+    void createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run(input({ executable: 'C:\\npm\\codex.cmd', model: 'gpt-6.1-sol', effort: 'xhigh' }) as never)
+    void createCodexReviewOperations({ platform: 'linux', runDeps: () => deps }).run(input({ executable: '/usr/bin/codex', cwd: '/proj', env: { CODEX_HOME: '/h' }, effort: 'low' }) as never)
+    expect(spawned).toHaveLength(3)
+    expect(spawned[0].args).toEqual(onWindows(chosen('gpt-6.1-sol', 'high')))
+    expect(spawned[0].opts).toMatchObject({ shell: false, windowsVerbatimArguments: false })
+    expect(spawned[1].file).toBe('C:\\Windows\\System32\\cmd.exe')
+    expect(spawned[1].args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + onWindows(chosen('gpt-6.1-sol', 'xhigh')).join(' ') + '"'])
+    expect(spawned[2].args).toEqual(chosen(undefined, 'low'))
+    for (const s of spawned) expect(s.child.stdin!.end).toHaveBeenCalledWith('Review this.')
+  })
+
+  it('a value outside the lists starts nothing, on the direct route and through a Windows shim', async () => {
+    const models = ['-m', '--profile=x', '-c', 'gpt 6', 'gpt"6', 'gpt%PATH%', 'a&b', 'gpt^x', 'gpt\n-c', '', 'x'.repeat(65), 7, null]
+    const efforts = ['none', 'turbo', '-c', '--yolo', 'high ', 'high\n', '%high%', 'high&x', '"high"', 'HIGH', '', 3, null]
+    for (const executable of ['C:\\Tools\\codex.exe', 'C:\\npm\\codex.cmd']) {
+      const { deps, spawned } = fakeDeps()
+      const review = createCodexReviewOperations({ platform: 'win32', runDeps: () => deps })
+      for (const model of models) {
+        expect(await review.run(input({ executable, model }) as never), `${executable} ${JSON.stringify(model)}`).toEqual({ ok: false, code: 'not-started', message: 'Codex could not be started: the model is not one this app passes to Codex.' })
+      }
+      for (const effort of efforts) {
+        expect(await review.run(input({ executable, effort }) as never), `${executable} ${JSON.stringify(effort)}`).toEqual({ ok: false, code: 'not-started', message: 'Codex could not be started: the reasoning effort is not one Codex takes.' })
+      }
+      expect(spawned).toHaveLength(0)
+    }
+  })
+
+  it('a text-only analysis runs on the default model and effort: one asked for with either starts nothing', async () => {
+    const { deps, spawned } = fakeDeps()
+    const review = createCodexReviewOperations({ platform: 'win32', runDeps: () => deps })
+    for (const over of [{ model: 'gpt-6.1-sol' }, { effort: 'high' }]) {
+      expect(await review.run(input({ purpose: 'analysis', ...over }) as never)).toMatchObject({ ok: false, code: 'not-started' })
+    }
+    expect(spawned).toHaveLength(0)
   })
 })
 
@@ -1879,7 +2013,7 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
     expect(codexLeftoverPids(1000, now, members, { since: T0, until: T0 + 60_000 })).toEqual([901, 900])
   })
 
-  it("the root's own children: started inside its lifetime only, with no read at all; nothing when its pid is in use again", () => {
+  it("the root's own children: started inside its lifetime only, with no read at all; with its pid in use again, only those started before its holder (L17)", () => {
     const w = { since: T0, until: T0 + 5_000 }
     const now: CodexProcessEntry[] = [
       { pid: 900, ppid: 1000, name: 'git.exe', created: at(T0 + 200) },
@@ -1890,9 +2024,73 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
       { pid: 906, ppid: 900, name: 'stale.exe', created: at(T0 + 100) },      // says it started before its parent
     ]
     expect(codexLeftoverPids(1000, now, new Map(), w)).toEqual([901, 900])
-    expect(codexLeftoverPids(1000, [...now, { pid: 1000, ppid: 3, name: 'x.exe', created: at(T0 + 6_000) }], new Map(), w)).toEqual([])
+    // L17: a process that took the root's pid after the root exited is never
+    // named, and the root's children started before it still are.
+    expect(codexLeftoverPids(1000, [...now, { pid: 1000, ppid: 3, name: 'x.exe', created: at(T0 + 6_000) }], new Map(), w)).toEqual([901, 900])
     expect(codexLeftoverPids(1000, now, new Map(), { since: 5, until: 1 })).toEqual([])
     expect(codexLeftoverPids(0, now, new Map(), w)).toEqual([])
+  })
+
+  // L17 (beta.31; CI run 47758152053, fake-cli.test.ts:441): Windows gives a
+  // freed pid to a new process within seconds, so by the leftovers read --
+  // two seconds after the root exited -- the root's pid may be another
+  // process's. That voided every proof, the records' own included, and a
+  // helper the reads had recorded was left running.
+  it("L17: the root's pid another process's by the leftovers read: what the records prove is still ended; that process and its child never", () => {
+    const members = records(primedK1, T0 + 1_200)
+    const now: CodexProcessEntry[] = [
+      { pid: 1000, ppid: 7777, name: 'powershell.exe', created: at(T0 + 32_000) },  // the root's pid, another process's now
+      { pid: 2040, ppid: 1000, name: 'conhost.exe', created: at(T0 + 32_010) },     // that process's child
+      { pid: 1012, ppid: 1008, name: 'git.exe', created: at(T0 + 1_500) },          // the recorded helper, still running
+      { pid: 1013, ppid: 1012, name: 'conhost.exe', created: at(T0 + 1_510) },      // its child
+      { pid: 7777, ppid: 4, name: 'Code.exe', created: at(T0 - 3_600_000) },
+    ]
+    expect(codexLeftoverPids(1000, now, members, { since: T0, until: T0 + 30_000 })).toEqual([1013, 1012])
+  })
+
+  // L17 pins. The holder's own start time bounds the root-parent rule, not
+  // only the window's end: the app's clock and the table's can disagree, so a
+  // holder can look as if it started inside the root's lifetime. And no row
+  // at the root's pid is ever named -- the root's own row as it goes, or a
+  // process that took the pid -- even where another rule would name it.
+  it("L17: with the root's pid held, only the root's children started before the holder; no row at the root's pid is ever named", () => {
+    const members = records(primedK1, T0 + 1_200)
+    const w = { since: T0, until: T0 + 30_000 }
+    const holder: CodexProcessEntry = { pid: 1000, ppid: 7777, name: 'powershell.exe', created: at(T0 + 20_000) }
+    const rows: CodexProcessEntry[] = [
+      holder,
+      { pid: 950, ppid: 1000, name: 'git.exe', created: at(T0 + 19_999) },      // before the holder: the root's own child
+      { pid: 951, ppid: 1000, name: 'conhost.exe', created: at(T0 + 20_000) },  // with the holder: may be its child
+      { pid: 952, ppid: 1000, name: 'conhost.exe', created: at(T0 + 20_500) },  // after it, though inside the window: the holder's
+    ]
+    expect(codexLeftoverPids(1000, rows, members, w)).toEqual([950])
+    // The root's own row, its recorded start time and all, is never named.
+    const rootRow: CodexProcessEntry = { pid: 1000, ppid: 500, name: 'cmd.exe', created: at(T0) }
+    const helper: CodexProcessEntry = { pid: 1012, ppid: 1008, name: 'git.exe', created: at(T0 + 1_500) }
+    expect(codexLeftoverPids(1000, [rootRow, helper], members, w)).toEqual([1012])
+    // Nor a process at the root's pid below one the walk names (no records here).
+    const child: CodexProcessEntry = { pid: 900, ppid: 1000, name: 'git.exe', created: at(T0 + 200) }
+    const atRootPid: CodexProcessEntry = { pid: 1000, ppid: 900, name: 'x.exe', created: at(T0 + 6_000) }
+    expect(codexLeftoverPids(1000, [child, atRootPid], new Map(), { since: T0, until: T0 + 5_000 })).toEqual([900])
+  })
+
+  // L17 (review round 1, NIT): the root's own row may still be listed as it
+  // goes. It is set aside by the start time the records hold for it, as the
+  // quit's step did, so it does not switch the root-parent rule off; a row
+  // there that the records do not hold may be a later holder of the pid, and
+  // bounds the rule -- the earliest such row, wherever it is listed.
+  it("L17: the root's own row, still listed, is set aside by its recorded start time: its children stay named; a row there the records do not hold bounds them", () => {
+    const members = records(primedK1, T0 + 1_200)
+    const w = { since: T0, until: T0 + 5_000 }
+    const rootRow: CodexProcessEntry = { pid: 1000, ppid: 500, name: 'cmd.exe', created: at(T0) }
+    const kid: CodexProcessEntry = { pid: 900, ppid: 1000, name: 'git.exe', created: at(T0 + 2_000) }
+    expect(codexLeftoverPids(1000, [rootRow, kid], members, w)).toEqual([900])
+    // No records: the same row may be a later holder, so the rule is off.
+    expect(codexLeftoverPids(1000, [rootRow, kid], new Map(), w)).toEqual([])
+    // The recorded root and a later holder both listed: the holder bounds it.
+    const holder: CodexProcessEntry = { pid: 1000, ppid: 7777, name: 'powershell.exe', created: at(T0 + 1_900) }
+    expect(codexLeftoverPids(1000, [rootRow, holder, kid], members, w)).toEqual([])
+    expect(codexLeftoverPids(1000, [holder, rootRow, kid], members, w)).toEqual([])
   })
 
   it('the records: the root only when its row is its own; below it by start time; a pid another process holds now never', () => {
@@ -2079,6 +2277,95 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
     expect(lines).toEqual(['[codex] leftover kill of 15: taskkill exit 128: ERROR: The process with PID 15 could not be terminated. Reason: Access is denied.'])
   })
 
+  // L17 (review round 1, MINOR): a leftovers step of an observed run that
+  // ends nothing says why, in one line, so a helper left running (CI, a
+  // field log) shows which way the step went: its read failed (its code and
+  // what follows the command line a failed command repeats), no read
+  // recorded the run, or nothing recorded is running (or only the root's own
+  // row), with whatever else holds the root's pid now. A run never observed
+  // says nothing.
+  it('L17: a Windows leftovers step that ends nothing says why, in one line', async () => {
+    const FT2 = 11_644_473_600_000
+    const lines: string[] = []
+    const calls: Array<readonly string[]> = []
+    const spawn = ((_f: string, args: readonly string[]) => { calls.push(args); const k = new EventEmitter(); queueMicrotask(() => k.emit('exit', 0)); return k }) as never
+    const now = Date.now()
+    const rootRow: CodexProcessEntry = { pid: 12, ppid: 1, name: 'cmd.exe', created: now - 50 + FT2 }
+    let answer: CodexProcessEntry[] | Error = [rootRow, { pid: 15, ppid: 12, name: 'git.exe', created: now - 20 + FT2 }]
+    const win = makeCodexKillTree('win32', spawn, 'C:\\Windows', async () => { if (answer instanceof Error) throw answer; return answer }, null, undefined, (l) => { lines.push(l) })
+    const kid = (pid: number, exitCode: number | null = null) => Object.assign(new EventEmitter(), { pid, exitCode, signalCode: null, kill: vi.fn() })
+    const run = kid(12)
+    win.observe!(run as never, now - 100, 'start')
+    await new Promise((r) => setTimeout(r, 0))
+    run.exitCode = 1
+    const w = { since: now - 100, until: now }
+    answer = Object.assign(new Error('Command failed: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command q\nGet-CimInstance : Access denied\r\n'), { code: 1 })
+    await win.leftovers!(run as never, w)
+    answer = [{ pid: 12, ppid: 600, name: 'powershell.exe', created: now + 1_000 + FT2 }, { pid: 40, ppid: 12, name: 'conhost.exe', created: now + 1_010 + FT2 }]
+    await win.leftovers!(run as never, w)
+    answer = [rootRow]
+    await win.leftovers!(run as never, w)
+    answer = []
+    await win.leftovers!(run as never, w)
+    // A run whose reads recorded nothing (its read at the start failed).
+    const blind = kid(13)
+    answer = new Error('ETIMEDOUT')
+    win.observe!(blind as never, now - 100, 'start')
+    await new Promise((r) => setTimeout(r, 0))
+    blind.exitCode = 1
+    answer = []
+    await win.leftovers!(blind as never, w)
+    // Never observed: nothing said.
+    await win.leftovers!(kid(14, 1) as never, w)
+    expect(calls).toEqual([])
+    expect(lines).toEqual([
+      '[codex] no leftover kill for 12: the table read failed: code 1, Get-CimInstance : Access denied',
+      '[codex] no leftover kill for 12: none of the 2 processes its reads recorded is running; its pid is now held by powershell.exe',
+      '[codex] no leftover kill for 12: only its root is still listed',
+      '[codex] no leftover kill for 12: none of the 2 processes its reads recorded is running',
+      '[codex] no leftover kill for 13: no read taken while it ran recorded it',
+    ])
+  })
+
+  it('L17: a leftovers step whose table read never answers says so once its bound has passed', async () => {
+    vi.useFakeTimers()
+    try {
+      const FT2 = 11_644_473_600_000
+      const lines: string[] = []
+      const now = Date.now()
+      let hang = false
+      const win = makeCodexKillTree('win32', (() => { throw new Error('no spawn') }) as never, 'C:\\Windows', () => (hang ? new Promise<CodexProcessEntry[]>(() => {}) : Promise.resolve([{ pid: 12, ppid: 1, name: 'cmd.exe', created: now - 50 + FT2 }])), null, undefined, (l) => { lines.push(l) })
+      const run = Object.assign(new EventEmitter(), { pid: 12, exitCode: null as number | null, signalCode: null, kill: vi.fn() })
+      win.observe!(run as never, now - 100, 'start')
+      await vi.advanceTimersByTimeAsync(0)
+      run.exitCode = 1
+      hang = true
+      const done = win.leftovers!(run as never, { since: now - 100, until: now })
+      await vi.advanceTimersByTimeAsync(CODEX_PROCESS_TABLE_TIMEOUT_MS - 1)
+      expect(lines).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      await done
+      expect(lines).toEqual([`[codex] no leftover kill for 12: the table read gave no answer in ${CODEX_PROCESS_TABLE_TIMEOUT_MS} ms`])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('L17: a POSIX leftovers step that signals no group says why, in one line; one that signals it says nothing more', async () => {
+    const groups: number[] = []
+    const lines: string[] = []
+    const run = Object.assign(new EventEmitter(), { pid: 12, exitCode: null as number | null, signalCode: null, kill: vi.fn() })
+    let table: CodexProcessEntry[] = [{ pid: 12, ppid: 1, name: 'node', created: 100 }, { pid: 13, ppid: 12, name: 'git', created: 101 }]
+    const posix = makeCodexKillTree('linux', (() => { throw new Error('no spawn') }) as never, undefined, async () => table, null, (g) => { groups.push(g) }, (l) => { lines.push(l) })
+    posix.observe!(run as never, Date.now())
+    await new Promise((r) => setTimeout(r, 0))
+    run.exitCode = 1
+    table = [{ pid: 12, ppid: 1, name: 'bash', created: 999 }]
+    await posix.leftovers!(run as never, { since: 0, until: 1 })
+    table = [{ pid: 13, ppid: 1, name: 'git', created: 101 }]
+    await posix.leftovers!(run as never, { since: 0, until: 1 })
+    expect(groups).toEqual([12])
+    expect(lines).toEqual(['[codex] no leftover kill for 12: none of the 2 processes its reads recorded is running; its pid is now held by bash'])
+  })
+
   it('K2: the reads are bounded per run and at once', async () => {
     let reads = 0
     let release!: () => void
@@ -2124,6 +2411,46 @@ describe('an exec run settles after its root exits (P3.9 round 2)', () => {
       expect(r.ok ? '' : r.message).toContain('unexpected status 400 Bad Request')
     } finally { vi.useRealTimers() }
   })
+
+  // L17 (beta.31): the CI failure through the reviewer and the runner, on the
+  // npm shim route (cmd.exe, node, a helper node started detached): the reads
+  // taken while codex ran record its helper; by the leftovers read another
+  // process holds the root's pid, and has a child of its own.
+  it("L17: codex failing at once, its root's pid another process's by the leftovers read: the helper the reads recorded is ended, nothing else", async () => {
+    vi.useFakeTimers()
+    try {
+      const FT2 = 11_644_473_600_000
+      const t = Date.now()
+      const calls: Array<readonly string[]> = []
+      const taskkill = ((_f: string, args: readonly string[]) => { calls.push(args); const k = new EventEmitter(); queueMicrotask(() => k.emit('exit', 0)); return k }) as never
+      const ran: CodexProcessEntry[] = [
+        { pid: 12, ppid: 1, name: 'cmd.exe', created: FT2 + t - 5 },
+        { pid: 13, ppid: 12, name: 'node.exe', created: FT2 + t - 4 },
+        { pid: 15, ppid: 13, name: 'node.exe', created: FT2 + t - 3 },
+      ]
+      let table = ran
+      const root = Object.assign(new FakeChild(true), { pid: 12, exitCode: null as number | null, signalCode: null as string | null, kill: vi.fn() })
+      const deps: CodexRunDeps = { platform: 'win32', spawn: (() => root) as never, killTree: makeCodexKillTree('win32', taskkill, 'C:\\Windows', async () => table, null, undefined, () => {}) }
+      const p = createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run({
+        executable: 'C:\\npm\\codex.cmd', cwd: 'D:\\p', prompt: 'x', timeoutMs: 180_000, env: { SystemRoot: 'C:\\Windows' }, purpose: 'analysis',
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      root.stdout.emit('data', JSON.stringify({ type: 'turn.failed', error: { message: 'unexpected status 400 Bad Request' } }) + '\n')
+      await vi.advanceTimersByTimeAsync(0)
+      table = [
+        { pid: 12, ppid: 600, name: 'powershell.exe', created: FT2 + t + 1_000 },
+        { pid: 40, ppid: 12, name: 'conhost.exe', created: FT2 + t + 1_010 },
+        ran[2],
+      ]
+      root.exitCode = 1
+      root.emit('exit', 1)
+      await vi.advanceTimersByTimeAsync(CODEX_EXEC_EXIT_SETTLE_MS + 10)
+      const r = await p
+      expect(r).toMatchObject({ ok: false, code: 'failed' })
+      expect(r.ok ? '' : r.message).toContain('unexpected status 400 Bad Request')
+      expect(calls).toEqual([['/F', '/PID', '15']])
+    } finally { vi.useRealTimers() }
+  })
 })
 
 describe('the text-only analysis run (P3.9 round 1)', () => {
@@ -2131,8 +2458,8 @@ describe('the text-only analysis run (P3.9 round 1)', () => {
     'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
     '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'apps', '--disable', 'plugins', '--disable', 'browser_use',
     '--disable', 'computer_use', '--disable', 'image_generation', '--disable', 'view_image', '--disable', 'multi_agent', '--disable', 'hooks',
-    '--disable', 'code_mode', '--disable', 'code_mode_host',
-    '-c', 'web_search=disabled', '-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]', '-',
+    '--disable', 'multi_agent_v2', '--disable', 'sleep_tool', '--disable', 'code_mode', '--disable', 'code_mode_host',
+    '-c', 'web_search=disabled', '-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]', '-c', 'agents.enabled=false', '-',
   ]
   const REVIEW = REVIEW_ARGV
   const input = (over: Record<string, unknown> = {}) => ({
@@ -2147,22 +2474,23 @@ describe('the text-only analysis run (P3.9 round 1)', () => {
     void ops.run(input({ purpose: 'analysis' }))
     void ops.run(input({ purpose: 'review' }))
     void ops.run(input())
-    expect(spawned.map((s) => s.args)).toEqual([ANALYSIS, REVIEW, REVIEW])
+    expect(spawned.map((s) => s.args)).toEqual([onWindows(ANALYSIS), onWindows(REVIEW), onWindows(REVIEW)])
     expect(spawned[0].opts).toMatchObject({ cwd: 'D:\\runs\\ccc-sentinel-codex-x', shell: false })
     expect(spawned[0].child.stdin!.end).toHaveBeenCalledWith('Analyse these notes.')
   })
 
-  it('a review runs no tool: every feature the analysis turns off is off, and web search; --disable hooks (D3), the ignore flags, the read-only sandbox and the model stay', () => {
+  it('a review runs no tool: every feature the analysis turns off is off, and web search; --disable hooks (D3), the ignore flags and the read-only sandbox stay; no model is named (2.1.3-beta.8)', () => {
     const review = codexCommandLine('/usr/bin/codex', 'review', 'linux', {})
     const args = 'refused' in review ? [] : review.args
     const disabled = (a: readonly string[]) => a.flatMap((x, i) => (a[i - 1] === '--disable' ? [x] : []))
     const overrides = (a: readonly string[]) => a.flatMap((x, i) => (a[i - 1] === '-c' ? [x] : []))
     expect([...disabled(args)].sort()).toEqual([...disabled(ANALYSIS)].sort())
     expect(disabled(args)).toEqual(expect.arrayContaining(['shell_tool', 'unified_exec', 'hooks']))
-    expect(overrides(args)).toEqual(['web_search=disabled'])
+    expect(overrides(args)).toEqual(['web_search=disabled', 'model_reasoning_effort=medium', 'agents.enabled=false'])
     for (const kept of ['--ignore-user-config', '--ignore-rules', '--ephemeral', '--json']) expect(args, kept).toContain(kept)
     expect(args.slice(args.indexOf('--sandbox'), args.indexOf('--sandbox') + 2)).toEqual(['--sandbox', 'read-only'])
-    expect(args.slice(-3)).toEqual(['-m', 'gpt-5.5', '-'])
+    expect(args).not.toContain('-m')
+    expect(args[args.length - 1]).toBe('-')
     // The project's own instructions are review context: left at Codex's defaults.
     expect(args.join(' ')).not.toMatch(/project_doc_max_bytes|project_root_markers/)
   })
@@ -2171,7 +2499,7 @@ describe('the text-only analysis run (P3.9 round 1)', () => {
     const { deps, spawned } = fakeDeps()
     void createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run(input({ purpose: 'analysis', executable: 'C:\\npm\\codex.cmd' }))
     expect(spawned[0].file).toBe('C:\\Windows\\System32\\cmd.exe')
-    expect(spawned[0].args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + ANALYSIS.join(' ') + '"'])
+    expect(spawned[0].args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + onWindows(ANALYSIS).join(' ') + '"'])
     expect(codexCommandLine('/usr/bin/codex', 'analysis', 'linux', {})).toEqual({ file: '/usr/bin/codex', args: ANALYSIS, verbatim: false, cwd: '/usr/bin' })
   })
 
@@ -2613,7 +2941,7 @@ describe('a tree stop and the quit: what they reach', () => {
     expect(taskkill).toEqual([['/F', '/PID', '900300'], ['/F', '/PID', '900302']])
   })
 
-  it('Windows quit: after /T on a tree kill\'s root, one synchronous read ends what the run\'s records prove is left; nothing for a run with no records, a chain kill or a root pid another process now holds; an unreadable table only skips the step', async () => {
+  it('Windows quit: after /T on a tree kill\'s root, one synchronous read ends what the run\'s records prove is left, a root pid another process now holds included (L17); nothing for a run with no records or a chain kill; an unreadable table only skips the step; the root\'s lifetime ends when its /T returns (L17)', async () => {
     flushPendingCodexKills(() => {})
     const t0 = Date.now()
     const root: Entry = { pid: 900300, ppid: 777, name: 'codex.exe', created: FT + t0 }
@@ -2636,9 +2964,10 @@ describe('a tree stop and the quit: what they reach', () => {
     await pendingKill(() => { reads++; return [root, server, stranger] })
     expect(flush()).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900302']])
     expect(reads).toBe(1)
-    // A root pid another process now holds: nothing named.
-    await pendingKill(() => [{ ...root, created: root.created! + 50_000 }, server, stranger])
-    expect(flush()).toEqual([['/F', '/T', '/PID', '900300']])
+    // L17: a root pid another process now holds: the records still name
+    // server.exe by its own pid and start time; that process and its child never.
+    await pendingKill(() => [{ ...root, created: root.created! + 50_000 }, { pid: 900310, ppid: 900300, name: 'conhost.exe', created: root.created! + 50_010 }, server, stranger])
+    expect(flush()).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900302']])
     // No records, a chain kill, or no reader: no read, the kill's own call alone.
     reads = 0
     const counted = () => { reads++; return [server] }
@@ -2652,6 +2981,29 @@ describe('a tree stop and the quit: what they reach', () => {
     // An unreadable table: the tree call stands, nothing throws.
     await pendingKill(() => { throw new Error('ETIMEDOUT') })
     expect(flush()).toEqual([['/F', '/T', '/PID', '900300']])
+    // L17 (review round 1, MINOR): the root's lifetime ends when its /T
+    // returns, not once the leftovers read is done. The read takes 5 s here;
+    // a process listed as the root's child that started 2 s after the /T
+    // returned (no process holds the root's pid by then) is not named.
+    const realNow = Date.now.bind(Date)
+    let skew = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew)
+    try {
+      await pendingKill(() => {
+        const late: Entry = { pid: 900320, ppid: 900300, name: 'conhost.exe', created: FT + Date.now() + 2_000 }
+        skew += 5_000
+        return [server, late, stranger]
+      })
+      expect(flush()).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900302']])
+      // And the lifetime runs until the /T has returned, not from before it:
+      // a child the root started while its /T ran (3 s here) is still named.
+      let during: Entry | undefined
+      await pendingKill(() => [server, during!, stranger])
+      during = { pid: 900321, ppid: 900300, name: 'conhost.exe', created: FT + Date.now() + 1_000 }
+      const calls: string[][] = []
+      flushPendingCodexKills((_f, args) => { calls.push(args); if (args.includes('/T')) skew += 3_000 })
+      expect(calls).toEqual([['/F', '/T', '/PID', '900300'], ['/F', '/PID', '900321', '/PID', '900302']])
+    } finally { clock.mockRestore() }
   })
 
   it('the quit\'s table read: the absolute PowerShell\'s CIM query, bounded, synchronous, parsed; none off Windows or with no usable root', () => {
@@ -2672,5 +3024,479 @@ describe('a tree stop and the quit: what they reach', () => {
     expect(at).toBeGreaterThan(0)
     const body = src.slice(at, src.indexOf('\n}\n', at))
     expect(body).toMatch(/makeCodexKillTree\([^\n]*makeCodexProcessListerSync\(platform, systemRoot\)\)/)
+  })
+})
+
+// 2.1.3-beta.43: a helper no read saw, or one that left the run's group, on macOS and Linux. The tables are
+// text, as `ps` and `/proc` give them; no process is started, listed or signalled.
+describe('POSIX leftovers: the process group in the table', () => {
+  const ROOT = 900
+  const start = Date.parse('Tue Sep 29 17:33:50 2026')
+  const window = { since: start, until: start + 10_000 }
+  /** `ps` rows: pid, parent, group, seconds after the run's start. */
+  const ps = (...rows: Array<[number, number, number, number]>) => parsePosixProcessTable(rows.map(([pid, ppid, pgid, secs]) => {
+    const t = new Date(start + secs * 1000).toString().split(' ')
+    return `${pid} ${ppid} ${pgid} ${t[0]} ${t[1]} ${String(Number(t[2])).padStart(2, ' ')} ${t[4]} ${t[3]} helper`
+  }).join('\n'))
+  /** A run observed with `during`, ended, then its leftovers step over `after`. */
+  async function endOfRun(platform: 'linux' | 'darwin', during: CodexProcessEntry[], after: CodexProcessEntry[], over = window) {
+    const groups: number[] = []
+    const pids: number[] = []
+    const lines: string[] = []
+    const spy = vi.spyOn(process, 'kill').mockImplementation((p) => { pids.push(p); return true })
+    try {
+      let table = during
+      const run = Object.assign(new EventEmitter(), { pid: ROOT, exitCode: null as number | null, signalCode: null, kill: vi.fn() })
+      const tree = makeCodexKillTree(platform, (() => { throw new Error('no spawn') }) as never, undefined, async () => table, null, (g) => { groups.push(g) }, (l) => { lines.push(l) })
+      tree.observe!(run as never, over.since)
+      await new Promise((r) => setTimeout(r, 0))
+      run.exitCode = 1
+      table = after
+      await tree.leftovers!(run as never, over)
+    } finally { spy.mockRestore() }
+    return { groups, pids, lines }
+  }
+  const during = ps([ROOT, 1, ROOT, 0], [901, ROOT, ROOT, 1], [903, ROOT, 903, 1])
+  const NOTHING = { groups: [], pids: [] }
+
+  it('the ps rows carry their group', () => {
+    expect(ps([20, 1, 19, 0])[0]).toMatchObject({ pid: 20, ppid: 1, pgid: 19, name: 'helper', created: start })
+  })
+
+  it('a helper in the group that no read saw: the group is signalled', async () => {
+    expect(await endOfRun('darwin', during, ps([902, 1, ROOT, 2]))).toMatchObject({ groups: [ROOT], pids: [] })
+  })
+
+  it('a recorded helper in a group of its own: ended by its own pid', async () => {
+    expect(await endOfRun('darwin', during, ps([903, 1, 903, 1]))).toMatchObject({ groups: [], pids: [903] })
+  })
+
+  it('the run\'s own number held again: nothing is signalled by group', async () => {
+    const got = await endOfRun('darwin', during, ps([ROOT, 1, ROOT, 5], [902, ROOT, ROOT, 5]))
+    expect(got).toMatchObject(NOTHING)
+    expect(got.lines).toHaveLength(1)
+  })
+
+  it.each([['after the run ended', 20], ['before it began', -60]])('a process of the group that started %s proves nothing', async (_what, secs) => {
+    expect(await endOfRun('darwin', during, ps([902, 1, ROOT, secs]))).toMatchObject(NOTHING)
+  })
+
+  it('a member\'s number held by another with another start time is not signalled', async () => {
+    expect(await endOfRun('darwin', during, ps([903, 1, 903, 30], [901, 1, ROOT, 30]))).toMatchObject(NOTHING)
+  })
+
+  it('another run\'s group is not touched', async () => {
+    expect(await endOfRun('darwin', during, ps([905, 1, 777, 2]))).toMatchObject(NOTHING)
+  })
+
+  it('a recorded member still in the group proves it, as before', async () => {
+    expect(await endOfRun('darwin', during, ps([901, 1, ROOT, 1]))).toMatchObject({ groups: [ROOT], pids: [] })
+  })
+
+  // A helper with pipes of its own holds none of the run's: the output closes and the run answers at once.
+  it.each(['linux', 'darwin'] as const)('%s: a helper with pipes of its own is ended by the same step, behind the run\'s answer, once', async (platform) => {
+    const groups: number[] = []
+    const run = Object.assign(new EventEmitter(), { pid: ROOT, exitCode: null as number | null, signalCode: null, kill: vi.fn(), stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: null })
+    /** The read the end of the run makes, answered only when the test says so. */
+    let answer: ((t: CodexProcessEntry[]) => void) | null = null
+    const lister = () => (run.exitCode === null ? Promise.resolve([{ pid: ROOT, ppid: 1, pgid: ROOT, session: ROOT, name: 'codex', created: 100, startedAt: Date.now() }]) : new Promise<CodexProcessEntry[]>((res) => { answer = res }))
+    const tree = makeCodexKillTree(platform, (() => { throw new Error('no spawn') }) as never, undefined, lister, null, (g) => { groups.push(g) }, () => {})
+    const step = tree.leftovers!
+    let steps = 0
+    tree.leftovers = (c, w) => { steps++; return step(c, w) }
+    const answered = runCodexCli({ file: '/usr/bin/codex', args: ['exec'], verbatim: false, cwd: '/home/me/p' }, { env: {}, timeoutMs: 600_000, settleAfterExitMs: 2000, killScope: 'tree' }, { spawn: (() => run) as never, platform, killTree: tree })
+    await new Promise((r) => setTimeout(r, 5))
+    const started = Date.now()
+    run.exitCode = 1
+    run.emit('exit', 1, null)
+    run.emit('close', 1)
+    expect(await answered).toMatchObject({ exitCode: 1, timedOut: false })
+    expect(groups, 'answered before the step read the table').toEqual([])
+    await new Promise((r) => setTimeout(r, 5))
+    expect(answer, 'the step is reading').not.toBeNull()
+    // macOS reads a start as a time; Linux as ticks, with the time beside them.
+    answer!([{ pid: 902, ppid: 1, pgid: ROOT, session: ROOT, name: 'git', created: platform === 'linux' ? 200 : started, startedAt: started }])
+    await new Promise((r) => setTimeout(r, 5))
+    expect(groups).toEqual([ROOT])
+    run.emit('close', 1)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(steps).toBe(1)
+  })
+
+  it('a run that keeps what it started (a sign-in) runs no step when its output closes, nor does any run on Windows', async () => {
+    for (const [platform, settleAfterExitMs] of [['linux', undefined], ['darwin', undefined], ['win32', 2000]] as const) {
+      const leftovers = vi.fn(async () => {})
+      const run = Object.assign(new EventEmitter(), { pid: ROOT, exitCode: null as number | null, signalCode: null, kill: vi.fn(), stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: null })
+      const answered = runCodexCli({ file: 'codex', args: ['login'], verbatim: false, cwd: '.' }, { env: {}, timeoutMs: 600_000, ...(settleAfterExitMs === undefined ? {} : { settleAfterExitMs }) }, { spawn: (() => run) as never, platform, killTree: Object.assign(() => {}, { leftovers }) })
+      run.exitCode = 0
+      run.emit('exit', 0, null)
+      run.emit('close', 0)
+      expect(await answered, platform).toMatchObject({ exitCode: 0 })
+      expect(leftovers, platform).not.toHaveBeenCalled()
+    }
+  })
+
+  it('Linux: the ticks are turned into time by the uptime read with them, and the session is the run\'s too', async () => {
+    const UPTIME = 5_000
+    const now = Date.now()
+    const over = { since: now - 10_000, until: now }
+    /** A `/proc/<pid>/stat` line of a process started `ago` seconds ago. */
+    const stat = (pid: number, ppid: number, pgid: number, session: number, ago: number) => `${pid} (helper) S ${ppid} ${pgid} ${session} 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 ${(UPTIME - ago) * 100} 1 2 3`
+    const table = async (...lines: string[]) => makeCodexProcessLister('linux', undefined, { readProc: () => lines.map((l) => parseLinuxStat(l)!), readUptime: () => UPTIME })!()
+    const [row] = await table(stat(902, 1, ROOT, ROOT, 5))
+    expect(row).toMatchObject({ pgid: ROOT, session: ROOT, created: (UPTIME - 5) * 100 })
+    expect(Math.abs(row.startedAt! - (now - 5_000))).toBeLessThan(1_000)
+    const ran = await table(stat(ROOT, 1, ROOT, ROOT, 9))
+    expect(await endOfRun('linux', ran, await table(stat(902, 1, ROOT, ROOT, 5)), over)).toMatchObject({ groups: [ROOT], pids: [] })
+    expect(await endOfRun('linux', ran, await table(stat(902, 1, ROOT, 555, 5)), over)).toMatchObject(NOTHING)
+    expect(await endOfRun('linux', ran, await table(stat(902, 1, ROOT, ROOT, 60)), over)).toMatchObject(NOTHING)
+  })
+})
+
+// 2.1.3-beta.45: a busy computer. A version read that is slow does not leave the program unproven: an answer the very
+// same file gave before stands, and where there is none the read is given longer, once.
+describe('a slow version read (a busy computer)', () => {
+  const FOUND = expect.objectContaining({ state: 'found', version: '0.155.1', compatibility: 'supported' })
+  const STAT = { size: 100, mtimeMs: 5, ctimeMs: 6, dev: '1', ino: '2', isFile: true }
+  type Answer = Partial<CodexRunResult>
+  /** A `--version` that answers after `takes()` ms, inside the time it is given (10 s where none is said). */
+  function slow(takes: () => number, answer: () => Answer = () => ({}), stat: () => typeof STAT = () => STAT) {
+    const given: number[] = []
+    const run = async (_cmd: unknown, _env: unknown, timeoutMs?: number): Promise<CodexRunResult> => {
+      given.push(timeoutMs ?? 10_000)
+      return takes() > (timeoutMs ?? 10_000)
+        ? { exitCode: null, stdout: '', stderr: '', timedOut: true, truncated: false }
+        : { exitCode: 0, stdout: 'codex-cli 0.155.1\n', stderr: '', timedOut: false, truncated: false, ...answer() }
+    }
+    return { ...discoveryDeps({ run: run as CodexDiscoveryDeps['run'], stat }), given }
+  }
+  /** The package's own check, as the app runs it, over `deps`; `store`: where answers are kept between runs. */
+  const checker = (deps: CodexDiscoveryDeps, store?: unknown) => {
+    const pkg = createCodexPackage({ discoveryDeps: async () => deps, ...(store ? { versionStore: store } : {}) } as Parameters<typeof createCodexPackage>[0])
+    return () => pkg.setup!.discover()
+  }
+
+  it('with no answer known of the program yet it is given longer, and is found', async () => {
+    const d = slow(() => 30_000)
+    expect(await checker(d.deps)()).toEqual(FOUND)
+    expect(d.given).toEqual([60_000])
+  })
+
+  it('where the same file has answered before, that answer stands when the new read runs out of its time', async () => {
+    let takes = 500
+    const d = slow(() => takes)
+    const check = checker(d.deps)
+    await check()
+    takes = 5 * 60_000
+    expect(await check()).toEqual(FOUND)
+    expect(d.given).toEqual([60_000, 10_000])
+  })
+
+  it.each(['size', 'mtimeMs', 'ctimeMs', 'dev', 'ino'] as const)('a file that has changed (%s) is read as a new one: given longer, and nothing kept answers for it', async (what) => {
+    let takes = 500
+    let stat = STAT
+    const d = slow(() => takes, undefined, () => stat)
+    const check = checker(d.deps)
+    await check()
+    takes = 5 * 60_000
+    stat = { ...STAT, [what]: typeof STAT[what] === 'number' ? (STAT[what] as number) + 7 : '9' }
+    expect(await check()).toMatchObject({ state: 'error', detail: 'the Codex CLI did not answer --version in time' })
+    expect(d.given).toEqual([60_000, 60_000])
+  })
+
+  it('an answer with an error of its own is read as before, and drops what was kept', async () => {
+    let takes = 500
+    let answer: Answer = {}
+    const d = slow(() => takes, () => answer)
+    const check = checker(d.deps)
+    await check()
+    answer = { exitCode: 1 }
+    expect(await check()).toMatchObject({ state: 'invalid' })
+    takes = 5 * 60_000
+    expect(await check()).toMatchObject({ state: 'error' })
+    takes = 500
+    answer = { spawnError: 'EACCES', exitCode: null }
+    expect(await check()).toMatchObject({ state: 'error', detail: 'the Codex CLI could not be started' })
+  })
+
+  // The ruling on a program no answer of which is known: each check is given the longer time, so a person who presses
+  // again on a busy computer is let in rather than refused sooner.
+  it('a program no answer of which is known is given the longer time at every check, the second as the first', async () => {
+    const d = slow(() => 5 * 60_000)
+    const check = checker(d.deps)
+    expect(await check()).toMatchObject({ state: 'error' })
+    expect(await check()).toMatchObject({ state: 'error' })
+    expect(d.given).toEqual([60_000, 60_000])
+  })
+
+  it('where a kept answer stands in for a read that ran out of time, one line says so: the version and the file\'s name, no folder', async () => {
+    let takes = 500
+    const d = slow(() => takes)
+    const notes: string[] = []
+    const check = checker({ ...d.deps, note: (line: string) => { notes.push(line) } })
+    await check()
+    expect(notes).toEqual([])
+    takes = 5 * 60_000
+    await check()
+    expect(notes).toEqual(['[codex] --version of codex.cmd ran out of its time; the 0.155.1 it answered before stands'])
+  })
+
+  it('what a file answered is kept between runs of the app, and a damaged file of them is read as nothing', async () => {
+    let saved: unknown = null
+    const store = { load: async () => saved, save: async (data: unknown) => { saved = JSON.parse(JSON.stringify(data)) } }
+    await checker(slow(() => 500).deps, store)()
+    expect(await checker(slow(() => 5 * 60_000).deps, store)()).toEqual(FOUND)
+    const good = saved as { answers: Array<Record<string, unknown>> }
+    for (const bad of [null, 'nonsense', { schemaVersion: 2, answers: good.answers }, { schemaVersion: 1, answers: [{ ...good.answers[0], version: '0.155.1 extra' }] }, { schemaVersion: 1, answers: [{ identity: 'x', version: '0.155.1' }] }]) {
+      saved = bad
+      expect(await checker(slow(() => 5 * 60_000).deps, store)(), JSON.stringify(bad)).toMatchObject({ state: 'error' })
+    }
+    const broken = { load: async () => { throw new Error('unreadable') }, save: async () => { throw new Error('full') } }
+    expect(await checker(slow(() => 500).deps, broken)()).toEqual(FOUND)
+  })
+
+  const settle = async () => { for (let i = 0; i < 60; i++) await Promise.resolve() }
+  it('a launch held by a slow check tells its caller that it waits, once', async () => {
+    let release = (): void => {}
+    let hold = false
+    const gate = new Promise<void>((r) => { release = r })
+    const h = await harness({ beforeDiscovery: async () => { if (hold) await gate } })
+    await addCodexAccount(h)
+    vi.useFakeTimers()
+    try {
+      // A check that answers at once says nothing.
+      let said = 0
+      const quick = await h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 'w0', onWaiting: () => { said++ } } as Parameters<typeof h.service.prepareLaunch>[0])
+      expect(quick.ok).toBe(true)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(said).toBe(0)
+      hold = true
+      void h.service.discover('codex')
+      await settle()
+      const launch = h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 'w1', onWaiting: () => { said++ } } as Parameters<typeof h.service.prepareLaunch>[0])
+      await vi.advanceTimersByTimeAsync(2_900)
+      expect(said).toBe(0)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(said).toBe(1)
+      release()
+      expect((await launch).ok).toBe(true)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(said).toBe(1)
+    } finally { vi.useRealTimers() }
+  })
+
+  describe('beside the preparation of a launch', () => {
+    type Launch = Parameters<Awaited<ReturnType<typeof harness>>['service']['prepareLaunch']>[0]
+    /** A world with an account, a check that is held until `open()`, and a hook at the next executable lookup. */
+    async function beside(prepare: (h: Awaited<ReturnType<typeof harness>>) => Promise<void> = async () => {}, over: Parameters<typeof harness>[0] = {}) {
+      let open = (): void => {}
+      let hold = false
+      let atLookup: (() => Promise<void> | void) | null = null
+      const closed = () => new Promise<void>((r) => { open = r })
+      let gate = closed()
+      const h = await harness({
+        ...over,
+        beforeDiscovery: async () => { if (hold) await gate },
+        beforeLookup: async () => { const now = atLookup; atLookup = null; await now?.() },
+      })
+      await addCodexAccount(h)
+      await prepare(h)
+      hold = true
+      let said = 0
+      const start = (over: Partial<Launch> = {}) => {
+        const seen = { answered: false, launch: h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 'w1', onWaiting: () => { said++ }, ...over } as Launch) }
+        void seen.launch.then(() => { seen.answered = true })
+        return seen
+      }
+      /** Lets the check that runs now end; the next one is held again. */
+      const openThis = () => { const was = open; gate = closed(); was() }
+      return { h, open: () => open(), openThis, start, said: () => said, next: (at: () => Promise<void> | void) => { atLookup = at }, pending: () => atLookup !== null }
+    }
+
+    it('a check that begins holds the launch back, tells it once after three seconds, and does not refuse it', async () => {
+      const w = await beside()
+      vi.useFakeTimers()
+      try {
+        w.next(() => { void w.h.service.discover('codex') })
+        const s = w.start()
+        await vi.advanceTimersByTimeAsync(2_900)
+        expect(w.pending()).toBe(false)
+        expect([s.answered, w.said()]).toEqual([false, 0])
+        await vi.advanceTimersByTimeAsync(200)
+        expect([s.answered, w.said()]).toEqual([false, 1])
+        await vi.advanceTimersByTimeAsync(20_000)
+        expect([s.answered, w.said()]).toEqual([false, 1])
+        w.open()
+        expect(await s.launch).toMatchObject({ ok: true, executable: EXE })
+        expect(vi.getTimerCount(), 'no timer is left behind').toBe(0)
+      } finally { vi.useRealTimers() }
+    })
+
+    it('a file that was replaced during the check is started only as the check proved it; one replaced after it is refused, and nothing is left behind', async () => {
+      const real = { ...(await harness()).state.exeStat! }
+      for (const late of [false, true]) {
+        const w = await beside()
+        vi.useFakeTimers()
+        try {
+          w.next(() => { void w.h.service.discover('codex') })
+          const s = w.start()
+          await vi.advanceTimersByTimeAsync(1_000)
+          const other = { ...real, ino: '9', mtimeMs: real.mtimeMs + 5 }
+          if (late) w.next(() => { w.h.state.exeStat = other })
+          else w.h.state.exeStat = other
+          w.open()
+          const r = await s.launch
+          if (late) expect(r).toMatchObject({ ok: false, code: 'cli-unavailable', message: expect.stringContaining('changed or moved') })
+          else expect(r).toMatchObject({ ok: true, executable: EXE })
+          if (r.ok) r.lease.release()
+          expect([w.h.leases.countForProvider('codex'), vi.getTimerCount()], String(late)).toEqual([0, 0])
+        } finally { vi.useRealTimers() }
+      }
+    })
+
+    it('Codex switched off, or its setting unreadable, by the end of the wait: refused, and the account is let go', async () => {
+      for (const to of ['off', 'unreadable'] as const) {
+        let now: 'on' | 'off' | 'unreadable' = 'on'
+        const w = await beside(undefined, { preference: { codex: () => { if (now === 'unreadable') throw new Error('unreadable'); return now } } })
+        w.next(() => { void w.h.service.discover('codex') })
+        const s = w.start({ kind: 'review' })
+        await vi.waitFor(() => expect(w.h.codex.setup!.checks!().over).not.toBeNull())
+        await new Promise((r) => setTimeout(r, 10))
+        expect([s.answered, w.h.leases.countForProvider('codex')]).toEqual([false, 1])
+        now = to
+        w.open()
+        expect(await s.launch, to).toMatchObject({ ok: false, code: to === 'off' ? 'provider-disabled' : 'provider-state-unknown' })
+        expect(w.h.leases.countForProvider('codex')).toBe(0)
+      }
+    })
+
+    it('so does one that begins late in the preparation, or that the package was asked for directly', async () => {
+      const w = await beside()
+      vi.useFakeTimers()
+      try {
+        w.next(async () => { await new Promise((r) => setTimeout(r, 3_500)); void w.h.codex.setup!.discover() })
+        const s = w.start()
+        await vi.advanceTimersByTimeAsync(5_900)
+        expect([s.answered, w.said()]).toEqual([false, 0])
+        await vi.advanceTimersByTimeAsync(200)
+        expect([s.answered, w.said()]).toEqual([false, 1])
+        w.open()
+        expect(await s.launch).toMatchObject({ ok: true, executable: EXE })
+      } finally { vi.useRealTimers() }
+    })
+
+    it('so does one the package was asked for before the start; a Codex that is gone when it ends is refused as before', async () => {
+      for (const gone of [false, true]) {
+        const w = await beside()
+        void w.h.codex.setup!.discover()
+        const s = w.start()
+        await new Promise((r) => setTimeout(r, 20))
+        expect([s.answered, w.h.codex.setup!.checks!().over === null], String(gone)).toEqual([false, false])
+        if (gone) w.h.state.cli = false
+        w.open()
+        expect(await s.launch).toMatchObject(gone ? { ok: false, code: 'cli-unavailable' } : { ok: true, executable: EXE })
+        expect(w.h.leases.countForProvider('codex')).toBe(gone ? 0 : 1)
+      }
+    })
+
+    it('only a start waits: signing this computer\'s own Codex home out beside a check of the package is answered before it ends', async () => {
+      let accountId = ''
+      const w = await beside(async (h) => {
+        h.signedIn.set(EXT_HOME.toLowerCase(), 'chatgpt')
+        const ext = await h.service.adoptExternalDefault({ providerId: 'codex' })
+        if (!ext.ok) throw new Error(ext.code)
+        accountId = ext.accountId
+      })
+      const check = w.h.codex.setup!.discover()
+      expect(await w.h.service.logout({ accountId, acknowledgeExternal: true })).toMatchObject({ ok: false, code: 'cli-unavailable' })
+      expect(w.h.codex.setup!.checks!().over).not.toBeNull()
+      w.open()
+      await check
+    })
+
+    it('checks one after another, each still running when the start is asked again: it waits for each of them', async () => {
+      const w = await beside()
+      let begun = 0
+      const again = (): void => { begun++; void w.h.codex.setup!.discover(); if (begun < 3) w.next(again) }
+      w.next(again)
+      const s = w.start()
+      for (const n of [1, 2, 3]) {
+        await vi.waitFor(() => expect(begun).toBe(n))
+        await new Promise((r) => setTimeout(r, 10))
+        expect(s.answered, String(n)).toBe(false)
+        w.openThis()
+      }
+      expect(await s.launch).toMatchObject({ ok: true, executable: EXE })
+    })
+
+    it('nothing of the package is held meanwhile, and what else needs the CLI is refused at once as before', async () => {
+      const w = await beside()
+      w.next(() => { void w.h.codex.setup!.discover() })
+      const s = w.start()
+      await vi.waitFor(() => expect(w.h.codex.setup!.checks!().over).not.toBeNull())
+      const realm = { authRealmId: w.h.doc().realms.find((r) => r.ownership === 'conductor-managed')!.id }
+      const runs = w.h.runs.length
+      expect(await w.h.codex.auth!.status(realm)).toMatchObject({ ok: false, code: 'cli-unavailable' })
+      expect(await w.h.codex.auth!.logout(realm)).toMatchObject({ ok: false, code: 'cli-unavailable' })
+      expect([s.answered, w.h.runs.length]).toEqual([false, runs])
+      w.open()
+      expect(await s.launch).toMatchObject({ ok: true })
+    })
+
+    it('a check that was over before the refusal came counts too; a refusal with no check beside it stands; it never asks for ever', async () => {
+      const w = await beside()
+      w.open()
+      const refusal = { ok: false as const, code: 'cli-unavailable' as const }
+      const prepare = vi.spyOn(w.h.codex.launch!, 'prepare')
+      prepare.mockImplementationOnce(async () => { await w.h.codex.setup!.discover(); return refusal })
+      expect(await w.start().launch).toMatchObject({ ok: true })
+      expect(prepare).toHaveBeenCalledTimes(2)
+      prepare.mockClear()
+      prepare.mockImplementationOnce(async () => refusal)
+      expect(await w.start().launch).toMatchObject({ ok: false, code: 'cli-unavailable' })
+      expect(prepare).toHaveBeenCalledTimes(1)
+      prepare.mockClear()
+      prepare.mockImplementation(async () => { await w.h.codex.setup!.discover(); return refusal })
+      expect(await w.start().launch).toMatchObject({ ok: false, code: 'cli-unavailable' })
+      expect(prepare).toHaveBeenCalledTimes(4)
+      prepare.mockRestore()
+    })
+
+    it('another refusal is not asked again, whatever check runs beside it', async () => {
+      const w = await beside()
+      w.open()
+      const prepare = vi.spyOn(w.h.codex.launch!, 'prepare').mockImplementation(async () => { await w.h.codex.setup!.discover(); return { ok: false, code: 'realm-env-file' } })
+      expect(await w.start().launch).toMatchObject({ ok: false, code: 'realm-env-file' })
+      expect(prepare).toHaveBeenCalledTimes(1)
+      prepare.mockRestore()
+    })
+
+    it('the sign-in check before a launch on this computer\'s own Codex home waits too; Codex switched off meanwhile, nothing runs', async () => {
+      for (const off of [false, true]) {
+        let providerAccountId = ''
+        const w = await beside(async (h) => {
+          h.signedIn.set(EXT_HOME.toLowerCase(), 'chatgpt')
+          const ext = await h.service.adoptExternalDefault({ providerId: 'codex' })
+          if (!ext.ok) throw new Error(ext.code)
+          providerAccountId = ext.accountId
+        })
+        w.next(() => { void w.h.codex.setup!.discover() })
+        const runs = w.h.runs.length
+        const s = w.start({ providerAccountId, acknowledgeRealmOnly: true })
+        await vi.waitFor(() => expect(w.h.codex.setup!.checks!().over).not.toBeNull())
+        await new Promise((r) => setTimeout(r, 10))
+        expect([s.answered, w.h.runs.length], String(off)).toEqual([false, runs])
+        if (off) expect((await w.h.service.setProviderEnabled('codex', false)).ok).toBe(true)
+        w.open()
+        const r = await s.launch
+        if (off) {
+          expect(r).toMatchObject({ ok: false })
+          expect(w.h.runs.length).toBe(runs)
+        } else {
+          expect(r).toMatchObject({ ok: true })
+          expect(w.h.args().slice(runs)).toEqual(['login status'])
+        }
+      }
+    })
   })
 })

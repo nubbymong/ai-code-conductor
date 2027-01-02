@@ -1,5 +1,6 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import {
   _setRootsForTest, createProfile, getAccountIdentityDir,
@@ -16,29 +17,27 @@ beforeEach(() => {
 afterEach(() => { _setRootsForTest(null); try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* ignore */ } })
 
 describe('canonical identity store', () => {
-  it('writeCanonicalIdentity stores .claude.json + .credentials.json under identity/ and reads the email', () => {
+  it('writeCanonicalIdentity stores .claude.json under identity/, reads the email, and writes no sign-in', () => {
     const p = createProfile('Work')
     writeCanonicalIdentity(p.id, {
       claudeJson: JSON.stringify({ oauthAccount: { emailAddress: 'a@work.com' } }),
-      credentials: '{"token":"x"}',
     })
     const dir = getAccountIdentityDir(p.id)
     expect(fs.existsSync(path.join(dir, '.claude.json'))).toBe(true)
-    expect(fs.existsSync(path.join(dir, '.credentials.json'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, '.credentials.json'))).toBe(false)
     expect(readCanonicalIdentityEmail(p.id)).toBe('a@work.com')
   })
 
-  // POSIX: the credential file must be 0o600 (not world-readable). Mode bits are
+  // POSIX: the identity file must be 0o600 (not world-readable). Mode bits are
   // ignored on Windows, so this only runs off-Win32.
   const posixIt = process.platform === 'win32' ? it.skip : it
-  posixIt('writes .credentials.json with restrictive 0o600 mode on POSIX', () => {
+  posixIt('writes the identity .claude.json with restrictive 0o600 mode on POSIX', () => {
     const p = createProfile('Sec')
     writeCanonicalIdentity(p.id, {
       claudeJson: JSON.stringify({ oauthAccount: { emailAddress: 's@sec.com' } }),
-      credentials: '{"token":"secret"}',
     })
-    const credFile = path.join(getAccountIdentityDir(p.id), '.credentials.json')
-    const mode = fs.statSync(credFile).mode & 0o777
+    const file = path.join(getAccountIdentityDir(p.id), '.claude.json')
+    const mode = fs.statSync(file).mode & 0o777
     expect(mode).toBe(0o600)
   })
 })

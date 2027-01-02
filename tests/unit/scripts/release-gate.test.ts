@@ -10,6 +10,7 @@ import {
   evaluateMilestone,
   evaluateModels,
   evaluateCodexModels,
+  MODEL_LIST_STALE_DAYS,
   formatReport,
   registryIdCovers,
   repoFromUrl,
@@ -336,15 +337,21 @@ describe('release-gate runGate', () => {
 describe('release-gate Codex models', () => {
   const clean = () => fakeGitHub([{ number: 7, title: '2.1.0-beta.17' }], { 7: [] })
 
-  it('a Codex model the list names but the registry lacks -> exit 1, with a diff, even when everything else is clean', async () => {
+  // The Codex picker offers the installed Codex's own list,
+  // so a model Codex adds needs no registry row, and no release line.
+  it('a Codex model the list names but the registry lacks passes (exit 0): the report says the picker offers it from the installed Codex', async () => {
     const codexExpected = { ...CODEX_EXPECTED, models: [...CODEX_EXPECTED.models, { label: 'GPT-6-Astra', id: 'gpt-6-astra' }] }
     const r = await runGate({ version: '2.1.0-beta.17', repo: 'o/r', listAll: clean().listAll, registry: REGISTRY_OK, expected: EXPECTED, codexExpected, ...MAC_OK, log: silent })
-    expect(r.exitCode).toBe(EXIT_REFUSED)
+    expect(r.exitCode).toBe(EXIT_OK)
     const text = r.lines.join('\n')
     expect(text).toMatch(/OK\s+milestone/)
     expect(text).toMatch(/OK\s+model registry covers all 3/)
-    expect(text).toMatch(/FAIL\s+Codex models: 1 model\(s\) the Codex CLI lists are not in the registry/)
-    expect(text).toMatch(/- gpt-6-astra\s+\(GPT-6-Astra\)/)
+    expect(text).toContain("OK    Codex models: 2 model(s) Codex 0.155.1 lists (list read 2026-09-29); the registry has a row for 1, and the picker offers each model from the installed Codex's own list")
+    expect(text).toContain("INFO  gpt-6-astra (GPT-6-Astra) has no registry row: the picker offers it from the installed Codex's own list")
+    // A Codex price comes from the live price list (codex-pricing.json the
+    // fallback), never from a registry row, so a missing row is not unpriced.
+    expect(text).not.toContain('with no price')
+    expect(text).not.toMatch(/FAIL\s+Codex/)
     expect(r.codexResult?.missing.map((m: { id: string }) => m.id)).toEqual(['gpt-6-astra'])
   })
 
@@ -355,10 +362,24 @@ describe('release-gate Codex models', () => {
     expect(r.lines.join('\n')).toMatch(/WARN\s+gpt-5\.2 \(GPT-5\.2\) is a Codex model in the registry but the Codex list no longer names it/)
   })
 
-  it('the OK line says how many Codex models are covered and from which CLI versions', async () => {
+  it('the OK line says how many models the list names, from which CLI versions, and how many have a registry row', async () => {
     const r = await runGate({ version: '2.1.0-beta.17', repo: 'o/r', listAll: clean().listAll, registry: REGISTRY_OK, expected: EXPECTED, codexExpected: CODEX_EXPECTED, ...MAC_OK, log: silent })
     expect(r.exitCode).toBe(EXIT_OK)
-    expect(r.lines.join('\n')).toMatch(/OK\s+Codex models: the registry covers all 1 models Codex 0\.155\.1 lists \(list read 2026-09-29\)/)
+    expect(r.lines.join('\n')).toContain("OK    Codex models: 1 model(s) Codex 0.155.1 lists (list read 2026-09-29); the registry has a row for 1, and the picker offers each model from the installed Codex's own list")
+    expect(r.lines.join('\n')).not.toContain('INFO')
+  })
+
+  // Several versions are named as a list, commas and "and"
+  // before the last, not "and" between each pair.
+  it('the OK line names several CLI versions as a list', async () => {
+    for (const [cliVersions, named] of [
+      [['0.153.4', '0.155.1', '0.156.1', '0.157.1'], 'Codex 0.153.4, 0.155.1, 0.156.1 and 0.157.1 lists'],
+      [['0.153.4', '0.155.1'], 'Codex 0.153.4 and 0.155.1 lists'],
+    ] as const) {
+      const r = await runGate({ version: '2.1.0-beta.17', repo: 'o/r', listAll: clean().listAll, registry: REGISTRY_OK, expected: EXPECTED, codexExpected: { ...CODEX_EXPECTED, cliVersions: [...cliVersions] }, ...MAC_OK, log: silent })
+      expect(r.exitCode).toBe(EXIT_OK)
+      expect(r.lines.join('\n')).toContain(`OK    Codex models: 1 model(s) ${named} (list read 2026-09-29); the registry has a row for 1`)
+    }
   })
 
   it('FAILS CLOSED when the Codex list is missing or empty: a caller that forgets it cannot pass', async () => {
@@ -383,11 +404,18 @@ describe('release-gate Codex models', () => {
     }
   })
 
-  it('only the codex family counts: a Claude-family entry with a Codex id does not cover it', () => {
+  it('only the codex family counts: a Claude-family entry with a Codex id does not cover it, and refuses (the Codex picker never offers it)', async () => {
     const registry = { models: [{ id: 'gpt-5.5', family: 'opus', label: 'x' }] }
     const r = evaluateCodexModels({ registry, expected: CODEX_EXPECTED })
     expect(r.ok).toBe(false)
     expect(r.missing.map((m: { id: string }) => m.id)).toEqual(['gpt-5.5'])
+    expect(r.taken).toEqual(['gpt-5.5'])
+    // A Claude alias counts as well.
+    expect(evaluateCodexModels({ registry: { models: [{ id: 'claude-opus-4-8', family: 'opus', aliases: ['gpt-5.5'] }] }, expected: CODEX_EXPECTED }).taken).toEqual(['gpt-5.5'])
+    const gate = await runGate({ version: '2.1.0-beta.17', repo: 'o/r', listAll: clean().listAll, registry: { models: [...REGISTRY_OK.models.filter((m) => m.id !== 'gpt-5.5'), { id: 'gpt-5.5', family: 'opus', label: 'x' }] }, expected: EXPECTED, codexExpected: CODEX_EXPECTED, ...MAC_OK, log: silent })
+    expect(gate.exitCode).toBe(EXIT_REFUSED)
+    expect(gate.lines.join('\n')).toMatch(/FAIL\s+Codex models: 1 model\(s\) the Codex CLI lists have the id or alias of a Claude model in the registry/)
+    expect(gate.lines.join('\n')).toMatch(/- gpt-5\.5\s+a Claude model in resources\/model-registry\.json has this id or alias/)
   })
 
   it('main reads the Codex list from the shipped catalogue by default', () => {
@@ -694,7 +722,7 @@ describe('release-gate carry-forward (check 5)', () => {
     // And one release.yml made: its author is the workflow's token, exactly; a person, another bot or none refuses.
     expect(RELEASE_AUTHOR).toBe('github-actions[bot]')
     const BY = (who: string) => `v2.1.1's release was not published by the release workflow (its author is ${who}, not github-actions[bot])`
-    for (const [author, who] of [[{ login: 'nubbymong', type: 'User' }, 'nubbymong'], [{ login: 'dependabot[bot]', type: 'Bot' }, 'dependabot[bot]'], [{ login: 'github-actions', type: 'User' }, 'github-actions'],
+    for (const [author, who] of [[{ login: 'octocat', type: 'User' }, 'octocat'], [{ login: 'dependabot[bot]', type: 'Bot' }, 'dependabot[bot]'], [{ login: 'github-actions', type: 'User' }, 'github-actions'],
       [{ login: 'GitHub-Actions[bot]', type: 'Bot' }, 'GitHub-Actions[bot]'], [{ type: 'Bot' }, 'unknown'], [null, 'unknown'], [undefined, 'unknown'], ['github-actions[bot]', 'unknown']] as Array<[unknown, string]>) {
       expect(verdict({ release: { ...RELEASE, author }, latestRelease: { ...RELEASE, author } }).problems, JSON.stringify(author)).toEqual([BY(who)])
     }
@@ -887,10 +915,14 @@ describe('release-gate carry-forward (check 5)', () => {
     const ciText = readFileSync(resolve(__dirname, `../../../.github/workflows/${CI_WORKFLOW}`), 'utf-8').replace(/\r\n/g, '\n')
     expect(ciText, `${CI_WORKFLOW} runs on a push to main`).toMatch(/^on:\n[\s\S]*?^ {2}push:\n {4}branches: \[main\]$/m)
     const ci = ciText.split('\n')
-    const named = ci.findIndex((l) => l.trim() === 'name: Test (${{ matrix.os }})')
-    expect(named, 'ci.yml has no Test (matrix.os) job').toBeGreaterThan(0)
-    const oses = /^\s*os:\s*\[(.+)\]\s*$/.exec(ci.slice(named).find((l) => /^\s*os:\s*\[/.test(l)) ?? '')?.[1].split(',').map((s) => s.trim()) ?? []
-    expect(oses.length).toBe(3)
+    // Two jobs are named Test (matrix.os): macOS and Linux in `test`, and the
+    // one that stands for the Windows parts (`test-windows`). Each one's os list
+    // is the first `os: [...]` after its name.
+    const named = ci.flatMap((l, i) => (l.trim() === 'name: Test (${{ matrix.os }})' ? [i] : []))
+    expect(named, 'ci.yml has no Test (matrix.os) job').toHaveLength(2)
+    const oses = named.flatMap((at) => /^\s*os:\s*\[(.+)\]\s*$/.exec(ci.slice(at).find((l) => /^\s*os:\s*\[/.test(l)) ?? '')?.[1].split(',').map((s) => s.trim()) ?? [])
+    expect(oses).toEqual(['macos-latest', 'ubuntu-latest', 'windows-2025'])
+    expect(ci.some((l) => /^\s*name: Test \((windows|macos|ubuntu)-/.test(l)), 'a Test job with a plain name').toBe(false)
     expect(oses.map((os) => TEST_JOB_RE.exec(`Test (${os})`)?.[1]).sort()).toEqual([...TEST_OS_FAMILIES].sort())
     const script = readFileSync(resolve(__dirname, '../../../.claude/skills/adversarial-review/adv-marker.sh'), 'utf-8')
     const format = /printf '(ADVERSARIAL-REVIEW v1 [^']+)'/.exec(script)?.[1]
@@ -906,7 +938,8 @@ describe('release-gate carry-forward (check 5)', () => {
     const perms = jobLines.slice(at + 1).filter((l, i, all) => all.slice(0, i + 1).every((x) => /^ {6}\S/.test(x))).map((l) => l.trim())
     expect(perms.sort()).toEqual(['actions: read', 'contents: read', 'issues: read', 'pull-requests: read'])
     // The gate reads the WP1 binding, so the job fetches the bound commit a depth-1 checkout lacks before the gate runs.
-    expect(jobLines.map((l) => l.trim()).filter((l) => l.startsWith('run: node scripts/'))).toEqual(['run: node scripts/wp1/fetch-ledger-commit.mjs', 'run: node scripts/release-gate.mjs --version ${{ steps.version.outputs.milestone }}'])
+    // After it, the Feature Guide's pictures (guide-release-job.test.ts).
+    expect(jobLines.map((l) => l.trim()).filter((l) => l.startsWith('run: node scripts/'))).toEqual(['run: node scripts/wp1/fetch-ledger-commit.mjs', 'run: node scripts/release-gate.mjs --version ${{ steps.version.outputs.milestone }}', 'run: node scripts/guide-walks/fits.cjs --fetch', 'run: node scripts/guide-walks/fetch.cjs --keep guide-packs-release'])
   })
 
   it('the gate reads the WP1 binding on its own: with a declaration the boundHead is the one it and its base name and the changed paths are exactly the declared ones, and without one nothing that breaks the binding changed', async () => {
@@ -1120,13 +1153,47 @@ describe('release-gate plumbing', () => {
   })
 })
 
+// #844: no installed copy says how old its model list is, so the gate says it
+// to the person cutting a release.
+describe('release-gate: the age of a copied model list (#844)', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const gate = async (nowMs: number, over: Record<string, unknown> = {}) => {
+    const listAll = fakeGitHub([{ number: 7, title: '2.1.0-beta.17' }], {}).listAll
+    const r = await runGate({ version: '2.1.0-beta.17', repo: 'o/r', listAll, registry: REGISTRY_OK, expected: EXPECTED, codexExpected: CODEX_EXPECTED, ...MAC_OK, now: nowMs, log: silent, ...over })
+    return { code: r.exitCode, warnings: r.lines.filter((l) => /^\s*WARN\s+the (Claude|Codex) model list/.test(l)) }
+  }
+  const after = (date: string, days: number) => Date.parse(date) + days * DAY
+
+  it(`says nothing for a list read within ${MODEL_LIST_STALE_DAYS} days`, async () => {
+    expect(MODEL_LIST_STALE_DAYS).toBe(90)
+    expect(await gate(after(CODEX_EXPECTED.fetchedAt, 0), { expected: { ...EXPECTED, fetchedAt: '2026-09-29' } })).toEqual({ code: EXIT_OK, warnings: [] })
+    expect((await gate(after(EXPECTED.fetchedAt, 90), { codexExpected: { ...CODEX_EXPECTED, fetchedAt: EXPECTED.fetchedAt } })).warnings).toEqual([])
+  })
+
+  it('warns, and does not refuse, when a list is older: which one, its age and date, and what to do', async () => {
+    const r = await gate(after(EXPECTED.fetchedAt, 91), { codexExpected: { ...CODEX_EXPECTED, fetchedAt: EXPECTED.fetchedAt } })
+    expect(r.code).toBe(EXIT_OK)
+    expect(r.warnings).toEqual([
+      `  WARN  the Claude model list was last read 91 days ago (${EXPECTED.fetchedAt}): read the source again and refresh resources/claude-code-model-configuration.json (its $comment says how)`,
+      `  WARN  the Codex model list was last read 91 days ago (${EXPECTED.fetchedAt}): read the Codex CLI's model catalogue again and refresh resources/codex-model-catalogue.json`,
+    ])
+  })
+
+  it('warns for a list with no date it can read', async () => {
+    const r = await gate(after(CODEX_EXPECTED.fetchedAt, 0), { expected: { ...EXPECTED, fetchedAt: 'soon' } })
+    expect(r.code).toBe(EXIT_OK)
+    expect(r.warnings).toHaveLength(1)
+    expect(r.warnings[0]).toContain('the Claude model list has no date (fetchedAt)')
+  })
+})
+
 // ── the real fixture and the real registry ─────────────────────────
 describe('release-gate shipped fixture', () => {
   const expected = JSON.parse(readFileSync(DEFAULT_EXPECTED_PATH, 'utf-8'))
   const registry = JSON.parse(readFileSync(DEFAULT_REGISTRY_PATH, 'utf-8'))
 
   it('the fixture is well-formed: source, fetch date, and unique claude-* ids', () => {
-    expect(expected.source).toMatch(/^https:\/\/support\.claude\.com\//)
+    expect(expected.source).toMatch(/^https:\/\/platform\.claude\.com\/docs\//)
     expect(expected.fetchedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     const ids = expected.models.map((m: { id: string }) => m.id)
     expect(ids.length).toBeGreaterThan(0)

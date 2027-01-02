@@ -1,15 +1,15 @@
-# Copilot Instructions - AI Code Conductor
+# Copilot Instructions - AI Dev Conductor
 
 ## Project Overview
 
-AI Code Conductor (formerly Claude Command Center) is a multi-session Claude Code terminal orchestrator built with Electron 43, React 19, TypeScript, and Tailwind CSS v4. It manages multiple Claude Code CLI sessions in parallel, with features like SSH remoting, vision/browser control, cloud agents, tokenomics tracking, and a memory visualizer.
+AI Dev Conductor is a multi-session Claude Code terminal orchestrator built with Electron 44, React 19, TypeScript, and Tailwind CSS v4. It manages multiple Claude Code CLI sessions in parallel, with features like SSH remoting, vision/browser control, cloud agents, tokenomics tracking, and a memory visualizer.
 
 ## Tech Stack
 
-- **Runtime**: Electron 33 (main + renderer + preload)
-- **UI**: React 18 with Zustand 5 for state management
+- **Runtime**: Electron 44 (main + renderer + preload)
+- **UI**: React 19 with Zustand 5 for state management
 - **Styling**: Tailwind CSS v4 with `@theme` directive in `src/renderer/styles.css` (no tailwind.config)
-- **Terminal**: xterm.js 5.5 with WebGL addon, node-pty for PTY management
+- **Terminal**: xterm.js 6 with WebGL addon, node-pty for PTY management
 - **Build**: electron-vite, electron-builder for packaging
 - **Testing**: Vitest (unit), Playwright (E2E)
 - **Color palette**: Catppuccin Mocha - use theme tokens (base, mantle, crust, surface0-2, overlay0-2, subtext0-1, text, blue, green, red, yellow, peach, mauve, teal, etc.)
@@ -49,6 +49,6 @@ AI Code Conductor (formerly Claude Command Center) is a multi-session Claude Cod
 ## Branching Model
 
 - `beta` is the working branch - all features land here first
-- `main` is stable-only - updated via reviewed PRs from beta
-- Beta releases: `npm run release -- --beta` from beta branch
-- Stable releases: merge beta→main, then `npm run release -- --stable --no-bump` from main
+- `main` is stable-only - updated only by the stable promotion PR from a `release/vX.Y.Z` branch (`AGENTS.md`, section "Release Process")
+- Beta releases: the version bump and the changelog entry ride in the last content PR of the beta (`AGENTS.md`, "Beta cadence", rule 5). Once the owner has merged it: `gh workflow run release.yml --ref beta -f channel=beta -f skip_vt=false`. Do not run `npm run release -- --beta` without `--no-bump` for this: it would bump the version a second time and add a separate bump commit
+- Stable releases: follow the release-branch model in `AGENTS.md`, section "Release Process". Do not merge `beta` straight to `main`

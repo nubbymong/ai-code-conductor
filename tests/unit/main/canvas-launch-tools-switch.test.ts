@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
 vi.mock('../../../src/main/config-manager', () => ({
   readConfigChecked: (key: string) => (key === 'settings' ? h.read : { value: null, outcome: 'absent' }),
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logError: () => {}, logInfo: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logError: () => {}, logInfo: () => {} }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '' }))
 vi.mock('../../../src/main/canvas/codex-canvas-roots', () => ({ codexDesignatedWorktree: () => null }))
 vi.mock('../../../src/main/canvas/codex-guidance', () => ({

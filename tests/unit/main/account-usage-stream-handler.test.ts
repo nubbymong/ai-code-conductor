@@ -20,9 +20,9 @@ const h = vi.hoisted(() => ({
   safeTeardownProfile: vi.fn(),
   clearWebSession: vi.fn(async (_id: string) => {}),
   removeWebSession: vi.fn(),
-  readProfileCredentialStamp: vi.fn((_id: string) => ({ stamp: '1:2', signedIn: true })),
+  readProfileCredentialStamp: vi.fn((_id: string) => ({ stamp: '1:2', signedIn: true, expiresAt: 9 })),
   claudeOn: vi.fn<() => boolean>(() => true),
-  readAllProfileAuthInfo: vi.fn(() => [{ profileId: 'p1', credentialsMissing: false }] as unknown[]),
+  readAllProfileAuthInfo: vi.fn((_opts?: { quiet?: boolean }) => [{ profileId: 'p1', credentialsMissing: false }] as unknown[]),
   /** Awaited by the scripted source before each account, per call (index). */
   holds: [] as (Promise<void> | undefined)[],
 }))
@@ -49,24 +49,38 @@ const fetchAllAccountsUsageStreaming = vi.fn(async (onResult: (u: AccountUsage) 
   }
 })
 const knownUsageLabels = vi.fn(() => ['5h', 'Weekly', 'Fable'])
+const heldAll = vi.fn(async (..._a: unknown[]) => [] as AccountUsage[])
+const heldOne = vi.fn(async (..._a: unknown[]) => null as AccountUsage | null)
+const backgroundCheck = vi.fn(async (..._a: unknown[]) => null)
+/** Review F1: each profile's newest figure, stale. */
+const lastKnownUsage = vi.fn((): AccountUsage[] => [{ ...usage('p1'), stale: true, fetchedAt: 5 }])
 vi.mock('../../../src/main/usage/account-usage', () => ({
-  fetchAllAccountsUsage: vi.fn(), fetchAccountUsage: vi.fn(),
+  // The page's channels read what main holds;
+  // the background check (fetchAccountUsage) must never be reached from them.
+  allAccountsUsageNow: (...a: unknown[]) => heldAll(...a), accountUsageNow: (...a: unknown[]) => heldOne(...a),
+  fetchAccountUsage: (...a: unknown[]) => backgroundCheck(...a),
   knownUsageLabels: () => knownUsageLabels(),
+  lastKnownUsage: () => lastKnownUsage(),
   claudeAccountDataAllowed: () => h.claudeOn(),
-  fetchAllAccountsUsageStreaming: (cb: (u: AccountUsage) => void, opts?: { shouldContinue?: () => boolean }) => fetchAllAccountsUsageStreaming(cb, opts),
+  streamAccountsUsageNow: (cb: (u: AccountUsage) => void, opts?: { shouldContinue?: () => boolean }) => fetchAllAccountsUsageStreaming(cb, opts),
 }))
-vi.mock('../../../src/main/account-profiles', () => ({
-  listProfiles: () => [], upsertProfile: vi.fn(),
-  isValidProfileId: (id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 128 && /^[a-z0-9][a-z0-9-]*$/.test(id),
-  safeTeardownProfile: h.safeTeardownProfile, readProfileAccountEmail: vi.fn(), getProfileConfigDir: vi.fn(),
-  createProfile: vi.fn(), captureDetectedAccount: vi.fn(), backupProfileHomeToCanonical: vi.fn(),
-  restoreProfileHomeFromCanonical: vi.fn(), readProfileCredentialStamp: h.readProfileCredentialStamp,
-}))
+vi.mock('../../../src/main/account-profiles', async () => {
+  // The real error class and sentence, which the handlers compare against.
+  const real = await vi.importActual<typeof import('../../../src/main/account-profiles')>('../../../src/main/account-profiles')
+  return {
+    ProfilesUnreadableError: real.ProfilesUnreadableError, PROFILES_UNREADABLE: real.PROFILES_UNREADABLE,
+    listProfiles: () => [], readProfilesStrict: () => [], upsertProfile: vi.fn(),
+    isValidProfileId: (id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 128 && /^[a-z0-9][a-z0-9-]*$/.test(id),
+    safeTeardownProfile: h.safeTeardownProfile, readProfileAccountEmail: vi.fn(), getProfileConfigDir: vi.fn(),
+    createProfile: vi.fn(), captureDetectedAccount: vi.fn(), backupProfileHomeToCanonical: vi.fn(),
+    readProfileCredentialStamp: h.readProfileCredentialStamp,
+  }
+})
 vi.mock('../../../src/main/claude-account-identity', () => ({
   getAccountIdentity: vi.fn(), getDefaultAccountEmail: vi.fn(),
   getWatchedProfileId: vi.fn(), isProfileInUseByLiveSession: (id: string) => h.inUse(id), sessionsOnProfile: () => [],
 }))
-vi.mock('../../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: () => h.readAllProfileAuthInfo() }))
+vi.mock('../../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: (opts?: { quiet?: boolean }) => h.readAllProfileAuthInfo(opts) }))
 vi.mock('../../../src/main/debug-logger', () => ({ logError: vi.fn(), logInfo: vi.fn() }))
 vi.mock('../../../src/main/account-web/sign-in', () => ({ clearWebSession: (id: string) => h.clearWebSession(id) }))
 vi.mock('../../../src/main/account-web/session-store', () => ({ removeWebSession: h.removeWebSession }))
@@ -108,6 +122,9 @@ beforeEach(() => {
   emit.length = 0
   produced.length = 0
   fetchAllAccountsUsageStreaming.mockClear()
+  heldAll.mockClear()
+  heldOne.mockClear()
+  backgroundCheck.mockClear()
   h.inUse.mockReset().mockImplementation(() => false)
   h.safeTeardownProfile.mockClear()
   h.clearWebSession.mockReset().mockImplementation(async () => {})
@@ -122,6 +139,21 @@ beforeEach(() => {
 
 // Look up per call: handlers are registered in beforeEach, after module load.
 const runStream = (ev: any, arg: any) => handlers.get(IPC.ACCOUNT_USAGE_FETCH_ALL_STREAM)!(fromApp(ev), arg)
+
+describe('the page never starts a background check', () => {
+  it('fetchAll, fetchOne (whatever it sends) and the stream read what main holds and never reach the check', async () => {
+    emit.push(usage('a'))
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ALL)!(fromApp({}))
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ONE)!(fromApp({}), { id: 'p1' })
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ONE)!(fromApp({}), { id: 'p1', noRefresh: false })
+    await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ONE)!(fromApp({}), { id: 'p1', noRefresh: 'junk' })
+    await runStream(fakeEvent(), { channel: CH })
+    expect(heldAll).toHaveBeenCalledTimes(1)
+    expect(heldOne.mock.calls).toEqual([['p1'], ['p1'], ['p1']])
+    expect(fetchAllAccountsUsageStreaming).toHaveBeenCalledTimes(1)
+    expect(backgroundCheck).not.toHaveBeenCalled()
+  })
+})
 
 describe('accountUsage:fetchAllStream handler', () => {
   it('sends each streamed account on the caller-named channel, in order, then the end marker last', async () => {
@@ -266,6 +298,20 @@ describe('accountProfiles:authInfo handler, Claude Code off (D5)', () => {
     expect(h.readAllProfileAuthInfo).toHaveBeenCalledTimes(1)
   })
 
+  // Review MINOR: the Account usage page's
+  // re-read while it is on screen asks quietly, so the duplicate warning its
+  // opening read logged is not logged again every 10 s. Only a real
+  // `{ quiet: true }` is quiet.
+  it('#509: { quiet: true } reads quietly; nothing, or anything else sent, reads as before', async () => {
+    const send = (arg?: unknown) => handlers.get(IPC.ACCOUNT_PROFILES_AUTH_INFO)!(fromApp(), arg)
+    await send({ quiet: true })
+    await send()
+    await send({ quiet: 'yes' })
+    await send('quiet')
+    await send(null)
+    expect(h.readAllProfileAuthInfo.mock.calls).toEqual([[{ quiet: true }], [{ quiet: false }], [{ quiet: false }], [{ quiet: false }], [{ quiet: false }]])
+  })
+
   it('a rule that throws reads nothing (fail closed)', async () => {
     h.claudeOn.mockImplementation(() => { throw new Error('settings unreadable') })
     expect(await authInfo()).toEqual([])
@@ -281,7 +327,7 @@ describe('accountProfiles:credentialStamp handler', () => {
 
   it('REGRESSION: an invalid id is refused before the credential file is touched', () => {
     const hostile: unknown[] = [
-      '..', '../x', 'a/../..', '..\\..\\.claude', 'C:\\Users\\nicho', '/etc/passwd', '', '.', 'P1',
+      '..', '../x', 'a/../..', '..\\..\\.claude', 'C:\\Users\\dev', '/etc/passwd', '', '.', 'P1',
       'x'.repeat(129), 'p1\0', { toString: () => 'p1' }, ['p1'], 42, null, undefined,
     ]
     for (const id of hostile) expect(stamp({ id }), JSON.stringify(id)).toEqual({ ok: false, stamp: null, signedIn: false })
@@ -290,8 +336,11 @@ describe('accountProfiles:credentialStamp handler', () => {
     expect(h.readProfileCredentialStamp).not.toHaveBeenCalled()
   })
 
-  it('a valid id reads the stamp and returns exactly { ok, stamp, signedIn }', () => {
-    expect(stamp({ id: 'profile-a1b2' })).toEqual({ ok: true, stamp: '1:2', signedIn: true })
+  // The sign-in guard (owner, 12 Dec 2026) adds identityBehind: one more
+  // stat-only flag (the identity file older than the credentials), never a
+  // token. Here no home exists, so it reads false.
+  it('a valid id reads the stamp and returns exactly { ok, stamp, signedIn, expiresAt, identityBehind }', () => {
+    expect(stamp({ id: 'profile-a1b2' })).toEqual({ ok: true, stamp: '1:2', signedIn: true, expiresAt: 9, identityBehind: false })
     expect(h.readProfileCredentialStamp).toHaveBeenCalledWith('profile-a1b2')
   })
 })
@@ -354,5 +403,32 @@ describe('accountUsage:knownLabels handler', () => {
   it('a failure reads as no labels, never a throw', async () => {
     knownUsageLabels.mockImplementationOnce(() => { throw new Error('disk') })
     expect(await handlers.get(IPC.ACCOUNT_USAGE_KNOWN_LABELS)!(fromApp(fakeEvent()))).toEqual([])
+  })
+})
+
+// Review F1: the page's last readings at its
+// first opening. Read-only: the handler takes no input and hands back
+// lastKnownUsage's answer (cached figures, no credential read, no request).
+describe('accountUsage:lastKnown handler', () => {
+  const lastKnown = (ev: any, ...a: any[]) => handlers.get(IPC.ACCOUNT_USAGE_LAST_KNOWN)!(fromApp(ev), ...a)
+
+  it("returns each profile's last known figure and ignores anything sent with the request", async () => {
+    expect(IPC.ACCOUNT_USAGE_LAST_KNOWN).toBe('accountUsage:lastKnown')
+    const want = [{ ...usage('p1'), stale: true, fetchedAt: 5 }]
+    expect(await lastKnown(fakeEvent())).toEqual(want)
+    expect(await lastKnown(fakeEvent(), { profileId: '..\\..\\x', refresh: true })).toEqual(want)
+    expect(fetchAllAccountsUsageStreaming).not.toHaveBeenCalled()
+    expect(h.readAllProfileAuthInfo).not.toHaveBeenCalled()
+  })
+
+  it('a failure reads as no figures, never a throw', async () => {
+    lastKnownUsage.mockImplementationOnce(() => { throw new Error('disk') })
+    expect(await lastKnown(fakeEvent())).toEqual([])
+  })
+
+  it("answers only the app's own window", async () => {
+    const untrusted = { sender: { mainFrame: { frame: 'other' } }, senderFrame: { frame: 'other' } }
+    appWindow.webContents = { mainFrame: appFrame }
+    expect(await handlers.get(IPC.ACCOUNT_USAGE_LAST_KNOWN)!(untrusted)).not.toEqual([{ ...usage('p1'), stale: true, fetchedAt: 5 }])
   })
 })

@@ -14,6 +14,12 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
   gate: null as null | Promise<void>,
   warm: [] as Array<{ program: string; env: () => unknown }>,
+  /** The programs whose start was timed on the main thread. */
+  timed: [] as string[],
+}))
+vi.mock('../../../src/main/main-thread-ops', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/main-thread-ops')>()),
+  timedStart: <T,>(program: string, start: () => T): T => { h.timed.push(program); return start() },
 }))
 vi.mock('node:child_process', () => ({
   execFile: (bin: string, args: string[], _opts: unknown, cb: ExecCb) => {
@@ -48,6 +54,7 @@ beforeEach(() => {
   _resetClaudeCliVersionForTest()
   h.order.length = 0
   h.warm.length = 0
+  h.timed.length = 0
   h.gate = null
   root = mkdtempSync(join(tmpdir(), 'ccc-boot-probe-'))
   savedPath = process.env.PATH
@@ -78,6 +85,8 @@ describe.runIf(process.platform === 'win32')('the boot Claude Code version probe
     release()
     expect(await probe).toBe('2.1.296')
     expect(h.order).toEqual([`warm ${exe}`, `exec ${exe} --version`])
+    // Its own start is timed on the main thread (ADR-025, the [spawn] line).
+    expect(h.timed).toEqual([exe])
     // Claude's --version environment, built from this process's: no
     // Conductor variable, and the working folder kept out of program lookup.
     const env = (await (h.warm[0].env as () => Promise<{ env: Record<string, string> }> | { env: Record<string, string> })()).env

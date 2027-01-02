@@ -63,7 +63,7 @@ beforeAll(() => {
 
     <form data-ux-id="signup" data-test-box="0,60,400,300">
       <label for="email">Email address</label>
-      <input id="email" name="email" type="email" value="nick@example.com" data-test-box="0,90,300,32" />
+      <input id="email" name="email" type="email" value="dev@example.com" data-test-box="0,90,300,32" />
 
       <label for="pw">Password</label>
       <input id="pw" name="password" type="password" value="hunter2" data-test-box="0,130,300,32" />
@@ -157,11 +157,11 @@ describe('form-state semantics (HARD P2 requirement)', () => {
     // overflow and truncation review needs one.
     const nodes = flatten((await snapshot()).root)
     const email = nodes.find((n) => n.state?.type === 'email')
-    expect(email?.state?.valueLength).toBe('nick@example.com'.length)
+    expect(email?.state?.valueLength).toBe('dev@example.com'.length)
 
     const serialized = JSON.stringify(nodes)
     expect(serialized).not.toContain('hunter2')
-    expect(serialized).not.toContain('nick@example.com')
+    expect(serialized).not.toContain('dev@example.com')
   })
 
   it('reports NO length for a password — the one field whose length is the secret’s shape', async () => {

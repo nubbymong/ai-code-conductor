@@ -12,6 +12,7 @@
 // account actually has paid credit enabled.
 
 import type { UsageBucket, CreditsInfo, ParsedUsage } from '../../shared/usage-types'
+import { FIVE_HOUR_WINDOW_KEY, WEEK_WINDOW_KEY } from './reset-agreement'
 export type { UsageBucket, CreditsInfo, ParsedUsage } from '../../shared/usage-types'
 
 const GROUP_ORDER: Record<string, number> = { session: 0, weekly: 1 }
@@ -74,12 +75,12 @@ function bucketsFromLegacy(raw: Record<string, unknown>): UsageBucket[] {
   const fh = raw.five_hour as Record<string, unknown> | undefined
   if (fh) {
     const p = num(fh.utilization)
-    if (p !== null) out.push({ key: 'session:', label: '5h', group: 'session', percent: Math.round(p), resetsAt: str(fh.resets_at), severity: 'normal' })
+    if (p !== null) out.push({ key: FIVE_HOUR_WINDOW_KEY, label: '5h', group: 'session', percent: Math.round(p), resetsAt: str(fh.resets_at), severity: 'normal' })
   }
   const sd = raw.seven_day as Record<string, unknown> | undefined
   if (sd) {
     const p = num(sd.utilization)
-    if (p !== null) out.push({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: Math.round(p), resetsAt: str(sd.resets_at), severity: 'normal' })
+    if (p !== null) out.push({ key: WEEK_WINDOW_KEY, label: 'Weekly', group: 'weekly', percent: Math.round(p), resetsAt: str(sd.resets_at), severity: 'normal' })
   }
   return out
 }

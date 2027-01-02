@@ -4,14 +4,14 @@
  * does, Compact among them, and Compact runs Codex's own /compact (P3.1: the
  * command exists on 0.153.4 and 0.155.1).
  *
- * Round 1 (C1, C2, C3): Compact types /compact only into Codex's ready, empty
- * composer (the terminal's live screen, lib/codexComposer.ts), and presses
- * Enter 300 ms later only in the same run and only when the composer holds
- * exactly /compact; otherwise it types nothing and the strip says why for a
- * moment. App renders ONE strip, re-pointed at whichever tab is shown: a
- * press's Enter belongs to the session it was pressed on, and is dropped when
- * the strip is re-pointed or goes away. Claude's Compact keeps its one
- * write, `/compact\n`, typed only at Claude Code's ready prompt.
+ * 2.1.3-beta.42 (#853): main types it, on this computer and on another machine
+ * alike (pty:submitCommand), by the one rule that decides whether Codex may be
+ * typed into (src/main/providers/codex/composer-submit.ts; a turn, a prompt of
+ * Codex's or text at the prompt are held there, proven by the composer-submit
+ * tests). The window writes nothing itself, says main's answer when it was not
+ * sent, and only on the tab it was pressed on. App renders ONE strip,
+ * re-pointed at whichever tab is shown. Claude's Compact keeps its one write,
+ * `/compact` and its Enter, typed only at Claude Code's ready prompt.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement } from 'react'
@@ -38,18 +38,20 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
   useAccountProfilesStore: (sel: any) => sel({ profiles: [] }),
 }))
 vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({ useCodexReviewUsage: () => null }))
-vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: restartState.restart }) }))
-vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {} }))
+vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: restartState.restart }), restartSessionNow: (...a: unknown[]) => restartState.restart(...a) }))
+vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {}, useSwitchChoiceStore: (pick: (s: object) => unknown) => pick({ waiting: {} }) }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { default: SessionStatusStrip, CODEX_NOTE_MS } = await import('../../../src/renderer/components/SessionStatusStrip')
-const { CODEX_SUBMIT_DELAY_MS } = await import('../../../src/renderer/lib/codexComposer')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 
 let container: HTMLDivElement
 let root: Root
 let write: ReturnType<typeof vi.fn>
+let submitCommand: ReturnType<typeof vi.fn>
+/** Main's answer to the latest press. */
+let answer: (r: unknown) => void
 /** Each session's live screen, as its terminal would report it. */
 const screens = new Map<string, typeof S.READY>()
 const unregister: Array<() => void> = []
@@ -68,11 +70,9 @@ const live = (id: string, screen: typeof S.READY) => {
 
 beforeEach(() => {
   vi.useFakeTimers()
-  // What typing does to the composer: the command shows in it, with its popup.
-  write = vi.fn((id: string, data: string) => {
-    if (data === '/compact') screens.set(id, S.TYPED_COMPACT)
-  })
-  ;(globalThis as any).window.electronAPI = { pty: { write } }
+  write = vi.fn()
+  submitCommand = vi.fn(() => new Promise((resolve) => { answer = resolve }))
+  ;(globalThis as any).window.electronAPI = { pty: { write, submitCommand } }
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -106,120 +106,106 @@ describe('a Codex tab has the strip controls (row 61)', () => {
     expect(button('Restart session')).not.toBeNull()
   })
 
-  it('Restart restarts the session', () => {
+  // 2.1.3-beta.34 (Restart session v2): the one Restart, its warning first.
+  it('Restart opens the warning, and its Restart restarts the session', async () => {
     render()
     act(() => { button('Restart session')!.click() })
+    expect(restartState.restart).not.toHaveBeenCalled()
+    const go = document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement
+    await act(async () => { go.click(); await Promise.resolve() })
     expect(restartState.restart).toHaveBeenCalledTimes(1)
   })
 })
 
-describe("Compact on a Codex tab runs Codex's own /compact, only at its ready prompt", () => {
-  it('types /compact, then Enter on its own once the burst is over, and nothing else', () => {
+// 2.1.3-beta.42 (#853): main types /compact for every Codex tab, here and on a machine alike.
+const onMachine = (over: Record<string, unknown> = {}) => codex({ sessionType: 'ssh', sshConfig: { host: 'example.test', username: 'dev' }, ...over })
+const PLACES = [['on this computer', codex], ['on another machine', onMachine]] as const
+
+describe.each(PLACES)("Compact on a Codex tab %s runs Codex's own /compact through main", (_where, tab) => {
+  beforeEach(() => { sessionState.sessions = [tab()] })
+  /** Main's answer, and the promise turns that carry it to the strip. */
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
+  const settle = async (r: unknown) => { await act(async () => { answer(r); await flush() }) }
+  const press = () => act(() => { button('Compact the conversation')!.click() })
+
+  it("asks main and writes nothing itself, whatever this window's copy of the screen shows", async () => {
+    screens.set('s1', S.TRUST)
     render()
-    act(() => { button('Compact the conversation')!.click() })
-    expect(writes()).toEqual([['s1', '/compact']])
-    act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS - 1) })
-    expect(writes()).toEqual([['s1', '/compact']])
-    act(() => { vi.advanceTimersByTime(1) })
-    expect(writes()).toEqual([['s1', '/compact'], ['s1', '\r']])
-    act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS * 10) })
-    expect(writes()).toHaveLength(2)
+    press()
+    expect(submitCommand.mock.calls).toEqual([[{ sessionId: 's1', command: '/compact' }]])
+    await settle({ delivered: true })
+    act(() => { vi.advanceTimersByTime(CODEX_NOTE_MS) })
+    expect(writes()).toEqual([])
     expect(note()).toBeNull()
   })
 
-  it('types nothing at the trust prompt, in a picker or mid-turn, and says why for a moment (C1)', () => {
-    for (const [screen, said] of [[S.TRUST, /not at its prompt/], [S.MODEL_PICKER, /not at its prompt/], [S.WORKING_NOW, /busy/], [S.USER_TYPING, /already typed/]] as const) {
-      screens.set('s1', screen)
+  it('says why when main did not send it, for a moment: in a turn, that Codex is working', async () => {
+    // The pill is narrow: a short state, the longer words on hover.
+    for (const [result, said, more] of [
+      [{ delivered: false, reason: 'busy-timeout', why: 'working' }, 'Codex is working', 'Codex is working'],
+      [{ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' }, 'Text at the prompt', 'Text at the prompt: send or clear it'],
+      [{ delivered: false, reason: 'busy-timeout', why: 'list' }, 'A list is open', 'A list is open: close it first'],
+      [{ delivered: false, reason: 'busy-timeout', why: 'starting' }, 'Starting', 'Codex is still starting'],
+      [{ delivered: false, reason: 'prompt-on-screen' }, 'Question on screen', 'A question is open: answer it first'],
+    ] as const) {
       render()
-      act(() => { button('Compact the conversation')!.click() })
-      act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS * 3) })
-      expect(writes()).toEqual([])
-      expect(note()).toMatch(said)
+      press()
+      await settle(result)
+      expect(note()).toBe(said)
+      expect(container.querySelector('[data-testid="codex-command-note"]')!.getAttribute('title')).toBe(more)
       act(() => { vi.advanceTimersByTime(CODEX_NOTE_MS) })
       expect(note()).toBeNull()
     }
+    expect(writes()).toEqual([])
   })
 
-  it('a second press while one is pending types nothing more', () => {
+  it('a second press while main is on it asks nothing more, and says so', async () => {
     render()
-    act(() => { button('Compact the conversation')!.click() })
-    act(() => { button('Compact the conversation')!.click() })
-    act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS) })
-    expect(writes()).toEqual([['s1', '/compact'], ['s1', '\r']])
-  })
-
-  it('a second press before Codex redraws types nothing more, and says why (round 2, DP)', () => {
-    write.mockImplementation(() => {}) // the echo lags: the screen still shows an empty composer
-    render()
-    act(() => { button('Compact the conversation')!.click() })
-    act(() => { vi.advanceTimersByTime(100) })
-    act(() => { button('Compact the conversation')!.click() })
-    expect(writes()).toEqual([['s1', '/compact']])
+    press()
+    await act(async () => { button('Compact the conversation')!.click(); await flush() })
+    expect(submitCommand).toHaveBeenCalledTimes(1)
     expect(note()).toMatch(/already on its way/)
-    act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS * 3) })
-    expect(writes()).toEqual([['s1', '/compact']])
+    await settle({ delivered: true })
+    press()
+    expect(submitCommand).toHaveBeenCalledTimes(2)
+    // Its answer, so no press of this test is left on its way for the next.
+    await settle({ delivered: true })
   })
 
-  it('text the user types in the window keeps its Enter: /compact is left typed, never sent with it (C3)', () => {
-    render()
-    act(() => { button('Compact the conversation')!.click() })
-    screens.set('s1', S.TYPED_AFTER_USER)
-    act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS) })
-    expect(writes()).toEqual([['s1', '/compact']])
-  })
-
-  it('a Restart, the run ending, or a new PTY before the Enter cancels it: the next run never receives it (C2)', () => {
-    for (const change of [
-      () => { sessionState.sessions = [codex({ createdAt: 2000 })] },
-      () => { sessionState.sessions = [codex({ ptyExited: true })] },
-      () => { markSpawned('s1') },
-    ]) {
-      write.mockClear()
-      screens.set('s1', S.READY)
-      sessionState.sessions = [codex()]
-      render()
-      act(() => { button('Compact the conversation')!.click() })
-      change()
-      render()
-      act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS) })
-      expect(writes()).toEqual([['s1', '/compact']])
-    }
-  })
-
-  it('the one strip re-pointed at another tab drops the press\'s Enter, for tabs that share a start time too (C2)', () => {
+  it('pressed right after a tab switch, with no other draw between, its answer is still said', async () => {
     live('s2', S.READY)
-    sessionState.sessions = [codex(), codex({ id: 's2' })]
+    sessionState.sessions = [tab(), tab({ id: 's2' })]
     render('s1')
-    act(() => { button('Compact the conversation')!.click() })
     render('s2')
-    act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS * 3) })
-    expect(writes()).toEqual([['s1', '/compact']])
-    // And Compact on the tab now shown works on its own.
-    act(() => { button('Compact the conversation')!.click() })
-    act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS) })
-    expect(writes()).toEqual([['s1', '/compact'], ['s2', '/compact'], ['s2', '\r']])
+    press()
+    await settle({ delivered: false, reason: 'busy-timeout', why: 'working' })
+    expect(submitCommand.mock.calls).toEqual([[{ sessionId: 's2', command: '/compact' }]])
+    expect(note()).toBe('Codex is working')
   })
 
-  it('the tab closing (the strip going away) before the Enter cancels it', () => {
-    render()
-    act(() => { button('Compact the conversation')!.click() })
-    act(() => { root.unmount() })
-    root = createRoot(container)
-    act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS) })
-    expect(writes()).toEqual([['s1', '/compact']])
+  it("main's answer for a tab no longer shown is not said on the tab shown now", async () => {
+    live('s2', S.READY)
+    sessionState.sessions = [tab(), tab({ id: 's2' })]
+    render('s1')
+    press()
+    expect(submitCommand).toHaveBeenCalledTimes(1)
+    render('s2')
+    await settle({ delivered: false, reason: 'busy-timeout' })
+    expect(note()).toBeNull()
   })
 })
 
 describe("Claude's Compact keeps its one write", () => {
   // Typed only at Claude Code's own ready prompt (src/shared/claude-screen.ts;
   // its screens are covered in session-status-strip-claude-compact.test.tsx).
-  it("one write, /compact and a newline, at Claude Code's ready prompt", () => {
+  it("one write, /compact and its Enter, at Claude Code's ready prompt", () => {
     sessionState.sessions = [{ id: 's1', provider: 'claude', createdAt: 1000, contextPercent: 10 }]
     screens.set('s1', CLAUDE_READY)
     render()
     act(() => { button('Compact the conversation')!.click() })
-    act(() => { vi.advanceTimersByTime(CODEX_SUBMIT_DELAY_MS * 2) })
-    expect(writes()).toEqual([['s1', '/compact\n']])
+    act(() => { vi.advanceTimersByTime(1_000) })
+    expect(writes()).toEqual([['s1', '/compact\r']])
+    expect(submitCommand).not.toHaveBeenCalled()
     act(() => { vi.advanceTimersByTime(60_000) })
   })
 })

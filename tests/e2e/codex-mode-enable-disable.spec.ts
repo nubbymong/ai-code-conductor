@@ -7,17 +7,18 @@
  *      says why, and a Restart of the tab reads Not started and starts nothing;
  *   3. turned on again, the config is offered again and the tab's Restart
  *      starts Codex on the same account;
- *   4. with Codex off at the next start, the Resume prompt tags the Codex
- *      tab, the restored tab reads Not started, and turning Codex on and
+ *   4. with Codex off at the next start, the Resume sessions window tags the
+ *      Codex tab, the restored tab reads Not started, and turning Codex on and
  *      restarting the tab starts it.
  *
  * Which Codex the app sees is the spec's fake (helpers/fake-codex.ts), which
  * records every session it is started as and stays up until `/exit`; the
  * "sign-in already on this computer" is an empty folder of the spec's own,
- * never the VM user's ~/.codex. Terminals draw with the DOM renderer (GPU
+ * never the user's own ~/.codex. Terminals draw with the DOM renderer (GPU
  * rendering off in the seed) so the spec reads what a tab says.
  *
- * VM ONLY: this launches the Electron app (never on the owner's workstation).
+ * It launches the Electron app; .github/workflows/screen-tests.yml runs it on
+ * Windows, macOS and Linux runners.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import fs from 'fs'
@@ -156,12 +157,13 @@ test('with Codex off at the next start, the restored tab reads Not started; turn
   fs.writeFileSync(settingsFile, JSON.stringify({ ...savedSettings(dataDir), codexEnabled: false, codexAnswered: true }, null, 2))
   ;({ app, page } = await relaunchAt(dataDir, 'relaunch-off', env(dataDir)))
 
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 20000 })
   await expect(prompt.getByText(LABEL, { exact: false })).toBeVisible()
-  const blocked = prompt.getByTestId('resume-session-launch-blocked')
-  await expect(blocked).toHaveText('Codex off')
-  await expect(blocked).toHaveAttribute('title', NOT_STARTED)
+  // Its chip says the launch rule's own word beside the machine, and its hover the whole sentence.
+  const chip = prompt.getByTestId('resume-chip').filter({ hasText: LABEL })
+  await expect(chip.getByTestId('resume-chip-state')).toHaveText('Codex off')
+  await expect(chip).toHaveAttribute('title', new RegExp(NOT_STARTED.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   await prompt.getByRole('button', { name: 'Resume', exact: true }).click()
 
   await openSession(page, LABEL)

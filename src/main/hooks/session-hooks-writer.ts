@@ -2,18 +2,21 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import type { HookEventKind } from '../../shared/hook-types'
-import { atomicWriteSecure, mkdirSecure, hardenCredentialDir } from '../account-profiles'
 import { logWarn } from '../debug-logger'
 import { posixCanonicalLocalSettingsRootSync, GitPointerChangedError } from '../git-local-settings-root'
 import { decodeSettingsText } from '../settings-text'
 import { stripSpoofableText } from '../../shared/safe-text'
+import { claudeHookKinds, concatHookMaps, helperHooksBlockFor, type HelperHookTarget } from './helper-hook-commands'
+import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 
 // Injected hook events. SubagentStart/SubagentStop bracket subagent and
 // dynamic-workflow-agent execution so the status strip can pin its model +
 // effort pills to the main window (see background-context.ts). StopFailure
 // (#235) is the session watchdog's authoritative overload/server-error
-// signal — see src/main/watchdog/watchdog-manager.ts. PreCompact remains
-// unused for now.
+// signal — see src/main/watchdog/watchdog-manager.ts. PermissionRequest,
+// PermissionDenied, PostToolUseFailure, Elicitation, ElicitationResult and
+// Interrupt are what Needs you is read from (#861, attention-source.ts); an event a CLI is too
+// old for is left out (claudeHookKinds). PreCompact remains unused for now.
 export const MVP_EVENTS: HookEventKind[] = [
   'PreToolUse',
   'PostToolUse',
@@ -24,6 +27,12 @@ export const MVP_EVENTS: HookEventKind[] = [
   'SubagentStart',
   'SubagentStop',
   'StopFailure',
+  'PermissionRequest',
+  'PermissionDenied',
+  'PostToolUseFailure',
+  'Elicitation',
+  'ElicitationResult',
+  'Interrupt',
 ]
 
 export interface InjectArgs {
@@ -38,6 +47,9 @@ export interface InjectArgs {
   /** Test-only override for the user-settings home dir. Defaults to
    *  os.homedir(); production callers omit it. */
   homeDir?: string
+  /** The Claude Code version this session runs, null or absent when it is not
+   *  known: an event it is too old for is left out (claudeHookKinds). */
+  claudeVersion?: string | null
 }
 
 export interface RemoveArgs {
@@ -47,9 +59,10 @@ export interface RemoveArgs {
 /**
  * Build the `hooks` block for a Claude Code settings file. Returns the
  * object literal shape that goes under the `hooks` key of settings.json —
- * one array entry per MVP event kind, each pointing at the session's
- * gateway endpoint with the per-session secret in an X-CCC-Hook-Token
- * header.
+ * one array entry per MVP event kind the CLI has (claudeHookKinds), each
+ * pointing at the session's gateway endpoint with the per-session secret in an
+ * X-CCC-Hook-Token header. No entry has an `onFailure` block, so a gateway
+ * that does not answer never blocks a tool.
  *
  * Exported so the SSH path can embed the same shape in its remote setup
  * script literal without re-implementing the endpoint/headers format.
@@ -58,7 +71,12 @@ export function buildHooksBlock(
   sessionId: string,
   port: number,
   secret: string,
+  claudeVersion?: string | null,
 ): Record<string, unknown[]> {
+  return gatewayBlock(sessionId, port, secret, claudeHookKinds(MVP_EVENTS, claudeVersion))
+}
+
+function gatewayBlock(sessionId: string, port: number, secret: string, kinds: readonly string[]): Record<string, unknown[]> {
   const endpoint = `http://localhost:${port}/hook/${sessionId}`
   const headers = { 'X-CCC-Hook-Token': secret }
   const hooks: Record<string, unknown[]> = {}
@@ -67,7 +85,7 @@ export function buildHooksBlock(
   // Empty matcher matches every tool for the event. A flat
   // `[{ type, url, headers }]` was the earlier schema and is rejected by
   // newer Claude Code builds with "hooks: Expected array, but received undefined".
-  for (const kind of MVP_EVENTS) {
+  for (const kind of kinds) {
     hooks[kind] = [
       {
         matcher: '',
@@ -76,6 +94,135 @@ export function buildHooksBlock(
     ]
   }
   return hooks
+}
+
+// The helper's hook and status line commands and the merge of hook maps live
+// in ./helper-hook-commands.ts (2.1.3-beta.18 section 3.2: pure, so the Claude
+// package's remote launch can use them with no import that reaches Electron);
+// re-exported here for every caller that names this module.
+export { HELPER_HOOK_TIMEOUT_SECS, concatHookMaps, helperHookCommand, helperStatusCommand, type HelperHookTarget, type HookLauncher } from './helper-hook-commands'
+
+/**
+ * The `hooks` block of a Claude Code session whose hooks go through the
+ * session helper (2.1.3-beta.8, plan section A4): every injected event runs
+ * the helper's hook mode, which passes each one to the session's holder, but
+ * for the two tool events where they are posted (2.1.3-beta.43, below).
+ * From 2.1.3-beta.14 (S16 step 2) that includes PreToolUse, so no entry names
+ * the hooks gateway's port or token: Claude Code reads its settings file once
+ * (ADR-030 probe P20), and an entry that named this app run's gateway would
+ * fail at every tool call once that run is gone. The hook mode answers no
+ * permission: it always exits 0 and prints nothing, as the gateway answered
+ * every PreToolUse `{}` at once. Null when the command cannot be given safely
+ * (helperHookCommand).
+ *
+ * 2.1.3-beta.43 (ADR-061): a target that carries the holder's tool events
+ * address (`post`) has PreToolUse and PostToolUse posted there by http instead
+ * (helperToolPostEntry); every other kind stays the hook mode's.
+ *
+ * 2.1.3-beta.40 (OPT40 PR 8): `claudeVersion`, the Claude Code version this
+ * tab will run, when it is known and at least HOOK_ARGS_MIN_CLAUDE, has each
+ * entry start the helper itself, from a program and its arguments, with no
+ * shell; null, absent or older: the command string, as before.
+ */
+export function buildHelperHooksBlock(target: HelperHookTarget, claudeVersion?: string | null): Record<string, unknown[]> | null {
+  return helperHooksBlockFor(target, claudeHookKinds(MVP_EVENTS, claudeVersion), claudeVersion)
+}
+
+/** What switchHooksToHelper did. */
+export type HelperHooksResult =
+  /** The settings file now sends every injected event through the helper. */
+  | 'switched'
+  /** The file holds no gateway hooks of this session (the gateway was down
+   *  or switched off at the spawn, or the file was not written): nothing to
+   *  switch. */
+  | 'no-gateway-hooks'
+  /** A path the launcher cannot take safely (helperHookCommand). */
+  | 'unsafe-path'
+  /** The file could not be written; it was left as it was. */
+  | 'not-written'
+
+/** The port and token of this session's gateway hooks in a `hooks` map: read
+ *  from its PreToolUse entry, exactly as buildHooksBlock writes it. */
+function gatewayHooksIn(hooks: Record<string, unknown[]>, sessionId: string): { port: number; secret: string } | null {
+  const tail = `/hook/${sessionId}`
+  for (const entry of hooks.PreToolUse ?? []) {
+    const inner = (entry as { hooks?: unknown } | null)?.hooks
+    const first = Array.isArray(inner) ? (inner[0] as Record<string, unknown> | undefined) : undefined
+    if (!first || first.type !== 'http' || typeof first.url !== 'string' || !first.url.endsWith(tail)) continue
+    const m = /^http:\/\/localhost:(\d{1,5})\/hook\//.exec(first.url)
+    const secret = (first.headers as Record<string, unknown> | undefined)?.['X-CCC-Hook-Token']
+    if (!m || typeof secret !== 'string') continue
+    const port = Number(m[1])
+    // Only the entry buildHooksBlock writes, byte for byte.
+    if (JSON.stringify(entry) === JSON.stringify(buildHooksBlock(sessionId, port, secret).PreToolUse[0])) return { port, secret }
+  }
+  return null
+}
+
+/**
+ * Point a session's per-session settings file at the helper's hook mode, in
+ * place (2.1.3-beta.8, plan section A4). The file was written as usual for
+ * the hooks gateway (injectHooks) in the same synchronous run as the spawn
+ * call (providers/claude/local-launch.ts: the spawn, then
+ * writeLocalSessionSettings and injectHooks), so always before the holder
+ * answers term.launched. Once the session's holder has launched it and before
+ * the launch line reaches it,
+ * this swaps the app's own entries of the events it asks for, PreToolUse included
+ * (2.1.3-beta.14), for the hook mode and keeps every hook the session
+ * inherited as it was. No gateway URL or token is left in the file. A file
+ * switched already holds no gateway hooks, so a second switch leaves it as it
+ * is ('no-gateway-hooks'). FAIL-SAFE: on anything but 'switched' the file is
+ * as it was, and the session keeps its gateway hooks.
+ *
+ * 2.1.3-beta.34: the session helper switches the file just before its holder
+ * launches the session (a direct start's CLI reads it at once), so a launch
+ * the holder then refuses needs the switch taken back before the usual start
+ * reads the file. `onSwitched` is handed that way back once the file is
+ * switched: it swaps the helper's entries this switch wrote for the gateway's
+ * own again, in place (every other hook as the file holds it then), and is
+ * true once the file holds them. The gateway's token stays in its closure,
+ * never in a log line.
+ *
+ * 2.1.3-beta.40 (OPT40 PR 8): `claudeVersion` is the Claude Code version this
+ * tab will run (buildHelperHooksBlock), null or absent when it is not known.
+ */
+export function switchHooksToHelper(a: { settingsPath: string; sessionId: string; target: HelperHookTarget; claudeVersion?: string | null; onSwitched?: (back: () => boolean) => void }): HelperHooksResult {
+  const settings = readJsonSafe(a.settingsPath)
+  const hooks = hooksOf(settings)
+  const gw = gatewayHooksIn(hooks, a.sessionId)
+  if (!gw) return 'no-gateway-hooks'
+  const helper = buildHelperHooksBlock(a.target, a.claudeVersion)
+  if (!helper) return 'unsafe-path'
+  // The app's gateway entries this file holds: the version it was written for
+  // decides which events those are.
+  const own = heldOf(hooks, gatewayBlock(a.sessionId, gw.port, gw.secret, MVP_EVENTS))
+  // The app's hooks last, as injectHooks puts them.
+  settings.hooks = concatHookMaps(withoutEntries(hooks, own), helper)
+  if (!writeJson(a.settingsPath, settings, true, a.sessionId)) return 'not-written'
+  a.onSwitched?.(() => {
+    // A file removed meanwhile (the session's end) is not written again.
+    if (!fs.existsSync(a.settingsPath)) return false
+    const now = readJsonSafe(a.settingsPath)
+    now.hooks = concatHookMaps(withoutEntries(hooksOf(now), helper), own)
+    return writeJson(a.settingsPath, now, true, a.sessionId)
+  })
+  return 'switched'
+}
+
+/** The events of `block` whose entry `hooks` holds, byte for byte. */
+function heldOf(hooks: Record<string, unknown[]>, block: Record<string, unknown[]>): Record<string, unknown[]> {
+  return Object.fromEntries(Object.entries(block).filter(([event, arr]) => (hooks[event] ?? []).some((entry) => JSON.stringify(entry) === JSON.stringify(arr[0]))))
+}
+
+/** `hooks` with each event's entry of `block` (its first, byte for byte) left
+ *  out, and everything else as it is. */
+function withoutEntries(hooks: Record<string, unknown[]>, block: Record<string, unknown[]>): Record<string, unknown[]> {
+  const kept: Record<string, unknown[]> = {}
+  for (const [event, arr] of Object.entries(hooks)) {
+    const mine = block[event]?.[0] !== undefined ? JSON.stringify(block[event][0]) : null
+    kept[event] = mine === null ? arr : arr.filter((entry) => JSON.stringify(entry) !== mine)
+  }
+  return kept
 }
 
 /** The array-valued events of a parsed settings object's `hooks`; {} for
@@ -255,32 +402,6 @@ function gitRootClaudeDir(cwd: string, homeDir: string, ids: PosixIds, skipped: 
   return claudeDirUsable(claudeDir, ids, skipped) ? claudeDir : null
 }
 
-/** Concatenate per-event hook arrays across maps (source order preserved),
- *  then drop byte-identical duplicate entries within each event — a guard so
- *  a hook can never double-fire if Claude's own resolution ever also merges. */
-function concatHookMaps(...maps: Record<string, unknown[]>[]): Record<string, unknown[]> {
-  const merged: Record<string, unknown[]> = {}
-  for (const m of maps) {
-    for (const [event, arr] of Object.entries(m)) {
-      if (Array.isArray(arr)) merged[event] = (merged[event] || []).concat(arr)
-    }
-  }
-  const out: Record<string, unknown[]> = {}
-  for (const [event, arr] of Object.entries(merged)) {
-    const seen = new Set<string>()
-    const kept: unknown[] = []
-    for (const entry of arr) {
-      let key: string
-      try { key = JSON.stringify(entry) } catch { key = String(entry) }
-      if (seen.has(key)) continue
-      seen.add(key)
-      kept.push(entry)
-    }
-    out[event] = kept
-  }
-  return out
-}
-
 /**
  * Reproduce the hooks Claude Code would apply for a session launched in `cwd`,
  * so CCC can MERGE them with its own gateway hooks rather than shadow them.
@@ -338,14 +459,16 @@ export function resolveInheritedHooks(cwd: string, homeDir: string = os.homedir(
 // own gateway hooks — so CCC sessions behave like a plain `claude` in the same
 // folder, plus the CCC hooks (#137). Per-session settings files are ours to
 // manage; a user hand-editing hooks in one is overwritten on next spawn.
-export function injectHooks(a: InjectArgs): void {
+// Answers whether the run is given hooks that will run: false when the file was
+// not written, or its settings turn every hook off (disableAllHooks).
+export function injectHooks(a: InjectArgs): boolean {
   const settings = readJsonSafe(a.settingsPath)
   const inherited = resolveInheritedHooks(a.cwd, a.homeDir)
-  const ccc = buildHooksBlock(a.sessionId, a.port, a.secret)
+  const ccc = buildHooksBlock(a.sessionId, a.port, a.secret, a.claudeVersion)
   // CCC hooks last so inherited hooks keep their natural order; CCC's http
   // entries are unique (per-session URL) so dedupe never drops them.
   settings.hooks = concatHookMaps(inherited, ccc)
-  writeJson(a.settingsPath, settings)
+  return writeJson(a.settingsPath, settings, true, a.sessionId) && settings.disableAllHooks !== true
 }
 
 export function removeHooks(a: RemoveArgs): void {
@@ -353,7 +476,7 @@ export function removeHooks(a: RemoveArgs): void {
   const settings = readJsonSafe(a.settingsPath)
   if (!('hooks' in settings)) return
   delete settings.hooks
-  writeJson(a.settingsPath, settings)
+  writeJson(a.settingsPath, settings, false, undefined)
 }
 
 function readJsonSafe(file: string): Record<string, unknown> {
@@ -378,21 +501,30 @@ function readJsonSafe(file: string): Record<string, unknown> {
 // handle, and uses /reload to refresh, so rename-over a just-released
 // handle is safe. Using a `.tmp.<pid>` suffix keeps concurrent callers
 // (different Electron processes in dev) from colliding on the tmp path.
-function writeJson(file: string, data: unknown): void {
-  const dir = path.dirname(file)
+function writeJson(file: string, data: unknown, holdsSecret: boolean, sessionId: string | undefined): boolean {
   try {
     // settings-<sid>.json carries the per-session X-CCC-Hook-Token in its hooks
-    // block, so write it owner-only through the same hardened path the MCP config
-    // uses: mkdirSecure refuses a planted ~/.claude junction, hardenCredentialDir
-    // makes the dir 0700, and atomicWriteSecure stages exclusively (wx) at 0600.
-    // The old plain writeFileSync (no mode) left it 0644 and its symlink-following
-    // fallback undid the per-session-settings hardening on the same file.
-    mkdirSecure(dir)
-    hardenCredentialDir(dir)
-    atomicWriteSecure(file, JSON.stringify(data, null, 2), 0o600)
+    // block, so write it owner-only through the same token-file writer the MCP
+    // config uses (session-token-files.ts): mkdirSecure refuses a planted
+    // ~/.claude junction, and on Windows the token goes only into a file the
+    // app proved owner-only ahead, with a protected list of its own, moved
+    // into place (refused when none is to hand), with ~/.claude's own access
+    // list left alone and no program started (this runs at a
+    // session start, on the main thread). The old plain writeFileSync (no
+    // mode) left it 0644 and its symlink-following fallback undid the
+    // per-session-settings hardening on the same file. `holdsSecret` is false
+    // only for a write that takes the hooks out (removeHooks).
+    // A token goes into a file set aside for the start of `sessionId` first
+    // (session-token-files.ts).
+    writeSessionTokenFile(file, JSON.stringify(data, null, 2), { holdsSecret, sessionId })
+    return true
   } catch (err) {
     // Fail closed: leave the existing file (base settings from
-    // writeLocalSessionSettings) rather than fall back to an insecure write.
-    logWarn(`[hooks] secure write of ${path.basename(file)} failed (${String(err)}); left the previous file`)
+    // writeLocalSessionSettings, which carries no token) rather than fall
+    // back to an insecure write: the session then launches without the
+    // app's hooks, and this line says why.
+    if (isTokenFileNotReady(err)) logWarn(`[hooks] ${path.basename(file)} was not written: ${TOKEN_FILE_NOT_READY}; the session runs without the app's hooks`)
+    else logWarn(`[hooks] secure write of ${path.basename(file)} failed (${String(err)}); left the previous file`)
+    return false
   }
 }

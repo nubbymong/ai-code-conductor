@@ -921,8 +921,8 @@ describe('signing an existing account in again (WP2 6b)', () => {
     const ext = await withExternal(h)
     // This computer's own sign-in: retired, so never signed in again, with
     // or without an acknowledgement (O5, #196).
-    expect(await h.service.signInAgain({ sameAccount: true, accountId: ext, method: 'browser' }, 1)).toEqual({ ok: false, code: 'unsupported', message: 'This app no longer uses the Codex sign-in already on this computer, so it is not signed in again here. Add a Codex account in Settings, Accounts instead.' })
-    expect(await h.service.signInAgain({ sameAccount: true, acknowledgeExternal: true, accountId: ext, method: 'browser' }, 1)).toEqual({ ok: false, code: 'unsupported', message: 'This app no longer uses the Codex sign-in already on this computer, so it is not signed in again here. Add a Codex account in Settings, Accounts instead.' })
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: ext, method: 'browser' }, 1)).toEqual({ ok: false, code: 'unsupported', message: 'This app no longer uses the Codex sign-in already on this computer, so it is not signed in again here. Add a Codex account on the Accounts page instead.' })
+    expect(await h.service.signInAgain({ sameAccount: true, acknowledgeExternal: true, accountId: ext, method: 'browser' }, 1)).toEqual({ ok: false, code: 'unsupported', message: 'This app no longer uses the Codex sign-in already on this computer, so it is not signed in again here. Add a Codex account on the Accounts page instead.' })
     expect(h.service.issueSecretHandle({ accountId: ext }, 1)).toMatchObject({ ok: false, code: 'unsupported' })
     const a = await addCodexAccount(h, 'A')
     const b = await addCodexAccount(h, 'B')
@@ -1164,7 +1164,7 @@ describe('Archived (N) with Restore, and a refusal that names its sessions (P3.2
   // seed beta.2 records through the harness's test seam; the seam does not
   // re-enable Restore.)
   it('an archived external home is never restored, whether or not a newer adoption holds the home (O5)', async () => {
-    const RETIRED = 'This app no longer uses the Codex sign-in already on this computer, so this account cannot be restored. Add a Codex account in Settings, Accounts instead.'
+    const RETIRED = 'This app no longer uses the Codex sign-in already on this computer, so this account cannot be restored. Add a Codex account on the Accounts page instead.'
     const h = await harness()
     const m = await addCodexAccount(h, 'M')
     const e1 = await withExternal(h)

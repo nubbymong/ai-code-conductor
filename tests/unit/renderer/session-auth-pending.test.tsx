@@ -8,6 +8,11 @@
  * never shimmers forever ("a shimmer that never resolves is worse than blank").
  *
  * SessionAuthPills is not exported, so these drive the whole SessionHeader.
+ *
+ * 2.1.3-beta.33 (lane V3; the approved mockup v8's Loading state): the
+ * loading set is the account part as a loading bar and the claude.ai and
+ * Claude Code parts as grey dots; the GitHub group is on every tab (its ring
+ * while it is not connected), so it is no longer part of what loads.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
@@ -65,13 +70,17 @@ const render = (s: Session) => act(() => { root.render(<SessionHeader session={s
 const q = (sel: string) => container.querySelector(sel)
 
 describe('SSH account pending shimmer (SshAuthPending)', () => {
-  it('renders the shimmer -- account · claude.ai · Claude Code skeletons -- for an SSH Claude session with no identity', () => {
+  it('renders the shimmer -- the account a loading bar, claude.ai and Claude Code grey dots -- for an SSH Claude session with no identity', () => {
     render(sshNoIdentity())
     const pending = q('[data-testid="session-auth-pending"]')
     expect(pending).not.toBeNull()
     expect(pending?.getAttribute('aria-label')).toBe('Loading account')
-    // Three skeleton pills, sized like the resolved trio.
-    expect(container.querySelectorAll('[data-testid="session-auth-skeleton"]').length).toBe(3)
+    // One loading bar, where the account's name lands.
+    expect(container.querySelectorAll('[data-testid="session-auth-skeleton"]').length).toBe(1)
+    expect(q('[data-testid="session-pill-account-pending"] [data-testid="session-auth-skeleton"]')).not.toBeNull()
+    // The two sign-in parts, named, their dots grey until the account is known.
+    const claude = q('[data-testid="session-group-claude"]') as HTMLElement
+    expect(Array.from(claude.querySelectorAll('.cap-part')).map((x) => [x.textContent, x.getAttribute('data-s')])).toEqual([['claude.ai', 'wait'], ['Claude Code', 'wait']])
     // The shimmer track the bottom bar uses, so the two read as one signal.
     expect(container.querySelector('.statusline-pending-track')).not.toBeNull()
     // ...and the REAL pills are (correctly) still absent.
@@ -123,10 +132,14 @@ describe('SSH account pending shimmer (SshAuthPending)', () => {
     // Just before the bound: still shimmering.
     act(() => { vi.advanceTimersByTime(19_000) })
     expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
-    // Past the bound: gone, and (no repo slug) the cluster is blank as before.
+    // Past the bound: gone, and the account and sign-in groups are blank as
+    // before; the SSH and GitHub groups stay (GitHub its ring: no repo).
     act(() => { vi.advanceTimersByTime(2_000) })
     expect(q('[data-testid="session-auth-pending"]')).toBeNull()
-    expect(q('[data-testid="session-pill-github"]')).toBeNull()
+    expect(q('[data-testid="session-group-aicc"]')).toBeNull()
+    expect(q('[data-testid="session-group-claude"]')).toBeNull()
+    expect(q('[data-testid="ssh-connection-pill"]')).not.toBeNull()
+    expect(q('[data-testid="session-pill-github"]')?.getAttribute('data-s')).toBe('off')
   })
 
   it('a given-up session STAYS blank on re-activation -- the shimmer must not re-arm on remount (rc.13)', () => {
@@ -169,15 +182,16 @@ describe('SSH account pending shimmer (SshAuthPending)', () => {
     expect(sshAuthGiveUpMemory.has('s1')).toBe(false)
   })
 
-  it('the GitHub pill rides the pending set only when a repo slug is set', () => {
-    // No slug -> shimmer alone.
+  it('the GitHub group stands beside the pending set, outside it: its ring with no repo, green when connected', () => {
+    // No repo -> its ring, a press to Configure.
     render(sshNoIdentity())
     expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
-    expect(q('[data-testid="session-pill-github"]')).toBeNull()
-    // Slug -> shimmer AND the real GitHub pill.
-    render(sshNoIdentity({ githubIntegration: { enabled: true, repoSlug: 'nubbymong/web', autoDetected: true } as any }))
+    expect(q('[data-testid="session-auth-pending"] [data-testid="session-pill-github"]')).toBeNull()
+    expect(q('[data-testid="session-pill-github"]')?.getAttribute('data-s')).toBe('off')
+    // Connected -> green, beside the shimmer.
+    render(sshNoIdentity({ githubIntegration: { enabled: true, repoSlug: 'octocat/web', autoDetected: true } as any }))
     expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
-    expect(q('[data-testid="session-pill-github"]')).not.toBeNull()
+    expect(q('[data-testid="session-pill-github"]')?.getAttribute('data-s')).toBe('ok')
   })
 
   it('never renders the shimmer for a LOCAL Claude session (identity comes from the profile)', () => {
@@ -199,5 +213,156 @@ describe('SSH account pending shimmer (SshAuthPending)', () => {
     render(sshNoIdentity({ profileId: 'profile-ssh' }))
     expect(q('[data-testid="session-auth-pending"]')).toBeNull()
     expect(q('[data-testid="session-pill-account"]')).not.toBeNull()
+  })
+})
+
+// 2.1.3-beta.18 release smoke (crop-helper-header-pills.png, k-question-a2.png
+// against d-today-ccshow.png): a Claude Code tab through the session helper on
+// a Linux machine never reported its account, so its header showed the three
+// loading pills for 20 s and then nothing. 2.1.3-beta.19 section 3:
+// every start of such a tab reads the account on its
+// machine, so the header names it as today's SSH tab does; when the start
+// named none, main says why and the header says so at once.
+describe('a tab through the session helper: its account from its start\'s read', () => {
+  const HELPER = 'through-helper'
+  let pushes: Array<(msg: { state: string; info?: string }) => void>
+  const ssh = (state: string | null) => {
+    pushes = []
+    ;(globalThis as any).window.electronAPI.ssh = {
+      getState: vi.fn(async () => (state ? { state } : null)),
+      onFlowState: vi.fn((_id: string, cb: (msg: { state: string; info?: string }) => void) => { pushes.push(cb); return () => {} }),
+    }
+  }
+  const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve() }) }
+
+  it('a start that named no account: one plain pill that says so and why, never the loading pills', async () => {
+    ssh(HELPER)
+    render(sshNoIdentity({ remoteAccountNotShown: 'no-account' }))
+    await settle()
+    expect(q('[data-testid="session-auth-pending"]')).toBeNull()
+    expect(container.querySelectorAll('[data-testid="session-auth-skeleton"]').length).toBe(0)
+    const pill = q('[data-testid="session-pill-account-not-available"]') as HTMLElement | null
+    expect(pill?.textContent).toBe('Account not available')
+    expect(pill?.getAttribute('title')).toContain('names no account')
+    // No sign-in pills: nothing about this tab's sign-in is known here.
+    expect(q('[data-testid="session-pill-claudeai"]')).toBeNull()
+    expect(q('[data-testid="session-pill-claudecode"]')).toBeNull()
+  })
+
+  it('a read that did not answer says to press Check', async () => {
+    ssh(HELPER)
+    render(sshNoIdentity({ remoteAccountNotShown: 'not-read' }))
+    await settle()
+    const pill = q('[data-testid="session-pill-account-not-available"]') as HTMLElement | null
+    expect(pill?.textContent).toBe('Account not available')
+    expect(pill?.getAttribute('title')).toContain('Press Check on the Machines page')
+  })
+
+  it('an attach to a session started on another account says so, and names none of the launch profile\'s', async () => {
+    ssh(HELPER)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-ssh', name: 'Work', accountEmail: 'remote@x.com' } as any] })
+    render(sshNoIdentity({ profileId: 'profile-ssh', remoteAccountNotShown: 'other-account' }))
+    await settle()
+    const pill = q('[data-testid="session-pill-account-not-available"]') as HTMLElement | null
+    expect(pill?.textContent).toBe('Account not available')
+    expect(pill?.getAttribute('title')).toContain('started on another account')
+    expect(q('[data-testid="session-pill-account"]')).toBeNull()
+  })
+
+  it('before its start\'s read lands, the loading pills: the read comes before the session starts', async () => {
+    ssh(HELPER)
+    render(sshNoIdentity())
+    await settle()
+    expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
+    expect(q('[data-testid="session-pill-account-not-available"]')).toBeNull()
+  })
+
+  it('follows main\'s push: a tab started through the helper after the header mounted', async () => {
+    ssh('connecting')
+    render(sshNoIdentity({ remoteAccountNotShown: 'no-account' }))
+    await settle()
+    expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
+    act(() => { for (const p of pushes) p({ state: HELPER }) })
+    expect(q('[data-testid="session-auth-pending"]')).toBeNull()
+    expect(q('[data-testid="session-pill-account-not-available"]')).not.toBeNull()
+  })
+
+  it('today\'s SSH tab with no identity yet still shows the loading pills, whatever a reason says', async () => {
+    ssh('claude-running')
+    render(sshNoIdentity({ remoteAccountNotShown: 'no-account' }))
+    await settle()
+    expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
+    expect(q('[data-testid="session-pill-account-not-available"]')).toBeNull()
+  })
+
+  it('the account its start read: the usual pills, as today\'s SSH tab (mapped to a local profile: the full set)', async () => {
+    ssh(HELPER)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-ssh', name: 'Work', accountEmail: 'remote@x.com' } as any] })
+    useAccountAuthStore.setState({ byProfile: { 'profile-ssh': { cliAuthed: true, web: 'active', loading: false, fetchedAt: 1 } } })
+    render(sshNoIdentity({ accountEmail: 'remote@x.com' }))
+    await settle()
+    expect(q('[data-testid="session-pill-account-not-available"]')).toBeNull()
+    expect(q('[data-testid="session-pill-account"]')).not.toBeNull()
+    expect(q('[data-testid="session-pill-claudecode"]')).not.toBeNull()
+  })
+
+  it('an account this computer does not hold: the account pill alone, named from the read', async () => {
+    ssh(HELPER)
+    render(sshNoIdentity({ accountEmail: 'stranger@example.com' }))
+    await settle()
+    const pill = q('[data-testid="session-pill-account"]') as HTMLElement | null
+    expect(pill).not.toBeNull()
+    expect(pill?.getAttribute('title')).toContain('stranger@example.com')
+    expect(q('[data-testid="session-pill-claudecode"]')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.19 text smoke (#38, #39, #40), on a tab through the session
+// helper: its account pill said "(signed in on the remote host)" though the
+// label is read from one field of Claude Code's config file there (the Rocky
+// line saw it while the host said 'Not logged in'); its SSH pill said a
+// dropped connection ends it (Settings says it comes back within two
+// minutes); and its claude.ai and Claude Code pills, which are this
+// computer's sign-in for that account, did not say so.
+describe('a tab through the session helper: its pills say what they read (text smoke #38, #39, #40)', () => {
+  const HELPER = 'through-helper'
+  const ssh = (state: string) => {
+    ;(globalThis as any).window.electronAPI.ssh = {
+      getState: vi.fn(async () => ({ state })),
+      onFlowState: vi.fn(() => () => {}),
+    }
+  }
+  const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve() }) }
+  const mapped = () => {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-ssh', name: 'Work', accountEmail: 'remote@x.com' } as any] })
+    useAccountAuthStore.setState({ byProfile: { 'profile-ssh': { cliAuthed: false, web: 'expired', loading: false, fetchedAt: 1 } } })
+  }
+  const title = (id: string) => (q(`[data-testid="${id}"]`) as HTMLElement | null)?.getAttribute('title')
+
+  it('the helper tab: the connection pill says a dropped link comes back; the account pill names the config field; claude.ai is this computer\'s and Claude Code is the machine\'s read', async () => {
+    ssh(HELPER)
+    mapped()
+    render(sshNoIdentity({ accountEmail: 'remote@x.com' }))
+    await settle()
+    expect(title('ssh-connection-pill')).toBe('Remote session over SSH through the session helper on its machine: a dropped connection comes back within about 95 seconds with what you missed; closing the tab ends it.')
+    expect(title('session-pill-account')).toBe("Remote Claude account: remote@x.com (the account Claude Code's config names on the remote host)")
+    expect(title('session-pill-claudeai')).toBe('claude.ai web session for this account on this computer')
+    // 2.1.3-beta.42 (PARI42 PR 5, D7): Claude Code's part is the machine's own read, and no machine of this computer's is read here yet.
+    expect(title('session-pill-claudecode')).toBe('Claude Code sign-in on its machine is not read yet')
+  })
+
+  it('today\'s SSH tab keeps its connection words; a local tab keeps its sign-in words', async () => {
+    ssh('claude-running')
+    mapped()
+    render(sshNoIdentity({ accountEmail: 'remote@x.com' }))
+    await settle()
+    expect(title('ssh-connection-pill')).toBe('Remote session over SSH; a dropped connection ends it.')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    useAccountAuthStore.setState({ byProfile: { 'profile-ssh': { cliAuthed: true, web: 'active', loading: false, fetchedAt: 1 } } })
+    render(makeSession({ provider: 'claude', profileId: 'profile-ssh' }))
+    await settle()
+    expect(title('session-pill-claudeai')).toBe("claude.ai web session for this session's account")
+    expect(title('session-pill-claudecode')).toBe("Claude Code sign-in for this session's account")
   })
 })

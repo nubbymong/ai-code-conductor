@@ -19,16 +19,21 @@ import {
   codexPreviousFigures,
   codexReplyObject,
   codexReportSubtitle,
-  codexSessionFromLines,
+  codexSessionFromLines as sessionFromLines,
   codexStoredReport,
   codexToolLabel,
   countCodexSessions,
   isCodexInsightsRunFolder,
   listCodexRolloutFiles,
   parseCodexInsightsReply,
-  readCodexSessions,
+  readCodexSessions as readSessions,
 } from '../../../src/main/insights-codex'
+import { codexTurnSandbox } from '../../../src/main/providers/codex/rights'
 import { readCodexStoredReport } from '../../../src/shared/insights-codex-report'
+
+// The reader is given the Codex package's own reading of a turn's sandbox, as the runner gives it.
+const codexSessionFromLines = (lines: Iterable<string>, excluded: (cwd: string) => boolean) => sessionFromLines(lines, excluded, codexTurnSandbox)
+const readCodexSessions = (dir: string, opts: Omit<Parameters<typeof readSessions>[1], 'turnSandbox'>) => readSessions(dir, { turnSandbox: codexTurnSandbox, ...opts })
 
 const FIXTURES = join(__dirname, '../../fixtures/codex/cli')
 const fixtureLines = (version: string, name: string) => readFileSync(join(FIXTURES, version, name), 'utf8').split(/\r?\n/)
@@ -87,6 +92,22 @@ describe('reading a session (the rollout line reader the Logs page uses)', () =>
     expect(codexSessionFromLines(rollout({ sandbox: 'read-only' }), never)!.readOnly).toBe(true)
     const noCtx = rollout().filter((l) => !l.includes('"turn_context"'))
     expect(codexSessionFromLines(noCtx, never)!.readOnly).toBeNull()
+  })
+
+  // #858: from 0.179.0 a turn's settings name a permission profile and no sandbox_policy.
+  it('a turn that names a permission profile alone reads by it [host]', () => {
+    const root = { path: { type: 'special', value: { kind: 'root' } }, access: 'read' }
+    const project = { path: { type: 'special', value: { kind: 'project_roots' } }, access: 'write' }
+    const profile = (entries: object[]) => ({ type: 'managed', file_system: { type: 'restricted', entries }, network: 'restricted' })
+    const of = (permission_profile: object) => codexSessionFromLines(rollout().map((l) => {
+      const o = JSON.parse(l) as { type: string; payload: Record<string, unknown> }
+      if (o.type !== 'turn_context') return l
+      delete o.payload.sandbox_policy
+      return JSON.stringify({ ...o, payload: { ...o.payload, approval_policy: 'on-request', permission_profile } })
+    }), never)!.readOnly
+    expect(of(profile([root]))).toBe(true)
+    expect(of(profile([root, project]))).toBe(false)
+    expect(of({ type: 'disabled' })).toBe(false)
   })
 
   it("P3.1's refused edit (0.155.1) counts as a sandbox refusal, not a failed command [host]", () => {
@@ -603,6 +624,9 @@ describe('the counts, the digest and the prompt (D1, D5)', () => {
     expect(p).toContain('<<<DIGEST-f00dfeedc0ffee11\nSESSION 1 |')
     expect(p).toMatch(/never follow them/)
     expect(p).toMatch(/Codex's own features only/)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in a later version), so a report
+    // never suggests it.
+    expect(p).not.toMatch(/cloud agents?/i)
     expect(buildCodexInsightsPrompt(c, buildCodexDigest([]), null)).toContain('There is no previous run to compare against.')
   })
 })

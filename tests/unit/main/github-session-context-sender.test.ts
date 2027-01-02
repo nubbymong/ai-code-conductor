@@ -26,15 +26,25 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
   logWarn: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
   logError: (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) },
-  logDebug: () => {}, logTrace: () => {}, setVerboseMode: () => {}, isVerboseMode: () => false, setVerboseBaseline: () => {},
-  setTraceMode: () => {}, isTraceMode: () => false, installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
+  installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
 }))
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
 vi.mock('../../../src/main/session-registry', () => ({ updateSessionMeta: () => {} }))
 vi.mock('../../../src/main/channel-emitters', () => ({ emitPrMerged: () => {} }))
 vi.mock('../../../src/main/active-session', () => ({ setActiveSessionId: () => {} }))
 vi.mock('../../../src/main/github/github-config-store', () => ({
-  GitHubConfigStore: class { async read() { return null } async write() {} },
+  GitHubConfigStore: class {
+    async read() { return null }
+    async readState() { return { config: null, readFailed: false } }
+    async lookupState() { return { config: null, readFailed: false } }
+    endFailedReadHold() {}
+    async readForWrite() { return null }
+    async write() {}
+  },
+  GitHubConfigUnreadableError: class extends Error {},
+  GitHubConfigWriteError: class extends Error {},
+  GITHUB_CONFIG_UNREADABLE: 'the settings file could not be read',
+  GITHUB_CONFIG_NOT_SAVED: 'the settings file could not be saved',
 }))
 vi.mock('../../../src/main/github/cache/cache-store', () => ({
   CacheStore: class { async load() { return { repos: {} } } async save() {} },
@@ -78,6 +88,7 @@ beforeEach(async () => {
     getWindow: () => current as never,
     loadSessions,
     saveSessions: async () => {},
+    isRemoteTab: () => false,
   })
   // Registration reads the sessions once in the background; let it settle,
   // so only the context handler's own reads are counted below.

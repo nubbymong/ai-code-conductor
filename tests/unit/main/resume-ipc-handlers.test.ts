@@ -13,10 +13,12 @@ vi.mock('electron', () => ({
 const getExactResumeTargetSpy = vi.fn<(id: string) => string | null>()
 const getLatestTranscriptPathSpy = vi.fn<(id: string) => string | null>()
 const querySpy = vi.fn<(kind: string, args: Record<string, unknown>) => Promise<unknown[]>>()
+const conversationUnknownSpy = vi.fn<(id: string) => boolean>()
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getTranscriptBinder: () => ({
     getExactResumeTarget: getExactResumeTargetSpy,
     getLatestTranscriptPath: getLatestTranscriptPathSpy,
+    conversationUnknown: conversationUnknownSpy,
   }),
   getLogSupervisor: () => ({ query: querySpy }),
 }))
@@ -45,6 +47,8 @@ describe('resume IPC handler (getResumeTarget)', () => {
     getLatestTranscriptPathSpy.mockReset()
     getLatestTranscriptPathSpy.mockReturnValue(null)
     querySpy.mockReset()
+    conversationUnknownSpy.mockReset()
+    conversationUnknownSpy.mockReturnValue(false)
     querySpy.mockResolvedValue([]) // durable miss by default
     isExactBindSourceActiveSpy.mockReset()
     isExactBindSourceActiveSpy.mockReturnValue(true) // hooks active => exact-only, no fallback
@@ -73,6 +77,16 @@ describe('resume IPC handler (getResumeTarget)', () => {
     expect(out).toEqual({ uuid: 'u', cwd: 'F:/wt' })
   })
 
+  // 2.1.3-beta.43: the run was given nothing that reports a move: an earlier run's record says nothing about where it is now.
+  it('a session main cannot know is given no conversation, whatever its record holds', async () => {
+    getExactResumeTargetSpy.mockReturnValue(null)
+    conversationUnknownSpy.mockReturnValue(true)
+    querySpy.mockResolvedValue([{ uuid: 'u', path: '/home/.claude/projects/p/u.jsonl' }])
+    resolveSpy.mockReturnValue({ uuid: 'u', cwd: 'F:/wt' })
+    expect(await invoke(IPC.LOGS_GET_RESUME_TARGET, 's1')).toBeNull()
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
   it('returns null when neither the live bind nor the durable record exists', async () => {
     getExactResumeTargetSpy.mockReturnValue(null)
     querySpy.mockResolvedValue([])
@@ -86,6 +100,33 @@ describe('resume IPC handler (getResumeTarget)', () => {
     querySpy.mockRejectedValue(new Error('worker down'))
     const out = await invoke(IPC.LOGS_GET_RESUME_TARGET, 's1')
     expect(out).toBeNull()
+  })
+
+  // 2.1.3-beta.42 (WAIT42 PR 5): the save step of a close or an update must not wait on a logging process that is not answering. The supervisor
+  // (log-supervisor.ts, query(); its own test: "a question while it is silent fails at once, and posts nothing") refuses a silent process before it
+  // posts anything, so the durable lookup here fails at once and the handler answers null at once: no wait for the process's own 15 s limit.
+  it('a question the supervisor refuses (its answer while the logging process is silent) gives null at once, with no timer waited for', async () => {
+    vi.useFakeTimers()
+    try {
+      getExactResumeTargetSpy.mockReturnValue(null)
+      querySpy.mockRejectedValue(new Error('transcripts worker is not answering'))
+      let out: unknown = 'pending'
+      void Promise.resolve(invoke(IPC.LOGS_GET_RESUME_TARGET, 's1')).then((v) => { out = v })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(out).toBeNull()
+      expect(querySpy).toHaveBeenCalledTimes(1)
+      expect(resolveSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a logging process that is not answering still gives a session its live exact bind (the answer main holds itself)', async () => {
+    getExactResumeTargetSpy.mockReturnValue('/home/.claude/projects/p/u.jsonl')
+    resolveSpy.mockReturnValue({ uuid: 'u', cwd: 'F:/wt' })
+    querySpy.mockRejectedValue(new Error('transcripts worker is not answering'))
+    await expect(invoke(IPC.LOGS_GET_RESUME_TARGET, 's1')).resolves.toEqual({ uuid: 'u', cwd: 'F:/wt' })
+    expect(querySpy).not.toHaveBeenCalled()
   })
 
   it('hooks-off: falls back to the heuristic bind and still resolves', async () => {

@@ -1,0 +1,33 @@
+{
+  "leg": "linux-x64",
+  "readings": {
+    "never": "github-hosted-loopback",
+    "add": {
+      "ok": true,
+      "message": "Added Capture run (xxxxxx@xxx.x.x.x:2222). Its self-test passed."
+    },
+    "ctrl-c": {
+      "exit": 130,
+      "reached": true,
+      "why": null
+    },
+    "escape": {
+      "exit": 130,
+      "reached": true,
+      "why": null
+    },
+    "narrow": {
+      "exit": 130,
+      "reached": true,
+      "why": null
+    },
+    "remove": {
+      "ok": true,
+      "message": "Removed the session helper from Capture run (xxxxxx@xxx.x.x.x:2222)."
+    }
+  },
+  "logs": [
+    "[remote-helper] added xxxxxx@xxx.x.x.x:2222 (352ffcf7): checked",
+    "[remote-helper] removed xxxxxx@xxx.x.x.x:2222 (352ffcf7)"
+  ]
+}

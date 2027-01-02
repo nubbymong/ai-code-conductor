@@ -81,10 +81,12 @@ export function normaliseTracking(raw: unknown): UsageTracking {
 export const VIEW_FEATURE_IDS: Readonly<Record<string, string>> = {
   memory: 'memory.memory-page',
   tokenomics: 'tokenomics.dashboard',
+  machines: 'machines.machines-page',
   vision: 'vision.toggle-vision',
   insights: 'advanced.insights',
   logs: 'advanced.log-viewer',
-  'cloud-agents': 'agents.cloud-agent-dispatch',
+  // Cloud agents is retired in 2.1.3 (replaced in a later version): opening its page
+  // records nothing, and its old row is pruned.
 }
 
 const DIRECT_FEATURE_IDS: readonly string[] = [
@@ -97,6 +99,7 @@ const DIRECT_FEATURE_IDS: readonly string[] = [
   'commands.create-command',
   'commands.command-sections',
   'commands.ctrl-click-args',
+  'commands.broadcast',
   'security.encrypted-notes',
   'webview.opened',
   'artifacts.opened',

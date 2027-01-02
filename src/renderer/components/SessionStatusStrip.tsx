@@ -1,41 +1,88 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react'
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useSettingsStore, DEFAULT_STATUS_LINE } from '../stores/settingsStore'
 import { usesCodex } from '../onboarding/provider-choice'
-import RateLimitBar, { RateLimitBarPending, RateLimitBarNoReading } from './terminal/RateLimitBar'
-import { bucketPastReset } from '../../shared/usage-labels'
+import { RateLimitBarPending, RateLimitNotReported, WindowMeter } from './terminal/RateLimitBar'
+import { tryGetRendererProvider } from '../providers/core'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
+import { useRenderEvery } from '../hooks/useRenderEvery'
+import { extraAge, extraWindow, limitAgeTick, ownWindow, timedWindow } from '../lib/limitWindows'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { formatTokens, formatDuration } from '../utils/terminalFormatting'
 import { canSwitchAccountForSession } from '../utils/sessionLaunch'
 import { useCodexReviewUsage } from '../hooks/useCodexReviewUsage'
-import { useRestartSession } from '../hooks/useRestartSession'
-import { useSwitchAccount } from '../hooks/useSwitchAccount'
+import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
-import { switchItemHint } from '../utils/switchAccountItems'
-import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
+import { openSwitchMenu } from './switch-account/switchMenuStore'
+import { useSwitchNext } from './switch-account/useSwitchNext'
+import { useSwitchWaitsFor, waitingLine } from './switch-account/switchWait'
+import { machineOwnAccountName, nameByEmail, sessionProviderAccount, switchHover } from '../utils/accountChip'
+import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems, useSessionAccountAddress } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
-import ToolbarPopup from './ToolbarPopup'
-import {
-  modelGroupsFromRegistry,
-  effortsForModel,
-  shortModelName,
-  isModelActive,
-  isWritablePickerValue,
-} from '../lib/claude-cli-options'
-import { resolvePickedModelId } from '../../shared/model-registry'
-import { useRegistryStore } from '../stores/registryStore'
+import { TabToast } from './TabToast'
+import { ModelEffortControls } from './strip/ModelEffortControls'
+import { ModeControl } from './strip/ModeControl'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import AiUsageChip from './github/AiUsageChip'
-import { typeIntoCodexComposer, type CodexTyping } from '../lib/codexComposer'
+import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
+import { RestartControl } from './RestartControl'
+import { RowDot, RowTick } from './switch-account/SwitchRows'
+import { SIGNING_IN } from './accounts/words'
+import { useTabLinkStore } from '../stores/tabLinkStore'
+import { sendCodexCommand, codexCommandNoteTitle } from '../lib/codexComposer'
+import { readShownTab, readTabScreen, screenRules } from '../stores/activeStore'
+import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
+import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
+import { remoteUsageNotShownText } from '../lib/remoteHelperAccountText'
+import { meterWidth } from '../lib/meterWidth'
+import {
+  STRIP_CLASS,
+  STRIP_TELEMETRY_CLASS,
+  STRIP_MIDDLE_ROW_CLASS,
+  REMOTE_USAGE_NOTE_CLASS,
+  STRIP_TOKEN_WRAP_CLASS,
+  STRIP_TOKEN_GIVE_CLASS,
+  STRIP_TOKEN_CLASS,
+  STRIP_CONTEXT_CLASS,
+  STRIP_CONTEXT_GIVE_CLASS,
+  STRIP_CONTEXT_WINDOW_CLASS,
+  STRIP_CONTEXT_TRACK_CLASS,
+  STRIP_CONTEXT_PCT_CLASS,
+  STRIP_FIGURES_GIVE_CLASS,
+  STRIP_FIGURES_HOLD_CLASS,
+  STRIP_FIGURE_CLASS,
+  STRIP_LINES_CLASS,
+  STRIP_METERS_CLASS,
+  STRIP_READINGS_CLASS,
+  STRIP_CONTEXT_GIVE_WRAP_CLASS,
+  STRIP_FIGURES_WRAP_CLASS,
+  STRIP_REVIEW_CLASS,
+  STRIP_REVIEW_GIVE_CLASS,
+  STRIP_REVIEW_HOST_CLASS,
+  STRIP_COPILOT_CLASS,
+  STRIP_COPILOT_SEPARATOR_WRAP_CLASS,
+  STRIP_COPILOT_SEPARATOR_PAD_CLASS,
+  STRIP_COPILOT_SEPARATOR_CLASS,
+  STRIP_ACCOUNT_LABEL_CLASS,
+  STRIP_ACCOUNT_NAME_CLASS,
+  STRIP_CONTROLS_CLASS,
+  STRIP_CONTROL_PILL_CLASS,
+} from './session-strip-layout' // why each class is what it is: there (the 1280x768 layout check builds from them)
 
 interface SessionStatusStripProps {
   /** The PTY/session id for THIS terminal. Telemetry is read for this
    *  session and control writes (/model, /compact, ...) target its PTY. */
   sessionId: string
+}
+
+/** The age of the extra usage beside its amount ("3h old"), by the rule a window's is told by. */
+function extraAgeText(session: Session, now: number): React.ReactNode {
+  const age = extraAge(session, now)
+  return age ? <> <span data-testid="extra-usage-age">{age}</span></> : null
 }
 
 /** Defense in depth for the extra-usage block: the main-process sanitiser
@@ -48,11 +95,21 @@ function validExtraUsage(e: Session['rateLimitExtra']): e is NonNullable<Session
     && typeof e.utilization === 'number' && typeof e.usedUsd === 'number' && typeof e.limitUsd === 'number'
 }
 
+/** CXF38 part 2 (2.1.3-beta.38): the account's credits as the strip says
+ *  them, the count from the Accounts page's own words (codexCreditsText,
+ *  ADR-023: a count, never money): "1,250", "Unlimited". Null when there is
+ *  none to show, or the record's value is not the three fields of the right
+ *  types (checked again at the point of use, as validExtraUsage is). */
+function creditsShown(v: unknown): string | null {
+  const c = allowanceCreditsOf(v)
+  const text = c ? codexCreditsText(c) : null
+  return text === null ? null : creditsCount(text)
+}
+
 // Shared pill styling for the control cluster (Mode / Model / Compact /
 // Restart). Token-driven so it tracks both themes and reads as one system
 // with the CommandBar command chips. (UAT R2 Task 4.)
-const CONTROL_PILL =
-  'px-2 py-0.5 rounded-md text-xs transition-colors duration-150 focus-ring whitespace-nowrap'
+const CONTROL_PILL = STRIP_CONTROL_PILL_CLASS
 
 // Stable empty-array reference so the Zustand selector doesn't return a fresh
 // [] each render (which would trip the re-render cascade guard).
@@ -60,8 +117,43 @@ const EMPTY_HIDDEN: string[] = []
 
 /** How long the strip's note says why a command was not sent, Codex's (P3.8
  *  round 1, C1) or Claude Code's. This name and the note's test id
- *  (codex-command-note) predate the Claude notes; both now serve both CLIs. */
+ *  (codex-command-note) predate the Claude notes; both now serve both CLIs,
+ *  and the Model and Effort controls' notes too (2.1.3-beta.38). */
 export const CODEX_NOTE_MS = 6000
+
+/** How often the tab on show is looked at for what its screen says. */
+const SHOWN_READ_MS = 1000
+
+/**
+ * The tab on show's run, while it is live: its screen is read by the one reader
+ * of every open tab (stores/activeStore.ts), at once, and then once a second
+ * where it printed since. What it reads goes to the tab's record (its model,
+ * level and mode) and to what it runs.
+ */
+function useShownTabReading(session: Session | null, active: boolean): void {
+  const sessionId = session?.id ?? null
+  const run = active && session ? session.createdAt : null
+  React.useEffect(() => {
+    if (sessionId === null || run === null) return
+    readTabScreen(sessionId)
+    const t = setInterval(() => readShownTab(sessionId), SHOWN_READ_MS)
+    return () => clearInterval(t)
+  }, [sessionId, run])
+}
+
+/** 2.1.3-beta.19 section 3: the strip's note for a tab
+ *  through the session helper, in place of the per-model weekly bars and
+ *  extra usage it cannot show (main's reason, session.remoteUsageNotShown),
+ *  or nothing. Never an empty or zero bar. In the words of the tab's
+ *  provider (2.1.3-beta.25 plan phase 5 fix round 1: a Codex session's has no
+ *  extra usage to speak of). */
+function RemoteUsageNote({ why, provider }: { why: RemoteUsageNotShown | undefined; provider: ProviderId | undefined }) {
+  const text = why ? remoteUsageNotShownText(why, provider) : undefined
+  if (!text) return null
+  return (
+    <span className={REMOTE_USAGE_NOTE_CLASS} style={{ color: 'var(--text-muted)' }} title={text.title} data-testid="remote-usage-not-shown">{text.label}</span>
+  )
+}
 
 // SessionStatusStrip (v2 shell, UAT R2): the per-session telemetry + controls
 // band. Lives directly above the command rows, under the terminal -- the old
@@ -71,7 +163,39 @@ export const CODEX_NOTE_MS = 6000
 // Rendered per-terminal from TerminalView (Claude/Codex primary pane only),
 // so the telemetry and the Mode/Model/Compact/Restart writes always key off
 // THIS terminal's session -- not whatever the globally-active session is.
+//
+// 2.1.3-beta.32 (lane L19): the tab's toast rises out of the
+// strip's top-left corner. Its anchor is a line of no height drawn just
+// above the strip (components/TabToast.tsx), so a notice takes no room and
+// the strip and the terminal above it never move. It is drawn when the strip
+// itself is not (a provider with nothing to show), above the command row.
 export default function SessionStatusStrip({ sessionId }: SessionStatusStripProps) {
+  return (
+    <>
+      <TabToast key={sessionId} sessionId={sessionId} />
+      <SessionStatusStripBand sessionId={sessionId} />
+    </>
+  )
+}
+
+/**
+ * The readings alone, or, with a review count, the readings and the count as one
+ * item of the telemetry (session-strip-layout.ts says why).
+ */
+function WithReviewCount({ count, children }: { count: number; children: React.ReactNode }) {
+  if (count <= 0) return <>{children}</>
+  return (
+    <div className={STRIP_REVIEW_HOST_CLASS}>
+      {children}
+      <span className={STRIP_REVIEW_GIVE_CLASS}>
+        <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden />
+        <span className={STRIP_REVIEW_CLASS} style={{ color: 'var(--text-muted)' }}>review {count}</span>
+      </span>
+    </div>
+  )
+}
+
+function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const session = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId) || null)
   const updateSession = useSessionStore((s) => s.updateSession)
   const sl = useSettingsStore((s) => s.settings.statusLine) || DEFAULT_STATUS_LINE
@@ -93,10 +217,20 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   // said yes: an unanswered Codex (no saved value) is not set up, and main
   // offers no Codex review for it.
   const codexReviewOn = useSettingsStore((s) => usesCodex(s.settings))
-  const codexReviewEligible = codexReviewOn && session?.provider === 'claude' && !session?.shellOnly && session?.sessionType !== 'ssh'
+  // An unset provider is Claude Code's, here and in the 5-hour window's title.
+  const providerId = session?.provider ?? DEFAULT_PROVIDER_ID
+  const isClaude = providerId === 'claude'
+  // 2.1.3-beta.42 (PARI42 PR 6, D41): a tab on a machine asks as a local one does; main counts its reviews by the tab's own id
+  // (codex-review-remote.ts), so there is no second gate here.
+  const codexReviewEligible = codexReviewOn && isClaude && !session?.shellOnly
   const codexReview = useCodexReviewUsage(codexReviewEligible ? sessionId : null)
-  const { restart } = useRestartSession(session, false)
-  const switchAccount = useSwitchAccount(session)
+  // 2.1.3-beta.33 (lane V3, from lane V1; the approved "Notices and dialogs"
+  // mockup v1): while the tab is not live (re-attaching, restarting, or its
+  // link off: stores/tabLinkStore.ts) the strip's account, telemetry and
+  // controls are held back to .4 (styles.css, [data-strip][data-link]) and
+  // take no press; Restart is raised while it restarts. Eased, and instant
+  // under reduced motion (--m-light).
+  const link = useTabLinkStore((s) => s.links[sessionId])
   const theme = useResolvedTheme()
   // Account identity resolved by LIVE email so a mid-session /login instantly
   // reflects the new account name/colour without a respawn. Selector form
@@ -104,38 +238,51 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const accountAliases = useSettingsStore((s) => s.settings.accountAliases)
   const accountColourOverrides = useSettingsStore((s) => s.settings.accountColourOverrides)
-  // Mid-session account switch (respawn + resume): gated on having at least 2
-  // accounts of the session's provider (need a real choice). Selector form on
+  // Mid-session account switch (respawn + resume): gated on a real choice among
+  // the accounts of the session's provider (canSwitchAccountForSession). Selector form on
   // every read so the strip never re-renders on unrelated store churn.
   // P3.6 (row 22): one list for every provider (utils/switchAccountItems).
   // Only the list, the chip and its colour are read from the account list
   // (hooks/useAccountChip): a change elsewhere in it re-renders nothing here.
-  const switchItems = useSwitchAccountItems(session, { profiles, aliases: accountAliases })
+  // 2.1.3-beta.20 section 5 (frame 3): a tab through the session helper
+  // switches too, its list marking each account's sign-in on its machine.
+  const helperTab = useHelperTabHost(session)
+  const switchItems = useSwitchAccountItems(session, { profiles, aliases: accountAliases }, helperTab.host)
   // P3.6 (row 20): a session that runs under a registry account (Codex) shows
   // that account's identity chip, by the footer's label rule.
   const providerChip = useProviderAccountChip(session)
   const emailColourKey = useEmailChipColourKey(session?.accountEmail, { profiles, overrides: accountColourOverrides }, session?.accountColour)
-  const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, shellOnly: !!session?.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
-  const registry = useRegistryStore((s) => s.registry)
+  const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, profiles, profileId: session?.profileId, isAsk: session?.kind === 'ask', providerAccountCount: switchItems.length })
+  // 2.1.3-beta.44: what the account of this line says of a switch.
+  const next = useSwitchNext(session, switchItems)
+  const waitsFor = useSwitchWaitsFor(sessionId)
+  // What the account hovers with: the address the app knows for it.
+  const address = useSessionAccountAddress(session, profiles)
+  useShownTabReading(session, !!session && !!screenRules(session) && !session.ptyExited && !session.neverStarted)
+  const isCodexSession = !!session && session.provider === 'codex'
   // Copilot AI-credit meter gate. The chip self-gates on githubAiUsageEnabled
   // (returns null when off), so we read the same flag here to avoid rendering
   // an orphaned separator with no chip after it.
   const aiMeterEnabled = useSettingsStore((s) => s.settings.githubAiUsageEnabled)
 
-  const [openPicker, setOpenPicker] = useState<'model' | 'account' | null>(null)
-  const [lastEffort, setLastEffort] = useState<string | null>(null)
-  const isClaude = (session?.provider ?? 'claude') === 'claude'
+  // 2.1.3-beta.38 (lane PICKM38): a harness whose descriptor has the model
+  // control shows its model in the controls' Model and Effort, not in the
+  // telemetry as well.
+  const hasModelControl = !!tryGetRendererProvider(providerId)?.modelControl
   // Usage track MP6: a session of an account-attributed provider (Codex) is
   // billed by its registry account: the one it runs under, else the provider
   // default. An API-key account is billed per token and reports no allowance.
+  // A session on another machine is billed by no account of this computer
+  // (2.1.3-beta.25 phase 2): it runs on the account its record names, signed
+  // in on that machine (or on the machine's own sign-in), and this computer
+  // reads no allowance for it here, so it is never per-token here. Its chip
+  // is providerAccountChip's (machineSessionAccount).
+  // 2.1.3-beta.42 (PARI42 PR 8, D15): a machine's sign-in with an API key, as main read it there.
+  const keyedThere = session?.signInMethod === 'apiKey'
   const perToken = useProviderAccountsStore((s) => {
     if (isClaude || !session) return false
-    const accounts = s.snapshot?.accounts ?? []
-    const account = session.providerAccountId
-      ? accounts.find((a) => a.id === session.providerAccountId)
-      : accounts.find((a) => a.providerId === session.provider && a.isProviderDefault && a.lifecycle !== 'archived')
-    return account?.authMethod === 'apiKey'
-  })
+    return sessionProviderAccount({ provider: session.provider, providerAccountId: session.providerAccountId, sessionType: session.sessionType }, s.snapshot)?.authMethod === 'apiKey'
+  }) || keyedThere
   // D2: a window whose reset passes while the session is idle turns to "no
   // reading since" on time.
   const resets = useMemo(() => {
@@ -145,80 +292,75 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
     return out
   }, [session?.usageBuckets, session?.rateLimitCurrentResets, session?.rateLimitWeeklyResets])
   useRenderAtNextReset(resets)
+  // PARI42 PR 2: the age on a limit moves while nothing else changes: the
+  // strip draws again once a minute while it shows a limit that has a time,
+  // and starts no timer when it shows none.
+  const limitsShown = useMemo(() => {
+    if (!session || !sl.showRateLimits) return []
+    // The extra usage's age moves too.
+    const extra = extraWindow(session)
+    const rest = extra ? [extra] : []
+    if (session.usageBuckets && session.usageBuckets.length > 0) return [...session.usageBuckets.filter((b) => !hiddenBuckets.includes(b.label)).map((b) => timedWindow(b, session)), ...rest]
+    return [
+      hiddenBuckets.includes('5h') ? null : ownWindow(session, 'current'),
+      hiddenBuckets.includes('Weekly') ? null : ownWindow(session, 'weekly'),
+    ].filter((w): w is NonNullable<typeof w> => w !== null).concat(rest)
+  }, [session, sl.showRateLimits, hiddenBuckets])
+  const drawnAt = Date.now()
+  useRenderEvery(limitAgeTick(limitsShown, drawnAt))
 
-  // Model rows are grouped now (alias rows, then the pinned versions under each
-  // family, #385), so the popover has N model sections instead of one. The
-  // Effort section is whatever follows them — onModel dispatches on that
-  // boundary, never on a hardcoded index.
-  const modelGroups = useMemo(() => modelGroupsFromRegistry(registry), [registry])
-
-  // P3.8 round 1 (row 61; C1, C2, C3): Compact on a Codex session types
-  // Codex's own /compact only into its ready, empty composer, and presses
-  // Enter only in the same run once the composer holds exactly /compact
-  // (lib/codexComposer.ts, from the VM probe's screens); otherwise it types
-  // nothing and says why. App renders one strip, re-pointed at whichever tab
-  // is shown: a press's pending Enter belongs to the session it was pressed
-  // on, and is dropped when the strip is re-pointed or goes away.
-  const pendingCodexCommand = useRef<CodexTyping | null>(null)
+  // Compact on a Codex session has main type Codex's own /compact, here and on
+  // another machine alike (lib/codexComposer.ts sendCodexCommand), and says
+  // what was in the way when it was not sent.
   const [commandNote, setCommandNote] = useState<string | null>(null)
-  useEffect(() => () => {
-    pendingCodexCommand.current?.cancel()
-    pendingCodexCommand.current = null
-    setCommandNote(null)
-  }, [sessionId])
+  // The tab the strip shows now, for main's answer to a press: App renders one
+  // strip, re-pointed at whichever tab is shown. (An answer that comes after
+  // the strip has gone sets nothing: React drops it.)
+  const shownSession = useRef(sessionId)
+  shownSession.current = sessionId
+  useEffect(() => () => { setCommandNote(null) }, [sessionId])
+  // #853: a note that says a pick waits stays until the pick's answer.
+  const stayingNote = useRef<string | null>(null)
+  const noteFromModel = useCallback((note: string | null, stays?: boolean) => {
+    stayingNote.current = stays ? note : null
+    setCommandNote(note)
+  }, [])
   useEffect(() => {
-    if (!commandNote) return
+    if (!commandNote || commandNote === stayingNote.current) return
     const t = setTimeout(() => setCommandNote(null), CODEX_NOTE_MS)
     return () => clearTimeout(t)
   }, [commandNote])
-  // On a Claude session, Compact, a model and an effort type their line into
-  // Claude Code only at its ready, empty prompt (lib/claudePrompt.ts, reading
-  // the live screen); otherwise nothing is typed and the strip says why, as
-  // for Codex. True when the line was typed.
-  const typeForClaude = (line: string): boolean => {
+  // On a Claude session, Compact types its line into Claude Code only at its
+  // ready, empty prompt (lib/claudePrompt.ts, reading the live screen);
+  // otherwise nothing is typed and the strip says why, as for Codex. (A model
+  // and a level go through the harness's model control: ModelEffortControls.)
+  const typeForClaude = (line: string): void => {
     const typing = typeAtClaudePrompt(sessionId, line)
     setCommandNote(typing.typed ? null : (typing.reason ?? null))
-    return typing.typed
   }
   const onCompact = () => {
-    if (isClaude) { typeForClaude('/compact\n'); return }
-    const typing = typeIntoCodexComposer(sessionId, '/compact')
-    if (typing.typed) {
-      pendingCodexCommand.current = typing
-      setCommandNote(null)
-    } else {
-      setCommandNote(typing.reason ?? null)
-    }
+    if (isClaude) { typeForClaude('/compact'); return }
+    // Main's answer is said only while the strip still shows the tab it was
+    // pressed on.
+    const pressedOn = sessionId
+    setCommandNote(null)
+    void sendCodexCommand(sessionId, '/compact').then((note) => {
+      if (shownSession.current === pressedOn) setCommandNote(note)
+    })
   }
-  const onModel = (si: number, v: string) => {
-    // These values are written straight into a live PTY as a slash-command
-    // LINE, with no schema in front of them. Pinned rows are derived from the
-    // registry and `registry-overlay.json` is hand-editable, so hold picker
-    // values to the same charset the `--model` IPC boundary enforces rather
-    // than trusting the row (ADR-009 MINOR on #404).
-    if (!isWritablePickerValue(v)) {
-      // eslint-disable-next-line no-console
-      console.warn('[model-picker] refusing to write a picker value outside the accepted charset:', v)
-      setOpenPicker(null)
-      return
-    }
-    if (si < modelGroups.length) {
-      typeForClaude(`/model ${v}\n`)
-    } else if (typeForClaude(`/effort ${v}\n`)) {
-      setLastEffort(v)
-      // Persist the chosen effort on the session so it shows (and stays) in the
-      // status strip next to the model name. Without this, /effort was written to
-      // the PTY but session.effortLevel never updated, so the strip showed nothing
-      // after a mid-session effort change. Only an effort actually typed is kept.
-      updateSession(sessionId, { effortLevel: v as Session['effortLevel'] })
-    }
-    setOpenPicker(null)
-  }
-  // Account chooser select: value is always a real profile id.
-  // switchAccount no-ops when it equals the session's current account.
-  const onSwitchAccount = (_si: number, v: string) => {
-    switchAccount(sessionId, v || undefined)
-    setOpenPicker(null)
+  // While the tab is not live no control of the strip takes a press, by
+  // pointer or by key (lane V3, b3): a picker would write to a CLI that is
+  // not there yet. Restart too, while the tab re-attaches or its link is off:
+  // the tab's notice offers Retry, and the session menu keeps its Restart.
+  const holdWhileLinked = (e: React.SyntheticEvent) => {
+    if (!useTabLinkStore.getState().links[sessionId]) return
+    // 2.1.3-beta.34 (Restart session v2): Disconnected's Reconnect, on a tab
+    // this computer's session helper holds, is the one control that takes a
+    // press while the link is off (HeldReconnect); so is a far tab's once its
+    // re-attach gave up (2.1.3-beta.40, RemoteReconnect, utils/keptLink.ts).
+    if ((e.target as Element | null)?.closest?.('[data-held-reconnect="live"]')) return
+    e.preventDefault()
+    e.stopPropagation()
   }
 
   if (!session) return null
@@ -226,37 +368,33 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   // Terminal-only (shell) sessions get just a Restart control, in the same
   // bottom-right position and styling as a Claude session — no telemetry and no
   // Claude-only Model/Compact/account controls (those write slash-commands a raw
-  // shell would not understand). restart() already handles a shell session (kill
+  // shell would not understand). Its restart is the tab's (kill
   // PTY + remount → generic respawn, skipping the resume picker). Placed before
   // the status-line guard so Restart shows regardless of the status-line toggle.
   if (session.shellOnly) {
     return (
       <div
-        className="min-h-7 shrink-0 flex items-center gap-3 px-3 text-xs border-t border-b"
+        className={STRIP_CLASS}
         style={{ background: 'var(--surface-raised)', color: 'var(--text-on-chrome)', borderColor: 'var(--border-subtle)' }}
+        data-strip=""
+        data-link={link}
       >
         <div className="flex-1" aria-hidden />
-        <button
-          onClick={() => restart()}
-          className={CONTROL_PILL}
-          style={{ background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' }}
-          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' }}
-          title="Restart session"
-        >
-          Restart
-        </button>
+        <div className="flex items-center shrink-0" data-strip-ctrl="" onClickCapture={holdWhileLinked}>
+          {/* 2.1.3-beta.34 (Restart session v2): the one Restart, with its warning. */}
+          <RestartControl session={session} viaHelper={false} pillClass={CONTROL_PILL} />
+        </div>
       </div>
     )
   }
 
   // P3.8 (row 61): a Codex session's strip has the controls cluster too
-  // (Compact and Restart; its Model pill is not built yet), so with the master
-  // off it keeps them, as a Claude session's does. A provider with no controls
-  // and nothing at the far left collapses the band.
-  const hasControls = isClaude || session.provider === 'codex'
+  // (Compact and Restart, and from 2.1.3-beta.38 Model and Effort, as any
+  // harness with the model control has), so with the master off it keeps
+  // them, as a Claude session's does. A provider with no controls and nothing
+  // at the far left collapses the band.
+  const hasControls = isClaude || isCodexSession || hasModelControl || !!tryGetRendererProvider(providerId)?.modeControl
   if (!statusLineEnabled && !hasControls && !(canSwitchAccount || (sl.showAccount && providerChip))) return null
-
   // "The meters should appear, but nothing has arrived yet." Shimmering forever
   // on a session that has nothing to say is worse than the blank it replaces, so
   // this excludes the cases that will never report: a shell-only session runs
@@ -268,46 +406,104 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   // band below is already inside `{statusLineEnabled ? ... }`, so a clause for
   // it would be unreachable -- verified by mutation: deleting it changes no test
   // result. The footer needs its own check because it has no such wrapper.
-  const awaitingStatusline =
+  // Its one use is the branch where neither window has arrived, so the weekly
+  // field needs no clause here (2.1.3-beta.19 fix round 5's review).
+  // CXF38 part 2 (2.1.3-beta.38): nor once the account's report has arrived
+  // (allowanceReported): a window it left out is not coming, so that branch
+  // shows the credits alone, or not reported once, never "--%" for ever.
+  // Only a Codex session has such a report: the mark is a scalar, which any
+  // host's or file's payload on the sentinel path can carry for its own tab,
+  // so any other session's is never read (accountReported).
+  const accountReported = isCodexSession && session.allowanceReported === true
+  const reportsUsage =
     !session.shellOnly &&
     session.status !== 'disconnected' &&
     session.usageUnavailable !== 'no-reading' &&
-    !perToken &&
+    !perToken
+  const awaitingStatusline =
+    reportsUsage &&
+    !accountReported &&
     (session.usageBuckets == null || session.usageBuckets.length === 0) &&
     session.rateLimitCurrent == null
+  // The account's credits (CXF38 part 2), after the meters where Claude's
+  // extra: sits: muted and tabular, with no sentence. Null with none.
+  const credits = isCodexSession ? creditsShown(session.allowanceCredits) : null
+  const creditsSpan = credits === null ? null : (
+    <span className="tabular-nums" style={{ color: 'var(--text-muted)' }} data-testid="strip-credits">credits: {credits}</span>
+  )
 
+  // The share used: the tokens over Claude Code's auto-compact level where the
+  // session has one below its window, else over the window
+  // (statusContextReading), so the bar, the percentage and the colour all
+  // measure up to where Claude Code compacts.
   const pct = session.contextPercent ?? 0
+  // The share as shown, a whole percent. The share itself is unrounded (the
+  // tokens over the level or the window), so the colour reads
+  // the shown figure: 69.6 shows as 70% in the 70% colour, as the card does.
+  const shownPct = Math.round(pct)
   // Context-meter thresholds: >85 danger, >=70 warning -- carried over from
   // the BottomBar middle zone verbatim.
-  const ctxColor = pct > 85 ? 'var(--status-danger)' : pct >= 70 ? 'var(--status-warning)' : 'var(--text-muted)'
+  const ctxColor = shownPct > 85 ? 'var(--status-danger)' : shownPct >= 70 ? 'var(--status-warning)' : 'var(--text-muted)'
 
-  // Model pill label: the real short model name, never a bare confusing
-  // "default". Falls back to a muted "model" placeholder when unknown.
-  //
-  // `session.modelName` is the statusline display_name, which is undefined at
-  // spawn and reset to undefined on every restart — so on its own the pill
-  // showed the placeholder until the first tick even though session.model
-  // already held the exact id the user picked. Fall back to it, as
-  // SessionRow.tsx:56 does. The registry is passed so a PINNED selection shows
-  // its curated name ("Opus 4.8 Fast", not a regex-flattened "Opus 4.8") — #385.
-  const activeModelReading = session.modelName ?? session.model ?? ''
-  const rawModelLabel = shortModelName(activeModelReading, registry)
-  const hasModelLabel = !!activeModelReading && rawModelLabel !== 'default'
-  const modelLabel = hasModelLabel ? rawModelLabel : 'model'
-  // Effort gating needs a model the registry can place EXACTLY. The statusline
-  // reading ("Opus 4.6") only ever pattern-matches, which buildEffortRows
-  // deliberately distrusts, so gating would be inert here; the spawn-time id
-  // resolves exactly, and the label lookup keeps it right after a mid-session
-  // /model change (#385).
-  const effortModelId = resolvePickedModelId(registry, session.modelName, session.model)
+  // The token figure and the context meter beside it. With an
+  // auto-compact level the figure is "258k / 400k (1.0m)": the tokens over the
+  // level, then the window in brackets. Where the meter's track is drawn, the
+  // window is its own element in the meter's give box, so it drops, whole,
+  // once the track is at its floor and the strip is still too narrow
+  // (session-strip-layout.ts, STRIP_CONTEXT_GIVE_CLASS); the figure's title
+  // then still names the window. With no level the figure is "258k / 1.0m".
+  // On a strip narrower still the figure itself drops, whole, after the row's
+  // last figures (STRIP_TOKEN_GIVE_CLASS): readingsTitle, below, then keeps it
+  // and them a hover away.
+  const showTokenFigure = !!(sl.showTokens && session.inputTokens != null && session.contextWindowSize)
+  const showContextMeter = sl.showContextBar && session.contextPercent != null
+  const tokensOverLevel = showTokenFigure && session.autoCompactLevel != null
+    ? `${formatTokens(session.inputTokens!)} / ${formatTokens(session.autoCompactLevel)}`
+    : null
+  const windowInBrackets = tokensOverLevel != null ? ` (${formatTokens(session.contextWindowSize!)})` : null
+  const windowGivesWay = windowInBrackets != null && showContextMeter
+  const figureText = !showTokenFigure
+    ? undefined
+    : tokensOverLevel == null
+      ? `${formatTokens(session.inputTokens!)} / ${formatTokens(session.contextWindowSize!)}`
+      : `${tokensOverLevel}${windowInBrackets}`
+
+  // The row's last figures, in their own give box: on a
+  // narrow strip the duration drops first, then the lines changed (+ and -
+  // together), then the cost, each whole (session-strip-layout.ts,
+  // STRIP_FIGURES_GIVE_CLASS). The box's title names every figure it holds,
+  // one to a line, so one that dropped is one hover away; the cost, the one
+  // figure that stays on screen longest, carries its own title as its first
+  // line and the other figures after it, so hovering it shows them too.
+  const costText = sl.showCost && session.costUsd != null ? `API eq $${session.costUsd.toFixed(4)}` : null
+  const linesAddedText = sl.showLinesChanged && session.linesAdded != null ? `+${session.linesAdded}` : null
+  const linesRemovedText = sl.showLinesChanged && session.linesRemoved ? `-${session.linesRemoved}` : null
+  const linesText = [linesAddedText, linesRemovedText].filter((t): t is string => t != null).join(' ')
+  const durationText = sl.showDuration && session.totalDurationMs != null ? formatDuration(session.totalDurationMs) : null
+  const linesLine = linesText ? `Lines changed ${linesText}` : null
+  const durationLine = durationText != null ? `Duration ${durationText}` : null
+  const figuresTitle = [costText, linesLine, durationLine].filter((t): t is string => t != null).join('\n')
+  const costOwnTitle = isClaude ? 'API equivalent cost (not billed on Max plan)' : perToken ? 'Estimate at API list prices' : 'API-equivalent estimate'
+  const costTitle = [costOwnTitle, linesLine, durationLine].filter((t): t is string => t != null).join('\n')
+  // Every figure of the text row, the token figure first, one to a line: the
+  // title of the context meter and of the box the token figure sits in (so of
+  // the blank it leaves), and of the row where there is no meter. Where the
+  // token figure has given way, the last figures have too, so theirs is named
+  // here as well.
+  const readingsTitle = [figureText, costText, linesLine, durationLine].filter((t): t is string => t != null).join('\n') || undefined
 
   // Account chip (always-on when the session has a resolved account). Name
   // and colour are resolved by live email: a mid-session /login that updates
   // session.accountEmail immediately shows the right name/colour. Override
   // wins over the spawn-time colour key.
   // A Codex session's is its registry account's (providerChip, above).
+  // 2.1.3-beta.25 plan phase 5 fix round 1 (the phase 4 leftover): one on
+  // another machine is named as Claude Code's remote tab is: its account's
+  // chip when its record names one (the email Codex there is signed in as in
+  // the title), else, on the machine's own sign-in, by that email, which its
+  // start read on the machine (session.accountEmail).
   const accountName = !isClaude
-    ? (providerChip?.name ?? null)
+    ? (providerChip?.name ?? machineOwnAccountName(session, providerChip, (email) => nameByEmail(email, profiles, accountAliases)))
     : session.accountEmail
       ? resolveAccountNameByEmail(session.accountEmail, profiles, accountAliases)
       : null
@@ -319,65 +515,67 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   )
   const accountTitle = providerChip ? providerChip.title : session.accountEmail
 
-  // Account chooser: every account of the session's provider (resolved name +
-  // truncated address hint). The current account is marked active; selecting
-  // it is a no-op in switchAccount. Inactive accounts (and a Codex account
-  // that needs attention) stay listed but are disabled (greyed, unselectable);
-  // the current account is never disabled, even if it was deactivated while
-  // in use. A Codex account launched only with that launch's confirmation
-  // says "confirm at launch" (utils/switchAccountItems).
-  const accountItems = switchItems.map((item) => ({
-    label: item.label,
-    value: item.value,
-    active: item.active,
-    disabled: item.disabled,
-    hint: switchItemHint(item),
-  }))
-
   return (
     <div
-      className="min-h-7 shrink-0 flex items-center gap-3 px-3 text-xs border-t border-b"
+      className={STRIP_CLASS}
       style={{ background: 'var(--surface-raised)', color: 'var(--text-on-chrome)', borderColor: 'var(--border-subtle)', ...statusType }}
+      data-strip=""
+      data-link={link}
     >
       {/* Account — ALWAYS the far-left item of the strip (owner UX, live testing
           2026-08-31). Rendered as the FIRST child, before the statusLineEnabled
           split, so it sits at the absolute left whether or not the telemetry band
           is on. One element, never doubled: the interactive switch pill when the
           account is switchable (multi-account local — a control, so not gated on
-          sl.showAccount and the ToolbarPopup keeps its upward anchor), otherwise
+          sl.showAccount), otherwise
           the read-only chip (single-account / SSH — honours sl.showAccount).
           Previously this was split between the telemetry cluster (chip) and the
-          controls cluster (pill), so the account jumped left/right by session. */}
+          controls cluster (pill), so the account jumped left/right by session.
+          2.1.3-beta.44 (the approved drawing "Switch account" v4): the pill
+          opens the one Switch account list above itself
+          (switch-account/SwitchMenu.tsx), and says where a switch that waits
+          is going, and that a sign-in the list started is under way. */}
       {canSwitchAccount ? (
-        <div className="relative shrink-0">
+        <div className="shrink-0" data-strip-acct="" onClickCapture={holdWhileLinked}>
           <button
-            onClick={() => setOpenPicker(openPicker === 'account' ? null : 'account')}
-            className={CONTROL_PILL}
+            onClick={(e) => openSwitchMenu(sessionId, 'strip', e.currentTarget, e.detail === 0)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+              e.preventDefault()
+              if (!useTabLinkStore.getState().links[sessionId]) openSwitchMenu(sessionId, 'strip', e.currentTarget, true)
+            }}
+            aria-haspopup="dialog"
+            aria-expanded={next.open}
+            data-switch-door={`strip-${sessionId}`}
+            data-testid="strip-account-pill"
+            className={next.changed ? `${CONTROL_PILL} sl-new` : CONTROL_PILL}
             style={{
-              background: 'var(--surface-raised)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-secondary)',
+              background: next.open ? 'var(--surface-overlay)' : 'var(--surface-raised)',
+              border: next.open ? '1px solid var(--border-strong)' : '1px solid var(--border-subtle)',
+              color: next.open ? 'var(--text-primary)' : 'var(--text-secondary)',
             }}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-overlay)'; e.currentTarget.style.color = 'var(--text-primary)' }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-            title="Switch account (respawns + resumes this session)"
+            onMouseLeave={(e) => { if (next.open) return; e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
+            title={address ? switchHover(address) : (next.address || switchHover(''))}
           >
-            <span className="flex items-center gap-1">
+            <span className={STRIP_ACCOUNT_LABEL_CLASS}>
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ backgroundColor: accountDot }}
                 aria-hidden
               />
-              <span className="truncate max-w-[16rem]">{accountName ?? 'Account'}</span>
+              <span className={STRIP_ACCOUNT_NAME_CLASS}>{accountName ?? 'Account'}</span>
+              {next.to && (
+                <span className="sl-to" title={waitingLine(waitsFor)} data-testid="strip-switch-waiting">
+                  <RowTick on={false} to colour="var(--text-secondary)" />
+                  <RowDot colour={next.to.colour} />
+                  <span>{next.to.name}</span>
+                  {next.to.address && <span className="sl-addr">{next.to.address}</span>}
+                </span>
+              )}
+              {next.signingIn && <span className="sl-say" data-testid="strip-signing-in">{SIGNING_IN}</span>}
             </span>
           </button>
-          {openPicker === 'account' && (
-            <ToolbarPopup
-              sections={[{ title: 'Switch account', items: accountItems }]}
-              onSelect={onSwitchAccount}
-              onClose={() => setOpenPicker(null)}
-            />
-          )}
         </div>
       ) : sl.showAccount && accountName ? (
         <span
@@ -385,6 +583,7 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
           style={{ color: 'var(--text-muted)' }}
           title={accountTitle}
           data-testid="account-chip"
+          data-strip-acct=""
         >
           <span
             className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -402,143 +601,217 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
           With the master switch off, a bare spacer keeps the controls cluster
           right-aligned. */}
       {statusLineEnabled ? (
-      <div
-        className="flex items-center gap-3 flex-1 min-w-0 overflow-hidden"
-      >
-        {/* Bug 6: for Claude the interactive Model pill (controls cluster, right)
-            is the single home for the model + effort, so the read-only telemetry
-            copy would double it. Codex has no model pill, so it keeps this. */}
-        {sl.showModel && session.modelName && !isClaude && (
-          <span className="font-medium truncate shrink-0">
-            {session.modelName}
-            {/* v1.5.13: surface effort level next to the model name. Codex
-                uses reasoningEffort (set by its statusline bridge); Claude
-                uses effortLevel (config-time, set when the user pinned
-                --effort in Edit Config). Show whichever is set; Codex
-                wins on the rare case both are populated. */}
-            {/* Effort renders as a suffix of the model name ("Sonnet xhigh"),
-                so it is intentionally also gated by showModel above -- an
-                orphaned effort with no model would look broken. */}
-            {sl.showEffort && (session.reasoningEffort || session.effortLevel) && (
-              <span className="ml-1 font-normal" style={{ color: 'var(--text-muted)' }}>
-                {session.reasoningEffort || session.effortLevel}
-              </span>
-            )}
-          </span>
-        )}
-        {/* Account moved to the far-left of the strip (first child, above) — it
-            is no longer part of the telemetry cluster. */}
-        {sl.showTokens && session.inputTokens != null && session.contextWindowSize && (
-          <span className="tabular-nums shrink-0">{formatTokens(session.inputTokens)} / {formatTokens(session.contextWindowSize)}</span>
-        )}
-        {sl.showContextBar && session.contextPercent != null && (
-          <span className="flex items-center gap-1.5 shrink-0">
-            <span className="w-16 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--surface-sunken)' }}>
-              <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: ctxColor }} />
+      <>
+      {/* PR 763 fix round 10: the text row, then the meters after it, not at
+          its end where its cut falls (session-strip-layout.ts says what gives
+          way, and in what order). */}
+      <div className={STRIP_TELEMETRY_CLASS} data-strip-tele="">
+      <WithReviewCount count={codexReview?.reviewCount ?? 0}>
+      <div className={STRIP_READINGS_CLASS}>
+        <div className={STRIP_MIDDLE_ROW_CLASS} data-testid="strip-row" title={showContextMeter ? undefined : readingsTitle}>
+          {/* Bug 6: the controls' Model and Effort (a harness with the model
+              control, 2.1.3-beta.38) are the single home for the model and its
+              level, so the read-only telemetry copy would double them; a
+              session of a harness without them keeps this. */}
+          {sl.showModel && session.modelName && !hasModelControl && (
+            <span className="font-medium truncate shrink-0">
+              {session.modelName}
+              {/* v1.5.13: surface effort level next to the model name. Codex
+                  uses reasoningEffort (set by its statusline bridge); Claude
+                  uses effortLevel (config-time, set when the user pinned
+                  --effort in Edit Config). Show whichever is set; Codex
+                  wins on the rare case both are populated. */}
+              {/* Effort renders as a suffix of the model name ("Sonnet xhigh"),
+                  so it is intentionally also gated by showModel above -- an
+                  orphaned effort with no model would look broken. */}
+              {sl.showEffort && (session.reasoningEffort || session.effortLevel) && (
+                <span className="strip-level ml-1 font-normal" data-level={session.reasoningEffort || session.effortLevel} style={{ color: 'var(--text-muted)' }}>
+                  {session.reasoningEffort || session.effortLevel}
+                </span>
+              )}
             </span>
-            <span className="tabular-nums">{Math.round(pct)}%</span>
-          </span>
-        )}
-        {sl.showCost && session.costUsd != null && (
-          // Q1.5: Claude Code's wording is unchanged; a Codex ChatGPT sign-in's is
-          // an API-equivalent estimate, an API-key account's an estimate at API
-          // list prices.
-          <span className="tabular-nums shrink-0" title={isClaude ? 'API equivalent cost (not billed on Max plan)' : perToken ? 'Estimate at API list prices' : 'API-equivalent estimate'}>API eq ${session.costUsd.toFixed(4)}</span>
-        )}
-        {sl.showLinesChanged && session.linesAdded != null && (
-          <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-success) 70%, var(--text-secondary))' }}>+{session.linesAdded}</span>
-        )}
-        {sl.showLinesChanged && session.linesRemoved ? (
-          <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-danger) 70%, var(--text-secondary))' }}>-{session.linesRemoved}</span>
-        ) : null}
-        {sl.showDuration && session.totalDurationMs != null && (
-          <span className="tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>{formatDuration(session.totalDurationMs)}</span>
-        )}
-        {sl.showRateLimits && (() => {
-          // Dynamic buckets (5h, Weekly, Fable, future per-model) discovered
-          // from the API's limits[]; the user's hidden set is filtered out.
-          // Falls back to the legacy 5h/7d fields for older CLIs that don't
-          // return limits[]. Hidden-set keyed by label (see hiddenUsageBuckets).
-          const shown = (session.usageBuckets ?? []).filter((b) => !hiddenBuckets.includes(b.label))
-          if (session.usageBuckets && session.usageBuckets.length > 0) {
-            if (shown.length === 0 && !validExtraUsage(session.rateLimitExtra)) return null
-            return (
-              <span className="flex items-center gap-3 shrink-0">
-                {shown.map((b) => (
-                  bucketPastReset(b, Date.now())
-                    ? <RateLimitBarNoReading key={b.key} label={b.label} resetsAt={b.resetsAt} />
-                    : <RateLimitBar key={b.key} label={b.label} pct={b.percent} resets={b.resetsAt || undefined} showReset={sl.showResetTime} />
-                ))}
-                {validExtraUsage(session.rateLimitExtra) && (
-                  <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}</span>
+          )}
+          {/* Account moved to the far-left of the strip (first child, above) — it
+              is no longer part of the telemetry cluster. */}
+          {/* The tokens over what the share is of: "258k / 400k (1.0m)", the
+              auto-compact level with the window in brackets, where the session
+              has a level below its window; else "258k / 1.0m".
+              Beside the meter's track, the window is drawn in the meter's give
+              box (below), and may drop; the title keeps the whole figure.
+              The figure sits in its own give box, whose empty first item holds
+              the line, so it drops whole too. */}
+          {showTokenFigure && (
+            <span className={STRIP_TOKEN_WRAP_CLASS}>
+              <span className={STRIP_TOKEN_GIVE_CLASS} data-testid="strip-context-figure-give" title={readingsTitle}>
+                <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden />
+                <span
+                  className={STRIP_TOKEN_CLASS}
+                  data-testid="strip-context-figure"
+                  title={windowGivesWay ? figureText : undefined}
+                >
+                  {windowGivesWay ? tokensOverLevel : figureText}
+                </span>
+              </span>
+            </span>
+          )}
+          {showContextMeter && (
+            <span className={STRIP_CONTEXT_CLASS} data-testid="strip-context" title={readingsTitle}>
+              <span className={STRIP_CONTEXT_GIVE_WRAP_CLASS} data-testid="strip-context-give-wrap">
+                <span className={STRIP_CONTEXT_GIVE_CLASS} data-testid="strip-context-give">
+                  {windowGivesWay && (
+                    <span className={STRIP_CONTEXT_WINDOW_CLASS} data-testid="strip-context-window">{windowInBrackets}</span>
+                  )}
+                  <span className={STRIP_CONTEXT_TRACK_CLASS} data-testid="strip-context-track" style={{ background: 'var(--surface-sunken)' }}>
+                    <span className="block h-full rounded-full" style={{ width: meterWidth(pct), background: ctxColor }} />
+                  </span>
+                </span>
+              </span>
+              <span className={STRIP_CONTEXT_PCT_CLASS} data-testid="strip-context-pct">{shownPct}%</span>
+            </span>
+          )}
+          {/* The cost, the lines changed and the duration, in their give box
+              (each gives way whole): the empty first item holds the box's first line,
+              so the cost can drop too; the box is a div, not a span, so a
+              search for the span whose text starts "API eq" finds the cost. */}
+          {figuresTitle && (
+            <div className={STRIP_FIGURES_WRAP_CLASS}>
+              <div className={STRIP_FIGURES_GIVE_CLASS} data-testid="strip-figures" title={figuresTitle}>
+                <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden />
+                {costText != null && (
+                  // Q1.5: Claude Code's wording is unchanged; a Codex ChatGPT sign-in's is
+                  // an API-equivalent estimate, an API-key account's an estimate at API
+                  // list prices.
+                  <span className={STRIP_FIGURE_CLASS} data-testid="strip-cost" title={costTitle}>{costText}</span>
                 )}
-              </span>
-            )
-          }
-          if (session.rateLimitCurrent == null) {
-            // Nothing has been reported yet. Rendering null here is what made a
-            // cold session look broken: the statusline is written by a detached
-            // child process and can trail the terminal by several seconds, so
-            // the meters were simply absent with no indication they were coming.
-            // Only for a session that should actually produce them -- a dead or
-            // shell-only session never will, and a permanent shimmer there would
-            // be a worse lie than showing nothing.
-            if (!awaitingStatusline) return null
-            const pendingLabels = ['5h', 'Weekly'].filter((l) => !hiddenBuckets.includes(l))
-            if (pendingLabels.length === 0) return null
+                {linesText && (
+                  <span className={STRIP_LINES_CLASS} data-testid="strip-lines">
+                    {linesAddedText != null && (
+                      <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-success) 70%, var(--text-secondary))' }}>{linesAddedText}</span>
+                    )}
+                    {linesRemovedText != null && (
+                      <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-danger) 70%, var(--text-secondary))' }}>{linesRemovedText}</span>
+                    )}
+                  </span>
+                )}
+                {durationText != null && (
+                  <span className={STRIP_FIGURE_CLASS} data-testid="strip-duration" style={{ color: 'var(--text-muted)' }}>{durationText}</span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+          {sl.showRateLimits && (() => {
+            // Dynamic buckets (5h, Weekly, Fable, future per-model) discovered
+            // from the API's limits[]; the user's hidden set is filtered out.
+            // Falls back to the legacy 5h/7d fields for older CLIs that don't
+            // return limits[]. Hidden-set keyed by label (see hiddenUsageBuckets).
+            const shown = (session.usageBuckets ?? []).filter((b) => !hiddenBuckets.includes(b.label))
+            if (session.usageBuckets && session.usageBuckets.length > 0) {
+              if (shown.length === 0 && !validExtraUsage(session.rateLimitExtra) && !creditsSpan) return null
+              return (
+                <span className={STRIP_METERS_CLASS}>
+                  {shown.map((b) => (
+                    <WindowMeter strip key={b.key} label={b.label} bucket={timedWindow(b, session)} now={drawnAt} showReset={sl.showResetTime} />
+                  ))}
+                  {validExtraUsage(session.rateLimitExtra) && (
+                    <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}{extraAgeText(session, drawnAt)}</span>
+                  )}
+                  {creditsSpan}
+                </span>
+              )
+            }
+            // Each window from its own field (2.1.3-beta.19 fix round 5): Claude
+            // Code can report the weekly window and no 5-hour one. Only while
+            // neither has arrived do both wait; once one has, the status line
+            // has spoken, and a window it left out is not reported, not coming.
+            if (session.rateLimitCurrent == null && session.rateLimitWeekly == null) {
+              // Nothing has been reported yet. Rendering null here is what made a
+              // cold session look broken: the statusline is written by a detached
+              // child process and can trail the terminal by several seconds, so
+              // the meters were simply absent with no indication they were coming.
+              // Only for a session that should actually produce them -- a dead or
+              // shell-only session never will, and a permanent shimmer there would
+              // be a worse lie than showing nothing.
+              // CXF38 part 2: once the account's report has arrived, neither
+              // window is coming: its credits alone, or not reported once
+              // (never a zero bar, ADR-042).
+              if (accountReported) {
+                if (creditsSpan) return <span className={STRIP_METERS_CLASS}>{creditsSpan}</span>
+                if (!reportsUsage || (hiddenBuckets.includes('5h') && hiddenBuckets.includes('Weekly'))) return null
+                return (
+                  <span className={STRIP_METERS_CLASS}>
+                    <RateLimitNotReported label="Limits" title={`${tryGetRendererProvider(providerId)?.displayName ?? 'The status line'} reported no 5-hour or weekly window for this account`} />
+                  </span>
+                )
+              }
+              if (!awaitingStatusline) return null
+              const pendingLabels = ['5h', 'Weekly'].filter((l) => !hiddenBuckets.includes(l))
+              if (pendingLabels.length === 0) return null
+              return (
+                <span className={STRIP_METERS_CLASS} data-testid="statusline-pending">
+                  {pendingLabels.map((l) => (
+                    <RateLimitBarPending key={l} label={l} />
+                  ))}
+                </span>
+              )
+            }
             return (
-              <span className="flex items-center gap-3 shrink-0" data-testid="statusline-pending">
-                {pendingLabels.map((l) => (
-                  <RateLimitBarPending key={l} label={l} />
-                ))}
+              <span className={STRIP_METERS_CLASS}>
+                {!hiddenBuckets.includes('5h') && (
+                  session.rateLimitCurrent == null
+                    ? <RateLimitNotReported label="5h" title={`${tryGetRendererProvider(providerId)?.displayName ?? 'The status line'} reported no 5-hour window for this account`} />
+                    : <WindowMeter strip label="5h" bucket={ownWindow(session, 'current')} now={drawnAt} showReset={sl.showResetTime} />
+                )}
+                {session.rateLimitWeekly != null && !hiddenBuckets.includes('Weekly') && (
+                  <WindowMeter strip label="Weekly" bucket={ownWindow(session, 'weekly')} now={drawnAt} showReset={sl.showResetTime} />
+                )}
+                {session.rateLimitExtra?.enabled && (
+                  <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}{extraAgeText(session, drawnAt)}</span>
+                )}
+                {creditsSpan}
               </span>
             )
-          }
-          return (
-            <span className="flex items-center gap-3 shrink-0">
-              {!hiddenBuckets.includes('5h') && (
-                session.rateLimitCurrentResets && bucketPastReset({ resetsAt: session.rateLimitCurrentResets }, Date.now())
-                  ? <RateLimitBarNoReading label="5h" resetsAt={session.rateLimitCurrentResets} />
-                  : <RateLimitBar label="5h" pct={session.rateLimitCurrent} resets={session.rateLimitCurrentResets} showReset={sl.showResetTime} />
-              )}
-              {session.rateLimitWeekly != null && !hiddenBuckets.includes('Weekly') && (
-                session.rateLimitWeeklyResets && bucketPastReset({ resetsAt: session.rateLimitWeeklyResets }, Date.now())
-                  ? <RateLimitBarNoReading label="Weekly" resetsAt={session.rateLimitWeeklyResets} />
-                  : <RateLimitBar label="Weekly" pct={session.rateLimitWeekly} resets={session.rateLimitWeeklyResets} showReset={sl.showResetTime} />
-              )}
-              {session.rateLimitExtra?.enabled && (
-                <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}</span>
-              )}
-            </span>
-          )
-        })()}
-        {codexReview && codexReview.reviewCount > 0 && (
-          <span className="tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>review {codexReview.reviewCount}</span>
-        )}
+          })()}
+      </div>
+      </WithReviewCount>
         {/* Copilot AI-credit meter -- the per-session home for the meter. Gated
             on BOTH the statusLine toggle AND the meter-enabled flag so the
             separator never dangles when the chip itself would render null. The
             chip clicks through to its popover, which deep-links to Settings per
             context: auth/scope prompts open the GitHub tab; the cap / plan /
             cycle config opens the Status Line tab (its new home, default). Lives
-            last in the telemetry zone so it shares the shrink budget and clips
-            first under overflow. */}
+            last in the telemetry zone, as one unit with its separator
+            (STRIP_COPILOT_CLASS): its name gives way first, and where even
+            that is not enough the unit is left out whole, its button drawn
+            again while it has the keyboard's focus. */}
         {sl.showCopilot && aiMeterEnabled && (
-          <>
-            <span
-              data-copilot-separator
-              className="w-px self-stretch my-1.5 mx-0.5 shrink-0"
-              style={{ background: 'var(--border-subtle)' }}
-              aria-hidden
-            />
+          <span className={STRIP_COPILOT_CLASS}>
+            <span className={STRIP_COPILOT_SEPARATOR_WRAP_CLASS}>
+              <span className={STRIP_COPILOT_SEPARATOR_PAD_CLASS}>
+                <span
+                  data-copilot-separator
+                  className={STRIP_COPILOT_SEPARATOR_CLASS}
+                  style={{ background: 'var(--border-subtle)' }}
+                  aria-hidden
+                />
+              </span>
+            </span>
             <AiUsageChip
               onOpenSettings={(tab = 'statusline') =>
                 window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab } }))
               }
             />
-          </>
+          </span>
         )}
       </div>
+      {/* 2.1.3-beta.19 text smoke (#36): a helper tab's note in place of the
+          per-model weekly bars is a sibling AFTER the clipped row, never in it:
+          inside, at 1280 px only its first letter showed. Shown where the
+          rate-limit meters are on and no per-model bars are shown. */}
+      {sl.showRateLimits && !(session.usageBuckets && session.usageBuckets.length > 0) && (
+        <RemoteUsageNote why={session.remoteUsageNotShown} provider={session.provider} />
+      )}
+      </>
       ) : (
         <div className="flex-1" aria-hidden />
       )}
@@ -546,62 +819,27 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
       {/* Controls: Mode + Model as a pair, Compact as a normal action, Restart
           visually separated behind a divider with a quiet danger-on-hover
           treatment. (UAT R2 Tasks 2 + 4.) A Codex session has them too (P3.8,
-          row 61), Compact running Codex's own /compact; its Model pill is not
-          built yet (row 41), so its model stays in the telemetry band. */}
+          row 61), Compact running Codex's own /compact; the mode pill (2.1.3-beta.42)
+          and Model and Effort (2.1.3-beta.38) are every harness's that names them. */}
       {hasControls && (
-        <div className="flex items-center gap-1 shrink-0">
+        <div className={STRIP_CONTROLS_CLASS} data-testid="strip-controls" data-strip-ctrl="" onClickCapture={holdWhileLinked}>
           {/* Account switch moved to the far-left of the strip (first child,
               above) so the account sits in one consistent place for every
               session type. The Model / Compact / Restart controls remain here. */}
-          {isClaude && (<div className="relative">
-            <button
-              onClick={() => setOpenPicker(openPicker === 'model' ? null : 'model')}
-              className={CONTROL_PILL}
-              style={{
-                background: 'var(--surface-raised)',
-                border: '1px solid var(--border-subtle)',
-                color: hasModelLabel ? 'var(--text-secondary)' : 'var(--text-muted)',
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-overlay)'; e.currentTarget.style.color = 'var(--text-primary)' }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = hasModelLabel ? 'var(--text-secondary)' : 'var(--text-muted)' }}
-              title="Model"
-            >
-              {modelLabel}
-              {/* Bug 6: effort lives on the Model pill now (the telemetry model is
-                  hidden for Claude to avoid doubling). Preserves the "Opus 4.8 xhigh"
-                  display the user configured via showEffort. */}
-              {sl.showEffort && hasModelLabel && (session.reasoningEffort || session.effortLevel) && (
-                <span className="ml-1 font-normal" style={{ color: 'var(--text-muted)' }}>
-                  {session.reasoningEffort || session.effortLevel}
-                </span>
-              )}
-            </button>
-            {openPicker === 'model' && (
-              <ToolbarPopup
-                alignRight
-                sections={[
-                  ...modelGroups.map((g) => ({
-                    title: g.title,
-                    items: g.items.map((m) => ({ ...m, active: isModelActive(m.value, activeModelReading, registry) })),
-                  })),
-                  {
-                    // Levels the running model does not support come back
-                    // `disabled` — greyed and unselectable rather than hidden.
-                    title: 'Effort',
-                    items: effortsForModel(registry, effortModelId).map((e) => ({ ...e, active: e.value === lastEffort })),
-                  },
-                ]}
-                onSelect={onModel}
-                onClose={() => setOpenPicker(null)}
-              />
-            )}
-          </div>)}
+          {/* 2.1.3-beta.42 (#847): the mode pill, on the harness's mode control; keyed by the session's view, so nothing it
+              holds crosses tabs. Its notes are the strip's one note (below), and Restart session to apply. */}
+          <ModeControl key={'mode-' + sessionViewKey(session)} session={session} onNote={noteFromModel} />
+          {/* 2.1.3-beta.38 (lane PICKM38): Model and Effort, each a menu on the
+              one menu part, from the harness's model control; keyed by the
+              session's view, so nothing they hold crosses tabs. Their notes
+              are the strip's one note (below), and Restart session to apply. */}
+          <ModelEffortControls key={'models-' + sessionViewKey(session)} session={session} onNote={noteFromModel} />
           {/* Why a command was not sent, Codex's or Claude Code's (not at its
               prompt, busy, or text already typed there): said here for a
               moment, never typed. Cut short when long, so the whole note is
               its hover title too. */}
           {commandNote && (
-            <span role="status" className="text-xs truncate max-w-[22rem]" style={{ color: 'var(--text-muted)' }} data-testid="codex-command-note" title={commandNote}>
+            <span role="status" className="text-xs truncate max-w-[22rem]" style={{ color: 'var(--text-muted)' }} data-testid="codex-command-note" title={codexCommandNoteTitle(commandNote)}>
               {commandNote}
             </span>
           )}
@@ -621,20 +859,13 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
           </button>
           {/* Divider -- sets Restart apart as the disruptive action. */}
           <span className="w-px self-stretch my-1.5 mx-0.5" style={{ background: 'var(--border-subtle)' }} aria-hidden />
-          <button
-            onClick={() => restart()}
-            className={CONTROL_PILL}
-            style={{
-              background: 'transparent',
-              border: '1px solid transparent',
-              color: 'var(--text-muted)',
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' }}
-            title="Restart session"
-          >
-            Restart
-          </button>
+          {/* 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1): the
+              one Restart on every kind of tab, for every harness: it restarts
+              the harness where it runs, applies an update that waits, and
+              opens its warning first, every time (RestartControl). The
+              Restart menu and its update offer are gone;
+              a tab its machine keeps has Reconnect beside it. */}
+          <RestartControl session={session} viaHelper={helperTab.viaHelper} pillClass={CONTROL_PILL} />
         </div>
       )}
     </div>

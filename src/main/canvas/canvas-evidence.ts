@@ -230,6 +230,12 @@ export const EVIDENCE_CAPTURE_MIN_INTERVAL_MS = 500
 
 const lastCaptureAt = new Map<string, number>()
 
+/** Plan S2.6, H9: the session's end lets go of its last capture time (a
+ *  session-end row of the release table, pty-manager.ts). */
+export function forgetCaptureSlot(sessionId: string): void {
+  lastCaptureAt.delete(sessionId)
+}
+
 /** True when this session may capture NOW; records the attempt when it may. */
 export function claimCaptureSlot(sessionId: string, now = Date.now()): boolean {
   const previous = lastCaptureAt.get(sessionId)
@@ -629,4 +635,11 @@ export function readAttachmentChecked(abs: string): Buffer {
 export function _resetCanvasEvidenceForTest(): void {
   pending.clear()
   lastCaptureAt.clear()
+}
+
+/** beta.34 S2.1.2: whether `sessionId`'s last capture
+ *  time is held (lastCaptureAt), for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function captureSlotHeldForTest(sessionId: string): boolean {
+  return lastCaptureAt.has(sessionId)
 }

@@ -4,10 +4,19 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { TerminalConfig } from '../stores/configStore'
 import { generateId } from '../utils/id'
 import { markSessionForResumePicker } from '../utils/resumePicker'
-import { isClaudeOff, CLAUDE_OFF_LAUNCH_REASON } from '../lib/claudeOff'
+import { markAttachOnly } from '../utils/attachOnly'
+import { markFreshConversation, startsNewConversation } from '../utils/freshConversation'
+import { isClaudeOff, useClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS, PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
 import { providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
+import { unavailableAssistantMessage, unavailableAssistantOf, UNAVAILABLE_ASSISTANT_TAG } from '../../shared/providers/ids'
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
 import { codexPreference } from '../onboarding/provider-choice'
+import { lastAccountFieldsNow } from '../stores/configAccountsStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { useMachineSetupStore } from '../stores/machineSetupStore'
+import { targetOf } from '../setup/finish-rows'
+import { sessionMachine } from '../utils/hostAccounts'
+import { sshStartRefused } from '../../shared/remote-names'
 
 /** What the launch rule reads of a config. */
 export type LaunchGateConfig = Pick<TerminalConfig, 'provider' | 'shellOnly'>
@@ -30,7 +39,7 @@ export interface LaunchGateSettings {
  *   - A Claude config (no provider means Claude), while Claude Code is off
  *     (a Codex-only install, WP2), EXCEPT a terminal-only config: it runs a
  *     plain shell and no Claude; the Claude provider is only its stored
- *     shape (see SessionDialog).
+ *     shape (see the config editor, config-editor/draft.ts).
  *
  * `settings` defaults to the live store; a component passes the values it
  * subscribed to, so its render and this rule read the same thing.
@@ -39,6 +48,7 @@ export function isConfigLaunchBlocked(
   config: LaunchGateConfig,
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): boolean {
+  if (unavailableAssistantOf(config) !== undefined) return true
   const provider = config.provider ?? 'claude'
   if (provider === 'codex') return codexPreference(settings) !== 'on'
   // Claude Code's on/off is decided in one place (claudeOff.ts), which every
@@ -50,6 +60,14 @@ export function isConfigLaunchBlocked(
  *  (worded in claudeOff.ts, with the app's other Claude-off reasons). */
 export { CLAUDE_OFF_LAUNCH_REASON }
 
+/** Why a Terminal config on a machine cannot be made Persistent now: SSH Persistent
+ *  keeps a remote Claude Code session running, which needs Claude Code on. Undefined
+ *  while it can. Subscribed, so it follows the switch in Settings; the config editor
+ *  reads this alone and names no harness file (WP1 R8). */
+export function usePersistentHeldReason(): string | undefined {
+  return useClaudeOff() ? PERSISTENT_CLAUDE_OFF : undefined
+}
+
 /** Why this config cannot launch, naming its own provider, or undefined when
  *  it can. The rule is `isConfigLaunchBlocked`; this only words it. */
 export function launchBlockedReason(
@@ -57,6 +75,8 @@ export function launchBlockedReason(
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): string | undefined {
   if (!isConfigLaunchBlocked(config, settings)) return undefined
+  const missing = unavailableAssistantOf(config)
+  if (missing !== undefined) return unavailableAssistantMessage(missing)
   if ((config.provider ?? 'claude') !== 'codex') return CLAUDE_OFF_LAUNCH_REASON
   return codexPreference(settings) === 'off' ? CODEX_OFF_LAUNCH_REASON : CODEX_NOT_SET_UP_LAUNCH_REASON
 }
@@ -66,7 +86,8 @@ export function launchBlockedTag(
   config: LaunchGateConfig,
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): string {
-  if ((config.provider ?? 'claude') !== 'codex') return 'Claude Code off'
+  if (unavailableAssistantOf(config) !== undefined) return UNAVAILABLE_ASSISTANT_TAG
+  if ((config.provider ?? 'claude') !== 'codex') return CLAUDE_OFF_WORDS
   return codexPreference(settings) === 'off' ? 'Codex off' : 'Codex not set up'
 }
 
@@ -80,13 +101,16 @@ export function useLaunchGateSettings(): LaunchGateSettings {
 
 /** What a tab of this config reads when it opens while its provider cannot
  *  launch: main's own refusal (accounts-service launchRefusal), as the tab
- *  words it (refusedTabText). Undefined when it can launch. The resume prompt
- *  shows it on a saved session that will reopen so. */
+ *  words it (refusedTabText). Undefined when it can launch. The Resume sessions
+ *  window says it on a saved session that will reopen so. */
 export function launchBlockedTabText(
   config: LaunchGateConfig,
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): string | undefined {
   if (!isConfigLaunchBlocked(config, settings)) return undefined
+  const missing = unavailableAssistantOf(config)
+  // Its sentence says what to do; a Restart would not start it.
+  if (missing !== undefined) return `Not started. ${unavailableAssistantMessage(missing)}`
   if ((config.provider ?? 'claude') !== 'codex') return refusedTabText({ message: providerOffMessage('Claude Code') })
   return refusedTabText({ message: codexPreference(settings) === 'off' ? providerOffMessage('Codex') : providerNotSetUpMessage('Codex') })
 }
@@ -147,9 +171,12 @@ export function flattenPopoverCopy(copy: { headline: string; body: string }): st
  *  `runningConfigCounts` (the Ask session is config-less and skipped) but reads
  *  the store directly so the launch backstop needs no props. */
 function liveCountForConfig(configId: string): number {
-  return useSessionStore
-    .getState()
-    .sessions.filter((s) => s.kind !== 'ask' && !s.neverStarted && s.configId === configId).length
+  return liveSessionCount(useSessionStore.getState().sessions, configId)
+}
+
+/** The same count over a list of sessions, for a surface that subscribes to the store and says before a press that the config is running. */
+export function liveSessionCount(sessions: readonly Pick<Session, 'kind' | 'neverStarted' | 'configId'>[], configId: string): number {
+  return sessions.filter((s) => s.kind !== 'ask' && !s.neverStarted && s.configId === configId).length
 }
 
 /**
@@ -161,9 +188,11 @@ function liveCountForConfig(configId: string): number {
  * only replaces.
  */
 export function restartLaunchRefusal(
-  session: Pick<Session, 'neverStarted' | 'configId' | 'kind'>,
+  session: Pick<Session, 'neverStarted' | 'configId' | 'kind'> & Partial<Pick<Session, 'provider' | 'shellOnly'>>,
   configs: ReadonlyArray<Pick<TerminalConfig, 'id' | 'label' | 'allowMultiSpawn'>>,
 ): string | undefined {
+  const missing = unavailableAssistantOf(session)
+  if (missing !== undefined) return unavailableAssistantMessage(missing)
   if (!session.neverStarted || session.kind === 'ask' || !session.configId) return undefined
   const config = configs.find((c) => c.id === session.configId)
   if (!config || !isMultiSpawnLaunchBlocked(config, liveCountForConfig(config.id))) return undefined
@@ -182,7 +211,29 @@ export interface LaunchSessionOptions {
   /** Force SSHOptions.reconnect for this spawn (via sshReachedClaudeRunning, the
    *  field TerminalView reads to compute reconnect). */
   reconnect?: boolean
+  /** 2.1.3-beta.19 section 1.2: the session is kept by the session helper on
+   *  this machine (a 'helper' entry's device id): the tab is marked, so its
+   *  spawn attaches to it and never takes the usual SSH path. 2.1.3-beta.42
+   *  (REACH41 PR 4): and it can only attach (utils/attachOnly.ts). */
+  keptOn?: string
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 5), with `keptOn`: the press may START the session's program again, on its conversation (Continue on a
+   * card that reads Ended: its session is over on the machine). Without it the start can only attach (utils/attachOnly.ts). Only the
+   * user's own press on an Ended card sets it.
+   */
+  mayLaunch?: true
+  /** #852: the yes or no of full access the tab starts with (a card's, or a resume from the Logs page). */
+  fullAccessGiven?: boolean
+  /** The Logs page (LOGS40): the conversation this tab carries on, by the id of its newest file and the folder
+   *  it ran in. Read by TerminalView at the first spawn only, as a restored tab's target is. */
+  resume?: { uuid: string; cwd: string }
+  /** The Logs page's "Start from this": the words a NEW conversation on the config opens with, carried as the
+   *  one-shot opening text under its own flag. Empty words open nothing. */
+  startFrom?: string
 }
+
+/** What a launch from the Logs page adds to a plain launch of a config: the conversation to resume, or the words to open with. */
+export type LaunchOpening = Pick<LaunchSessionOptions, 'resume' | 'startFrom' | 'fullAccessGiven'>
 
 /**
  * Build the Session object for a config launch, or `null` when the config is
@@ -196,6 +247,11 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
   // launch-all included): a Codex config never spawns while Codex is off,
   // nor a Claude one while Claude Code is off.
   if (isConfigLaunchBlocked(config)) return null
+  // 2.1.3-beta.37 (crash recovery, phase 2): a fresh start takes the account
+  // the config last ran on at its place (its own record, config-accounts.ts),
+  // while that account can still start a session; else the config's own, as
+  // before. A reattach (a reused id) keeps the account its session has.
+  const recorded = opts?.sessionId ? {} : lastAccountFieldsNow(config)
   const session: Session = {
     id: opts?.sessionId ?? generateId(),
     configId: config.id,
@@ -220,6 +276,7 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
       hasSudoPassword: config.sshConfig.hasSudoPassword,
       dockerContainer: config.sshConfig.dockerContainer,
       runtime: config.sshConfig.runtime,
+      containerRef: config.sshConfig.containerRef,
       // SSH tmux enhancement (items 1/3): these MUST ride through to the
       // launched session or the spawn never sees them. Dropping `detachable`
       // here left the owner's "never silently install tmux" opt-out inert
@@ -243,19 +300,35 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
     // P3.12: a Codex config carries its own opt-out (codexOptions).
     loggingEnabled: config.provider === 'codex' ? config.codexOptions?.loggingEnabled : config.claudeOptions?.loggingEnabled,
     provider: config.provider,
-    profileId: config.profileId,
+    profileId: recorded.profileId ?? config.profileId,
     codexOptions: config.codexOptions,
     // WP2: the account a Codex session runs under rides from the config to
     // the spawn (TerminalView sends it as `providerAccountId`). Codex only:
     // main refuses the field on any other provider's spawn.
-    providerAccountId: config.provider === 'codex' ? config.providerAccountId : undefined,
+    providerAccountId: config.provider === 'codex' ? (recorded.providerAccountId ?? config.providerAccountId) : undefined,
     githubIntegration: config.githubIntegration,
+    ...(config.alwaysNewConversation === true && !config.shellOnly ? { alwaysNewConversation: true } : {}),
   }
   // SSH Persistent (Phase 3): a reattach spawns with reconnect set. TerminalView
   // computes SSHOptions.reconnect from sshReachedClaudeRunning, so pre-latching it
   // here makes the resumed spawn a reconnect — attach reattaches the live claude,
   // and if the remote session is gone the fresh-create branch adds `--continue`.
   if (opts?.reconnect) session.sshReachedClaudeRunning = true
+  // #852: a tab made from a card or by Re-attach (a reconnect) with no saved yes or no starts with a yes: on Default its
+  // starts then ask for Standard. Only a tab whose harness holds options for the conversation keeps one.
+  const given = opts?.fullAccessGiven ?? (opts?.reconnect && session.codexOptions ? true : undefined)
+  if (given !== undefined) session.fullAccessGiven = given
+  if (opts?.keptOn && session.sessionType === 'ssh') {
+    session.remoteVia = 'helper'
+    session.remoteDid = opts.keptOn
+  }
+  if (opts?.resume) {
+    session.resumeUuid = opts.resume.uuid
+    session.resumeCwd = opts.resume.cwd
+  } else if (opts?.startFrom) {
+    session.askPrompt = opts.startFrom
+    session.startFrom = true
+  }
   return session
 }
 
@@ -271,10 +344,22 @@ export function useLaunchSessionAction(): (config: TerminalConfig, opts?: Launch
     const session = buildLaunchSession(config, opts)
     if (!session) return ''
     // Resume-picker only for a FRESH local Claude session — never a reattach
-    // (which reuses an id and is SSH, so this is inert there anyway).
-    if (!opts?.sessionId && !session.shellOnly && session.sessionType === 'local') {
+    // (which reuses an id and is SSH, so this is inert there anyway), and never
+    // one that already knows what it opens on (a conversation to resume, or words
+    // to start from): a picker would stand between it and its first spawn.
+    // A config that starts a new conversation each time opens no list either:
+    // its start is marked as a new conversation, on either machine, once it
+    // really starts (utils/freshConversation.ts).
+    const choosesNothing = !session.resumeUuid && !session.askPrompt
+    if (choosesNothing && startsNewConversation(session)) {
+      markFreshConversation(session.id, 'when-started')
+    } else if (!opts?.sessionId && !session.shellOnly && session.sessionType === 'local' && choosesNothing) {
       markSessionForResumePicker(session.id)
     }
+    // 2.1.3-beta.42 (lane REACH41, PR 4): a start that brings back a session its machine keeps (a Re-attach on the Machines page, a
+    // press on a left-running card: the only two that pass `keptOn`) can only attach: the spawn that follows carries `attachOnly`
+    // (utils/attachOnly.ts), so a machine that no longer holds the session says so and never starts a new one in its place.
+    if (opts?.keptOn && session.remoteVia === 'helper' && opts.mayLaunch !== true) markAttachOnly(session.id)
     addSession(session)
     return session.id
   }, [addSession])
@@ -293,14 +378,23 @@ export function useLaunchSessionAction(): (config: TerminalConfig, opts?: Launch
  * a path this hook's Multi Spawn backstop deliberately does NOT sit on, because
  * a reattach re-adopts a session that already exists rather than making a copy.
  */
-export function useLaunchConfig(): (config: TerminalConfig) => string {
+export function useLaunchConfig(): (config: TerminalConfig, opening?: LaunchOpening) => string {
   const launch = useLaunchSessionAction()
-  return useCallback((config: TerminalConfig) => {
+  return useCallback((config: TerminalConfig, opening?: LaunchOpening) => {
     if (isConfigLaunchBlocked(config)) return ''
     // Allow Multi Spawn backstop: a surface that missed the blocked affordance
     // (a group/section launch-all, a keyboard path, a stale render) still
     // cannot spawn the second copy of a one-at-a-time config.
     if (isMultiSpawnLaunchBlocked(config, liveCountForConfig(config.id))) return ''
-    return launch(config)
+    // 2.1.3-beta.45: a remote config whose machine is not set up asks to set it up first, and starts by itself
+    // once it is. Nothing is asked before the machines were read.
+    const target = targetOf(config)
+    const hosts = useHostAccountsStore.getState()
+    // A config the start's own door refuses is never asked to set up a machine: its start says what is wrong with it.
+    if (target && config.sshConfig && hosts.loaded && hosts.available && !sessionMachine(config, hosts.machines) && !sshStartRefused(config.sshConfig)) {
+      useMachineSetupStore.getState().ask(config, () => { launch(config, opening) })
+      return ''
+    }
+    return launch(config, opening)
   }, [launch])
 }

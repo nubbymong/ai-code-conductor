@@ -4,32 +4,24 @@ import {
   DEFAULT_HOOKS_PORT,
   PORT_RETRY_COUNT,
   PORT_RETRY_OFFSET_MAX,
-  RING_BUFFER_CAP,
-  type RingBufferEntry,
 } from './hooks-types'
 import { redactHookPayload } from './hook-payload-redactor'
 import { boundPayloadForFeed } from './bound-feed-payload'
 import { IPC } from '../../shared/ipc-channels'
+import { hookEventSignal, runningReadingOf } from '../../shared/hook-types'
 import type {
   HookEvent,
   HookEventKind,
   HooksGatewayStatus,
 } from '../../shared/hook-types'
-// Responder registry lives in its own module so we can import it directly --
-// the old lazy-require workaround for the channel-permissions circular
-// dependency is no longer needed (#483).
-import { registerResponder as defaultRegister, deregisterResponder as defaultDeregister } from '../permission-responders'
-import { logTrace, logWarn, logError } from '../debug-logger'
+import { logWarn, logError } from '../debug-logger'
 // ONE shape filter for the transcript path, shared with the SSH sentinel source.
 // Re-exported so the existing gateway tests keep importing it from here.
 import { sanitiseTranscriptPath } from '../logging/transcript-discovery'
 export { sanitiseTranscriptPath }
 
-// Diagnostics (opt-in, verbose-gated): module-level in-flight counter for the
-// hooks HTTP handler. Incremented on handler entry, decremented when the
-// handler returns. Logged on receipt + response so a heavy parallel tool-use
-// workload (ultracode) shows whether requests are piling up at the gateway.
-// Metadata only -- never reflects payload contents.
+// Requests the hooks HTTP handler is serving now: up on entry, down once when
+// the response finishes or closes. metrics() reads it.
 let hooksInFlight = 0
 
 // Cap the incoming HTTP body at 4 MiB. The old 256 KiB cap assumed hook
@@ -73,11 +65,13 @@ export function tokensMatch(presented: string, expected: string): boolean {
 /**
  * Bounds for the scalar fields lifted straight out of a hook body.
  *
- * `hooks-types.ts` documents a hard per-session feed ceiling: RING_BUFFER_CAP
- * entries times a ~8 KiB bounded payload. That was only true of `payload`.
- * `event`, `toolName` and the derived `summary` sat OUTSIDE `boundPayloadForFeed`,
- * so a 1 MiB body produced a 2 MB ring entry and the documented ceiling was off
- * by three orders of magnitude (#180). These are what make the ceiling real.
+ * An entry's payload is bounded to ~8 KiB (`boundPayloadForFeed`), and that is
+ * what crosses from the hooks process to main. `event`, `toolName` and the
+ * derived `summary` sat OUTSIDE that bound, so a 1 MiB body produced a 2 MB
+ * entry, structured-cloned across the transport, and the documented ceiling was
+ * off by three orders of magnitude (#180). These are what make the bound real.
+ * (Since 2.1.3-beta.40 nothing keeps an entry once it is handed on, so the bound
+ * is what one event costs in flight, not a ceiling on a history.)
  *
  * A real event name is ~20 characters and a real tool name ~10, so 128 is
  * generous; the summary is a one-line label in the feed.
@@ -105,13 +99,42 @@ function boundSummary(v: string): string {
 // a single byte is buffered.
 const MAX_CONCURRENT_BUFFERING = 32
 
+/** 2.1.3-beta.31: how long the gateway waits for the reply
+ *  that carries a tab's canvas decisions before it answers the event with an
+ *  empty `{}`, as every other event is answered. Well inside the CLI's own
+ *  wait for an HTTP hook. */
+export const INBOX_REPLY_WAIT_MS = 1_500
+
+/** 2.1.3-beta.31: the reply the gateway gives the main agent's Stop or
+ *  prompt of a tab whose decisions it carries: the JSON body, and the keys of
+ *  the decisions in it (canvas/decision-inbox.ts replyFor). */
+export interface HookReply {
+  keys: string[]
+  body: Record<string, unknown>
+}
+
+/**
+ * 2.1.3-beta.31 (plan section 3.4, the gateway's route): the
+ * app's record of a tab's canvas decisions, asked for a reply to the main
+ * agent's Stop or prompt (an event with no `agent_id`) after the request is
+ * authenticated and before the event is passed on, so the typing that the
+ * same Stop sets off skips what the reply carries. `written` is told once
+ * whether the request's socket was still open when the reply had been
+ * written: only then were the decisions handed.
+ */
+export interface HookReplySource {
+  reply(sessionId: string, event: string, agentId: string | undefined): HookReply | null | Promise<HookReply | null>
+  written(sessionId: string, keys: readonly string[], delivered: boolean): void
+}
+
 export interface HooksGatewayOptions {
   defaultPort?: number
+  /** Where the window's view of an event goes (HOOKS_EVENT: a HookEventSignal,
+   *  about 100 bytes: hookEventSignal). Required, so a construction that forgets
+   *  it cannot send the window nothing in silence (the send drops errors). The
+   *  hooks process, which has no window, passes one that does nothing and hands
+   *  each whole entry to its parent through `subscribe`. */
   emit: (channel: string, payload: unknown) => void
-  permissionResponders?: {
-    register: (id: string, cb: (decision: string) => void) => void
-    deregister: (id: string) => void
-  }
   /**
    * Logs v2 (Task 8): the earliest + exact transcript discovery source. Claude
    * Code's hook POSTs carry `transcript_path` on every event (incl. SessionStart).
@@ -121,6 +144,9 @@ export interface HooksGatewayOptions {
    * transport to main's binder).
    */
   onTranscriptPath?: (sessionId: string, path: string) => void
+  /** 2.1.3-beta.31: where a reply that carries a tab's canvas decisions
+   *  comes from. Absent: every event is answered `{}`, as before. */
+  replies?: HookReplySource
 }
 
 interface HandleArgs {
@@ -149,22 +175,20 @@ export class HooksGateway {
   private defaultPort: number
   private emit: HooksGatewayOptions['emit']
 
-  public readonly permissionRegister: (id: string, cb: (decision: string) => void) => void
-  public readonly permissionDeregister: (id: string) => void
   private onTranscriptPath?: (sessionId: string, path: string) => void
+  private replies: HookReplySource | null
   private _eventsTotal = 0
-  private _dropsTotal = 0
+  /** Told once per session when its run ends (unregisterSession): the session
+   *  signals module forgets that it heard the session. */
+  private sessionEnded: ((sessionId: string) => void) | null = null
 
   private secrets = new Map<string, string>()
-  private buffers = new Map<string, RingBufferEntry[]>()
-  private overflowLatched = new Set<string>()
   // One-time-per-session 413 logging so oversized payloads are visible in
   // app.log (the feed gap was previously silent) without flooding when a
   // session edits the same large file repeatedly. Per-session state: cleared on
   // unregister + stop like the other latches, so a reused sid re-logs.
   private oversizeLoggedSessions = new Set<string>()
   private subscribers = new Set<(e: HookEvent) => void>()
-  private gateActive = false
   // Count of request bodies currently being buffered (post-auth). Enforces
   // MAX_CONCURRENT_BUFFERING so concurrent uploads can't exhaust memory.
   private bufferingCount = 0
@@ -172,20 +196,31 @@ export class HooksGateway {
   constructor(opts: HooksGatewayOptions) {
     this.defaultPort = opts.defaultPort ?? DEFAULT_HOOKS_PORT
     this.emit = opts.emit
-    this.permissionRegister = opts.permissionResponders?.register ?? defaultRegister
-    this.permissionDeregister = opts.permissionResponders?.deregister ?? defaultDeregister
     this.onTranscriptPath = opts.onTranscriptPath
+    this.replies = opts.replies ?? null
+  }
+
+  /** 2.1.3-beta.31: whether this gateway can carry a tab's canvas decisions
+   *  in its reply (a reply source is set). */
+  answersWithReplies(): boolean {
+    return this.replies !== null
+  }
+
+  /** 2.1.3-beta.31: set (or clear) where a reply that carries a tab's canvas
+   *  decisions comes from. */
+  setReplySource(source: HookReplySource | null): void {
+    this.replies = source
+  }
+
+  /** Where the end of a session's run goes (unregisterSession), or null. */
+  setSessionEndedSink(sink: ((sessionId: string) => void) | null): void {
+    this.sessionEnded = sink
   }
 
   subscribe(cb: (e: HookEvent) => void): () => void {
     this.subscribers.add(cb)
     return () => { this.subscribers.delete(cb) }
   }
-
-  // When true, the held-open + responder path applies to EVERY PreToolUse (so the
-  // tray can Allow/Deny any tool), not just Bash. Default false so a live gateway
-  // with no renderer mounted to answer does not hold tool calls open for 120s.
-  setPermissionGateActive(active: boolean): void { this.gateActive = active }
 
   // Test seam: runs the post-redaction dispatch path without HTTP.
   dispatchForTest(event: HookEvent): void { this.fanOut(event) }
@@ -221,8 +256,6 @@ export class HooksGateway {
     if (!this.server) {
       this._status = { ...this._status, enabled: false, listening: false, port: null }
       this.secrets.clear()
-      this.buffers.clear()
-      this.overflowLatched.clear()
       return
     }
     // Flip `enabled` SYNCHRONOUSLY before awaiting socket close so any
@@ -236,11 +269,8 @@ export class HooksGateway {
     this.server = null
     await new Promise<void>((resolve) => s.close(() => resolve()))
     // Clear ALL per-session state so a subsequent start() (e.g. via the
-    // port-change restart) doesn't carry stale buffers/latches from the
-    // previous run.
+    // port-change restart) doesn't carry stale latches from the previous run.
     this.secrets.clear()
-    this.buffers.clear()
-    this.overflowLatched.clear()
     this.oversizeLoggedSessions.clear()
   }
 
@@ -260,29 +290,28 @@ export class HooksGateway {
     return this.secrets.has(sessionId)
   }
 
+  /** beta.34 S2.1.2: whether each per-session store
+   *  holds `sessionId`, for the teardown ledger only. Reads; never writes. */
+  storesForTest(sessionId: string): Readonly<Record<string, boolean>> {
+    return { secrets: this.secrets.has(sessionId) }
+  }
+
   // NB: inFlight reads the module-scoped `hooksInFlight` (process-global) -- by
   // design there is exactly one gateway per process (the prod singleton, or the
   // in-process fail-open instance; the child runs in its own process with its own
-  // module scope). eventsTotal/dropsTotal are per-instance. If two gateways are
-  // ever instantiated in ONE process, inFlight would be shared across them.
-  metrics(): { inFlight: number; eventsTotal: number; dropsTotal: number } {
-    return { inFlight: hooksInFlight, eventsTotal: this._eventsTotal, dropsTotal: this._dropsTotal }
+  // module scope). eventsTotal is per-instance. If two gateways are ever
+  // instantiated in ONE process, inFlight would be shared across them.
+  // (There is no count of trimmed events: since 2.1.3-beta.40 no event is kept.)
+  metrics(): { inFlight: number; eventsTotal: number } {
+    return { inFlight: hooksInFlight, eventsTotal: this._eventsTotal }
   }
 
   unregisterSession(sessionId: string): void {
-    this.secrets.delete(sessionId)
-    this.buffers.delete(sessionId)
-    this.overflowLatched.delete(sessionId)
+    const held = this.secrets.delete(sessionId)
     this.oversizeLoggedSessions.delete(sessionId)
-    try {
-      this.emit(IPC.HOOKS_SESSION_ENDED, sessionId)
-    } catch {
-      /* webContents destroyed — drop silently */
-    }
-  }
-
-  getBuffer(sessionId: string): RingBufferEntry[] {
-    return [...(this.buffers.get(sessionId) ?? [])]
+    // Only the end of a run this gateway held a token for: a tab with none (a
+    // remote helper's) is ended by its own holder, not by this sweep.
+    if (held) try { this.sessionEnded?.(sessionId) } catch { /* the sink must not break the teardown */ }
   }
 
   private async bindWithRetry(startPort: number): Promise<number | null> {
@@ -334,28 +363,20 @@ export class HooksGateway {
     req: http.IncomingMessage,
     res: http.ServerResponse,
   ): Promise<void> {
-    // Diagnostics (opt-in, verbose-gated): capture the request shape + timing
-    // for every hook POST so a heavy parallel tool-use workload can be
-    // diagnosed from app.log. Metadata only -- method, request path, body size,
-    // in-flight count, response status, duration. NEVER the body itself.
-    const startTime = Date.now()
     hooksInFlight++
-    const reqMethod = req.method ?? '?'
+    // The path alone, for the warnings below: never the body.
     const reqPath = redactHookPath(req.url)
-    const reqLen = headerValue(req.headers as Record<string, string | string[] | undefined>, 'content-length') ?? '?'
-    logTrace(`[hooks] req method=${reqMethod} path=${reqPath} len=${reqLen} inflight=${hooksInFlight}`)
-    // The response may be written synchronously here OR held open (the
-    // PermissionRequest / gateActive path) and closed later by the responder
-    // or the 120s timeout. Hook the response lifecycle event so the in-flight
-    // decrement + response log fire EXACTLY ONCE on every exit path without
-    // restructuring the control flow below (zero behavior change).
+    // Every request is answered as soon as it is read and ingested: the
+    // gateway holds none open (2.1.3-beta.14 deleted the dormant permission
+    // hold). Hook the response lifecycle event so the
+    // in-flight count comes down EXACTLY ONCE on every exit path (a client
+    // that goes away early included) without restructuring the control flow
+    // below.
     let settled = false
     const onSettled = () => {
       if (settled) return
       settled = true
       hooksInFlight--
-      const dur = Date.now() - startTime
-      logTrace(`[hooks] resp path=${reqPath} status=${res.statusCode} dur=${dur}ms inflight=${hooksInFlight}`)
     }
     res.once('finish', onSettled)
     res.once('close', onSettled)
@@ -371,8 +392,8 @@ export class HooksGateway {
     // `x-ccc-hook-token` header (not the body), so loopback origin + enabled +
     // known sid + token can all be verified up front. A non-loopback or
     // unauthenticated caller is rejected here and never makes the gateway buffer
-    // up to 4 MiB. (The held-open responder + ingest run only for authed
-    // requests below, after the body is read.)
+    // up to 4 MiB. (Ingest runs only for authed requests below, after the body
+    // is read.)
     const authFail = this.preBufferAuth({
       remoteAddress: req.socket.remoteAddress,
       url: req.url,
@@ -440,113 +461,25 @@ export class HooksGateway {
     }
     const body = Buffer.concat(chunks).toString('utf-8')
 
-    // Parse the body ONCE here and thread the result through the peek logic, the
-    // requestId injection, and ingest. Every tool call in every session funnels
-    // through this single main-thread server, and the body used to be JSON.parsed
-    // up to three times per request (peek + requestId inject + ingest) -- pure
-    // waste on the hot path. `null` => invalid JSON; ingest returns 400 for it.
+    // Parse the body ONCE here and hand the result to ingest. Every tool call in
+    // every session funnels through this single main-thread server, so the body
+    // is never JSON.parsed twice on the hot path. `null` => invalid JSON; ingest
+    // returns 400 for it.
     let parsedBody: Record<string, unknown> | null = null
     try { parsedBody = JSON.parse(body) as Record<string, unknown> } catch { /* ingest path returns 400 */ }
 
-    // For held-open events (PermissionRequest, or PreToolUse while gateActive),
-    // hold the HTTP response open and register a responder so a resolver can
-    // write the hook decision back to the Claude Code process. gateActive is
-    // never set in production (v1.5.17 genuine-only), so this path is dormant.
-    // The responder is registered BEFORE ingest runs (via _handleRequestForTest)
-    // to avoid a race on the auto-allow path.
-    let isPermissionRequest = false
-    let permissionRequestId: string | undefined
-    // cleanup is defined here so the auth-fail branch (after _handleRequestForTest)
-    // can call it even though it is set inside the try block below.
-    let cleanup: (() => void) = () => { /* no-op until PermissionRequest block runs */ }
-    if (parsedBody) {
-      const peeked = parsedBody
-      // Claude Code's real hook POST uses `hook_event_name` (not `event`) and
-      // snake_case fields; accept both so the gateway works with the live CLI as
-      // well as the spec'd PermissionRequest shape used by tests.
-      const peekedEvent = typeof peeked.hook_event_name === 'string'
-        ? (peeked.hook_event_name as string)
-        : typeof peeked.event === 'string' ? (peeked.event as string) : undefined
-      // Genuine-only (v1.5.17): CCC is no longer the permission gate. Hold a
-      // PreToolUse open ONLY when gateActive is explicitly set (a dormant path
-      // reserved for a possible future inline-for-high-risk feature). gateActive
-      // is never flipped in production now, so every PreToolUse is fire-and-
-      // forget and Claude's own settings fully decide -> no flood, no stalls.
-      const isHeldOpenTool = this.gateActive && peekedEvent === 'PreToolUse'
-      // P3.10: a Codex hook (its forwarder says so) is never held open.
-      // Codex runs the app's hooks asynchronously and reads no answer, so a
-      // held request could only tie up a forwarder and register a responder
-      // no decision can reach. The header only takes a capability away (the
-      // token authenticated the request above); the event is ingested as
-      // any other.
-      const isCodexClient = headerValue(req.headers as Record<string, string | string[] | undefined>, 'x-ccc-hook-client') === 'codex'
-      if (!isCodexClient && (peekedEvent === 'PermissionRequest' || isHeldOpenTool)) {
-        isPermissionRequest = true
-        const payload = peeked.payload && typeof peeked.payload === 'object'
-          ? (peeked.payload as Record<string, unknown>)
-          : peeked
-        // Prefer Claude's real per-call id `tool_use_id`; fall back to the spec'd
-        // `requestId`, then a synthetic id. Using the same field the pending card
-        // derives its id from keeps the responder key and the card key in lockstep.
-        const rid = typeof payload.tool_use_id === 'string'
-          ? (payload.tool_use_id as string)
-          : typeof payload.requestId === 'string' ? (payload.requestId as string) : undefined
-        permissionRequestId = rid ?? `${String(peeked.session_id ?? peeked.sessionId ?? 'unknown')}-${Date.now()}`
-        const capturedRes = res
-        const capturedId = permissionRequestId
-        let done = false
-        cleanup = () => {
-          if (done) return
-          done = true
-          clearTimeout(timeout)
-          this.permissionDeregister(capturedId)
-        }
-        const timeout = setTimeout(() => {
-          if (done) return
-          done = true
-          try {
-            capturedRes.writeHead(200, { 'Content-Type': 'application/json', 'Connection': 'close' })
-            capturedRes.end('{}')
-          } catch { /* response already closed */ }
-          this.permissionDeregister(capturedId)
-        }, 120_000)
-        timeout.unref?.()
-        req.on('close', () => cleanup())
-        this.permissionRegister(capturedId, (decision) => {
-          if (done) return  // timeout already fired or client aborted
-          done = true
-          clearTimeout(timeout)
-          try {
-            capturedRes.writeHead(200, { 'Content-Type': 'application/json', 'Connection': 'close' })
-            // 'defer' -> empty 2xx body = no decision, Claude proceeds with its own
-            // permission flow (used on tray overflow so the call is NOT stalled for
-            // the full 120s timeout). Otherwise emit the allow/deny decision.
-            capturedRes.end(decision === 'defer'
-              ? '{}'
-              : JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision === 'approved' ? 'allow' : 'deny' } }))
-          } catch { /* response already closed; CC falls back to its own UI */ }
-          // The responder entry is removed by cleanup() (on req close / 120s
-          // timeout). This whole hold-open branch is dormant in prod (gateActive
-          // is never set true post-v1.5.17); it remains for a possible future
-          // inline-for-high-risk path.
-        })
-      }
-    }
+    // 2.1.3-beta.31: the main agent's Stop or prompt of a tab
+    // whose canvas decisions this gateway carries is answered with them. The
+    // reply is built from the app's record here, after the request was
+    // authenticated and before the event is passed on below.
+    const sidForReply = parseSidFromUrl(req.url)
+    const reply = sidForReply && parsedBody ? await this.replyFor(sidForReply, parsedBody) : null
 
-    // The held-open responder is keyed by `permissionRequestId`. Claude Code's
-    // real PreToolUse hook sends NO requestId, so without this the responder
-    // registration and any downstream consumer would invent DIFFERENT synthetic
-    // ids (two separate Date.now() reads) and Allow/Deny would target a responder
-    // that does not exist -> the request silently stalls until the 120s timeout.
-    // Inject the resolved id into the already-parsed body so both sides key on
-    // the SAME value we registered the responder under.
-    if (isPermissionRequest && permissionRequestId && parsedBody) {
-      const pl = (parsedBody.payload && typeof parsedBody.payload === 'object')
-        ? (parsedBody.payload as Record<string, unknown>)
-        : parsedBody
-      if (pl.requestId == null) pl.requestId = permissionRequestId
-    }
-
+    // Every event, PreToolUse and PermissionRequest included, is ingested and
+    // answered at once with no decision (an empty `{}`, and no body at all for
+    // the events whose answer could decide, below): the CLI's own prompt decides
+    // every permission, and the app answers none (ADR-030's parity row
+    // "Permission answers from the app").
     const result = await this._handleRequestForTest({
       remoteAddress: req.socket.remoteAddress,
       url: req.url,
@@ -555,28 +488,80 @@ export class HooksGateway {
       parsedBody,
     })
 
-    // Diagnostics: surface the session-match outcome. A 404 here is the
-    // "unmatched / stale endpoint" misroute the user already hit -- log it as a
-    // genuine warning (always written) so it's visible even outside verbose
-    // mode. Path only -- never the body. Matched/other outcomes are verbose.
+    // A 404 here is the "unmatched / stale endpoint" misroute a user has hit: a
+    // warning, with the path only, never the body.
     const sid = parseSidFromUrl(req.url)
     if (result.status === 404) {
       logWarn(`[hooks] unmatched/stale endpoint -> 404 path=${reqPath} sid=${sid ?? 'none'}`)
-    } else {
-      logTrace(`[hooks] matched sid=${sid ?? 'none'} status=${result.status}`)
     }
 
-    // For PermissionRequest events that passed auth, the response is held open
-    // and will be closed by the responder or the 120s timeout above.
-    if (isPermissionRequest && result.status === 200) return
-
-    // Auth/dispatch failed for a PermissionRequest — clean up the dangling
-    // responder and timeout so the Map and event loop don't leak.
-    if (isPermissionRequest && result.status !== 200) cleanup()
+    if (reply && sidForReply) {
+      // Told once: handed when the response finished writing (the socket was
+      // still open then); otherwise the decisions go back, with an offer
+      // counted. A request the gateway did not take (not 200) carries none.
+      let told = false
+      const tell = (delivered: boolean): void => {
+        if (told) return
+        told = true
+        try { this.replies?.written(sidForReply, reply.keys, delivered) } catch { /* the record's own */ }
+      }
+      if (result.status !== 200 || req.socket.destroyed) {
+        tell(false)
+      } else {
+        res.once('finish', () => tell(true))
+        res.once('close', () => tell(res.writableFinished))
+        res.statusCode = 200
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify(reply.body))
+        return
+      }
+    }
 
     res.statusCode = result.status
+    // #861: the answer to one of these could decide what the user is asked, so
+    // it has no body at all: nothing the app says can allow, deny or answer.
+    if (result.status === 200 && parsedBody && DECIDING_EVENTS.has(eventNameOf(parsedBody) ?? '')) {
+      res.end()
+      return
+    }
     res.setHeader('content-type', 'application/json')
     res.end(result.body)
+  }
+
+  /** 2.1.3-beta.31: the reply for one authenticated hook request, when it is
+   *  the main agent's Stop or prompt and the record has decisions to carry;
+   *  null otherwise, or when the record does not answer within
+   *  INBOX_REPLY_WAIT_MS (the event is then answered `{}`). */
+  private async replyFor(sid: string, parsed: Record<string, unknown>): Promise<HookReply | null> {
+    const source = this.replies
+    if (!source) return null
+    const event = typeof parsed.hook_event_name === 'string' ? parsed.hook_event_name : typeof parsed.event === 'string' ? parsed.event : undefined
+    if (event !== 'Stop' && event !== 'UserPromptSubmit') return null
+    const agentId = typeof parsed.agent_id === 'string' && parsed.agent_id !== '' ? parsed.agent_id : undefined
+    if (agentId !== undefined) return null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const answer = source.reply(sid, event, agentId)
+      const late = Symbol('late')
+      const got = await Promise.race([
+        Promise.resolve(answer),
+        new Promise<typeof late>((resolve) => { timer = setTimeout(() => resolve(late), INBOX_REPLY_WAIT_MS) }),
+      ])
+      if (got === late) {
+        // The reply came too late for this event: whatever it carries goes
+        // back once it comes, with an offer counted.
+        void Promise.resolve(answer).then((r) => { if (r) { try { source.written(sid, r.keys, false) } catch { /* the record's own */ } } }, () => undefined)
+        logWarn(`[hooks] the reply for ${event} of ${sid} was not ready in ${INBOX_REPLY_WAIT_MS} ms; answered with no decision`)
+        return null
+      }
+      const r = got as HookReply | null
+      return r && Array.isArray(r.keys) && r.keys.length > 0 && r.body && typeof r.body === 'object' ? r : null
+    } catch (err) {
+      logWarn(`[hooks] the reply for ${event} of ${sid} could not be built: ${(err as Error)?.message ?? err}`)
+      return null
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 
   /**
@@ -626,12 +611,6 @@ export class HooksGateway {
   }
 
   private ingest(sid: string, parsed: Record<string, unknown>): void {
-    // Diagnostic (verbose only): log the raw shape of every incoming hook POST
-    // BEFORE the strict `event` check below drops anything. This reveals exactly
-    // what Claude Code sends (e.g. `event` vs `hook_event_name`), which the unit
-    // tests cannot, and is the fastest way to confirm the gateway parses CC's
-    // real PreToolUse during the dev-demo permission round-trip.
-    logTrace(`[hooks] ingest sid=${sid} keys=[${Object.keys(parsed).join(',')}] event=${String(parsed.event)} hook_event_name=${String((parsed as Record<string, unknown>).hook_event_name)} tool_name=${String(parsed.tool_name)}`)
     // Logs v2 (Task 8): lift the transcript path BEFORE redaction. Claude Code
     // sends `transcript_path` on every hook POST (incl. SessionStart) — the
     // earliest + exact discovery source. Done here (not in the redactor walk) so
@@ -662,74 +641,35 @@ export class HooksGateway {
     // Accept Claude Code's real `hook_event_name` as well as the spec'd `event`.
     // Without this the gateway silently drops EVERY live hook (CC sends
     // `hook_event_name`), which is why the events feed + tray appeared dead.
-    const eventName = typeof parsed.hook_event_name === 'string'
-      ? (parsed.hook_event_name as string)
-      : typeof parsed.event === 'string' ? (parsed.event as string) : undefined
+    const eventName = eventNameOf(parsed)
     if (eventName === undefined) return
-    const event = boundScalar(eventName) as HookEventKind
-    const toolName = boundScalar(
-      typeof parsed.tool_name === 'string'
-        ? (parsed.tool_name as string)
-        : typeof parsed.toolName === 'string'
-          ? (parsed.toolName as string)
-          : undefined,
-    )
-    const rawPayload =
-      parsed.payload && typeof parsed.payload === 'object'
-        ? (parsed.payload as Record<string, unknown>)
-        : (parsed as Record<string, unknown>)
-
-    let redacted: Record<string, unknown>
-    try {
-      redacted = redactHookPayload(rawPayload)
-    } catch {
-      redacted = { error: 'redaction-failed' }
-    }
-
-    const entry: RingBufferEntry = {
-      sessionId: sid,
-      event,
-      toolName,
-      // Summary is built from the FULL redacted payload (so it stays accurate),
-      // THEN the stored/emitted payload is bounded to ~8 KiB so feed history can't
-      // grow unbounded (RING_BUFFER_CAP entries * ~8 KiB = hard memory ceiling).
-      //
-      // The summary itself is bounded too (#180). It is derived from the UNbounded
-      // payload -- `${toolName} ${file_path}` -- so it sat OUTSIDE that ceiling: a
-      // 1 MiB body produced a 1 MiB summary and a 2 MB ring entry, times
-      // RING_BUFFER_CAP. Every entry is also structured-cloned across the
-      // utilityProcess transport, so this was main-process serialisation cost per
-      // event, not only memory.
-      summary: boundSummary(buildSummary(event, toolName, redacted)),
-      payload: boundPayloadForFeed(redacted),
-      ts: Date.now(),
-    }
+    const entry = feedEntryOf(sid, eventName, parsed)
     this._eventsTotal++
 
-    const buf = this.buffers.get(sid) ?? []
-    buf.push(entry)
-    if (buf.length > RING_BUFFER_CAP) {
-      buf.splice(0, buf.length - RING_BUFFER_CAP)
-      this._dropsTotal++
-      if (!this.overflowLatched.has(sid)) {
-        this.overflowLatched.add(sid)
-        try {
-          this.emit(IPC.HOOKS_DROPPED, { sessionId: sid })
-        } catch {
-          /* destroyed window */
-        }
-      }
-    }
-    this.buffers.set(sid, buf)
-
-    this.fanOut(entry as HookEvent) // forward to channel subscribers (synchronous -- subscribers must not block the ingest path)
+    // Nothing keeps the entry: it goes to the subscribers whole (the hooks
+    // process hands it to its parent; main's own consumers act on it) and to the
+    // window as the four fields its readers use.
+    this.fanOut(entry) // forward to channel subscribers (synchronous -- subscribers must not block the ingest path)
 
     try {
-      this.emit(IPC.HOOKS_EVENT, entry as HookEvent)
+      this.emit(IPC.HOOKS_EVENT, hookEventSignal(entry))
     } catch {
       /* webContents destroyed — spec §Error handling says drop silently */
     }
   }
+}
+
+/** Of the events #861 added, those whose hook answer a CLI acts on as a
+ *  decision: a permission (PermissionRequest), a denied call to try again
+ *  (PermissionDenied) and an MCP server's question (Elicitation,
+ *  ElicitationResult). They are answered with no body at all. Other
+ *  events' answers can decide too (PreToolUse's, say) and get '{}', which
+ *  decides nothing. The app answers none. */
+const DECIDING_EVENTS: ReadonlySet<string> = new Set(['PermissionRequest', 'PermissionDenied', 'Elicitation', 'ElicitationResult'])
+
+/** The event a hook's body names: Claude Code's `hook_event_name`, else `event`. */
+function eventNameOf(parsed: Record<string, unknown>): string | undefined {
+  return typeof parsed.hook_event_name === 'string' ? parsed.hook_event_name : typeof parsed.event === 'string' ? parsed.event : undefined
 }
 
 function isLoopback(a: string | undefined): boolean {
@@ -783,4 +723,66 @@ function buildSummary(
     return file ? `${toolName} ${file}` : toolName
   }
   return event
+}
+
+/**
+ * The feed entry of one hook event: the event name and the tool name bounded,
+ * the payload envelope chosen, the redaction (with its failure fallback), the
+ * summary and the payload bounded. The gateway's ingest builds every entry
+ * here, and so do the hook events a Claude Code session sends through the
+ * session helper (2.1.3-beta.8, plan section A4; src/main/session-signals/
+ * hooks.ts helperHookEvent): one builder, so the two transports cannot drift.
+ * `eventName` is the event's own name (`hook_event_name`, or `event`).
+ *
+ * The agent that fired it is lifted before redaction, as the tool name is:
+ * Claude Code's top-level `agent_id`, set on every event a subagent or a
+ * workflow agent fires and never on the main agent's. The canvas marker
+ * queue reads it to tell the main agent's turn from its agents' tool calls.
+ */
+export function feedEntryOf(sessionId: string, eventName: string, parsed: Record<string, unknown>): HookEvent {
+  const event = boundScalar(eventName) as HookEventKind
+  const toolName = boundScalar(
+    typeof parsed.tool_name === 'string'
+      ? (parsed.tool_name as string)
+      : typeof parsed.toolName === 'string'
+        ? (parsed.toolName as string)
+        : undefined,
+  )
+  const agentId = boundScalar(
+    typeof parsed.agent_id === 'string' && parsed.agent_id !== '' ? (parsed.agent_id as string) : undefined,
+  )
+  const rawPayload =
+    parsed.payload && typeof parsed.payload === 'object'
+      ? (parsed.payload as Record<string, unknown>)
+      : (parsed as Record<string, unknown>)
+
+  // What is still running is read from the whole payload: the bounded one below
+  // can lose the list (a long command in it).
+  const running = runningReadingOf(event, rawPayload, agentId)
+
+  let redacted: Record<string, unknown>
+  try {
+    redacted = redactHookPayload(rawPayload)
+  } catch {
+    redacted = { error: 'redaction-failed' }
+  }
+
+  return {
+    sessionId,
+    event,
+    toolName,
+    ...(agentId !== undefined ? { agentId } : {}),
+    ...(running ? { running } : {}),
+    // Summary is built from the FULL redacted payload (so it stays accurate),
+    // THEN the payload is bounded to ~8 KiB: what crosses the utilityProcess
+    // transport (structured-cloned) and what the consumers in main are handed.
+    //
+    // The summary itself is bounded too (#180). It is derived from the UNbounded
+    // payload -- `${toolName} ${file_path}` -- so it sat OUTSIDE that bound: a
+    // 1 MiB body produced a 1 MiB summary and a 2 MB entry cloned across the
+    // transport, which was main-process serialisation cost per event.
+    summary: boundSummary(buildSummary(event, toolName, redacted)),
+    payload: boundPayloadForFeed(redacted),
+    ts: Date.now(),
+  }
 }

@@ -26,6 +26,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PathHintView, ProviderId } from '../../shared/providers'
 import { DialogButton, DialogCallout } from '../components/ui/Dialog'
 import { providerAccountActions } from '../stores/providerAccountsStore'
+import { usePageCloseEffect } from '../stores/paneOcclusionStore'
 
 /** Where a user adds a folder to PATH by hand on Windows. */
 const BY_HAND = 'in Windows, search for "Edit environment variables for your account", open Path and add it with New'
@@ -35,16 +36,16 @@ export function pathHintText(hint: PathHintView, toolName: string): string {
     case 'add-to-path':
       return `${toolName} is installed in ${hint.folder}, but that folder is not on your PATH yet, so this app and your terminals cannot find it. Add it to PATH for me adds that one folder to the end of your PATH for your Windows account; nothing else in it changes.`
     case 'shell-profile':
-      return `${toolName} is installed in ${hint.folder}, but the PATH your login shell builds does not include that folder, so this app cannot find it. Run this once in a terminal. It adds the folder to ${hint.file}, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.`
+      return `${toolName} is installed in ${hint.folder}, but the PATH your login shell builds does not include that folder, so your own terminals do not find it. Run this once in a terminal. It adds the folder to ${hint.file}, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.`
     case 'restart':
       return hint.unresolved
-        ? `Your PATH in Windows also names a folder through a variable set after this app started (such as nvm-windows' NVM_SYMLINK), which the app cannot look in until it starts again. If you installed ${toolName} there, quit AI Code Conductor and start it again.`
-        : `${toolName} is in a folder that your PATH in Windows names, but this app could not pick that folder up while it runs. Quit AI Code Conductor and start it again so it starts with that PATH.`
+        ? `Your PATH in Windows also names a folder through a variable set after this app started (such as nvm-windows' NVM_SYMLINK), which the app cannot look in until it starts again. If you installed ${toolName} there, quit the app and start it again.`
+        : `${toolName} is installed. Quit the app and open it again to use it.`
   }
 }
 
 /** A hint that adds to what a surface says rather than replacing it: a
- *  restart that may help, though the tool was not seen (aicc_planning#190).
+ *  restart that may help, though the tool was not seen.
  *  The surface keeps its own "not found" words, and what a command it ran ended with, and shows this beside them. */
 export function pathHintIsNote(hint: PathHintView | undefined): boolean {
   return hint?.kind === 'restart' && hint.unresolved === true
@@ -55,7 +56,7 @@ export function pathHintIsNote(hint: PathHintView | undefined): boolean {
 export function cliHelpLooksText(platform: string | undefined): string {
   return platform === 'win32'
     ? 'Press Check again. The app looks in the folders on your PATH, including any added since it started, and in %USERPROFILE%\\.local\\bin, where Anthropic\'s installer puts Claude Code. If it is there but that folder is not on your PATH, the app offers to add it.'
-    : 'Press Check again. The app asks your login shell for claude, and looks in ~/.local/bin, where Anthropic\'s installer puts it. If it is there but your login shell\'s PATH does not include that folder, the app shows the line to add.'
+    : 'Press Check again. The app asks your login shell for claude and, if the shell names none, looks in ~/.local/bin, where Anthropic\'s installer puts it, and runs it from there. When the app finds it there and still cannot use it, it shows a command to run once, with Copy, for the shell file your login shell reads (~/.zprofile for zsh, ~/.tcshrc or else ~/.cshrc for tcsh and csh); the app never edits that file.'
 }
 
 /** After Not now: PATH is unchanged, and how to add the folder by hand. */
@@ -63,7 +64,7 @@ export function notNowText(folder: string, toolName: string): string {
   return `Your PATH was not changed, so ${toolName} cannot be used from this app yet. To use it, add ${folder} to your PATH yourself (${BY_HAND}), then press Check again. Or add it here.`
 }
 
-export function PathHintNotice({ hint, toolName, providerId, testIdPrefix: P, onAdded }: {
+export function PathHintNotice({ hint, toolName, providerId, testIdPrefix: P, onAdded, primaryAutofocus }: {
   hint: PathHintView
   toolName: string
   providerId: ProviderId
@@ -71,18 +72,25 @@ export function PathHintNotice({ hint, toolName, providerId, testIdPrefix: P, on
   /** The folder was added (or was there already) and main checked again:
    *  the hint that check left, if any. */
   onAdded?: (after: { pathHint?: PathHintView }) => void
+  /** The notice is the page's primary content (it shows in place of the
+   *  install commands): its action, Add it to PATH for me or the line's
+   *  Copy, is marked data-autofocus, the mark a page focuses by. */
+  primaryAutofocus?: boolean
 }) {
+  const mark = primaryAutofocus ? '' : undefined
   const [phase, setPhase] = useState<'offer' | 'adding' | 'declined'>('offer')
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  // False only when the notice goes for good: an Add it to PATH the user pressed
+  // is answered while its page is hidden too (PageHost), and the notice takes the
+  // answer (a refusal is shown, Adding ends).
   const live = useRef(true)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => {
-    live.current = true
-    return () => {
-      live.current = false
-      if (timer.current) clearTimeout(timer.current)
-    }
+  useEffect(() => { live.current = true }, [])
+  usePageCloseEffect(() => { live.current = false })
+  // A hide lets the Copied timer go: so does the word it was timing.
+  useEffect(() => () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; setCopied(false) }
   }, [])
 
   const add = async () => {
@@ -123,7 +131,7 @@ export function PathHintNotice({ hint, toolName, providerId, testIdPrefix: P, on
           >
             {hint.line}
           </code>
-          <DialogButton variant="secondary" className="shrink-0" onClick={copy} testId={`${P}-path-copy`}>
+          <DialogButton variant="secondary" className="shrink-0" onClick={copy} data-autofocus={mark} testId={`${P}-path-copy`}>
             {copied ? 'Copied' : 'Copy'}
           </DialogButton>
         </div>
@@ -133,7 +141,7 @@ export function PathHintNotice({ hint, toolName, providerId, testIdPrefix: P, on
 
   const adding = phase === 'adding'
   const addButton = (variant: 'primary' | 'secondary') => (
-    <DialogButton variant={variant} onClick={() => { void add() }} disabled={adding} testId={`${P}-path-add`}>
+    <DialogButton variant={variant} onClick={() => { void add() }} disabled={adding} data-autofocus={mark} testId={`${P}-path-add`}>
       {adding ? 'Adding…' : 'Add it to PATH for me'}
     </DialogButton>
   )

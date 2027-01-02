@@ -26,6 +26,8 @@ export interface SavedSshLike {
   detachable?: boolean
   remoteOs?: 'auto' | 'unix' | 'windows'
   runtime?: SshRuntime
+  /** 2.1.3-beta.39: the container this config names under its machine. */
+  containerRef?: string
 }
 
 export interface SavedConfigLike {
@@ -49,6 +51,8 @@ export interface RequestedSsh {
   /** Structured container runtime — NEVER taken from the request: the binding
    *  injects the SAVED config's runtime, the same trust rule as postCommand. */
   runtime?: SshRuntime
+  /** 2.1.3-beta.39: likewise NEVER taken from the request: the binding injects the SAVED config's. */
+  containerRef?: string
 }
 
 export type SshBinding =
@@ -121,6 +125,7 @@ export function bindSshToSavedConfig(requested: RequestedSsh, configId: string |
       remotePath: s.remotePath,
       ...(s.postCommand ? { postCommand: s.postCommand } : {}),
       ...(s.runtime ? { runtime: s.runtime } : {}),
+      ...(s.containerRef !== undefined ? { containerRef: s.containerRef } : {}),
       ...(s.detachable !== undefined ? { detachable: s.detachable } : {}),
       ...(s.remoteOs !== undefined ? { remoteOs: s.remoteOs } : {}),
       ...(requested.reconnect !== undefined ? { reconnect: requested.reconnect } : {}),

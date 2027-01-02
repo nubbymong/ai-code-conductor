@@ -7,17 +7,21 @@ import type { ProviderId } from '../../shared/providers'
 import { PROVIDER_IDS } from '../../shared/providers'
 import type { ProviderPackageFactory } from './core'
 import { registerProviderPackage, listProviderPackages, tryGetProviderPackage } from './core'
-import { createClaudePackage } from './claude'
-import type { ClaudeLegacyAccountsIo, ClaudeReviewPorts, ClaudeAuthPorts } from './claude'
-import { createCodexPackage, cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills } from './codex'
+import { declareInstallFolder } from '../assistant-install-folder'
+import { createClaudePackage, claudeUsageRead } from './claude'
+import type { ClaudeLegacyAccountsIo, ClaudeReviewPorts, ClaudeAuthPorts, ClaudeFirstSignInPorts } from './claude'
+import { createCodexPackage, cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills, codexMxcFileStore, codexVersionFileStore } from './codex'
 import type { CodexRealmSource, CodexCommand, CodexRunOptions, CodexRunResult } from './codex'
 import { findRealm, realmOperable } from '../../shared/providers'
-import { readProfilesStrict, updateProfilesStrict, mkdirSecure, profileRealmLaunch, profileReviewRefusal, recordProfileReviewPreflight } from '../account-profiles'
+import { readProfilesStrict, updateProfilesStrict, mkdirSecure, profileRealmLaunch, profileReviewRefusal, recordProfileReviewPreflight, getProfileConfigDir } from '../account-profiles'
+import { claudeSettingsTransportEnv } from '../sentinel/sentinel-analysis'
 import { holdProfileForRun } from '../profile-consumers'
-import { readClaudeCliAuth, logoutClaudeCli } from '../account-web/claude-cli-auth'
+import { setClaudeUsageRead, liveUsageFigure, lastSeenUsageFigure } from '../usage/account-usage'
+import { readClaudeCliAuth, logoutClaudeCli, readComputerClaudeAuth, computerClaudeLoginCommand } from '../account-web/claude-cli-auth'
+import { runFirstRunCapture } from '../first-run-accounts'
 import type { ClaudeCliAuthRunner } from '../account-web/claude-cli-auth'
 import { resolveClaudeExecutable } from '../claude-cli-version'
-import { readConfigChecked } from '../config-manager'
+import { readConfigChecked, getConfigDir } from '../config-manager'
 import { getAccountRegistry, getAccountRegistryResourcesDir, REGISTRY_DIRNAME } from '../provider-account-registry'
 import { takeProviderSecret } from '../provider-accounts'
 import { atomicWriteFileSync } from '../atomic-write'
@@ -45,7 +49,7 @@ const carryMarksPort = createCarryMarksFilePort({
 const claudeLegacyAccountsIo: ClaudeLegacyAccountsIo = {
   readProfiles: readProfilesStrict,
   updateProfiles: updateProfilesStrict,
-  readSettings: () => readConfigChecked('settings', { quarantineUnparseable: false }),
+  readSettings: () => readConfigChecked('settings', { quarantineUnparseable: false, kept: true }),
 }
 
 /** The registry's side of a Codex realm (WP2 commit 3). A SNAPSHOT read,
@@ -87,6 +91,10 @@ export const claudeReviewPorts: ClaudeReviewPorts = {
   // order), then a fresh hold for the run; a cancel during the wait lets go.
   holdProfile: holdProfileForRun,
   recordPreflight: (profileId, env) => recordProfileReviewPreflight(profileId, env),
+  // A text-only run loads no settings file: the network settings of the
+  // account's own, as Sentinel's run reads them. On macOS a review runs on the
+  // computer's own sign-in, whose settings are the shared folder's.
+  transportEnv: (profileId) => claudeSettingsTransportEnv(process.platform === 'darwin' ? null : getProfileConfigDir(profileId)),
   resolveExecutable: () => resolveClaudeExecutable(),
   commandLine: (executable, args, platform, env) => cliCommandLine(executable, args, platform, env, 'Claude Code'),
   shellEnv: (env, platform) => codexShellEnv(env, platform),
@@ -138,12 +146,30 @@ export const claudeAuthPorts: ClaudeAuthPorts = {
   logout: (profileId, input) => logoutClaudeCli(profileId, { runner: claudeCliAuthRunner(input.executable), acknowledgeComputerSignIn: input.acknowledged === true }),
 }
 
+/** The Claude package's first sign-in on this computer (2.1.3-beta.45): the CLI's own status and sign-in for this
+ *  computer's login, and the start-up capture that makes that login the app's first account. */
+export const claudeFirstSignInPorts: ClaudeFirstSignInPorts = {
+  env: () => ({ ...process.env }) as Record<string, string>,
+  status: (env) => readComputerClaudeAuth(env),
+  loginCommand: (env) => computerClaudeLoginCommand(env),
+  capture: () => runFirstRunCapture(),
+}
+
 /** Keyed by `ProviderId`, so a provider added to the union but not composed
  *  here is a compile error rather than one that silently never registers.
  *  Exactly one package per provider: the Codex realm locks live in it. */
 const PACKAGE_FACTORIES: Readonly<Record<ProviderId, ProviderPackageFactory>> = {
-  claude: () => createClaudePackage({ legacyAccountsIo: claudeLegacyAccountsIo, review: claudeReviewPorts, auth: claudeAuthPorts }),
-  codex: () => createCodexPackage({ realms: codexRealmSource, auth: { takeSecret: (handle) => takeProviderSecret(handle) }, carryMarksPort }),
+  claude: () => {
+    // The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+    setClaudeUsageRead(claudeUsageRead)
+    return createClaudePackage({
+      legacyAccountsIo: claudeLegacyAccountsIo, review: claudeReviewPorts, auth: claudeAuthPorts, firstSignIn: claudeFirstSignInPorts,
+      usage: { lookupRealm: (ref) => claudeReviewPorts.lookupRealm(ref), liveFigure: liveUsageFigure, lastSeenFigure: lastSeenUsageFigure },
+    })
+  },
+  // CXSB (2.1.3-beta.35): this machine's MXC check answers, kept in CONFIG between runs; and (2.1.3-beta.45) its
+  // answers to `--version`, for a read that runs out of its time on a busy computer.
+  codex: () => createCodexPackage({ realms: codexRealmSource, auth: { takeSecret: (handle) => takeProviderSecret(handle) }, carryMarksPort, mxcStore: codexMxcFileStore(() => getConfigDir()), versionStore: codexVersionFileStore(() => getConfigDir()) }),
 }
 
 /** Idempotent against the registry itself (no separate flag that could desync
@@ -152,6 +178,8 @@ const PACKAGE_FACTORIES: Readonly<Record<ProviderId, ProviderPackageFactory>> = 
  *  provider because two others happen to be registered already. */
 export function composeProviders(): void {
   for (const id of PROVIDER_IDS) if (!tryGetProviderPackage(id)) registerProviderPackage(PACKAGE_FACTORIES[id]())
+  // Where each package's program is when the login shell names none, for the lookups in the app's shared code.
+  for (const p of listProviderPackages()) if (p.installFolder) declareInstallFolder(p.installFolder)
 }
 
 export function composedProviderIds(): readonly string[] {
@@ -164,8 +192,8 @@ export function composedProviderIds(): readonly string[] {
  *  first-start warm-up still running (ADR-025) is ended too, and its callers
  *  are held from then on, as are the four starts that ask for a warm-up only
  *  on some paths (the quit hold; see first-start-warmup.ts and
- *  quit-hold.ts). Called from the before-quit teardown only (index.ts): the
- *  exit that installs an update and SIGTERM do not run it. */
+ *  quit-hold.ts). Called from the before-quit teardown, and from the step
+ *  the exit that installs an update and SIGTERM run (index.ts). */
 export function flushPendingProviderCliKills(): void {
   try { flushFirstStartWarmups() } catch { /* best effort at quit */ }
   flushPendingCodexKills()

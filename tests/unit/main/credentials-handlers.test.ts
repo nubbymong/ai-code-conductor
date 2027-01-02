@@ -52,8 +52,15 @@ beforeEach(() => {
 })
 
 describe('the two doors are wired to the app window', () => {
-  it('exactly the two doors are registered here (a new channel cannot go unchecked)', () => {
-    expect([...handlers.keys()].sort()).toEqual(['credentials:delete', 'credentials:save'])
+  it('exactly the two doors and the key store question are registered here (a new channel cannot go unchecked)', () => {
+    expect([...handlers.keys()].sort()).toEqual(['credentials:delete', 'credentials:save', 'keyStore:kind'])
+  })
+
+  // 2.1.3-beta.44: the question carries no value and answers only the app window.
+  it('the key store question answers only the app window', async () => {
+    const ask = handlers.get('keyStore:kind')!
+    expect(await ask(APP)).toBe('closed')
+    for (const [shape, event] of FOREIGN) expect(await ask(event), shape).toBeNull()
   })
 
   // Pinned from main's source (comments removed): a getter that resolved to
@@ -134,7 +141,7 @@ describe('isAllowedCredentialKey', () => {
     for (const k of ['a1b2c3d4e5f6a1b2c3d4e5f6', 'cfg1', 'cfg1_sudo', 'cfg1_argsecret', 'aaa111_cmdsecret', 'k9ZmQ2_sudo']) expect(isAllowedCredentialKey(k), k).toBe(true)
   })
   it('refuses everything else: other suffixes, separators, paths, empty, oversized, non-strings', () => {
-    for (const k of ['', 'cfg1_token', 'cfg1_', '_sudo', 'cfg-1', 'cfg 1', 'github:nubbymong', '../x', 'cfg1_sudo_sudo', 'a'.repeat(65), 'a'.repeat(65) + '_sudo', 'cfg1\n', 'cfg1_cmdsecret ']) expect(isAllowedCredentialKey(k), JSON.stringify(k)).toBe(false)
+    for (const k of ['', 'cfg1_token', 'cfg1_', '_sudo', 'cfg-1', 'cfg 1', 'github:octocat', '../x', 'cfg1_sudo_sudo', 'a'.repeat(65), 'a'.repeat(65) + '_sudo', 'cfg1\n', 'cfg1_cmdsecret ']) expect(isAllowedCredentialKey(k), JSON.stringify(k)).toBe(false)
     for (const k of [undefined, null, 42, {}, ['cfg1']]) expect(isAllowedCredentialKey(k)).toBe(false)
     expect(CREDENTIAL_KEY_PATTERN.source).toContain('_cmdsecret')
   })

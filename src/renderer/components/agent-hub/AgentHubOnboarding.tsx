@@ -41,7 +41,7 @@ function Step({ n, label }: { n: string; label: string }) {
 
 export function AgentHubExplainer({ onDismiss }: { onDismiss: () => void }) {
   // The assistant that runs an agent: Codex since P4.5 as well as Claude Code
-  // (P4.11, review C), named as the guided tour names the ones in use.
+  // (P4.11, review C), named by the ones in use (onlyAssistantInUse).
   const only = useSettingsStore((s) => onlyAssistantInUse(s.settings))
   const runner = only === 'codex' ? 'Codex' : only === 'claude' ? 'Claude Code' : 'Claude Code or Codex'
   return (

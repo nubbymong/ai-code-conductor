@@ -76,7 +76,10 @@ function defaultDeps(): WipeDeps {
     getResourcesDirectory,
     readSettings: () => (readConfig<Record<string, unknown>>('settings') ?? {}),
     clearSettingsKeys: (keys: string[]) => {
-      const settings = readConfig<Record<string, unknown>>('settings') ?? {}
+      // fresh: this reads the file, changes it and writes it back, so it must not write back a
+      // copy the main process kept a few seconds ago (readConfig, config-kept.ts). It is the
+      // user's own click on Delete, not a timer: one file read on the main thread, as before.
+      const settings = readConfig<Record<string, unknown>>('settings', { fresh: true }) ?? {}
       let dirty = false
       for (const k of keys) {
         if (k in settings) { delete settings[k]; dirty = true }

@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { AccountsSnapshot, AccountView, ProviderInstallationView } from '../../../src/shared/providers'
 import {
   selectProviderAccounts, accountDisplayName, reviewerLine, canOfferMakeReviewer, reviewerNotice, showsReviewerBadge,
-  accountState, providerStatus, accountFailureText, accountForLegacyId, ACCOUNT_NAME_FALLBACK,
+  accountState, providerStatus, accountFailureText, signInAgainFailureText, accountForLegacyId, ACCOUNT_NAME_FALLBACK,
   signInAgainMethods, canOfferMakeInactive, canOfferMakeActive, canOfferArchive,
   PROVIDER_ENABLED_SETTING, PROVIDER_ANSWERED_SETTING, savedOff, canOfferCheckSignIn, signInCheckText, externalSignInHint,
   providerNotSetUp, providerUnanswered, providerAnsweredOn, externalHomeFolder, externalHomeWhere,
@@ -261,7 +261,7 @@ describe('reviewerNotice', () => {
 
 describe('row text', () => {
   it('says a blocked account needs attention before anything else', () => {
-    expect(accountState(old)).toEqual({ text: 'Needs attention: signed in a different way than before', tone: 'warn' })
+    expect(accountState(old)).toEqual({ text: 'Needs attention: signed in a different way or as another account', tone: 'warn' })
     expect(accountState(work).text).toBe('Signed in')
     expect(accountState({ ...work, lastKnownAuthState: 'signed-out' }).text).toBe('Signed out')
     expect(accountState({ ...work, lastKnownAuthState: 'expired' }).text).toBe('Expired')
@@ -275,7 +275,9 @@ describe('row text', () => {
     [{ discoveryState: 'missing' as const }, 'Codex was not found on this computer', 'warn'],
     [{ discoveryState: 'invalid' as const }, 'Codex was found but did not run as expected', 'warn'],
     [{ discoveryState: 'error' as const }, 'Codex could not be checked', 'warn'],
-    [{ compatibility: 'too-new' as const }, 'Codex 0.155.1 is newer than the versions this app was tested with; it will still be used', 'warn'],
+    // 2.1.3-beta.37 (SENTVER): judged by its minimum alone, as Claude Code is: a
+    // Codex newer than the newest tested is ready, with nothing to act on.
+    [{ compatibility: 'too-new' as const }, 'Codex 0.155.1 - ready', 'ok'],
     [{ compatibility: 'unsupported' as const }, 'Codex 0.155.1 is not supported here', 'warn'],
     [{ compatibility: 'unknown' as const }, 'Codex 0.155.1 found', 'muted'],
     [{ enabled: false }, 'Off', 'muted'],
@@ -308,6 +310,14 @@ describe('row text', () => {
     expect(accountFailureText({ ok: false, code: 'consumers', consumers: 3, message: 'x' }, { runningSessions: 2, runningReviews: 0 }))
       .toBe('This account is in use (3). Running now: 2 sessions.')
     expect(accountFailureText({ ok: false, code: 'busy', message: 'Busy now.' })).toBe('Busy now.')
+  })
+  // Round 4, X3: the button is on the account's open line on the Accounts page; "row" was the Settings row's word.
+  it('says where "This is still my account" is when a Sign in again finds a different sign-in: its line on the Accounts page, not its row', () => {
+    const text = signInAgainFailureText({ ok: false, code: 'sign-in-changed', message: 'x' })
+    expect(text).toBe('This account now holds a different sign-in. Use "This is still my account" on its line on the Accounts page first.')
+    expect(text).not.toContain('on its row')
+    // Any other failure keeps the plain words.
+    expect(signInAgainFailureText({ ok: false, code: 'busy', message: 'Busy now.' })).toBe('Busy now.')
   })
   it("names the provider's external home by its label and the folder main names, whatever its identity is called", () => {
     // As main sends it with no CODEX_HOME set.

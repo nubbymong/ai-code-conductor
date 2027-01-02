@@ -6,7 +6,8 @@
 //
 // We test via the account-profiles API directly (the same seam pty-manager uses)
 // rather than mocking the full PTY harness, which would be prohibitively heavy.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -42,7 +43,6 @@ describe('spawn home selection (shared profile home)', () => {
     const p = createProfile('Test')
     writeCanonicalIdentity(p.id, {
       claudeJson: JSON.stringify({ oauthAccount: { emailAddress: 'test@example.com' } }),
-      credentials: '{"token":"y"}',
     })
 
     // Simulate what pty-manager does for ANY session with a profileId.

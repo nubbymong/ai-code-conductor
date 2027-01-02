@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   /** When set, the PATH walk has no recent answer and runs until this settles. */
   lookupGate: null as null | Promise<void>,
   lookups: 0,
+  /** The lookups of Claude Code made off Windows. */
+  posixLookups: 0,
 }))
 type ExecCb = (err: Error | null, res?: { stdout: string; stderr: string }) => void
 vi.mock('node:child_process', () => ({
@@ -40,6 +42,8 @@ vi.mock('../../../src/main/provider-launch-gate', () => ({ providerProbeRefusal:
 vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => (h.lookupGate ? null : h.bin),
+  // Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+  claudeProgramOffWindows: async () => { h.posixLookups += 1; return '/opt/test/bin/claude' },
   findClaudeOnWindowsAsync: async () => {
     h.lookups += 1
     if (h.lookupGate) await h.lookupGate
@@ -47,7 +51,7 @@ vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
   },
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
-vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => ({ status: 'clean' }) }))
+vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ AUTH_STATUS_LAUNCH_ID: 'auth-status', gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => ({ status: 'clean' }) }))
 vi.mock('../../../src/main/account-profiles', async () => ({
   ...(await vi.importActual<typeof import('../../../src/main/account-profiles')>('../../../src/main/account-profiles')),
   getProfilesRoot: () => h.root,
@@ -86,6 +90,7 @@ beforeEach(() => {
   h.off = null
   h.lookupGate = null
   h.lookups = 0
+  h.posixLookups = 0
   _resetProfileConsumersForTest()
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
   process.env.SystemRoot = 'C:\\Windows'
@@ -225,6 +230,8 @@ describe('claude auth status asked for after the quit teardown', () => {
     const read = readClaudeCliAuth(id)
     expect(await stateOf(read)).toBe('pending') // the candidate: a start on Linux and for claude.cmd
     expect(h.order.filter((o) => o.startsWith('start '))).toEqual([])
+    // Off Windows the lookup can start a login shell: none is made once the app is quitting.
+    expect(h.posixLookups).toBe(0)
     expect(hasTransientProfileConsumer(id)).toBe(false)
   })
 

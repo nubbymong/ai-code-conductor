@@ -1,7 +1,7 @@
 @echo off
 setlocal
 REM ============================================================================
-REM ccc - launch AI Code Conductor (DEV) alongside a running PROD install.
+REM ccc - launch AI Dev Conductor (DEV) alongside a running PROD install.
 REM
 REM Distributed WITH the repo (scripts\ccc.cmd) so its data-isolation / seed /
 REM cleanup logic is versioned and updates with the code. Your PATH `ccc` is a
@@ -10,8 +10,8 @@ REM
 REM   ccc                     start dev (reuse existing dev data), vision ON
 REM   ccc --seed              copy PROD's CONFIG only into the dev data dir first
 REM   ccc --seed-accounts     copy PROD's signed-in account credentials into dev
-REM   ccc --clean             wipe the dev data dir first (fresh; wizard skipped)
-REM   ccc -nv | --no-vision   vision browser auto-launch OFF
+REM   ccc --clean             wipe the dev data dir first (fresh; first-start setup opens)
+REM   ccc -nv | --no-vision   Vision held off for the run (your saved switch is not changed)
 REM Flags combine, e.g.  ccc --clean --seed --seed-accounts -nv
 REM
 REM --seed and --seed-accounts are SEPARATE because they copy different things and
@@ -73,7 +73,7 @@ if errorlevel 9 (
   exit /b 1
 )
 
-start "AI Code Conductor (dev)" cmd /c "%CCC_SELF%" __run
+start "AI Dev Conductor (dev)" cmd /c "%CCC_SELF%" __run
 exit /b 0
 
 :run
@@ -87,12 +87,12 @@ if not exist "%CCC_REPO%\package.json" (
   goto :eof
 )
 cd /d "%CCC_REPO%"
-title AI Code Conductor (dev)
+title AI Dev Conductor (dev)
 
 set "CCC_BRANCH=?"
 for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD 2^>nul') do set "CCC_BRANCH=%%b"
 
-echo [ccc] AI Code Conductor (dev)
+echo [ccc] AI Dev Conductor (dev)
 echo [ccc]   repo:     %CCC_REPO%
 echo [ccc]   branch:   %CCC_BRANCH%
 echo [ccc]   dev data: %CCC_DEV_DATA_DIR%
@@ -156,7 +156,7 @@ if defined CCC_SEED_ACCOUNTS echo.
 
 REM --- run dev, tee to log, and ALWAYS kill the dev process set on exit ---
 REM   * headless vision Chrome -- matched by --user-data-dir=...chrome-debug-9322
-REM   * dev port holders       -- 5173 vite, 9847 update, 19433 MCP, 9322 CDP, 19434 hooks
+REM   * dev port holders       -- 5173 vite, 9847 update, 19433 MCP, 19434 hooks (9322, the dev lane's number, is swept too; the vision browser's port is the system's)
 REM   * dev electron           -- matched by the hyphenated repo path in the exe path
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$sw=[System.IO.StreamWriter]::new('%CCC_LOGFILE%',$true);$sw.AutoFlush=$true;try{ npm run dev 2>&1 | ForEach-Object { Write-Host $_; $sw.WriteLine([string]$_) } } finally { $ErrorActionPreference='SilentlyContinue'; Write-Host '[ccc] cleaning up dev processes...'; $sw.WriteLine('[ccc] cleaning up dev processes...'); for ($i=0; $i -lt 6; $i++) { foreach ($p in 5173,9847,19433,9322,19434) { Get-NetTCPConnection -LocalPort $p -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force } }; $c = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'chrome.exe' -and $_.CommandLine -match 'chrome-debug-9322' }; $e = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'electron.exe' -and $_.ExecutablePath -match 'claude-command-center|ai-code-conductor' }; $all = @($c) + @($e); if (-not $all) { break }; $all | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Milliseconds 500 }; $left = (Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'chrome.exe' -and $_.CommandLine -match 'chrome-debug-9322' } | Measure-Object).Count; $sw.WriteLine('[ccc] cleanup done; chrome-debug-9322 remaining=' + $left); Write-Host ('[ccc] cleanup done; chrome-debug-9322 remaining=' + $left); $sw.Close() }"
 

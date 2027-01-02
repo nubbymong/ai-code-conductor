@@ -131,7 +131,7 @@ export interface CanvasFrameReporting {
 }
 
 /**
- * The facts the content frame is told (aicc_planning#107).
+ * The facts the content frame is told.
  *
  * Two switches, because a PLAN needs one without the other. It resolves no
  * hover (xrayHoverResolves), so its frame drops the pointer stream, but a click

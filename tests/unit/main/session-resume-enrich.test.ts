@@ -30,6 +30,16 @@ function mkDeps(over: Partial<ResumeEnrichDeps> = {}): ResumeEnrichDeps {
 }
 
 describe('enrichSessionStateWithResumeTargets', () => {
+  // 2.1.3-beta.43: the run was given nothing that reports a move and nothing reported (transcript-binder.ts conversationUnknown).
+  it('a tab main cannot know is saved with no conversation: not its own record\'s, not the last saved one', () => {
+    const s = state([{ id: 'own', provider: 'claude', resumeUuid: okTarget.uuid, resumeCwd: okTarget.cwd }, { id: 'carried', provider: 'claude' }, { id: 'marked', provider: 'claude', pendingResumeUuid: okTarget.uuid }])
+    const before = state([{ id: 'carried', provider: 'claude', resumeUuid: okTarget.uuid, resumeCwd: okTarget.cwd }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, isConversationUnknown: () => true }), before)
+    for (const tab of s.sessions) {
+      expect({ id: tab.id, uuid: tab.resumeUuid, cwd: tab.resumeCwd, pending: tab.pendingResumeUuid }).toEqual({ id: tab.id, uuid: undefined, cwd: undefined, pending: undefined })
+    }
+  })
+
   it('stamps uuid+cwd on a Claude session from the EXACT bind', () => {
     const s = state([{ id: 's1', provider: 'claude' }])
     enrichSessionStateWithResumeTargets(s, mkDeps())
@@ -90,7 +100,7 @@ describe('enrichSessionStateWithResumeTargets', () => {
     expect(s.sessions[0]).toMatchObject({ resumeUuid: okTarget.uuid, resumeCwd: 'C:/old' })
   })
 
-  // aicc_planning#104: the file name still says which
+  // The file name still says which
   // conversation the session is on. A target for another one is older (the
   // session moved on with /clear or /resume), and reopening it would silently
   // resume the wrong conversation, so none is saved: the picker, as before.
@@ -122,52 +132,42 @@ describe('enrichSessionStateWithResumeTargets', () => {
   })
 })
 
-// aicc_planning#104: TerminalView takes a restored session's target off its
+// TerminalView takes a restored session's target off its
 // record at the first spawn, so the renderer's record carries none from then
 // on. One failed lookup at save time (a transcript head that cannot be read, a
 // binder that has not bound yet) used to save the session with no target, and
 // the next launch started it fresh. Main now carries the target the session
 // had in the state it saved before, but only ever the conversation the session
 // is still on.
-describe('enrichSessionStateWithResumeTargets carries the last saved target (aicc_planning#104)', () => {
+describe('enrichSessionStateWithResumeTargets carries the last saved target', () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const T2 = { uuid: '8923cf93-2222-4222-8222-222222222222', cwd: 'F:/platform_v9' }
   const T3 = { uuid: '0b0b0b0b-3333-4333-8333-333333333333', cwd: 'F:/elsewhere' }
   const pathOf = (t: { uuid: string }) => `C:\\Users\\u\\.claude\\projects\\F--platform-v9\\${t.uuid}.jsonl`
   const prev = (sessions: any[]) => state(sessions)
   const unreadable = { resolveResumeTargetFromTranscript: () => null }
-  /** A binder is running (logging on at start). */
-  const live = { isBinderAvailable: () => true }
   const targetOf = (s: SessionState, i = 0) => ({ uuid: s.sessions[i].resumeUuid, cwd: s.sessions[i].resumeCwd })
   const none = { uuid: undefined, cwd: undefined }
 
   it('no bind yet: a record with no target takes the one it was last saved with', () => {
     const s = state([{ id: 'rune', provider: 'claude' }])
-    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, ...live }), prev([{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }]))
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null }), prev([{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }]))
     expect(targetOf(s)).toEqual(T1)
   })
 
-  // With no binder, or the hooks off, a move to another conversation (/clear,
-  // /resume) would never reach main as a new bind, so a target carried with no
-  // bind could outlive its conversation: none, as before #104.
-  it('no binder running (logging off at start): a record with no target keeps none', () => {
-    const s = state([{ id: 'rune', provider: 'claude' }])
-    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, isBinderAvailable: () => false }), prev([{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }]))
-    expect(targetOf(s)).toEqual(none)
-    const absent = state([{ id: 'rune', provider: 'claude' }])
-    enrichSessionStateWithResumeTargets(absent, mkDeps({ getExactResumeTarget: () => null }), prev([{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }]))
-    expect(targetOf(absent)).toEqual(none)
-  })
-
+  // With the hooks off, a move to another conversation (/clear, /resume) may
+  // never reach main as a new bind, so a target carried with no bind could
+  // outlive its conversation: none, as before #104. The gateway is the one
+  // question: the binder is there whether Logging is on or off.
   it('hooks off and no bind: a record with no target keeps none', () => {
     const s = state([{ id: 'rune', provider: 'claude' }])
-    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, isExactBindSourceActive: () => false, getLatestTranscriptPath: () => null, ...live }), prev([{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }]))
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, isExactBindSourceActive: () => false, getLatestTranscriptPath: () => null }), prev([{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }]))
     expect(targetOf(s)).toEqual(none)
   })
 
   it("no bind yet: the record's own target wins over the last saved one", () => {
     const s = state([{ id: 'rune', provider: 'claude', resumeUuid: T3.uuid, resumeCwd: T3.cwd }])
-    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, ...live }), prev([{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }]))
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null }), prev([{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }]))
     expect(targetOf(s)).toEqual(T3)
   })
 
@@ -201,7 +201,7 @@ describe('enrichSessionStateWithResumeTargets carries the last saved target (aic
 
   it('a bind whose file name is no conversation id says nothing: the last saved target is carried', () => {
     const s = state([{ id: 'rune', provider: 'claude' }])
-    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => '/x/not-a-conversation.jsonl', ...unreadable, ...live }), prev([{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }]))
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => '/x/not-a-conversation.jsonl', ...unreadable }), prev([{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }]))
     expect(targetOf(s)).toEqual(T1)
   })
 
@@ -213,7 +213,7 @@ describe('enrichSessionStateWithResumeTargets carries the last saved target (aic
 
   it('each session carries only its own; a session not in the earlier state gets nothing', () => {
     const s = state([{ id: 'a', provider: 'claude' }, { id: 'b', provider: 'claude' }, { id: 'c', provider: 'claude' }])
-    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, ...live }), prev([
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null }), prev([
       { id: 'a', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd },
       { id: 'b', provider: 'claude', resumeUuid: T2.uuid, resumeCwd: T2.cwd },
     ]))
@@ -224,7 +224,7 @@ describe('enrichSessionStateWithResumeTargets carries the last saved target (aic
 
   it('carries only a conversation id with a directory, and never from a Codex or terminal-only record', () => {
     const s = state([{ id: 'bad', provider: 'claude' }, { id: 'nocwd', provider: 'claude' }, { id: 'cx', provider: 'claude' }, { id: 'sh', provider: 'claude' }])
-    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, ...live }), prev([
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null }), prev([
       { id: 'bad', provider: 'claude', resumeUuid: 'not-a-conversation', resumeCwd: 'C:/x' },
       { id: 'nocwd', provider: 'claude', resumeUuid: T1.uuid },
       { id: 'cx', provider: 'codex', resumeUuid: T2.uuid, resumeCwd: T2.cwd },
@@ -235,7 +235,7 @@ describe('enrichSessionStateWithResumeTargets carries the last saved target (aic
 
   it('a Codex or terminal-only session is never given a carried Claude target', () => {
     const s = state([{ id: 'cx', provider: 'codex' }, { id: 'sh', provider: 'claude', shellOnly: true }])
-    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, ...live }), prev([
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null }), prev([
       { id: 'cx', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd },
       { id: 'sh', provider: 'claude', resumeUuid: T2.uuid, resumeCwd: T2.cwd },
     ]))
@@ -246,18 +246,18 @@ describe('enrichSessionStateWithResumeTargets carries the last saved target (aic
   it('an earlier state that cannot be read carries nothing and never throws', () => {
     const s = state([{ id: 'rune', provider: 'claude' }])
     const broken = { get sessions() { throw new Error('gone') } } as unknown as SessionState
-    expect(() => enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, ...live }), broken)).not.toThrow()
+    expect(() => enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null }), broken)).not.toThrow()
     expect(targetOf(s)).toEqual(none)
   })
 })
 
-// aicc_planning#104: /clear or /resume moves the session to T2
+// /clear or /resume moves the session to T2
 // with no save, then its bind is dropped (the CLI exits or crashes with the tab
 // open, or a Restart's next run has not bound yet). With no live bind, the last
 // exact bind main saw (kept across the run's end) decides, read like a live
 // one, so neither the target last saved (T1) nor, on an exit flush, the
 // record's own earlier one can bring T1 back.
-describe('enrichSessionStateWithResumeTargets reads the last exact bind when the live one is gone (aicc_planning#104)', () => {
+describe('enrichSessionStateWithResumeTargets reads the last exact bind when the live one is gone', () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const T2 = { uuid: '8923cf93-2222-4222-8222-222222222222', cwd: 'F:/platform_v9' }
   const T3 = { uuid: '0b0b0b0b-3333-4333-8333-333333333333', cwd: 'F:/elsewhere' }
@@ -269,7 +269,7 @@ describe('enrichSessionStateWithResumeTargets reads the last exact bind when the
       return t ? { ...t } : null
     },
   })
-  const unbound = { getExactResumeTarget: () => null, isBinderAvailable: () => true }
+  const unbound = { getExactResumeTarget: () => null }
   const lastBind = (t: { uuid: string }) => ({ getLastExactResumeTarget: () => pathOf(t) })
   const savedOn = (t: { uuid: string; cwd: string }) => state([{ id: 'rune', provider: 'claude', resumeUuid: t.uuid, resumeCwd: t.cwd }])
   const targetOf = (s: SessionState) => ({ uuid: s.sessions[0].resumeUuid, cwd: s.sessions[0].resumeCwd })
@@ -438,5 +438,116 @@ describe('enrichSessionStateWithResumeTargets saves the conversations\' running 
     s.conversationRunningTimes = MAIN
     enrichSessionStateWithResumeTargets(s, mkDeps({ getConversationRunningTimes: () => 'not a list' as never }))
     expect(s.conversationRunningTimes).toBeUndefined()
+  })
+})
+
+// Each tab is stamped alone, so two Claude tabs could be
+// saved on one conversation, and both resumed it at the next start: two CLIs
+// writing one transcript. Way 2: a restored tab not started yet carries its
+// own target X, and another tab opens X with /resume. After stamping, one tab
+// keeps a conversation (a live run's bind first) and every other is saved
+// with none, never another one.
+describe('enrichSessionStateWithResumeTargets keeps one conversation on one tab', () => {
+  const X = { uuid: '5a5a5a5a-1111-4111-8111-111111111111', cwd: 'F:/repo' }
+  const Y = { uuid: '6b6b6b6b-2222-4222-8222-222222222222', cwd: 'F:/repo' }
+  const pathOf = (t: { uuid: string }) => `C:/Users/u/.claude/projects/F--repo/${t.uuid}.jsonl`
+  const heads = { resolveResumeTargetFromTranscript: (p: string) => [X, Y].map((t) => ({ ...t })).find((t) => pathOf(t) === p) ?? null }
+  /** Only these tabs' live runs are bound, each to its conversation. */
+  const liveOn = (binds: Record<string, { uuid: string }>) => ({ getExactResumeTarget: (id: string) => (binds[id] ? pathOf(binds[id]) : null) })
+  const targetOf = (s: SessionState, id: string) => { const t = s.sessions.find((x) => x.id === id)!; return { uuid: t.resumeUuid, cwd: t.resumeCwd } }
+  const none = { uuid: undefined, cwd: undefined }
+
+  it('way 2: a restored tab not started yet carrying X, and another tab whose live run is on X: X stays on the live tab only, and the log names the tab that lost it', () => {
+    const log = vi.fn()
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), ...heads, log }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+    expect(log.mock.calls.map((c) => c[0]).join('\n')).toMatch(/tab A is saved with no conversation: 5a5a5a5a-1111-4111-8111-111111111111 is tab B's \(its live run is on it\)/)
+  })
+
+  it('the same with the live tab first in the list', () => {
+    const s = state([{ id: 'B', provider: 'claude' }, { id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), ...heads }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it('an exited tab saved on X before (no bind now) gives X to the tab whose live run is on it', () => {
+    const s = state([{ id: 'A', provider: 'claude' }, { id: 'B', provider: 'claude' }])
+    const prev = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude', resumeUuid: Y.uuid, resumeCwd: Y.cwd }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), ...heads }), prev)
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it("a tab's last bind this run wins over a target another tab only carries", () => {
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({}), getLastExactResumeTarget: (id) => (id === 'B' ? pathOf(X) : null), ...heads }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  // The tab that is not live comes first in the list, so only the rank (a
+  // live bind over any other bind this run) can give X to the live tab.
+  it("a live bind wins over another tab's last bind this run, even with that tab first in the list", () => {
+    const s = state([{ id: 'A', provider: 'claude' }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), getLastExactResumeTarget: (id) => (id === 'A' ? pathOf(X) : null), ...heads }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it("a live bind wins over another tab's hooks-off guess from the folder, even with that tab first in the list", () => {
+    const s = state([{ id: 'A', provider: 'claude' }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({
+      ...liveOn({ B: X }),
+      isExactBindSourceActive: () => false,
+      getLatestTranscriptPath: (id) => (id === 'A' ? pathOf(X) : null),
+      ...heads,
+    }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it('a bound mark alone never takes a conversation from a tab that carries it as its target', () => {
+    const s = state([{ id: 'A', provider: 'claude', pendingResumeUuid: X.uuid }, { id: 'B', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({}), ...heads }))
+    expect(s.sessions[0].pendingResumeUuid).toBeUndefined()
+    expect(targetOf(s, 'B')).toEqual(X)
+  })
+
+  it('a live tab bound to X whose transcript is not written yet keeps X over a tab that only carries it', () => {
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), resolveResumeTargetFromTranscript: () => null }))
+    expect(targetOf(s, 'A')).toEqual(none)
+    expect(s.sessions[1].pendingResumeUuid).toBe(X.uuid)
+  })
+
+  it('two tabs that only carry X (no bind this run): the first in the list keeps it, whatever the case of its id', () => {
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude', resumeUuid: X.uuid.toUpperCase(), resumeCwd: X.cwd }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({}), ...heads }))
+    expect(targetOf(s, 'A')).toEqual(X)
+    expect(targetOf(s, 'B')).toEqual(none)
+  })
+
+  it('no cross: two tabs on different conversations in one folder keep their own', () => {
+    const s = state([{ id: 'A', provider: 'claude', resumeUuid: X.uuid, resumeCwd: X.cwd }, { id: 'B', provider: 'claude' }])
+    const log = vi.fn()
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: Y }), ...heads, log }))
+    expect(targetOf(s, 'A')).toEqual(X)
+    expect(targetOf(s, 'B')).toEqual(Y)
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('Codex and terminal-only tabs are never compared or changed', () => {
+    const s = state([
+      { id: 'C', provider: 'codex', resumeUuid: X.uuid, resumeCwd: X.cwd },
+      { id: 'S', provider: 'claude', shellOnly: true, resumeUuid: X.uuid, resumeCwd: X.cwd },
+      { id: 'B', provider: 'claude' },
+    ])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ ...liveOn({ B: X }), ...heads }))
+    expect(targetOf(s, 'C')).toEqual(X)
+    expect(targetOf(s, 'S')).toEqual(X)
+    expect(targetOf(s, 'B')).toEqual(X)
   })
 })

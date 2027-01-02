@@ -5,6 +5,7 @@
 // ends: conductor-mcp-provider-binding.test.ts.) The real server on a loopback
 // port, driven over raw HTTP.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import * as http from 'http'
 
 const h = vi.hoisted(() => ({ dispatched: [] as string[] }))
@@ -20,7 +21,7 @@ vi.mock('../../../src/main/config-manager', () => ({
 }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => ({ reviewReady: () => false }) }))
 vi.mock('../../../src/main/update-watcher', () => ({ isPackagedApp: () => false, getProjectRootPath: vi.fn(() => ''), hasSourcePath: vi.fn(() => false) }))
-vi.mock('../../../src/main/statusline-watcher', () => ({ dispatchSSHStatuslineUpdate: (payload: string) => { h.dispatched.push(payload) } }))
+vi.mock('../../../src/main/session-signals/status-post', () => ({ deliverStatusPost: (payload: string) => { h.dispatched.push(payload) } }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => {
   const nodeFs = require('node:fs') as typeof import('node:fs')
   const nodeOs = require('node:os') as typeof import('node:os')
@@ -31,11 +32,12 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
 
 const server = await import('../../../src/main/conductor-mcp-server')
 
+const nextPort = mcpTestPorts('conductor-mcp-ended-session')
+
 let port = 0
 beforeAll(async () => {
-  // Its own range, so it cannot draw the port of another MCP test running beside it.
-  port = 36000 + Math.floor(Math.random() * 1000)
-  await server.startMcpServer(port, () => null)
+  // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => null))
 })
 afterAll(() => { server.stopMcpServer() })
 

@@ -1,4 +1,5 @@
 // HOST QUARANTINE: plants junctions and symbolic links. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * Pure unit tests for transcript-discovery.ts.
  *
@@ -20,7 +21,7 @@
  *   becomes ONE hyphen. No run-collapsing. Input case preserved.
  */
 
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -163,9 +164,9 @@ describe('mangleCwdToProjectDir', () => {
    * Rule: cwd.replace(/[^A-Za-z0-9]/g, '-')
    *   Every non-alphanumeric char → ONE hyphen. No run-collapsing. Case preserved.
    *
-   * NOTE: src/main/utils/claude-project-path.ts uses an OLDER/LOOSER rule
-   * (preserves underscores, collapses separator runs). It is intentionally NOT
-   * changed here — the divergence is flagged in mangleCwdToProjectDir's doc comment.
+   * This is the app's one rule for the folder name; the Claude CLI setup check
+   * and the GitHub Session Context use it too (an
+   * older helper that kept spaces, underscores and dots is gone).
    */
 
   // ── Pair 1: verified against real store 2026-06-06 ──

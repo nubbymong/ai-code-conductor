@@ -19,7 +19,7 @@
 import { createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import {
-  emptyRegistry, parseRegistryDoc, reconcileLegacyAccounts, ID_PREFIX,
+  emptyRegistry, parseRegistryDoc, reconcileLegacyAccounts, registryFileOf, ID_PREFIX,
 } from '../../../shared/providers'
 import type {
   ProviderRegistryDoc, RegistryResult, LegacyAccountSnapshot, LegacyWrite, OpaqueIdKind, ProviderId,
@@ -265,7 +265,7 @@ export class AccountRegistryStore {
 
   private persist(next: ProviderRegistryDoc): { ok: true; doc: ProviderRegistryDoc } | { ok: false; message: string } {
     let text: string
-    try { text = `${JSON.stringify(next, null, 2)}\n` } catch (e) { return { ok: false, message: `the registry could not be serialised: ${errText(e)}` } }
+    try { text = `${JSON.stringify(registryFileOf(next), null, 2)}\n` } catch (e) { return { ok: false, message: `the registry could not be serialised: ${errText(e)}` } }
     const back = parseRegistryDoc(JSON.parse(text))
     if (!back.ok) return { ok: false, message: `refused to write a registry the next start would reject: ${back.problems.slice(0, 3).join('; ')}` }
     if (canonical(back.doc) !== canonical(next)) return { ok: false, message: 'refused to write a registry that does not read back as written' }

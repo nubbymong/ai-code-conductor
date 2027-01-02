@@ -1,12 +1,12 @@
 // WP1 provider core (main): the provider registry.
 //
 // Two views over one registration: the session-provider registry the runtime
-// already uses (`getProvider('claude')` from pty-manager and boot), and the
+// already uses (`getProvider('claude')` from pty-manager, `providerMembers` from boot), and the
 // package registry WP1 adds (capabilities, ambient/owned variables, setup/
 // auth/realm operations). Only the composition root (`../compose.ts`)
 // registers packages; this module imports no concrete provider.
 import type {
-  ProviderId, RealmEnvPatch, SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight,
+  ProviderId, RealmEnvPatch, ManagedLaunchPreflightInput, ManagedLaunchPreflight,
 } from '../../../shared/providers'
 import {
   PROVIDER_IDS, isProviderId, isCapabilityPlatform, resolveCapability, missingCapabilityKeys, applyRealmEnvPatch,
@@ -14,7 +14,7 @@ import {
 } from '../../../shared/providers'
 import type { CapabilityKey, CapabilityPlatform, CapabilityResolution, ScopedCapabilityKey } from '../../../shared/providers'
 import type { SessionProvider } from '../types'
-import type { ProviderPackage } from './package'
+import type { ProviderPackage, ProviderSettingsPart } from './package'
 
 const sessions = new Map<ProviderId, SessionProvider>()
 const packages = new Map<ProviderId, ProviderPackage>()
@@ -41,6 +41,47 @@ export function tryGetProvider(id: ProviderId): SessionProvider | null {
   return sessions.get(id) ?? null
 }
 
+/** A member a session provider may leave out that is a function. */
+export type OptionalProviderMethod = {
+  [K in keyof SessionProvider]-?: undefined extends SessionProvider[K]
+    ? (NonNullable<SessionProvider[K]> extends (...args: never[]) => unknown ? K : never)
+    : never
+}[keyof SessionProvider]
+
+/** One registered provider's member, called on that provider. */
+export interface ProviderMemberCall<K extends OptionalProviderMethod> {
+  readonly id: ProviderId
+  readonly member: K
+  readonly call: NonNullable<SessionProvider[K]>
+}
+
+/** For each registered provider in the registry's order (PROVIDER_IDS), each
+ *  of `members` it offers, in the order given, bound to that provider. A
+ *  provider that leaves a member out has no entry for it. A caller that loops
+ *  over the answer reaches every provider that offers the member, and names
+ *  none (the start's script deploys and its sweep, src/main/index.ts). */
+export function providerMembers<K extends OptionalProviderMethod>(members: readonly K[]): Array<ProviderMemberCall<K>> {
+  const out: Array<ProviderMemberCall<K>> = []
+  for (const id of PROVIDER_IDS) {
+    const provider = sessions.get(id)
+    if (!provider) continue
+    for (const member of members) {
+      const fn: unknown = provider[member]
+      if (typeof fn === 'function') out.push({ id, member, call: fn.bind(provider) as NonNullable<SessionProvider[K]> })
+    }
+  }
+  return out
+}
+
+/** A file or folder name of one part, never `.` or `..`: what a settings part names is joined onto a home. */
+const PLAIN_PART_NAME = /^(?!\.\.?$)[A-Za-z0-9._-]{1,128}$/
+
+/** A package's saved-prices file name: a plain lower-case .json name, no
+ *  separator and no leading dot. Tokenomics joins it onto the app's config
+ *  folder to read and to write the day's copy, so a name that is not plain
+ *  could write outside that folder. */
+const SAVED_PRICES_NAME = /^[a-z0-9][a-z0-9._-]{0,63}\.json$/
+
 /** Why a package is not registrable, or null. Exported so the conformance
  *  suite can assert the same rule the composition root relies on. Accepts
  *  `unknown` because it is the shape check: a malformed package must come
@@ -63,9 +104,23 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
   if (ml !== undefined) {
     if (typeof ml !== 'object' || ml === null) return 'managedLaunch must be an object when present'
     if (typeof ml.minimumCliVersion !== 'string' || !ml.minimumCliVersion) return 'managedLaunch.minimumCliVersion must be declared'
-    for (const fn of ['sanitizeManagedSettings', 'preflight', 'authoritySettingsKeys'] as const) {
+    for (const fn of ['preflight', 'authoritySettingsKeys'] as const) {
       if (typeof ml[fn] !== 'function') return `managedLaunch.${fn}() must be a function`
     }
+  }
+  const st = pkg.settings
+  if (st !== undefined) {
+    if (typeof st !== 'object' || st === null) return 'settings must be an object when present'
+    if (typeof st.file !== 'string' || !PLAIN_PART_NAME.test(st.file)) return 'settings.file must be a plain file name'
+    if (st.accountFolder !== '' && (typeof st.accountFolder !== 'string' || !PLAIN_PART_NAME.test(st.accountFolder))) return 'settings.accountFolder must be empty or a plain folder name'
+    if (typeof st.whole !== 'boolean') return 'settings.whole must be true or false'
+    const ins: unknown = st.instructions
+    if (ins !== undefined && ins !== null) {
+      const { file, readFirst } = (typeof ins === 'object' ? ins : {}) as { file?: unknown; readFirst?: unknown }
+      if (typeof file !== 'string' || !PLAIN_PART_NAME.test(file)) return 'settings.instructions must be null or name a plain file'
+      if (readFirst !== undefined && (!Array.isArray(readFirst) || !readFirst.every((n) => typeof n === 'string' && PLAIN_PART_NAME.test(n)))) return 'settings.instructions.readFirst must be plain file names'
+    }
+    if (typeof st.compose !== 'function') return 'settings.compose() must be a function'
   }
   const rf = pkg.realmFolders
   if (rf !== undefined) {
@@ -74,12 +129,18 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
       if (typeof rf[fn] !== 'function') return `realmFolders.${fn}() must be a function`
     }
   }
+  const pricing = pkg.pricing
+  if (pricing !== undefined) {
+    if (typeof pricing !== 'object' || pricing === null) return 'pricing must be an object when present'
+    if (typeof pricing.savedAs !== 'string' || !SAVED_PRICES_NAME.test(pricing.savedAs)) return 'pricing.savedAs must be a plain lower-case .json file name'
+  }
   const usage = pkg.usage
   if (usage !== undefined) {
     if (typeof usage !== 'object' || usage === null) return 'usage must be an object when present'
     for (const fn of ['live', 'lastSeen'] as const) {
       if (typeof usage[fn] !== 'function') return `usage.${fn}() must be a function`
     }
+    if (usage.lastSeenHeld !== undefined && usage.lastSeenHeld !== true) return 'usage.lastSeenHeld must be true when present'
   }
   const ext = pkg.externalDefaultRealm
   if (ext !== undefined) {
@@ -108,11 +169,19 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
     if (!backing) return `${key} is ${claimed} but nothing on the package backs it (declare it unknown until an operation exists)`
     if ('operations' in backing) {
       if (!pkg[backing.operations]) return `${key} is ${claimed} but the package exposes no ${backing.operations} operations (declare it unknown until wired)`
-    } else if (typeof (pkg.session as unknown as Record<string, unknown>)[backing.sessionMethod] !== 'function') {
+    } else if (typeof sessionMember(pkg.session, backing.sessionMethod) !== 'function') {
       return `${key} is ${claimed} but the session provider has no ${backing.sessionMethod}() (declare it unknown until wired)`
     }
   }
   return null
+}
+
+/** The session provider's member a backing names, by a dotted name
+ *  (2.1.3-beta.25: `remoteLaunch.launch`); undefined when a step is missing. */
+function sessionMember(session: unknown, name: string): unknown {
+  let at: unknown = session
+  for (const step of name.split('.')) at = at !== null && typeof at === 'object' ? (at as Record<string, unknown>)[step] : undefined
+  return at
 }
 
 /** Package registration (WP1). Registers the package's session provider too.
@@ -122,6 +191,13 @@ export function registerProviderPackage(pkg: ProviderPackage): void {
   const problem = packageRegistrationProblem(pkg)
   if (problem) throw new Error(`registerProviderPackage(${String(pkg?.id)}): ${problem}`)
   if (packages.has(pkg.id)) throw new Error(`registerProviderPackage(${pkg.id}): already registered`)
+  // Two packages saving their prices in one file would overwrite each other's copy.
+  const savedAs = pkg.pricing?.savedAs
+  if (savedAs !== undefined) {
+    for (const [id, other] of packages) {
+      if (other.pricing?.savedAs === savedAs) throw new Error(`registerProviderPackage(${pkg.id}): pricing.savedAs "${savedAs}" is already ${id}'s`)
+    }
+  }
   packages.set(pkg.id, pkg)
   sessions.set(pkg.id, pkg.session)
 }
@@ -138,6 +214,11 @@ export function tryGetProviderPackage(id: ProviderId): ProviderPackage | null {
 
 export function listProviderPackages(): readonly ProviderPackage[] {
   return PROVIDER_IDS.map((id) => packages.get(id)).filter((p): p is ProviderPackage => !!p)
+}
+
+/** The names of the files any registered provider's program leaves in a home folder (ProviderPackage.homeLeftovers). */
+export function homeLeftoverNames(): readonly RegExp[] {
+  return listProviderPackages().flatMap((p) => p.homeLeftovers ?? [])
 }
 
 /** Resolve a capability for a registered provider on the current platform.
@@ -176,21 +257,10 @@ export function ambientAuthVariablesForProvider(id: ProviderId): readonly string
   return [...getProviderPackage(id).ambientAuthVariables]
 }
 
-/** Sanitise a settings file the app writes into a managed realm.
- *
- *  FAILS CLOSED on an UNREGISTERED provider. The distinction matters and is
- *  not pedantry: "registered, and declares no sanitiser" is a provider saying
- *  it has no app-owned settings file, so the text passes through. "Not
- *  registered" means the composition root has not run, which is a boot-order
- *  fault -- and passing the text through there would write an UNSANITISED
- *  settings file into a managed realm, the exact hole this slice closes. The
- *  caller must not write anything when `text` is null. */
-export function sanitizeManagedSettingsFor(id: ProviderId, raw: string): SanitizedManagedSettings {
-  const pkg = tryGetProviderPackage(id)
-  if (!pkg) {
-    return { text: null, removed: [], refused: `provider package "${id}" is not registered, so its settings sanitiser is unavailable` }
-  }
-  return pkg.managedLaunch ? pkg.managedLaunch.sanitizeManagedSettings(raw) : { text: raw, removed: [] }
+/** A provider's settings part (ADR-068), or undefined when it declares none or is not registered. A caller with none
+ *  writes nothing into an account: passing the user's file through unread would be the hole the part closes. */
+export function settingsPartFor(id: ProviderId): ProviderSettingsPart | undefined {
+  return tryGetProviderPackage(id)?.settings
 }
 
 /** The authority-bearing keys a settings payload contains, for a file the app
@@ -198,8 +268,7 @@ export function sanitizeManagedSettingsFor(id: ProviderId, raw: string): Sanitiz
  *
  *  NULL when there is nobody to ask -- the provider is not registered, or
  *  declares no managed-launch hardening. That is deliberately distinct from an
- *  empty list, for the same reason `sanitizeManagedSettingsFor` separates the
- *  two: an unregistered provider is a boot-order fault, and reporting it as
+ *  empty list: an unregistered provider is a boot-order fault, and reporting it as
  *  "this project carries no authority settings" would be an answer the data
  *  does not support (adversarial re-attack, MINOR). */
 export function authoritySettingsKeysFor(id: ProviderId, raw: string): readonly string[] | null {

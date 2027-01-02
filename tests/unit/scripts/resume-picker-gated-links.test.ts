@@ -6,6 +6,7 @@
 // leads anywhere else is not, whatever it is called, and a launch into it
 // starts in the folder the link led to when it was matched. Real folders in a
 // temp folder; nothing is started (the launch's spawn is injected).
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, rmdirSync, unlinkSync, symlinkSync, realpathSync, writeFileSync } from 'fs'
 import { join, dirname, basename, sep } from 'path'

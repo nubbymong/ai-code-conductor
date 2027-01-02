@@ -24,10 +24,9 @@ import { logWarn } from './debug-logger'
 // drive it, so we require a 32-byte secret on EVERY request, embedded into the
 // MCP registration URLs CCC writes for Claude/Codex (?token=<secret>) so
 // legitimate sessions authenticate transparently. The secret is PERSISTED once
-// (CONFIG/conductor-secret.json) and reused across launches: a live SSH session
-// bakes the token into its --mcp-config, so if a restart / crash-relaunch rotated
-// the secret, that still-running session's MCP would fail every request as "not
-// authenticated" (SSE closed) with no recovery but relaunching the session. It is
+// (CONFIG/conductor-secret.json) and reused across launches: the canvas store's
+// record MACs are keyed off it. A session's own token is not: it holds in the app
+// run that issued it only (conductor-mcp-server.ts issues it). It is
 // already effectively on disk (in each session's mcp-config), so central
 // persistence adds no new exposure; loopback remains not an auth boundary.
 /**
@@ -65,11 +64,11 @@ function loadOrCreateInstallSecret(): string {
     const saved = readConfig<{ secret?: string; v?: number }>('conductorSecret')
     if (saved?.secret && /^[0-9a-f]{64}$/.test(saved.secret)) {
       if (saved.v === CONDUCTOR_SECRET_VERSION) return saved.secret
-      logWarn('[conductor-mcp] rotating the auth secret: the stored one predates the file-mode fix and must be treated as compromised')
+      logWarn('[conductor-mcp] rotating the auth secret, as the stored one predates the file-mode fix and must be treated as compromised')
     }
   } catch { /* fall through and mint a fresh one */ }
   const secret = crypto.randomBytes(32).toString('hex')
-  try { saveConfig('conductorSecret', { secret, v: CONDUCTOR_SECRET_VERSION }) } catch (err) { logWarn(`[conductor-mcp] could not persist auth secret: ${err}`) }
+  try { saveConfig('conductorSecret', { secret, v: CONDUCTOR_SECRET_VERSION }) } catch (err) { logWarn(`[conductor-mcp] could not persist the auth secret (${err})`) }
   return secret
 }
 

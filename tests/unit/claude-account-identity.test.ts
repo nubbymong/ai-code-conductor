@@ -20,7 +20,15 @@ vi.mock('../../src/main/logging/logging-service', () => ({
 }))
 
 import { _setRootsForTest, getProfileConfigDir as getProfileConfigDirForTest } from '../../src/main/account-profiles'
-import { captureClaudeAccount, getClaudeAccount, getClaudeProfileId, clearClaudeAccount, getAccountIdentity, pushAccountIdentity, _resetClaudeAccounts, getDefaultAccountEmail } from '../../src/main/claude-account-identity'
+import { captureClaudeAccount, getClaudeAccount, getClaudeProfileId, clearClaudeAccount, getAccountIdentity, pushAccountIdentity, _resetClaudeAccounts, getDefaultAccountEmail, noteRemoteSessionProfile, remoteSessionsOnProfile } from '../../src/main/claude-account-identity'
+import { openSession, closeSessionKeys, markTabClosed } from '../../src/main/sessions/session-directory'
+
+// S2.7.4: a launch's capture writes the tab's account on the record of an open tab (session-directory.ts accountOf),
+// which every launch's spawn opens before its bind; the captures here open one for each tab they name, and close it
+// after.
+const TABS = ['s1', 's2', 's3']
+beforeEach(() => { for (const id of TABS) openSession(id) })
+afterEach(() => { for (const id of TABS) { closeSessionKeys(id); markTabClosed(id) } })
 
 let tmp: string
 beforeEach(() => {
@@ -147,27 +155,58 @@ describe('pushAccountIdentity — runAccount backfill wiring (T11)', () => {
     expect(mockRunAccount).not.toHaveBeenCalled()
   })
 
-  it('calls runAccount again on a /login re-check (recheckAll path)', () => {
+  it('calls runAccount again on a /login re-check (the poll path)', () => {
     // Simulate initial capture then a /login that changes the account.
     fs.writeFileSync(path.join(tmp, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'first@me.com' } }))
     captureClaudeAccount('s1', undefined)
     pushAccountIdentity('s1')
     expect(mockRunAccount).toHaveBeenCalledWith('s1', 'first@me.com')
 
-    // Overwrite the identity file with a new email and trigger push again (as recheckAll does).
-    // bySession is updated by recheckSessionIdentity before pushAccountIdentity is called in recheckAll.
+    // Overwrite the identity file with a new email and trigger push again (as the poll does).
+    // bySession is updated by recheckSessionIdentityAsync before pushAccountIdentity is called in the poll.
     // We force that update manually via the exported map path — set bySession directly via a re-capture
-    // bypassing the first-capture guard by calling recheckSessionIdentity.
+    // bypassing the first-capture guard by calling recheckSessionIdentityAsync.
     mockRunAccount.mockClear()
-    // recheckSessionIdentity updates bySession and returns the new email; pushAccountIdentity is then called.
+    // recheckSessionIdentityAsync updates bySession and returns the new email; pushAccountIdentity is then called.
     // Simulate this by writing a new identity and calling pushAccountIdentity after updating the map via
-    // captureClaudeAccount with the drift-bypass (recheckSessionIdentity does bySession.set directly).
-    // The simplest observable path: import recheckSessionIdentity and drive it.
-    // But to avoid pulling in the full sync poll into this unit test, we just verify the second
+    // captureClaudeAccount with the drift-bypass (recheckSessionIdentityAsync does bySession.set directly).
+    // The simplest observable path: import recheckSessionIdentityAsync and drive it.
+    // But to avoid pulling in the full poll into this unit test, we just verify the second
     // pushAccountIdentity call (after a manual bySession update) also backfills.
     // Force update via the same trick the async poll uses: call captureClaudeAccount is drift-immune,
     // so instead call pushAccountIdentity directly with a known-captured session to verify the wiring.
     pushAccountIdentity('s1')
     expect(mockRunAccount).toHaveBeenCalledWith('s1', 'first@me.com')
+  })
+})
+
+// A session on another machine counts as open on
+// the account its status line reports, until it reports one this computer
+// does not hold (a switch there) or it ends.
+describe('a session on another machine (#509)', () => {
+  it('counts as open on the account it was filed under, and only that one', () => {
+    noteRemoteSessionProfile('r1', 'p1')
+    noteRemoteSessionProfile('r2', 'p2')
+    expect(remoteSessionsOnProfile('p1')).toEqual(['r1'])
+    expect(remoteSessionsOnProfile('p3')).toEqual([])
+  })
+
+  it('a switch to an account this computer does not hold forgets it on the earlier one', () => {
+    noteRemoteSessionProfile('r1', 'p1')
+    noteRemoteSessionProfile('r1', '')
+    expect(remoteSessionsOnProfile('p1')).toEqual([])
+  })
+
+  it('a switch to another held account moves it; its end, or a reset, forgets it; no session id files nothing', () => {
+    noteRemoteSessionProfile('r1', 'p1')
+    noteRemoteSessionProfile('r1', 'p2')
+    expect([remoteSessionsOnProfile('p1'), remoteSessionsOnProfile('p2')]).toEqual([[], ['r1']])
+    clearClaudeAccount('r1')
+    expect(remoteSessionsOnProfile('p2')).toEqual([])
+    noteRemoteSessionProfile('r3', 'p1')
+    _resetClaudeAccounts()
+    expect(remoteSessionsOnProfile('p1')).toEqual([])
+    noteRemoteSessionProfile('', 'p1')
+    expect(remoteSessionsOnProfile('p1')).toEqual([])
   })
 })

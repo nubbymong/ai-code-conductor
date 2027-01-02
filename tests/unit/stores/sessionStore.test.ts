@@ -154,6 +154,17 @@ describe('sessionStore', () => {
       expect(after[1]).toBe(bBefore)               // untouched session keeps identity
     })
 
+    it('keeps the record\'s own object for a value delivered again beside a changed one', () => {
+      useSessionStore.getState().addSession(makeSession({ id: 'a', contextPercent: 1, sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' }, usageBuckets: [] }))
+      const before = useSessionStore.getState().sessions[0]
+      // One tick: the share moved, the rest came again as new objects of the same value.
+      useSessionStore.getState().updateSession('a', { contextPercent: 2, sshConfig: { ...before.sshConfig! }, usageBuckets: [] })
+      const after = useSessionStore.getState().sessions[0]
+      expect(after.contextPercent).toBe(2)
+      expect(after.sshConfig).toBe(before.sshConfig)
+      expect(after.usageBuckets).toBe(before.usageBuckets)
+    })
+
     it('is a no-op for an unknown id', () => {
       useSessionStore.getState().addSession(makeSession({ id: 'a' }))
       const before = useSessionStore.getState().sessions
@@ -217,6 +228,20 @@ describe('sessionStore', () => {
       // SSH-Persistent.
       const a = [makeSession({ id: 'a', sshTmuxPersistent: true })]
       expect(structuralSessionsEqual(a, [{ ...a[0], sshTmuxPersistent: false }])).toBe(false)
+    })
+
+    it('treats the partner terminal\'s own remount count as STRUCTURAL (only a shell re-render mounts a lost partner again)', () => {
+      const a = [makeSession({ id: 'a' })]
+      expect(structuralSessionsEqual(a, [{ ...a[0], partnerGeneration: 1 }])).toBe(false)
+      const b = [makeSession({ id: 'b', partnerGeneration: 1 })]
+      expect(structuralSessionsEqual(b, [{ ...b[0], partnerGeneration: 2 }])).toBe(false)
+    })
+
+    it('treats the session terminal\'s own remount count as STRUCTURAL too (only a shell re-render mounts its view again alone)', () => {
+      const a = [makeSession({ id: 'a' })]
+      expect(structuralSessionsEqual(a, [{ ...a[0], sessionGeneration: 1 }])).toBe(false)
+      const b = [makeSession({ id: 'b', sessionGeneration: 1 })]
+      expect(structuralSessionsEqual(b, [{ ...b[0], sessionGeneration: 2 }])).toBe(false)
     })
   })
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Release gate (#375, #385): refuse to cut a release while its milestone still
-// has open issues, or while the model registry disagrees with Anthropic's
-// published Claude Code model configuration.
+// has open issues, or while the model registry disagrees with the copy of
+// Anthropic's published list of models.
 //
 // Why: 2.1.0-beta.16 was cut with book-of-work items still open after an agent
 // answered "no pending work on my side". The owner's rule is that no beta is
 // cut with anything outstanding except what the owner has EXPLICITLY excluded,
-// and that the models the app offers follow Anthropic's support article. Both
+// and that the models the app offers follow Anthropic's published list. Both
 // are now machine-checked, and the check runs where a release is actually made:
 //   - scripts/release.js, before anything is written or pushed, and
 //   - .github/workflows/release.yml, as the first job of every dispatch, so the
@@ -21,28 +21,36 @@
 //      Pull requests on the milestone are ignored (they are
 //      not book-of-work items). A MISSING milestone fails closed: the gate
 //      cannot tell "nothing outstanding" from "nobody made the list".
-//   2. MODELS  Every id in the support article's "Supported models" table
-//      (resources/claude-code-model-configuration.json, refreshed by hand — the
-//      fixture says how) must be covered by resources/model-registry.json. The
+//   2. MODELS  Every id in the copy of the model list
+//      (resources/claude-code-model-configuration.json: the models Anthropic's
+//      model deprecations page lists as not retired, refreshed by hand — the
+//      file says how) must be covered by resources/model-registry.json. The
 //      same comparison runs at runtime as a Sentinel check over the same file
 //      (src/main/sentinel/sentinel-models.ts, #385); tests/unit/model-coverage-
 //      parity.test.ts holds the two implementations to identical verdicts.
-//      A registry id covers an article id when it is equal, or when the article
+//      A registry id covers a listed id when it is equal, or when the listed
 //      id is that id plus a `-YYYYMMDD` date suffix (the app resolves dated ids
 //      to the undated entry by prefix; the CLI accepts both). Missing = FAIL,
-//      printed as a diff. A registry Claude model the article no longer lists
-//      is a WARNING (flagged, not fatal): the owner decides whether it retired.
-//   3. CODEX MODELS  (P3.8, row 39) Every id in the list the supported Codex
-//      CLI offers in its own model picker (resources/codex-model-catalogue.json,
-//      read from the CLI's bundled catalogue; the file says how) must be a
-//      pickable model of the registry's codex family, by exact id (Codex ids
-//      carry no date suffix). The Sentinel Codex model check runs the same
-//      comparison over the same file (evaluateCodexModelCoverage in
+//      printed as a diff. A pickable registry Claude model the list no longer
+//      names is a WARNING (flagged, not fatal): the owner decides whether it
+//      leaves the picker.
+//      A list copy (this one, or check 3's) older than MODEL_LIST_STALE_DAYS
+//      days, or with no date, is a WARNING too (#844): read the source again.
+//   3. CODEX MODELS  (P3.8, row 39) The list the supported
+//      Codex CLI offers in its own model picker (resources/codex-model-catalogue.json,
+//      read from the CLI's bundled catalogue; the file says how) must be read:
+//      an empty or missing list fails closed. The app's Codex picker offers
+//      the installed Codex's own list (src/main/installed-codex-models.ts), so
+//      a listed id with no registry row is not a failure (printed as INFO);
+//      the real-CLI conformance job checks that the app reads that list
+//      (tests/integration/codex-real-cli-conformance.test.ts). A listed id
+//      that a Claude model of the registry has as its id or alias FAILs (the
+//      Codex picker never offers it), and so does an id the registry lists
+//      twice; a pickable Codex model the list no longer names = WARNING.
+//      Codex ids are matched exactly (no date suffix). The Sentinel Codex
+//      model check uses the same rules (evaluateCodexModelCoverage in
 //      src/shared/model-registry.ts); tests/unit/model-coverage-parity.test.ts
-//      holds the two to identical verdicts. Missing = FAIL, printed as a diff;
-//      a pickable Codex model the list no longer names = WARNING; an empty or
-//      missing list fails closed. Only an id the Codex picker offers covers
-//      one, and an id the registry lists twice covers nothing and FAILs.
+//      holds the two to identical verdicts.
 //   4. MACOS FLOOR  The Electron the build installs (the exact version
 //      package-lock.json resolves, never package.json's range) decides the
 //      oldest macOS the build opens on (Electron 44 needs macOS 13). The tag
@@ -168,7 +176,7 @@ function labelNames(labels) {
 }
 
 /** @typedef {{ ok: boolean, reason: string|null, milestone: {number:number,title:string,state?:string}|null, blocking: Array<{number:number,title:string,labels:string[]}>, excluded: Array<{number:number,title:string}>, shipped: Array<{number:number,title:string}> }} MilestoneVerdict */
-/** @typedef {{ ok: boolean, reason: string|null, missing: Array<{id:string,label?:string}>, extra: Array<{id:string,label?:string}>, covered: Array<{id:string,by:string}>, duplicates?: string[] }} ModelsVerdict */
+/** @typedef {{ ok: boolean, reason: string|null, missing: Array<{id:string,label?:string}>, extra: Array<{id:string,label?:string}>, covered: Array<{id:string,by:string}>, duplicates?: string[], taken?: string[] }} ModelsVerdict */
 /** @typedef {{ ok: boolean, reason: string|null, tag: string, offered: boolean, electronMajor: number|null, needed: number|null, floor: number|null }} MacosVerdict */
 
 /**
@@ -219,7 +227,7 @@ export function evaluateMilestone({ version, milestones, issues, excludedLabel =
   }
 }
 
-/** An article id is covered by a registry id when equal, or equal minus a -YYYYMMDD suffix. */
+/** A listed id is covered by a registry id when equal, or equal minus a -YYYYMMDD suffix. */
 export function registryIdCovers(registryId, expectedId) {
   if (registryId === expectedId) return true
   const m = /^(.*)-(\d{8})$/.exec(expectedId)
@@ -256,27 +264,40 @@ export function evaluateModels({ registry, expected }) {
     if (hit) { covered.push({ id: exp.id, by: hit.id }); usedRegistryIds.add(hit.id) }
     else missing.push({ id: exp.id, label: exp.label })
   }
-  // Claude models we carry that the article no longer names — flagged, not fatal.
-  // Excluded: non-Claude entries (the codex family, not the article's business),
-  // `articleExempt` entries (carried deliberately), and overlay entries carrying
+  // Claude models we offer that the list no longer names — flagged, not fatal.
+  // Excluded: non-Claude entries (the codex family, not the list's business),
+  // entries no picker offers (`pickable: false`), `articleExempt` entries
+  // (carried deliberately), and overlay entries carrying
   // `provenance` (Sentinel/user additions, necessarily absent from a snapshot
   // frozen before them). Mirrors evaluateModelCoverage in
   // src/shared/model-registry.ts — tests/unit/model-coverage-parity.test.ts
   // holds the two to identical verdicts (#385).
   const extra = registryModels
     .filter((m) => typeof m.id === 'string' && m.id.startsWith('claude-')
-      && !usedRegistryIds.has(m.id) && m.articleExempt !== true && !m.provenance)
+      && !usedRegistryIds.has(m.id) && m.pickable !== false && m.articleExempt !== true && !m.provenance)
     .map((m) => ({ id: m.id, label: m.label }))
   return {
     ok: missing.length === 0,
-    reason: missing.length === 0 ? null : `${missing.length} model(s) from the Claude Code model configuration article are not in the registry`,
+    reason: missing.length === 0 ? null : `${missing.length} model(s) of the Claude model list are not in the registry`,
     missing, extra, covered,
   }
 }
 
+/** How old a hand-copied model list may get before the gate says so (#844). */
+export const MODEL_LIST_STALE_DAYS = 90
+
+/** What is wrong with a copied list's date, for a warning line; else null. */
+function modelListAge(fetchedAt, now) {
+  const read = typeof fetchedAt === 'string' ? Date.parse(fetchedAt) : NaN
+  if (!Number.isFinite(read)) return 'has no date (fetchedAt)'
+  const days = Math.floor((now - read) / 86_400_000)
+  return days > MODEL_LIST_STALE_DAYS ? `was last read ${days} days ago (${fetchedAt})` : null
+}
+
 /**
- * The Codex half's verdict (P3.8, row 39): the registry's pickable codex-family
- * models against the list the supported Codex CLI offers. A copy of
+ * The Codex half's verdict (P3.8, row 39): the list the
+ * supported Codex CLI offers against the registry's codex-family models; a
+ * listed id with no registry row is reported, not fatal. A copy of
  * evaluateCodexModelCoverage in src/shared/model-registry.ts (this script runs
  * before `npm ci` and cannot import it); tests/unit/model-coverage-parity.test.ts
  * holds the two to identical verdicts.
@@ -308,12 +329,22 @@ export function evaluateCodexModels({ registry, expected }) {
       missing: [], extra: [], covered: [],
     }
   }
+  // The names a Claude model answers to (its id and its
+  // aliases); a listed id among them is one the Codex picker never offers.
+  const claudeNames = new Set()
+  for (const m of entries) {
+    if (m.family === CODEX_FAMILY) continue
+    claudeNames.add(m.id)
+    if (Array.isArray(m.aliases)) for (const a of m.aliases) if (typeof a === 'string') claudeNames.add(a)
+  }
   const missing = []
   const covered = []
+  const taken = []
   for (const exp of expectedModels) {
     const hit = codexModels.find((m) => m.id === exp.id)
     if (hit) covered.push({ id: exp.id, by: hit.id })
     else missing.push({ id: exp.id, label: exp.label })
+    if (claudeNames.has(exp.id) && !duplicates.includes(exp.id)) taken.push(exp.id)
   }
   // A pickable Codex model the list no longer names -- flagged, not fatal.
   // Overlay entries (they carry `provenance`) are never flagged: a model the
@@ -321,11 +352,13 @@ export function evaluateCodexModels({ registry, expected }) {
   const extra = codexModels
     .filter((m) => !listed.has(m.id) && !m.provenance)
     .map((m) => ({ id: m.id, label: m.label }))
+  // A listed model with no registry row (`missing`) is not fatal: the Codex
+  // picker offers the installed Codex's own list.
   return {
-    ok: missing.length === 0 && duplicates.length === 0,
-    reason: missing.length > 0 ? `${missing.length} model(s) the Codex CLI lists are not in the registry`
-      : duplicates.length > 0 ? `${duplicates.length} Codex model id(s) are listed more than once in the registry` : null,
-    missing, extra, covered, duplicates,
+    ok: duplicates.length === 0 && taken.length === 0,
+    reason: duplicates.length > 0 ? `${duplicates.length} Codex model id(s) are listed more than once in the registry`
+      : taken.length > 0 ? `${taken.length} model(s) the Codex CLI lists have the id or alias of a Claude model in the registry` : null,
+    missing, extra, covered, duplicates, taken,
   }
 }
 
@@ -663,6 +696,11 @@ export function evaluateCarryForward({ version, sha, declaration, ciRuns, ciJobs
   return { ok: problems.length === 0, applies: true, problems, pr, families, head, tag: base.tag, base: base.commit }
 }
 
+/** Versions as a sentence names them: "a", "a and b", "a, b and c". @param {string[]} versions */
+function versionList(versions) {
+  return versions.length > 1 ? `${versions.slice(0, -1).join(', ')} and ${versions[versions.length - 1]}` : versions.join('')
+}
+
 /**
  * Render the verdicts as the lines the gate prints; a verdict left out prints nothing.
  *
@@ -675,9 +713,10 @@ export function evaluateCarryForward({ version, sha, declaration, ciRuns, ciJobs
  * @param {ModelsVerdict|null} [input.codexResult]
  * @param {{cliVersions?:string[],fetchedAt?:string}|null} [input.codexMeta]
  * @param {MacosVerdict|null} [input.macosResult]
+ * @param {number} [input.now]   the time a list's age is measured at
  * @returns {string[]}
  */
-export function formatReport({ version, repo, milestoneResult, modelsResult, expectedMeta, codexResult, codexMeta, macosResult }) {
+export function formatReport({ version, repo, milestoneResult, modelsResult, expectedMeta, codexResult, codexMeta, macosResult, now = Date.now() }) {
   const out = []
   out.push(`Release gate for v${version}${repo ? ` (${repo})` : ''}`)
   out.push('')
@@ -704,29 +743,30 @@ export function formatReport({ version, repo, milestoneResult, modelsResult, exp
     if (r.ok) out.push(`  OK    model registry covers all ${r.covered.length} supported Claude Code models${at}`)
     else {
       out.push(`  FAIL  model registry: ${r.reason}${src}${at}`)
-      for (const m of r.missing) out.push(`          - ${m.id}${m.label ? `  (${m.label})` : ''}   article lists it, resources/model-registry.json does not`)
+      for (const m of r.missing) out.push(`          - ${m.id}${m.label ? `  (${m.label})` : ''}   the list has it, resources/model-registry.json does not`)
       out.push('          Add the missing entries to resources/model-registry.json `models` (the pinned picker rows are derived')
       out.push('          from it, so no `dropdown` edit is needed) or refresh resources/claude-code-model-configuration.json')
-      out.push('          if the article changed — that file says how.')
+      out.push('          if the source changed — that file says how.')
     }
-    for (const m of r.extra) out.push(`  WARN  ${m.id}${m.label ? ` (${m.label})` : ''} is in the registry but the article no longer lists it — retired? (not fatal)`)
+    for (const m of r.extra) out.push(`  WARN  ${m.id}${m.label ? ` (${m.label})` : ''} is in the registry but the model list no longer names it — retired? (not fatal)`)
+    const age = modelListAge(expectedMeta && expectedMeta.fetchedAt, now)
+    if (age) out.push(`  WARN  the Claude model list ${age}: read the source again and refresh resources/claude-code-model-configuration.json (its $comment says how)`)
   }
   // -- Codex models (P3.8, row 39)
   if (codexResult) {
     const r = codexResult
     const versions = codexMeta && Array.isArray(codexMeta.cliVersions) && codexMeta.cliVersions.length
-      ? ` Codex ${codexMeta.cliVersions.join(' and ')}` : ' the Codex CLI'
+      ? ` Codex ${versionList(codexMeta.cliVersions)}` : ' the Codex CLI'
     const at = codexMeta && codexMeta.fetchedAt ? ` (list read ${codexMeta.fetchedAt})` : ''
-    if (r.ok) out.push(`  OK    Codex models: the registry covers all ${r.covered.length} models${versions} lists${at}`)
-    else {
-      out.push(`  FAIL  Codex models: ${r.reason}${at}`)
-      for (const m of r.missing) out.push(`          - ${m.id}${m.label ? `  (${m.label})` : ''}   the Codex list names it, resources/model-registry.json has no pickable codex-family entry for it`)
-      out.push('          Add the missing entries to resources/model-registry.json `models` (family "codex", with the model\'s')
-      out.push('          reasoning levels as `efforts`) or refresh resources/codex-model-catalogue.json if the CLI changed;')
-      out.push('          that file says how.')
-    }
+    const listedCount = r.covered.length + r.missing.length
+    if (r.ok) out.push(`  OK    Codex models: ${listedCount} model(s)${versions} lists${at}; the registry has a row for ${r.covered.length}, and the picker offers each model from the installed Codex's own list`)
+    else out.push(`  FAIL  Codex models: ${r.reason}${at}`)
+    for (const id of r.taken || []) out.push(`          - ${id}   a Claude model in resources/model-registry.json has this id or alias, so the Codex picker cannot offer it: rename or remove that entry`)
     for (const id of r.duplicates || []) out.push(`          ${id} is listed more than once in resources/model-registry.json: keep one entry, in the codex family`)
+    if (r.ok) for (const m of r.missing) out.push(`  INFO  ${m.id}${m.label ? ` (${m.label})` : ''} has no registry row: the picker offers it from the installed Codex's own list`)
     for (const m of r.extra) out.push(`  WARN  ${m.id}${m.label ? ` (${m.label})` : ''} is a Codex model in the registry but the Codex list no longer names it: retired? (not fatal)`)
+    const age = modelListAge(codexMeta && codexMeta.fetchedAt, now)
+    if (age) out.push(`  WARN  the Codex model list ${age}: read the Codex CLI's model catalogue again and refresh resources/codex-model-catalogue.json`)
   }
   // -- the macOS floor (check 4)
   if (macosResult) {
@@ -968,6 +1008,7 @@ export function repoFromGitRemote(runGit = (args) => execFileSync('git', args, {
  * @param {string|null} [input.sha]         the commit being released
  * @param {(input: { repo: string, sha: string|null, declaration: any }) => Promise<object>} [input.readCarryForward]
  * @param {{ phase?: unknown, boundHead: string, changed: string[] }|null} [input.binding]   readBinding's answer, for evaluateBinding
+ * @param {number} [input.now]              the time a model list's age is measured at
  * @param {(line: string) => void} [input.log]
  * @returns {Promise<{ exitCode: number, lines: string[], milestoneResult: MilestoneVerdict|null, modelsResult: ModelsVerdict|null, codexResult: ModelsVerdict|null, macosResult: MacosVerdict|null }>}
  */
@@ -984,6 +1025,7 @@ export async function runGate({
   sha = null,
   readCarryForward,
   binding = null,
+  now = Date.now(),
   log = (s) => console.log(s),
 } = {}) {
   const bindingResult = evaluateBinding({ version, declaration: carryForward, binding })
@@ -1035,7 +1077,7 @@ export async function runGate({
     return { exitCode: EXIT_CANNOT_EVALUATE, lines, milestoneResult, modelsResult, codexResult, macosResult }
   }
 
-  lines.push(...formatReport({ version, repo, milestoneResult, modelsResult, expectedMeta: expected, codexResult, codexMeta: codexExpected, macosResult }))
+  lines.push(...formatReport({ version, repo, milestoneResult, modelsResult, expectedMeta: expected, codexResult, codexMeta: codexExpected, macosResult, now }))
   lines.push(...formatCarryForward(carryResult))
   lines.push(...formatBinding(bindingResult))
   const ok = milestoneResult.ok && modelsResult.ok && codexResult.ok && macosResult.ok && (carryResult === null || carryResult.ok) && bindingResult.ok

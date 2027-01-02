@@ -25,6 +25,7 @@ vi.mock('../../../src/main/claude-cli-probe', () => ({
 const {
   probeClaudeCliVersion, ensureClaudeCliVersion, peekClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed, _resetClaudeCliVersionForTest,
 } = await import('../../../src/main/claude-cli-version')
+const { withKeptFolders } = await import('../../helpers/kept-login-path')
 
 const ORIGINAL_PLATFORM = Object.getOwnPropertyDescriptor(process, 'platform')!
 let claudeOn = true
@@ -70,6 +71,13 @@ describe('the Claude CLI probe while Claude Code is off', () => {
   it('with Claude Code on, the probe runs as before (the control)', async () => {
     await expect(probeClaudeCliVersion()).resolves.toBe('2.1.281')
     expect(execFile).toHaveBeenCalledTimes(1)
+  })
+
+  // A `claude` installed with npm is a node script: an app opened from the
+  // Dock has no folder a node manager installs into.
+  it('off Windows the version run gets the folders the login shell gave, behind the app\'s own', async () => {
+    await withKeptFolders(() => expect(probeClaudeCliVersion()).resolves.toBe('2.1.281'), '/opt/ccc-nodes/bin')
+    expect((execFile.mock.calls[0][2] as { env?: { PATH?: string } }).env?.PATH).toBe('/usr/bin:/opt/ccc-nodes/bin')
   })
 
   // 2.1.1-beta.3 (F26). Mutation to prove this can fail: drop the

@@ -8,9 +8,10 @@
 // saved, and the log names the value (never the value itself).
 //
 // reg.exe is never started: child_process is replaced by a fake that keeps
-// its keys in memory and answers query, add and delete the way reg.exe does,
-// and the platform is forced to Windows so the registry branch runs.
+// its keys in memory and answers query, export, add and delete the way reg.exe
+// does, and the platform is forced to Windows so the registry branch runs.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { answerRegExport } from '../../helpers/reg-export'
 
 const h = vi.hoisted(() => ({
   keys: new Map<string, Map<string, string>>(),
@@ -24,6 +25,7 @@ vi.mock('child_process', () => ({
     h.calls.push([...args])
     const [verb, key] = args
     const values = h.keys.get(key)
+    if (verb === 'export') return answerRegExport(args, h.keys)
     if (verb === 'query') {
       if (!values || values.size === 0) throw new Error('ERROR: The system was unable to find the specified registry key or value.')
       if (args[2] === '/v') {
@@ -49,9 +51,9 @@ vi.mock('child_process', () => ({
   },
 }))
 vi.mock('../../../src/main/windows-programs', () => ({ systemTool: (rel: string) => `C:\\Windows\\System32\\${rel}` }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-const { readRegistry, migrateRegistryKeys } = await import('../../../src/main/registry')
+const { readRegistry, migrateRegistryKeys, _registryKeyForTest } = await import('../../../src/main/registry')
 const { logWarn } = await import('../../../src/main/debug-logger')
 
 const ORIGINAL = 'HKCU\\Software\\Claude Conductor'
@@ -67,6 +69,7 @@ const deletes = () => h.calls.filter((c) => c[0] === 'delete')
 const warned = () => vi.mocked(logWarn).mock.calls.map((c) => String(c[0]))
 
 beforeEach(() => {
+  _registryKeyForTest.forgetMissing()
   h.keys.clear()
   h.calls.length = 0
   h.addFails.clear()

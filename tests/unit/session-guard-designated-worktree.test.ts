@@ -10,8 +10,9 @@
 //     something that is not a worktree is there → falls back to the default
 //     location with a note; nothing is clobbered
 //   - unset → the default location, unchanged
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { execFileSync, spawn as spawnProc } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -213,7 +214,7 @@ describe('session-guard claim with a CCC-designated worktree', () => {
       const nested = 'aa000002-0000-4000-8000-000000000002'
       const rn = claim({ CLAUDE_CODE_SESSION_ID: nested, CLAUDE_MULTI_SESSION_ID: tile, CLAUDE_PID: String(process.pid), CCC_SESSION_WORKTREE: designated })
       expect(rn.code, rn.out).toBe(0)
-      expect(rn.out).toContain('concurrent process of this CCC session')
+      expect(rn.out).toContain('concurrent process of this app session')
       // The nested session got the DEFAULT location; the parent's lease is intact.
       const ln = leases().find((x) => x.sessionId === nested)!
       expect(path.resolve(String(ln.worktree)).toLowerCase()).toBe(path.join(wtBase, 'aa000002').toLowerCase())

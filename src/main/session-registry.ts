@@ -1,4 +1,6 @@
 // src/main/session-registry.ts
+import { isLive, setSessionLive } from './sessions/session-directory'
+
 export interface SessionMeta {
   id: string
   label: string
@@ -30,7 +32,7 @@ export function updateSessionMeta(meta: SessionMetaPatch): void {
 export function clearSessionMeta(id: string): void { registry.delete(id) }
 
 // ---------------------------------------------------------------------------
-// LIVE PTY SESSIONS — a separate set, on purpose.
+// LIVE PTY SESSIONS — a separate fact, on purpose.
 // ---------------------------------------------------------------------------
 //
 // `registry` above is shared METADATA about sessions, and it has two unrelated
@@ -46,22 +48,24 @@ export function clearSessionMeta(id: string): void { registry.delete(id) }
 // entry made all three refuse for the rest of the run with no PTY anywhere and
 // nothing short of a restart to reverse it.
 //
-// So the fact gets its own set, with exactly TWO writers and no fields to
-// merge: `markPtySessionAlive` from pty-manager's spawn, `markPtySessionGone`
-// from its cleanup. DO NOT write to it from anywhere else — not from the SSH
-// flow, the sentinel, the statusline, or a metadata binder. Anything that wants
-// to say something ABOUT a session belongs in `updateSessionMeta`; this answers
-// only "is a PTY running for this id, right now".
+// So the fact is its own, with exactly TWO writers and no fields to merge:
+// `markPtySessionAlive` from pty-manager's spawn, `markPtySessionGone` from its
+// cleanup. Since beta.34 (plan S2.2) it is a field of the tab's record in the
+// session directory (sessions/session-directory.ts `live`), written through
+// these two and nothing else. DO NOT write to it from anywhere else — not from
+// the SSH flow, the sentinel, the statusline, or a metadata binder. Anything
+// that wants to say something ABOUT a session belongs in `updateSessionMeta`;
+// this answers only "has this session not ended yet".
 
-const livePtySessions = new Set<string>()
-
-/** pty-manager, at spawn. The ONLY place that may add. */
-export function markPtySessionAlive(id: string): void { livePtySessions.add(id) }
-/** pty-manager, at cleanup. The ONLY place that may remove. */
-export function markPtySessionGone(id: string): void { livePtySessions.delete(id) }
-/** Is a PTY running for this session right now? The unforgeable liveness
- *  signal the canvas ownership lease gates on — see canvas-session-link. */
-export function isPtySessionLive(id: string): boolean { return livePtySessions.has(id) }
+/** pty-manager, at spawn. The ONLY place that may set it. */
+export function markPtySessionAlive(id: string): void { setSessionLive(id, true) }
+/** pty-manager, at cleanup. The ONLY place that may clear it. */
+export function markPtySessionGone(id: string): void { setSessionLive(id, false) }
+/** Has this session not ended yet? Set where its process is adopted and kept
+ *  from the kill to the exit, across a Restart and after a write error. The
+ *  unforgeable liveness signal the canvas ownership lease gates on — see
+ *  canvas-session-link. */
+export function isPtySessionLive(id: string): boolean { return isLive(id) }
 export function getSessionMeta(id: string): SessionMeta | undefined { return registry.get(id) }
 export function allSessionMeta(): SessionMeta[] { return [...registry.values()] }
 

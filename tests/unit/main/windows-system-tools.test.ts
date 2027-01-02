@@ -6,6 +6,7 @@
 // forced to Windows so every runner checks the Windows branch; no process is
 // started (child_process is mocked).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { answerRegExport } from '../../helpers/reg-export'
 
 const h = vi.hoisted(() => ({
   execFileSync: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>,
@@ -14,13 +15,18 @@ const h = vi.hoisted(() => ({
   spawn: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>,
   execSync: [] as string[],
   regOut: '',
+  /** The keys `export` writes from. */
+  regKeys: new Map<string, Map<string, string>>(),
 }))
 
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
   return {
     ...real,
-    execFileSync: (file: string, args: string[], opts: Record<string, unknown>) => { h.execFileSync.push({ file, args, opts }); return h.regOut },
+    execFileSync: (file: string, args: string[], opts: Record<string, unknown>) => {
+      h.execFileSync.push({ file, args, opts })
+      return args[0] === 'export' ? answerRegExport(args, h.regKeys) : h.regOut
+    },
     execFile: (file: string, args: string[], opts: Record<string, unknown>, cb?: () => void) => { h.execFile.push({ file, args, opts }); cb?.(); return { pid: 1 } },
     spawnSync: (file: string, args: string[], opts: Record<string, unknown>) => { h.spawnSync.push({ file, args, opts }); return { status: 0 } },
     spawn: (file: string, args: string[], opts: Record<string, unknown>) => {
@@ -31,7 +37,7 @@ vi.mock('child_process', async (importOriginal) => {
     execSync: (cmd: string) => { h.execSync.push(cmd); return '' },
   }
 })
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/pty-manager', () => ({ withProfileHome: (env: Record<string, string>) => env }))
 vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
 vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null }))
@@ -43,7 +49,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => ({
   findOnWindowsPathAsync: async () => 'C:\\Tools\\claude.exe',
 }))
 
-const { readRegistry, writeRegistry, migrateRegistryKeys } = await import('../../../src/main/registry')
+const { readRegistry, writeRegistry, migrateRegistryKeys, _registryKeyForTest } = await import('../../../src/main/registry')
 const { defaultKillTree } = await import('../../../src/main/gui-exe-runner')
 const { spawnClaudeHeadless } = await import('../../../src/main/claude-headless')
 const { localSessionShell } = await import('../../../src/main/login-shell')
@@ -58,12 +64,14 @@ function setRoot(root: string | undefined): void {
 }
 
 beforeEach(() => {
+  _registryKeyForTest.forgetMissing()
   h.execFileSync.length = 0
   h.execFile.length = 0
   h.spawnSync.length = 0
   h.spawn.length = 0
   h.execSync.length = 0
   h.regOut = ''
+  h.regKeys.clear()
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
   setRoot('C:\\Windows')
 })
@@ -75,6 +83,7 @@ afterEach(() => {
 describe('helper tools start from the system folder', () => {
   it('the registry reads and writes run reg.exe by its full path, with an argument list', () => {
     h.regOut = '    DataDir    REG_SZ    D:\\data\n'
+    h.regKeys.set('HKCU\\Software\\AI Code Conductor', new Map([['DataDir', 'D:\\data']]))
     expect(readRegistry('DataDir')).toBe('D:\\data')
     expect(writeRegistry('DataDir', 'E:\\x y')).toBe(true)
     migrateRegistryKeys()
@@ -84,7 +93,7 @@ describe('helper tools start from the system folder', () => {
       expect(Array.isArray(c.args)).toBe(true)
       expect(c.opts).not.toHaveProperty('shell')
     }
-    expect(h.execFileSync[0].args).toEqual(['query', 'HKCU\\Software\\AI Code Conductor', '/v', 'DataDir'])
+    expect(h.execFileSync[0].args).toEqual(['export', 'HKCU\\Software\\AI Code Conductor', expect.any(String), '/y'])
     expect(h.execFileSync.find((c) => c.args[0] === 'add')?.args).toEqual(['add', 'HKCU\\Software\\AI Code Conductor', '/v', 'DataDir', '/t', 'REG_SZ', '/d', 'E:\\x y', '/f'])
     expect(h.execSync).toEqual([])
   })

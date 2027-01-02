@@ -9,8 +9,8 @@
 // because it binds sessions to accounts.
 //
 // Windows ACL hardening of `providers/` is deliberately NOT applied here: the
-// shared ACL primitive has an open, unexplained empty-DACL failure (aicc
-// planning #103). Until that is root-caused the directory inherits the
+// shared ACL primitive has an open, unexplained empty-DACL failure.
+// Until that is root-caused the directory inherits the
 // resources directory's ACL, like every other non-credential config file.
 import fs from 'node:fs'
 import path from 'node:path'

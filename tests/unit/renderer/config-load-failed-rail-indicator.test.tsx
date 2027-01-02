@@ -37,8 +37,8 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => {
   return { useSessionStore }
 })
 vi.mock('../../../src/renderer/stores/configStore', () => {
-  const STATE: any = { configs: [], groups: [], sections: [] }
-  ;['addConfig','updateConfig','removeConfig','addGroup','renameGroup','removeGroup','toggleGroupCollapsed','moveConfigToGroup','addSection','renameSection','removeSection','toggleSectionCollapsed','moveGroupToSection','moveConfigToSection','togglePinned','duplicateConfig','reorderConfigs'].forEach(k => STATE[k] = () => {})
+  const STATE: any = { configs: [], groups: [] }
+  ;['addConfig','updateConfig','removeConfig','addGroup','renameGroup','removeGroup','toggleGroupCollapsed','moveConfigToGroup','togglePinned','duplicateConfig','reorderConfigs'].forEach(k => STATE[k] = () => {})
   const useConfigStore: any = (sel?: any) => (sel ? sel(STATE) : STATE)
   useConfigStore.getState = () => STATE
   return { useConfigStore }
@@ -138,6 +138,23 @@ describe('ConfigLoadFailedRailIndicator', () => {
     mousedown(q('config-load-failed-notice')!)
     expect(q('config-load-failed-notice')).not.toBeNull()
     mousedown(backdrop)
+    expect(q('config-load-failed-notice')).toBeNull()
+    expect(q('config-load-failed-rail-indicator')).not.toBeNull()
+  })
+
+  // A right-click outside leaves the backdrop up on its mousedown, so the
+  // contextmenu after it lands on the backdrop (an inert dismiss), not on the
+  // terminal underneath, whose right-click pastes (lib/pointer.ts).
+  it('a right-button mousedown on the backdrop leaves it up; the contextmenu after it closes it, inertly', () => {
+    lock()
+    mountIndicator()
+    click(q('config-load-failed-rail-indicator')!)
+    const backdrop = q('config-load-failed-popover-backdrop')!
+    act(() => { backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 })) })
+    expect(q('config-load-failed-notice')).not.toBeNull()
+    const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+    act(() => { backdrop.dispatchEvent(menu) })
+    expect(menu.defaultPrevented).toBe(true)
     expect(q('config-load-failed-notice')).toBeNull()
     expect(q('config-load-failed-rail-indicator')).not.toBeNull()
   })

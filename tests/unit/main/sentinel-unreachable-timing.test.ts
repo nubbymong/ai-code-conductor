@@ -40,7 +40,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] },
   app: { getPath: () => os.tmpdir() },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 /** The virtual clock, in seconds since the check began. */
 const clock = vi.hoisted(() => ({ t: 0 }))
@@ -92,8 +92,13 @@ vi.mock('../../../src/main/config-manager', () => ({
   readConfig: () => null,
   readConfigChecked: () => ({ value: null, outcome: 'absent' }),
 }))
+/** The account the analysis would run on, and the sentence main gives when it is switched off. */
+const analysisAccount = vi.hoisted(() => ({ profileId: null as string | null, switchedOff: null as string | null }))
 vi.mock('../../../src/main/account-profiles', () => ({
-  resolveHeadlessProfileHome: () => ({ home: null, profileId: null }),
+  resolveHeadlessProfileHome: () => (analysisAccount.profileId
+    ? { home: `/profiles/${analysisAccount.profileId}`, profileId: analysisAccount.profileId }
+    : { home: null, profileId: null }),
+  inactiveAccountRefusal: () => analysisAccount.switchedOff,
   // No start steps pending and every sign-in folder checked (the waits a launch makes first).
   startProfileStepsPending: () => false,
   startProfileStepsSettled: async () => {},
@@ -183,6 +188,8 @@ beforeEach(() => {
   codexRuns.mode = 'unreachable'
   claudeMode.analysis = 'unreachable'
   claudeAnalyses.length = 0
+  analysisAccount.profileId = null
+  analysisAccount.switchedOff = null
   notes.readable = true
   spawnClaudeHeadless.mockClear()
 })
@@ -272,6 +279,19 @@ describe('the analysis cannot reach its service: the panel reports within a minu
     expect(report.at).not.toBeNull()
     expect(report.at!).toBeLessThanOrEqual(MINUTE)
     expect(claudeAnalyses).toHaveLength(1)
+  })
+})
+
+describe('the analysis account is switched off: no analysis runs on it, and the panel says so', () => {
+  it('Claude Code: nothing is run, and the panel names the account and what to do', async () => {
+    pref.claude = 'on'; pref.codex = 'off'
+    analysisAccount.profileId = 'profile-off-1'
+    analysisAccount.switchedOff = 'The Claude account "Side project" is inactive, so nothing was started on it. Choose another account, or use Make active on "Side project" on the Accounts page.'
+    const { mod, report } = await sentinelSeeded({ lastSeenCcVersion: '2.1.290' })
+    await mod.sentinelStartupCheck()
+    expect(claudeAnalyses).toHaveLength(0)
+    expect(report.error).toContain('"Side project" is inactive')
+    expect(mod.getSentinelState()!.snapshot().lastSeenCcVersion).toBe('2.1.290')
   })
 })
 

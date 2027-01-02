@@ -192,6 +192,46 @@ describe('SessionsTable', () => {
     expect(container.textContent).toContain('Load more')
   })
 
+  it('the Load more button gives its place to the waiting line (Loading) while its own request runs', async () => {
+    mockStoreState = {
+      sessions: [makeRow('s1')],
+      nextCursor: { lastTs: 1, sessionId: 's1' },
+      loadingSessions: false,
+      loadingMore: true,
+      loadMore: vi.fn(),
+      selectSession: vi.fn(),
+    }
+    act(() => {
+      root.render(createElement(SessionsTable, {}))
+    })
+    expect(Array.from(container.querySelectorAll('button')).some((b) => /load more/i.test(b.textContent ?? ''))).toBe(false)
+    const wait = container.querySelector('[data-testid="sessions-wait"]')
+    expect(wait, 'the waiting line').not.toBeNull()
+    expect(wait!.getAttribute('data-wait-form')).toBe('edge')
+    // Nothing is drawn in its first 300 ms; after that the light moves and the word is said.
+    expect(wait!.querySelector('.wt-light')).toBeNull()
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    expect(wait!.querySelector('.wt-light'), 'the light').not.toBeNull()
+    expect(wait!.querySelector('output')!.textContent).toBe('Loading')
+  })
+
+  it('the Load more button stays usable while only a pass read runs (loadingMore is its own flag)', () => {
+    mockStoreState = {
+      sessions: [makeRow('s1')],
+      nextCursor: { lastTs: 1, sessionId: 's1' },
+      loadingSessions: false,
+      loadingMore: false,
+      loadMore: vi.fn(),
+      selectSession: vi.fn(),
+    }
+    act(() => {
+      root.render(createElement(SessionsTable, {}))
+    })
+    const button = Array.from(container.querySelectorAll('button')).find((b) => /loading|load more/i.test(b.textContent ?? ''))!
+    expect(button.textContent).toContain('Load more')
+    expect(button.disabled).toBe(false)
+  })
+
   it('does NOT render "Load more" when nextCursor is null', () => {
     mockStoreState = {
       sessions: [makeRow('s1')],

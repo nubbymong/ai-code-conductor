@@ -11,10 +11,11 @@ import { create } from 'zustand'
 import type {
   AccountsSnapshot, AccountView, AccountsResult, AccountsFailure, ProviderInstallationView, ProviderId,
   BeginSetupRequest, SignInRequest, SignInAgainRequest, SignInAgainResult, CompleteSetupRequest, LogoutRequest, SetLifecycleRequest, ResolveConflictRequest,
-  SetReviewerDefaultRequest, KnownAuthState, SignInMethod, InstallRecipeView, PathHintView, UpdateIdentityRequest, IdentityView, SignInPhase,
+  SetReviewerDefaultRequest, SetSettingsChoiceRequest, KnownAuthState, SignInMethod, InstallRecipeView, PathHintView, UpdateIdentityRequest, IdentityView, SignInPhase,
 } from '../../shared/providers'
-import { SIGN_IN_METHODS } from '../../shared/providers'
+import { SIGN_IN_METHODS, sentinelCodexAccountOffered } from '../../shared/providers'
 import { useSettingsStore } from './settingsStore'
+import { usesClaude, type ProviderChoiceView } from '../onboarding/provider-choice'
 
 interface ProviderAccountsState {
   /** The latest snapshot the main process published; null until the first
@@ -59,7 +60,7 @@ export const useProviderAccountsStore = create<ProviderAccountsState>((set, get)
 // process's AccountsResult; an IPC that throws becomes a user-safe failure.
 // ---------------------------------------------------------------------------
 
-const DID_NOT_WORK: AccountsFailure = { ok: false, code: 'internal', message: 'That did not work; try again.' }
+export const DID_NOT_WORK: AccountsFailure = { ok: false, code: 'internal', message: 'That did not work; try again.' }
 
 async function call<T extends object>(run: () => Promise<AccountsResult<T>> | undefined): Promise<AccountsResult<T>> {
   try {
@@ -198,6 +199,7 @@ export const providerAccountActions = {
   checkSignIn: (accountId: string) => call<{ state: KnownAuthState }>(() => api().refreshStatus(accountId)),
   resolveConflict: (req: ResolveConflictRequest) => call(() => api().resolveConflict(req)),
   setReviewerDefault: (req: SetReviewerDefaultRequest) => call(() => api().setReviewerDefault(req)),
+  setSettingsChoice: (req: SetSettingsChoiceRequest) => call(() => api().setSettingsChoice(req)),
   /** The identity editor (P3.2, design 5.1, 5.2): name, colour and group
    *  are the identity's, shown on every account linked to it. */
   updateIdentity: (req: UpdateIdentityRequest) => call(() => api().updateIdentity(req)),
@@ -219,15 +221,52 @@ export const providerAccountActions = {
 /** The name shown when an account has neither a friendly name nor a label. */
 export const ACCOUNT_NAME_FALLBACK = 'Unnamed account'
 
+/** The newer of two answers for the same provider: main pushes a snapshot after each check, but the check's own
+ *  answer can arrive first. */
+export function newerInstallation(a: ProviderInstallationView | undefined, b: ProviderInstallationView | undefined): ProviderInstallationView | undefined {
+  if (!a) return b
+  if (!b) return a
+  return (b.lastCheckedAt ?? 0) > (a.lastCheckedAt ?? 0) ? b : a
+}
+
 export function providerView(snapshot: AccountsSnapshot | null, providerId: ProviderId): ProviderInstallationView | undefined {
   return snapshot?.providers.find((p) => p.providerId === providerId)
 }
 
-/** A provider's accounts as a surface lists them: active ones first, then
- *  inactive ones, each in the snapshot's order. Archived accounts are hidden. */
+/** Is Claude Code on? The saved setting says so (absent means on), and main
+ *  has not switched it off. With it off there are no Claude sessions and
+ *  no Claude reviews (main offers claude_review only with Claude on), so the
+ *  pages say nothing that needs Claude. */
+export function claudeCodeOn(settings: ProviderChoiceView, snapshot: AccountsSnapshot | null): boolean {
+  return usesClaude(settings) && providerView(snapshot, 'claude')?.enabled !== false
+}
+
+/** A provider's accounts with the usable ones first, as the switch-account
+ *  menu and the Account usage page list them: active ones, then inactive
+ *  ones, each in the snapshot's order. Archived accounts are hidden.
+ *  Settings, Accounts uses selectAccountsInAddedOrder instead, so that making
+ *  an account active or inactive never moves its row there. */
 export function selectProviderAccounts(snapshot: AccountsSnapshot | null, providerId: ProviderId): AccountView[] {
   const mine = (snapshot?.accounts ?? []).filter((a) => a.providerId === providerId && a.lifecycle !== 'archived')
   return [...mine.filter((a) => a.lifecycle === 'active'), ...mine.filter((a) => a.lifecycle === 'inactive')]
+}
+
+/** A provider's accounts as Settings, Accounts lists them:
+ *  every account that is not archived, in the snapshot's order. That is the
+ *  order they were added: the registry adds an account at the end and changes
+ *  one in place. Active and inactive accounts stay mixed, so a row keeps its
+ *  place when its account is made active or inactive. */
+export function selectAccountsInAddedOrder(snapshot: AccountsSnapshot | null, providerId: ProviderId): AccountView[] {
+  return (snapshot?.accounts ?? []).filter((a) => a.providerId === providerId && a.lifecycle !== 'archived')
+}
+
+/** The providers whose own accounts the Accounts page lists beside
+ *  Claude's: each one whose accounts this app manages, once the account
+ *  registry is ready. Claude's list is its profiles. The page's lines and its
+ *  Settings-side callers both read this, so they list the same accounts. */
+export function managedListProviders(snapshot: AccountsSnapshot | null): ProviderInstallationView[] {
+  if (snapshot?.registry.mode !== 'ready') return []
+  return snapshot.providers.filter((p) => p.managedAccounts && p.providerId !== 'claude')
 }
 
 /** A provider's archived accounts ("Archived (N)", design 5.3), in the
@@ -428,7 +467,7 @@ export function confirmEachLaunchWhy(account: Pick<AccountView, 'external'>): st
  *  (active, not blocked, vouched for, nothing stopping reviews on this
  *  platform), in the list's order. */
 export function sentinelCodexAccountChoices(snapshot: AccountsSnapshot | null): AccountView[] {
-  return selectProviderAccounts(snapshot, 'codex').filter((a) => a.lifecycle === 'active' && a.operationalState !== 'blocked' && !a.unverified && !a.external && !a.reviewRefusal)
+  return selectProviderAccounts(snapshot, 'codex').filter(sentinelCodexAccountOffered)
 }
 
 /** Whether an account may be offered "Sign in again": not archived and not
@@ -489,7 +528,7 @@ export function canOfferArchive(account: AccountView): boolean {
 
 /** A failed sign-in-again as its dialog says it. */
 export function signInAgainFailureText(r: AccountsFailure): string {
-  if (r.code === 'sign-in-changed') return 'This account now holds a different sign-in. Use "This is still my account" on its row first.'
+  if (r.code === 'sign-in-changed') return 'This account now holds a different sign-in. Use "This is still my account" on its line on the Accounts page first.'
   return accountFailureText(r)
 }
 
@@ -576,9 +615,10 @@ export function signInMethodLabel(account: Pick<AccountView, 'authMethod'>, p: P
 
 /** An account's sign-in state as a row says it. A blocked account (a check
  *  found it signed in a different way than before, such as an API key where
- *  there was a ChatGPT sign-in) says so before anything else. */
+ *  there was a ChatGPT sign-in, or as another account) says so before
+ *  anything else. */
 export function accountState(account: Pick<AccountView, 'operationalState' | 'lastKnownAuthState' | 'oldSignInLeft'>): { text: string; tone: StatusTone } {
-  if (account.operationalState === 'blocked') return { text: 'Needs attention: signed in a different way than before', tone: 'warn' }
+  if (account.operationalState === 'blocked') return { text: 'Needs attention: signed in a different way or as another account', tone: 'warn' }
   // A sign in again moved it to a new sign-in; the old one is still there:
   // kept on purpose, or not removed (oldSignInText says why and what to do).
   if (account.oldSignInLeft === 'kept') return { text: 'Needs attention: the old sign-in is kept', tone: 'warn' }
@@ -646,7 +686,7 @@ export function signInCheckText(state: KnownAuthState): string {
  *  working (confirmed at each launch). Its row and every confirmation of a
  *  launch on it say this, once. Archive needs an inactive account, and the
  *  default cannot be made inactive while another account is active, hence
- *  the order. A confirmation says where (Settings, Accounts); the row is
+ *  the order. A confirmation says where (the Accounts page); the line is
  *  already there, so it does not. An inactive row is no default and needs
  *  only Archive; an active row that is no longer the default needs no new
  *  default, only Make inactive and Archive. */
@@ -656,7 +696,7 @@ export function externalSignInRetiring(
 ): string {
   if (row?.lifecycle === 'inactive') return `This sign-in is being retired: add a ${p.displayName} account if you have not yet, then archive this one.`
   if (row && !row.isProviderDefault) return `This sign-in is being retired: add a ${p.displayName} account if you have not yet, then make this one inactive and archive it.`
-  const where = row ? '' : 'in Settings, Accounts, '
+  const where = row ? '' : 'on the Accounts page, '
   return `This sign-in is being retired: ${where}add a ${p.displayName} account, make it the default, then make this one inactive and archive it.`
 }
 
@@ -698,9 +738,12 @@ export function providerStatus(p: ProviderInstallationView): { text: string; ton
     case 'found':
     default:
       switch (p.compatibility) {
-        case 'supported': return { text: `${named} - ready`, tone: 'ok' }
+        // 2.1.3-beta.37 (SENTVER): judged by its minimum alone, as Claude
+        // Code is: newer than the newest tested is ready (nothing here acts
+        // on the difference; Sentinel's Checks show it).
+        case 'supported':
+        case 'too-new': return { text: `${named} - ready`, tone: 'ok' }
         case 'too-old': return { text: `${named} is too old for this app; update it`, tone: 'warn' }
-        case 'too-new': return { text: `${named} is newer than the versions this app was tested with; it will still be used`, tone: 'warn' }
         case 'unsupported': return { text: `${named} is not supported here`, tone: 'warn' }
         default: return { text: `${named} found`, tone: 'muted' }
       }

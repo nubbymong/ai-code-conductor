@@ -39,6 +39,7 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => {
     openTkDb: () => ({
       getFileCursor: (p: string) => db.cursors.get(p) ?? null,
       setFileCursor,
+      rekeyPriceModels: () => 0,
       insertEvents: (b: unknown[]) => { db.events += b.length; return b.length },
       insertEventsWithCursor: (b: unknown[], c: Cursor) => { db.events += b.length; setFileCursor(c); return b.length },
       getSessionCwd: () => '',
@@ -54,8 +55,13 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => {
       getMeta: (k: string) => db.meta.get(k),
       setMeta: (k: string, v: string) => { db.meta.set(k, v) },
       eventCount: () => db.events,
+      compactStep: () => ({ state: 'done', finished: true }),
+      compactSwitchOrVacuumNext: () => false,
       upsertConfigs: () => {},
       setSessionAccount: () => {},
+      // As the database: the paths with a progress row, and those rows deleted.
+      listFilePaths: () => [...db.cursors.keys()],
+      deleteFileRows: (paths: string[]) => { let n = 0; for (const p of paths) if (db.cursors.delete(p)) n++; return n },
       queryAccounts: () => [],
       close: () => {},
     }),
@@ -81,7 +87,7 @@ describe('the one-off re-read waits for the account folders (defect 4)', () => {
   let tmp: string
   let stop: (() => void) | null = null
   beforeEach(() => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tkorder-'))
+    tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tkorder-')))
     db.cursors.clear(); db.meta.clear(); db.read.clear(); db.events = 0
   })
   afterEach(() => {

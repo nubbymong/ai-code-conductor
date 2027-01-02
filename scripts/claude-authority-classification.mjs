@@ -15,7 +15,7 @@
 // name ASSEMBLED AT RUNTIME from fragments cannot be found by any literal scan.
 // That residual is stated rather than closed.
 //
-// This file is the separate, deliberate question: what should AICC actually DO
+// This file is the separate, deliberate question: what should the app actually DO
 // with each one. A census entry is NOT a policy -- see D3 below.
 //
 // The two are not the same, and the difference matters. "The CLI calls it
@@ -255,7 +255,7 @@ const RUNTIME = {
   kind: 'runtime',
   settingsEnv: 'keep',
   ambient: 'keep',
-  reason: 'Node runtime configuration; it selects no account, and AICC does not sandbox code the same OS user can already run',
+  reason: 'Node runtime configuration; it selects no account, and this app does not sandbox code the same OS user can already run',
 }
 const MODEL_SELECTION = {
   kind: 'model-selection',

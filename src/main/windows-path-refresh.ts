@@ -7,10 +7,12 @@
 // programs started afterwards read, so the running app would not find the
 // tool it just installed. (Anthropic's native Claude Code installer writes
 // no PATH at all: install-folder-path.ts finds that case and offers to add
-// its folder.) Before a check the user asked for (Check again on the setup
-// screen, Check again in Settings and the CLI help, the check after an
-// install ends) main therefore reads the two values Windows builds a new
-// program's PATH from, the system one and then the user's
+// its folder.) Once at start when Claude Code is switched on and in no
+// folder PATH names (claude-start-lookup.ts), and before a check the user
+// asked for (Check again on the setup screen, Check again in Settings and
+// the CLI help, the check after an install ends), main therefore reads the
+// two values Windows builds a new program's PATH from, the system one and
+// then the user's
 // (windows-registry-path.ts: Windows PowerShell by its full path, every
 // character intact), expands their %VARIABLES% against this process's
 // environment, and APPENDS to this process's PATH each folder it does not
@@ -34,9 +36,14 @@
 // resolves to that claude.exe instead. That is the program a restart of the
 // app would pick from the same PATH. Off Windows nothing is done: the CLI
 // checks there read the login shell's PATH each time.
+//
+// When a refresh ends, it also starts the look for ssh.exe again, off the
+// event loop, on the PATH there is now (ssh-program.ts): the answer an SSH
+// start reads was kept for the refresh count from before.
 import { readRegistryPaths, registryPathFolders, windowsFolderKey, PATH_VALUE_KINDS, type RegistryPaths } from './windows-registry-path'
 import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 import { noteWindowsPathRefresh } from './windows-programs'
+import { lookForSshProgramAfterPathRefresh } from './ssh-program'
 import { logInfo } from './debug-logger'
 
 export { expandWindowsVariables } from './windows-registry-path'
@@ -125,19 +132,32 @@ let inFlight: Promise<string[]> | null = null
 /** This process's PATH brought up to date with the registry's (Windows only;
  *  never throws). Callers that ask while a refresh runs share it. One log
  *  line when folders were added, and one when the registry could not be read.
- *  Every call is a check the user asked for, and is counted
- *  (noteWindowsPathRefresh), so a lookup that keeps its answer for the run
- *  (claude-cli-probe.ts, the PowerShell profile's) asks again after it. */
+ *  Every call is the one at start or a check the user asked for, and is
+ *  counted (noteWindowsPathRefresh), so a lookup that keeps its answer for
+ *  the run (claude-cli-probe.ts, the PowerShell profile's) asks again after
+ *  it. A refresh that added folders is counted once more when it ends: an
+ *  answer of a question asked while it ran is for the PATH from before.
+ *  When it ends, the ssh.exe look is made again on the new PATH, off the
+ *  event loop (ssh-program.ts lookForSshProgramAfterPathRefresh), once the
+ *  app has started it. */
 export function refreshWindowsPath(): Promise<string[]> {
   noteWindowsPathRefresh()
   if (process.platform !== 'win32') return Promise.resolve([])
   if (inFlight) return inFlight
   const run = refreshWindowsPathWith(refreshWindowsPathDeps())
     .then((added) => {
-      if (added.length > 0) logInfo(`[path] Added to PATH from the registry: ${added.join(';')}`)
+      if (added.length > 0) {
+        noteWindowsPathRefresh()
+        logInfo(`[path] Added to PATH from the registry: ${added.join(';')}`)
+      }
       return added
     }, () => [] as string[])
-    .finally(() => { inFlight = null })
+    .finally(() => {
+      inFlight = null
+      // The kept ssh.exe went with the count: looked for again, off the
+      // event loop, on the PATH there is now (ssh-program.ts).
+      try { lookForSshProgramAfterPathRefresh() } catch { /* the next SSH start walks in place */ }
+    })
   inFlight = run
   return run
 }

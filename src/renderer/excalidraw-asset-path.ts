@@ -2,12 +2,10 @@
 //
 // This MUST run before @excalidraw/excalidraw evaluates. Excalidraw bakes each
 // font's src URL from window.EXCALIDRAW_ASSET_PATH the first time its font
-// registry initializes, which happens during module evaluation of the library —
-// and App statically imports it (App.tsx → ExcalidrawPane → @excalidraw). ES
-// `import` statements evaluate before the importing module's body, so an
-// assignment in main.tsx's body (after `import App`) runs too late and the URLs
-// get baked pointing at esm.sh. Keeping this in its own module, imported as the
-// FIRST line of main.tsx, guarantees the global is set first.
+// registry initializes, which happens during module evaluation of the library.
+// The library loads with the canvas pane, when a canvas is first opened
+// (components/latePanes.tsx); this module is still the FIRST line of main.tsx,
+// so the global is set whatever loads the library.
 //
 // Resolved against document.baseURI so it is an absolute file:// (packaged) or
 // http://localhost (dev) URL — not a "/"-rooted path, which Excalidraw would

@@ -1,6 +1,7 @@
-import { writeFileSync, renameSync, unlinkSync, readdirSync, lstatSync } from 'fs'
+import { writeFileSync, renameSync, unlinkSync, readdirSync, lstatSync, openSync, fsyncSync, closeSync, promises as fsp } from 'fs'
 import { join, dirname, basename } from 'path'
 import { randomUUID } from 'crypto'
+import { noteMainThreadOp } from './main-thread-ops'
 
 /**
  * The one atomic file write for the main process.
@@ -132,15 +133,32 @@ function sweepStaleStaging(dir: string, name: string): void {
  * `retry !== false`, not `!retry`: retrying is the safe default, so a caller that
  * fumbles the argument (null, 0, '') must keep it rather than silently lose it.
  * Only a literal `false` opts out. Matches `atomicWriteFileSync`'s own check.
+ *
+ * `stillWanted` is asked right before EACH attempt, the first too: another writer
+ * may change the target while a refused rename waits. On no, nothing is renamed
+ * and the answer is false.
  */
-export function renameWithRetry(from: string, to: string, retry: boolean = true): void {
+export function renameWithRetry(from: string, to: string, retry: boolean = true, stillWanted?: () => boolean): boolean {
   for (let attempt = 0; ; attempt++) {
+    if (stillWanted && !stillWanted()) return false
     try {
       renameSync(from, to)
-      return
+      return true
     } catch (err: any) {
       if (retry === false || !isTransientRenameError(err?.code) || attempt >= RENAME_RETRY_DELAYS_MS.length) throw err
       sleepSync(RENAME_RETRY_DELAYS_MS[attempt])
+    }
+  }
+}
+
+/** renameWithRetry for a caller that can wait: the same errors and the same waits, with nothing blocked. */
+export async function renameWithRetryAsync(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fsp.rename(from, to)
+    } catch (err: any) {
+      if (!isTransientRenameError(err?.code) || attempt >= RENAME_RETRY_DELAYS_MS.length) throw err
+      await new Promise((r) => setTimeout(r, RENAME_RETRY_DELAYS_MS[attempt]))
     }
   }
 }
@@ -187,6 +205,45 @@ export interface AtomicWriteOptions {
    * from waiting anyway.
    */
   retry?: boolean
+  /**
+   * Flush the staged file to the disk (fsync) before the
+   * rename, so a power loss or OS crash just after the write cannot leave the
+   * target replaced by an empty or partial file. Off by default: it costs a
+   * disk flush per write, so only a file that must survive a hard stop asks
+   * for it (session-state.json). Opened with the same exclusive create
+   * (`wx`) and `mode` as the default path.
+   */
+  fsync?: boolean
+  /**
+   * Asked right before each attempt to put the staged file in place: a writer that composed from what a file held
+   * answers whether it still holds that. On no, the staged file is removed and the write answers false.
+   */
+  stillWanted?: () => boolean
+}
+
+/** Write the staging file: exclusive create (`wx`), and with `fsync` flushed
+ *  to the disk before it is closed. Throws as writeFileSync does. */
+function writeStaged(tmp: string, data: string | Uint8Array, opts?: AtomicWriteOptions): void {
+  const encoding = opts?.encoding ?? 'utf-8'
+  if (opts?.fsync !== true) {
+    writeFileSync(tmp, data, {
+      flag: 'wx',
+      encoding,
+      ...(opts?.mode != null ? { mode: opts.mode } : {})
+    })
+    return
+  }
+  const fd = opts?.mode != null ? openSync(tmp, 'wx', opts.mode) : openSync(tmp, 'wx')
+  let done = false
+  try {
+    writeFileSync(fd, data, { encoding })
+    fsyncSync(fd)
+    done = true
+  } finally {
+    // A close that fails after a failed write must not hide the write's error.
+    if (done) closeSync(fd)
+    else { try { closeSync(fd) } catch { /* the write's error is the one thrown */ } }
+  }
 }
 
 /**
@@ -197,17 +254,24 @@ export interface AtomicWriteOptions {
  * writers must use `mkdirSecure` rather than a bare mkdir -- this guards the
  * staging FILE, and nothing here can see a link planted on a DIRECTORY above it.
  */
-export function atomicWriteFileSync(file: string, data: string | Uint8Array, opts?: AtomicWriteOptions): void {
+export function atomicWriteFileSync(file: string, data: string | Uint8Array, opts?: AtomicWriteOptions): boolean {
+  // 2.1.3-beta.34 (freeze tracking): the whole write is one main-thread
+  // operation, by the file's base name, so a stall it held is named by it.
+  const end = noteMainThreadOp(`write of ${basename(file)}`)
+  try {
+    return writeAtomicallyHere(file, data, opts)
+  } finally {
+    end()
+  }
+}
+
+function writeAtomicallyHere(file: string, data: string | Uint8Array, opts?: AtomicWriteOptions): boolean {
   sweepStaleStaging(dirname(file), basename(file))
 
   for (let attempt = 0; ; attempt++) {
     const tmp = `${file}.${randomUUID()}.tmp`
     try {
-      writeFileSync(tmp, data, {
-        flag: 'wx',
-        encoding: opts?.encoding ?? 'utf-8',
-        ...(opts?.mode != null ? { mode: opts.mode } : {})
-      })
+      writeStaged(tmp, data, opts)
     } catch (err: any) {
       if (err?.code === 'EEXIST' && attempt < STAGING_NAME_ATTEMPTS) continue
       // O_CREAT means a failure AFTER the open (ENOSPC, EIO, EDQUOT) still
@@ -225,13 +289,70 @@ export function atomicWriteFileSync(file: string, data: string | Uint8Array, opt
       tagStage(err, 'write')
       throw err
     }
+    let placed = false
     try {
-      renameWithRetry(tmp, file, opts?.retry !== false)
+      placed = renameWithRetry(tmp, file, opts?.retry !== false, opts?.stillWanted)
+    } catch (err: any) {
+      tagStage(err, 'rename')
+      throw err
+    } finally {
+      // Refused, or no longer wanted: the staged file goes.
+      if (!placed) { try { unlinkSync(tmp) } catch { /* best-effort */ } }
+    }
+    return placed
+  }
+}
+
+/**
+ * 2.1.3-beta.34 (freeze tracking, stall fix): the durable write with its disk
+ * flush OFF the main thread. The staging file is written and flushed (fsync)
+ * on the threadpool (fs.promises: open `wx` with `mode`, write, sync, close),
+ * so a slow disk holds no frame and no IPC call; then, back on the main
+ * thread, `stillWanted()` is asked and the rename made in the same run (and
+ * asked again before a retried rename), so no other write can come between the two: a write begun later, or a clear,
+ * that made this one stale is never overwritten by it. Resolves true once the
+ * file is in place (written, flushed and renamed: success is never said
+ * before), false when it was no longer wanted (the staging file removed);
+ * rejects as atomicWriteFileSync throws, with the same stage tags, having
+ * removed its staging file.
+ */
+export async function atomicWriteFileDurable(
+  file: string,
+  data: string | Uint8Array,
+  opts: Omit<AtomicWriteOptions, 'fsync'> = {},
+): Promise<boolean> {
+  sweepStaleStaging(dirname(file), basename(file))
+  const encoding = opts.encoding ?? 'utf-8'
+  for (let attempt = 0; ; attempt++) {
+    const tmp = `${file}.${randomUUID()}.tmp`
+    let fh: Awaited<ReturnType<typeof fsp.open>> | null = null
+    try {
+      fh = opts.mode != null ? await fsp.open(tmp, 'wx', opts.mode) : await fsp.open(tmp, 'wx')
+      await fh.writeFile(data, typeof data === 'string' ? { encoding } : {})
+      await fh.sync()
+      const closing = fh
+      fh = null
+      await closing.close()
+    } catch (err: any) {
+      if (fh) { try { await fh.close() } catch { /* the write's error is the one thrown */ } }
+      if (err?.code === 'EEXIST' && attempt < STAGING_NAME_ATTEMPTS) continue
+      if (err?.code !== 'EEXIST') { try { await fsp.unlink(tmp) } catch { /* best-effort */ } }
+      tagStage(err, 'write')
+      throw err
+    }
+    // Back on the main thread: each check and its rename in one run.
+    let placed: boolean
+    const end = noteMainThreadOp(`rename of ${basename(file)}`)
+    try {
+      placed = renameWithRetry(tmp, file, opts.retry !== false, opts.stillWanted)
     } catch (err: any) {
       try { unlinkSync(tmp) } catch { /* best-effort */ }
       tagStage(err, 'rename')
       throw err
+    } finally {
+      end()
     }
-    return
+    if (!placed) { try { await fsp.unlink(tmp) } catch { /* best-effort */ } }
+    return placed
   }
 }

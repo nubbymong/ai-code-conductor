@@ -59,8 +59,8 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
   safeStorage: { isEncryptionAvailable: () => false },
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 // The Claude resume's own disk checks are upstream of what is under test: the
 // stub answers as the real helper does when the conversation's folder and
 // transcript exist (canvas-root-provenance.test.ts does the same).
@@ -75,10 +75,11 @@ vi.mock('../../../src/main/logging/transcript-discovery', async (importOriginal)
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => null,
   // A Restart's self-captured conversation: the exact bind of the run it ends.
-  getTranscriptBinder: () => (h.captured ? { getExactResumeTarget: () => `/transcripts/${UUID}.jsonl`, getLatestTranscriptPath: () => `/transcripts/${UUID}.jsonl` } : null),
+  getTranscriptBinder: () => (h.captured ? { registerRun() {}, notifyTranscriptPath() {}, endRun() {}, getExactResumeTarget: () => `/transcripts/${UUID}.jsonl`, getLatestTranscriptPath: () => `/transcripts/${UUID}.jsonl` } : null),
 }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {} }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: (id: string) => (id === 'codex'
     ? {
         // A Codex builder that resumes what it is handed, where it is handed
@@ -91,7 +92,8 @@ vi.mock('../../../src/main/providers', () => ({
         ingestSessionTelemetry: () => ({ stop: () => {} }),
       }
     : { resolveBinary: () => ({ cmd: 'claude', source: 'system' }), buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop: () => {} }) }),
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/canvas/codex-canvas-launch', () => ({ prepareCodexCanvasLaunch: () => ({ designatedWorktree: null, guidance: null }) }))
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
@@ -242,11 +244,22 @@ describe('the help folder is compared by its real path, then its exact spelling 
 
   // On a case-sensitive volume no other spelling of the same folder exists:
   // skipped there (visibly), the stand-in case-sensitive case below runs.
-  it.skipIf(!CASELESS)('[host] the resources setting spelled in other letters (the same folder on this volume): Codex resumes, in the folder the rebuild returned', () => {
+  // #867: on Windows Codex starts in the folder's real spelling, elsewhere as the setting spells it. Codex compares the
+  // recorded folder with the running one by their real paths (rust-v0.153.4, 0.155.1 and 0.179.0:
+  // tui/src/session_resume.rs cwds_differ, utils/path-utils paths_match_after_normalization), so it asks nothing.
+  it.skipIf(!CASELESS)('[host] the resources setting spelled in other letters (the same folder on this volume): Codex resumes it, started in the folder as Codex is given it', () => {
     const setting = otherCase(help)
-    codex({ cwd: setting, isAsk: true, resume: { uuid: CODEX_ID, cwd: help } })
-    expect(h.built[0].resume).toEqual({ uuid: CODEX_ID, cwd: setting })
-    expect(h.spawns[0].cwd).toBe(setting)
+    const started = process.platform === 'win32' ? help : setting
+    // Kept under either spelling, by an earlier version (the setting's) or by the start (the disk's).
+    for (const [n, recorded] of [help, setting].entries()) {
+      codex({ cwd: setting, isAsk: true, resume: { uuid: CODEX_ID, cwd: recorded } })
+      expect(h.built[n * 2].resume, recorded).toEqual({ uuid: CODEX_ID, cwd: setting })
+      expect(h.spawns[n * 2].cwd, recorded).toBe(started)
+      // The tab keeps the folder it started in; a Restart takes the two spellings for one folder.
+      codex({ cwd: setting, isAsk: true })
+      expect(h.built[n * 2 + 1].resume, recorded).toEqual({ uuid: CODEX_ID, cwd: setting })
+      expect(h.spawns[n * 2 + 1].cwd, recorded).toBe(started)
+    }
   })
 
   it.skipIf(!CASELESS)('[host] Claude Code the same: a Restart resumes its conversation', async () => {

@@ -4,13 +4,13 @@
  * installer put in its own folder (PathHintNotice; ADR-024), as reworded in
  * the 2.1.1 closeout:
  *
- *  - F5 (aicc_planning#194): on macOS and Linux the copied text is a command to run
+ *  - F5: on macOS and Linux the copied text is a command to run
  *    once, which adds the folder to the shell file the login shell reads. The
  *    old bare export line changed only the terminal it was pasted into, so
  *    the tool stayed "cannot be found". The words say so, and that an
  *    installer may name ~/.zshrc or ~/.bashrc, which the app does not read.
  *    Provider-neutral: the same notice serves every tool.
- *  - F6 (aicc_planning#190): a restart advised because a
+ *  - F6: a restart advised because a
  *    Windows PATH entry names a variable this app does not have says exactly
  *    that, as a condition, and never claims the tool was seen there. It is
  *    a note (pathHintIsNote): a surface keeps its
@@ -54,7 +54,7 @@ describe('PathHintNotice: the run-once command on macOS and Linux', () => {
     const hint = { kind: 'shell-profile' as const, folder: '~/.local/bin', file: '~/.zprofile', line: ZSH_COMMAND }
     await act(async () => { root.render(React.createElement(PathHintNotice, { hint, toolName: 'Claude Code', providerId: 'claude', testIdPrefix: 't' })) })
     expect(byTest('t-path-hint-text')!.textContent).toBe(
-      'Claude Code is installed in ~/.local/bin, but the PATH your login shell builds does not include that folder, so this app cannot find it. Run this once in a terminal. It adds the folder to ~/.zprofile, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.',
+      'Claude Code is installed in ~/.local/bin, but the PATH your login shell builds does not include that folder, so your own terminals do not find it. Run this once in a terminal. It adds the folder to ~/.zprofile, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.',
     )
     expect(byTest('t-path-line')!.textContent).toBe(ZSH_COMMAND)
     await act(async () => { byTest('t-path-copy')!.click() })
@@ -76,12 +76,12 @@ describe('PathHintNotice: a restart, and why', () => {
     await act(async () => { root.render(React.createElement(PathHintNotice, { hint: { kind: 'restart', unresolved: true }, toolName: 'Claude Code', providerId: 'claude', testIdPrefix: 't' })) })
     const text = byTest('t-path-restart')!.textContent!
     expect(text).toBe(
-      "Your PATH in Windows also names a folder through a variable set after this app started (such as nvm-windows' NVM_SYMLINK), which the app cannot look in until it starts again. If you installed Claude Code there, quit AI Code Conductor and start it again.",
+      "Your PATH in Windows also names a folder through a variable set after this app started (such as nvm-windows' NVM_SYMLINK), which the app cannot look in until it starts again. If you installed Claude Code there, quit the app and start it again.",
     )
     expect(text).not.toContain('Claude Code is in a folder')
     expect(text).not.toMatch(/not installed|not found/)
     // Reads the same for every tool, and names no tool's publisher.
-    expect(pathHintText({ kind: 'restart', unresolved: true }, 'Some Tool')).toContain('If you installed Some Tool there, quit AI Code Conductor')
+    expect(pathHintText({ kind: 'restart', unresolved: true }, 'Some Tool')).toContain('If you installed Some Tool there, quit the app')
   })
 
   it('only that restart is a note a surface shows beside its own words; every other hint takes their place', () => {
@@ -92,9 +92,7 @@ describe('PathHintNotice: a restart, and why', () => {
     expect(pathHintIsNote(undefined)).toBe(false)
   })
 
-  it('the tool seen in a folder the registry PATH names: the wording is unchanged', () => {
-    expect(pathHintText({ kind: 'restart' }, 'Claude Code')).toBe(
-      'Claude Code is in a folder that your PATH in Windows names, but this app could not pick that folder up while it runs. Quit AI Code Conductor and start it again so it starts with that PATH.',
-    )
+  it('the tool seen in a folder the registry PATH names: one short sentence that says what to do', () => {
+    expect(pathHintText({ kind: 'restart' }, 'Claude Code')).toBe('Claude Code is installed. Quit the app and open it again to use it.')
   })
 })

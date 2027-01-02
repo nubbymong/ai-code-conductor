@@ -10,7 +10,7 @@
 //
 // PURE: the real Codex package on a fake CLI, in-memory everything.
 //
-// WP1.2 (the contract half; the real run is docs/wp1/evidence/real-cli-matrix.md):
+// WP1.2 (the contract half; the real run is in the record the item names in traceability.json):
 // a session launches on the account it names, else the provider default, in
 // that account's own realm, and its environment carries nothing of Claude
 // ('preparing a launch in its account's realm').
@@ -87,17 +87,31 @@ describe('preparing a launch in its account\'s realm (WP1.38, WP1.42)', () => {
   })
 })
 
-describe('Codex runs on this computer only in this release', () => {
-  it('a remote launch is refused before anything runs, saying why; the gate is the capability, not the provider name', async () => {
+// 2.1.3-beta.25 plan phase 2: Codex runs on another
+// machine through the session helper only, on that machine's own sign-in, so
+// a remote Codex session is never prepared on this computer.
+describe('a Codex session on another machine is never prepared on this computer', () => {
+  it('declared (through the session helper only): refused before anything runs, saying it runs on that machine\'s own sign-in', async () => {
     const h = await harness()
     const id = await addCodexAccount(h)
     const cliRuns = h.runs.length
     const remote = await h.service.prepareLaunch(session('s1', { remote: true }))
     expect(remote).toMatchObject({ ok: false, code: 'unsupported' })
+    expect(remote.ok ? '' : remote.message).toBe('A Codex session on another machine runs on that machine\'s own sign-in; nothing is prepared for it on this computer.')
+    expect([h.leases.count(id), h.runs.length]).toEqual([0, cliRuns])
+    // A local launch of the same account is prepared as before.
+    expect((await h.service.prepareLaunch(session('s2'))).ok).toBe(true)
+  })
+
+  it('the gate is still the capability, not the provider name: declared unsupported, a remote launch is refused as one that runs here only', async () => {
+    const h = await harness()
+    const id = await addCodexAccount(h)
+    const cliRuns = h.runs.length
+    h.setCapabilities({ 'session.ssh': { state: 'unsupported' } })
+    const remote = await h.service.prepareLaunch(session('s3', { remote: true }))
+    expect(remote).toMatchObject({ ok: false, code: 'unsupported' })
     expect(remote.ok ? '' : remote.message).toMatch(/this computer only/)
     expect([h.leases.count(id), h.runs.length]).toEqual([0, cliRuns])
-    h.setCapabilities({ 'session.ssh': { state: 'supported' } })
-    expect((await h.service.prepareLaunch(session('s2', { remote: true }))).ok).toBe(true)
   })
 })
 
@@ -247,8 +261,8 @@ describe('the spawn request (pty:spawn schema; WP1.42)', () => {
   })
 
   it('bounds the Codex model like the Claude model: it becomes a launch argument', async () => {
-    const { spawnOptionsSchema } = await import('../../src/main/ipc/pty-handlers')
-    const withModel = (model: unknown) => spawnOptionsSchema.safeParse({ ...codex, codexOptions: { ...codex.codexOptions, model } }).success
+    const { doorSafeParse } = await import('../helpers/spawn-door')
+    const withModel = (model: unknown) => doorSafeParse({ ...codex, codexOptions: { ...codex.codexOptions, model } }).success
     for (const good of ['gpt-5.5', 'gpt-oss:20b', 'openai/gpt-5-codex', '']) expect(withModel(good), good).toBe(true)
     for (const bad of ['a&b', '-c', 'gpt 5', 'x'.repeat(65), 'a"b', 'a%b', '(x)']) expect(withModel(bad), bad).toBe(false)
   })
@@ -603,7 +617,7 @@ describe('a Claude review launch: round-1 regressions (WP2 5b)', () => {
 // the app. Only 2.1.1-beta.2 offered "Use this sign-in", and the account it
 // registered keeps working as it did: confirmed at each launch.
 describe('the sign-in already on this computer is retired (O5)', () => {
-  const RETIRED = 'This app no longer uses the Codex sign-in already on this computer. Add a Codex account in Settings, Accounts instead.'
+  const RETIRED = 'This app no longer uses the Codex sign-in already on this computer. Add a Codex account on the Accounts page instead.'
 
   it('a new adoption, or the check before one, is refused before anything is reserved, written or run; adding a Codex account still works', async () => {
     const h = await harness({ retiredAdoption: true })
@@ -665,7 +679,7 @@ describe('the sign-in already on this computer is retired (O5)', () => {
     const cliRuns = h.runs.length
     expect(await h.service.setLifecycle({ accountId: ext.accountId, lifecycle: 'inactive' })).toEqual({
       ok: false, code: 'unsupported',
-      message: 'This app no longer uses the Codex sign-in already on this computer, so this account cannot be restored. Add a Codex account in Settings, Accounts instead.',
+      message: 'This app no longer uses the Codex sign-in already on this computer, so this account cannot be restored. Add a Codex account on the Accounts page instead.',
     })
     expect(JSON.stringify(h.doc())).toBe(doc)
     expect(h.runs.length).toBe(cliRuns)

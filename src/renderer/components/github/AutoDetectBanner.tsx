@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
+import { useRunsOnAMachine } from '../../hooks/useRunsOnAMachine'
 
 interface Props {
+  /** The session the banner is for: main decides from its own records whether
+   *  that session runs on another machine, and then offers no repository. */
+  sessionId: string
   cwd: string
   onAccept: (slug: string) => void
   onEdit: () => void
@@ -11,23 +15,28 @@ interface Props {
   onDismiss: () => void | Promise<void>
 }
 
-export default function AutoDetectBanner({ cwd, onAccept, onEdit, onDismiss }: Props) {
+export default function AutoDetectBanner({ sessionId, cwd, onAccept, onEdit, onDismiss }: Props) {
   const [slug, setSlug] = useState<string | null>(null)
   const [dismissing, setDismissing] = useState(false)
+  // A tab that runs on a machine is not asked about: main's records may not hold a tab that
+  // was just opened, and would read a folder of the same name on this computer.
+  const onAMachine = useRunsOnAMachine(sessionId)
 
-  // Reset detected slug on cwd change so a stale fetch from a previous
+  // Reset detected slug on cwd or session change so a stale fetch from a previous
   // session doesn't surface on the new one. The cancelled flag protects
-  // against the stale-resolve racing a fresh fetch.
+  // against the stale-resolve racing a fresh fetch. A session that runs on
+  // another machine is answered notRead with no slug: nothing is offered.
   useEffect(() => {
     let cancelled = false
     setSlug(null)
+    if (onAMachine) return
     const run = async () => {
       try {
-        const r = await window.electronAPI.github.repoDetect(cwd)
+        const r = await window.electronAPI.github.repoDetect(cwd, sessionId)
         if (cancelled) return
         if (r.ok && r.slug) setSlug(r.slug)
       } catch {
-        // repoDetect may reject transiently (SSH disconnect, IPC timing).
+        // repoDetect may reject transiently (IPC timing).
         // Silent fail — the banner just doesn't render, which is correct.
       }
     }
@@ -35,9 +44,9 @@ export default function AutoDetectBanner({ cwd, onAccept, onEdit, onDismiss }: P
     return () => {
       cancelled = true
     }
-  }, [cwd])
+  }, [cwd, sessionId, onAMachine])
 
-  if (!slug) return null
+  if (!slug || onAMachine) return null
 
   const handleAccept = () => {
     onAccept(slug)

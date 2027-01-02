@@ -101,7 +101,7 @@ export default function LoggingConsentPrompt() {
         {/* Body */}
         <DialogBody className="space-y-3">
           <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            AI Code Conductor indexes Claude Code's and Codex's own conversation transcripts so you can browse and
+            The app indexes Claude Code's and Codex's own conversation transcripts so you can browse and
             review them here. Your conversations always live in their own files (Claude Code's in{' '}
             <code className="text-xs font-mono">~/.claude/projects</code>, Codex's in each Codex account's sessions
             folder); the app only reads them to build a local index.
@@ -113,7 +113,7 @@ export default function LoggingConsentPrompt() {
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             You can change this at any time in{' '}
             <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Settings &rarr; Security
+              Settings &rarr; General &rarr; Transcripts
             </span>
             . Turning it off only stops the app from indexing (at once, sessions already running too); it does not
             delete or move your conversations. Turning it on again applies to sessions started after.

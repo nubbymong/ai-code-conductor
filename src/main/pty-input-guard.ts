@@ -2,7 +2,7 @@
  * A PTY's input and output must never take the app down (P3.15 rounds 3 to
  * 5).
  *
- * Input. On Windows node-pty (1.2.0-beta.15, lib/windowsPtyAgent.js) writes a
+ * Input. On Windows node-pty (1.2.0-beta.19, lib/windowsPtyAgent.js) writes a
  * PTY's input to a net.Socket over the console's input pipe, and gives that
  * socket no 'error' listener: a write that fails there is an uncaught
  * exception, and the app's handler (debug-logger) ends the app on every one
@@ -12,8 +12,9 @@
  * CONFIRMED by the VM run at f2b1cf65: keys typed after the program had
  * ended. The console host lets go of the pipe as the program ends (node-pty
  * releases the bundled pseudo console when it starts the program, so
- * OpenConsole.exe ends with it, where the system host keeps the pipe until
- * the PTY is killed), so a key typed in that moment lands on a pipe being
+ * OpenConsole.exe ends with it, where the system host keeps the pipe after
+ * the program has ended until the app ends it after node-pty reports the exit:
+ * console-host-end.ts), so a key typed in that moment lands on a pipe being
  * closed. In all 38 tries whose write failed (Codex, under the bundled
  * ConPTY), Codex's exit text had reached the tab 9 to 70 ms before the failure
  * was logged; fast typing into a live Codex with no Ctrl+C failed in none of
@@ -90,6 +91,14 @@ export function guardPtyOutput(proc: unknown, onFirstError: (err: NodeJS.ErrnoEx
 }
 
 export type PtyIoSide = 'input' | 'output'
+
+/** P3.15 rounds 3 and 4 (K1, P4): how long a session whose PTY input or output
+ *  failed may take to end by itself (as after a Ctrl+C that quits Codex)
+ *  before it is ended. */
+export const PTY_IO_FAILED_GRACE_MS = 3000
+
+/** The line a session's terminal shows when it was ended that way. */
+export const PTY_IO_FAILED_TEXT = '\r\n[This session stopped taking input, so it was ended.]\r\n'
 
 /** Both sides: `onFirstError` hears the first failure of each. */
 export function guardPtyIo(proc: unknown, onFirstError: (side: PtyIoSide, err: NodeJS.ErrnoException) => void): { input: boolean; output: boolean } {

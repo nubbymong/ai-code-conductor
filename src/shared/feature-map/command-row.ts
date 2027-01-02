@@ -1,0 +1,106 @@
+// Layer: Command row (2.1.3-beta.45, GUIDE45 PR 8). The row of command buttons under a session's terminal: a button,
+// the dialog that makes one, and the Partner terminal's tool; the rest of the row is counted in its own files.
+import type { MapFeature } from './types'
+
+const R = 'src/renderer/components/'
+
+export const COMMAND_ROW_FEATURES = [
+  {
+    id: 'command-row.buttons',
+    name: 'Command buttons',
+    files: [R + 'CommandBar.tsx', R + 'command-bar/chips.tsx'],
+    knowledge: [],
+    guide: ['command-buttons'],
+    elements: [
+      { id: 'command-row.buttons.add', name: 'Add', anchor: { testid: 'command-add-button' }, kinds: ['action', 'hover'], does: 'Opens the dialog for a new button', hover: 'What a press does' },
+      {
+        id: 'command-row.buttons.button', name: '[data]', anchor: { testid: 'command-chip' }, kinds: ['action', 'hover', 'context', 'drag'],
+        does: 'Sends its prompt or command to the session, or opens its page', hover: '[data]',
+      },
+    ],
+  },
+  {
+    id: 'command-row.dialog',
+    name: 'Button dialog',
+    files: [R + 'CommandDialog.tsx'],
+    knowledge: [],
+    guide: ['command-buttons'],
+    elements: [
+      { id: 'command-row.dialog.backdrop', name: 'Behind the window', anchor: { testid: 'command-dialog' }, kinds: ['status'], states: ['shown'] },
+      {
+        id: 'command-row.dialog.window', name: '[data]', anchor: { testid: 'command-dialog-window' }, kinds: [],
+        items: [
+          { id: 'command-row.dialog.window.name', name: 'Label', anchor: { testid: 'command-label' }, kinds: ['input'] },
+          { id: 'command-row.dialog.window.preview', name: 'Preview', anchor: { testid: 'command-preview' }, kinds: ['status'], states: ['shown'], does: 'What a press of the button will send' },
+          { id: 'command-row.dialog.window.text', name: '[data]', anchor: { testid: 'command-text' }, kinds: ['input'] },
+          { id: 'command-row.dialog.window.save', name: '[data]', anchor: { testid: 'command-submit' }, kinds: ['action'], does: 'Makes the button, or saves it' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'command-row.partner',
+    name: 'Partner terminal tool',
+    files: [R + 'CommandBar.tsx', R + 'command-bar/menus.tsx', R + 'PartnerTerminalPane.tsx'],
+    knowledge: [],
+    guide: ['remote-sessions', 'web-page'],
+    elements: [
+      { id: 'command-row.partner.tool', name: '[data]', anchor: { testid: 'partner-toggle' }, kinds: ['action', 'hover'], does: 'Opens the partner terminal, or goes back', hover: '[data]' },
+      {
+        id: 'command-row.partner.menu', name: 'Partner menu', anchor: { menu: 18, testid: 'partner-menu' }, kinds: [],
+        items: [
+          { id: 'command-row.partner.menu.machine', name: '[data]', anchor: { menu: 18, item: 'machine', testid: 'partner-menu-machine' }, kinds: ['action'], does: "Opens the terminal on the session's machine" },
+          { id: 'command-row.partner.menu.here', name: 'This computer', anchor: { menu: 18, item: 'here', testid: 'partner-menu-this-computer' }, kinds: ['action'], does: 'Opens the terminal on this computer' },
+        ],
+      },
+      { id: 'command-row.partner.header', name: 'Partner header', anchor: { testid: 'partner-header' }, kinds: ['status'], states: ['shown'] },
+    ],
+  },
+  {
+    id: 'command-row.tools',
+    name: 'Tools under a session',
+    files: [R + 'CommandBar.tsx'],
+    knowledge: [],
+    guide: ['web-page'],
+    elements: [
+      { id: 'command-row.tools.tool', name: '[data]', anchor: { testid: 'core-tool-*' }, kinds: ['context'] },
+    ],
+  },
+  {
+    id: 'command-row.snap',
+    name: 'Snap',
+    files: [R + 'ScreenshotButton.tsx', R + 'CommandBar.tsx'],
+    knowledge: [{ section: 'known-issues', starts: 'On a Mac, Snap can say it has no Screen Recording permission', covers: 'until the app is quit and opened again' }, { section: 'draw', starts: 'In a session you can swap the terminal for a browser pane', covers: 'take a Snap screenshot that lands in the conversation' }],
+    guide: ['snap'],
+    elements: [
+      { id: 'command-row.snap.button', name: 'Snap', anchor: { testid: 'snap-button' }, kinds: ['action', 'hover'], does: 'Takes a picture of part of the screen', hover: 'What Snap does' },
+    ],
+  },
+  {
+    id: 'command-row.notes',
+    name: 'Notes',
+    files: [R + 'command-bar/NotesTool.tsx', R + 'NoteDialog.tsx'],
+    knowledge: [],
+    guide: ['saved-configs'],
+    elements: [
+      { id: 'command-row.notes.button', name: 'Notes', anchor: { testid: 'notes-tool' }, kinds: ['action', 'hover'], does: "Opens this config's notes and the shared ones", hover: 'What the notes are' },
+      { id: 'command-row.notes.list', name: 'Notes list', anchor: { testid: 'notes-popover' }, kinds: ['action'], does: 'Holds the notes of this place' },
+      { id: 'command-row.notes.row', name: '[data]', anchor: { testid: 'notes-row' }, kinds: ['status'], states: ['shown'] },
+      { id: 'command-row.notes.add', name: 'Add note', anchor: { testid: 'notes-add' }, kinds: ['action'], does: 'Opens a new note' },
+      { id: 'command-row.notes.label', name: 'Label', anchor: { testid: 'note-label' }, kinds: ['input'] },
+      { id: 'command-row.notes.text', name: 'Note', anchor: { testid: 'note-content' }, kinds: ['input'] },
+      { id: 'command-row.notes.scope', name: 'This config', anchor: { testid: 'note-scope-config' }, kinds: ['choice', 'hover'], states: ['chosen', 'not-chosen'], hover: 'Where the note shows' },
+      { id: 'command-row.notes.save', name: 'Save', anchor: { testid: 'note-save' }, kinds: ['action'], does: 'Keeps the note, encrypted' },
+    ],
+  },
+  {
+    id: 'command-row.artifacts',
+    name: 'Artifacts',
+    files: [R + 'CommandBar.tsx'],
+    knowledge: [],
+    guide: [],
+    elements: [
+      { id: 'command-row.artifacts.button', name: 'Artifacts', anchor: { testid: 'artifacts-open' }, kinds: ['action', 'hover'], does: 'Opens your artifacts on claude.ai', hover: 'What opens' },
+    ],
+  },
+] as const satisfies readonly MapFeature[]

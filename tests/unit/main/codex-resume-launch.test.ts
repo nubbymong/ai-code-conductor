@@ -41,7 +41,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
   const nodeOs = require('node:os') as typeof import('node:os')
   const nodePath = require('node:path') as typeof import('node:path')
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'ccc-codex-resume-res-'))
-  return { getResourcesDirectory: () => dir, getDataDirectory: () => dir, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }
+  return { getResourcesDirectory: () => dir, getDataDirectory: () => dir, registerSetupHandlers: () => {} }
 })
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), on: () => {}, quit: () => {} },
@@ -67,7 +67,8 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
   releaseMcpSessionProvider: () => {},
   disposeCodexReviewUsage: () => {},
 }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({
     buildSpawnCommand: (opts: Record<string, unknown>) => {
       if (opts.provider !== 'codex') return { cmd: 'pwsh', args: [], env: {} }
@@ -87,7 +88,8 @@ vi.mock('../../../src/main/providers', () => ({
       return { stop: () => {} }
     },
   }),
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({
   resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }),
   resolveHostColorScheme: () => 'dark',
@@ -313,5 +315,33 @@ describe("the test's own log folder", () => {
   it("[host] the real logger keeps its log inside the test's own folder", async () => {
     const { getLogDir } = await import('../../../src/main/debug-logger')
     expect(getLogDir()).toBe(path.join(TEST_DATA, 'debug'))
+  })
+})
+
+// 2.1.3-beta.31 (plan D32): the spawn option
+// `freshConversation` (the main side of PR #651) at this CLI's local pick:
+// it resumes none, neither the kept conversation nor a persisted one, and
+// only `true` does that.
+describe('a spawn that starts a new conversation resumes none', () => {
+  it('the kept conversation is not resumed after a Restart\'s kill', () => {
+    start()
+    claim(ID, '/p/demo')
+    killPty(SID)
+    start({ freshConversation: true })
+    expect(h.built[1].resume).toBeUndefined()
+    expect(lastTelemetry().resumeId).toBeUndefined()
+  })
+
+  it('a restored tab\'s persisted conversation is not resumed', () => {
+    start({ resume: { uuid: ID, cwd: '/p/demo' }, freshConversation: true })
+    expect(h.built[0].resume).toBeUndefined()
+  })
+
+  it('only true counts: false resumes the kept conversation as before', () => {
+    start()
+    claim(ID, '/p/demo')
+    killPty(SID)
+    start({ freshConversation: false })
+    expect(h.built[1].resume).toEqual({ uuid: ID, cwd: '/p/demo' })
   })
 })

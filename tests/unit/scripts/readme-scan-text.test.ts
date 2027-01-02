@@ -11,7 +11,7 @@
  * prefix, directly in the temp folder), removed by that prefix and parent alone.
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { basename, dirname, join, resolve } from 'path'
 import { tmpdir } from 'os'
 import { createRequire } from 'module'
@@ -85,15 +85,40 @@ describe('IPv4 addresses and version numbers', () => {
 
 describe('e-mail addresses', () => {
   it('an address outside the example domains is caught', () => {
-    for (const s of ['sam@corp.com', 'a@example.com', 'a@corp.example.dev', 'mail first.last+tag@mail.example.org now']) {
+    for (const s of ['ops@corp.com', 'sam.rivera@example.io', 'a@corp.example.dev', 'mail first.last+tag@mail.example.org now']) {
       expect(hits(s), s).not.toEqual([])
     }
   })
 
   it('an address in the fictional example domains is not', () => {
-    for (const s of ['alex@example.dev', 'sam.rivera@example.io', 'jordan@example.co']) {
+    for (const s of ['alex@example.dev', 'sam.rivera@example.com', 'jordan@example.co', 'Write to alex@example.dev.', '(jordan@example.com), then']) {
       expect(hits(s), s).toEqual([])
     }
+  })
+
+  // The invented name must END the domain: a domain that only begins with it, or
+  // holds it, is somebody's.
+  it('a domain that only begins with, or holds, an invented name is caught', () => {
+    for (const s of ['a@example.com.other.net', 'a@example.co.uk', 'a@example.dev-other.com', 'a@example.company', 'a@example.dev.io', 'a@my-example.dev', 'a@example.dev_x.net', 'a@example.com._x.org']) {
+      expect(hits(s), s).not.toEqual([])
+    }
+  })
+
+  // The pictures show the stage's sample data and what the Feature Guide's walks
+  // set up over it, so the rule holds both to the same list. example.io is a
+  // domain somebody holds.
+  it('the stage’s sample data and the guide’s walks hold no address the rule would catch, and none at example.io', () => {
+    const under = (dir: string) => readdirSync(dir).filter((f) => /\.(js|cjs|ts|py|json|sh)$/.test(f) && f !== 'scan-text.js').map((f) => join(dir, f))
+    const walks = join(STAGE_DIR, '..', '..', '..', 'src', 'shared', 'guide', 'walks')
+    const hooks = join(STAGE_DIR, '..', '..', 'guide-walks')
+    const files = [STAGE_DIR, walks, join(hooks, 'states'), join(hooks, 'before'), join(hooks, 'stand-in')].flatMap(under)
+    // The walks with another machine and another account are among what is read.
+    expect(files.map((f) => basename(f))).toEqual(expect.arrayContaining(['machines.json', 'remote-sessions.json', 'switch-account.json', 'linux-machine.cjs', 'linux-assistants.sh']))
+    const texts = files.map((f) => readFileSync(f, 'utf8'))
+    const addresses = texts.flatMap((t) => t.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g) ?? [])
+    expect(addresses.length).toBeGreaterThan(3)
+    expect(files.filter((_f, i) => /example\.io\b/i.test(texts[i])).map((f) => basename(f))).toEqual([])
+    expect(addresses.filter((a) => hits(a).length)).toEqual([])
   })
 })
 
@@ -121,8 +146,8 @@ describe('a long run with no spaces', () => {
   }, 60_000)
 
   it('a real address after the run is still caught, and fast', () => {
-    const r = timed(RUN + '|sam@corp.com')
-    expect(r.keys).toEqual(['e-mail outside the example domains: sam@corp.com'])
+    const r = timed(RUN + '|ops@corp.com')
+    expect(r.keys).toEqual(['e-mail outside the example domains: ops@corp.com'])
     expect(r.ms).toBeLessThan(5000)
   }, 60_000)
 })

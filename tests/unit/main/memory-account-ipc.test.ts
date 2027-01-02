@@ -175,7 +175,8 @@ for (const platform of ['win32', 'linux'] as const) {
       expect(r.accountMemories[0].truncated).toBe(true)
       await expect(call('memory:read', overBound)).rejects.toThrow(/Invalid parameters/)
       await expect(call('memory:delete', overBound)).rejects.toThrow(/Invalid parameters/)
-      await expect(call('memory:writeFrontmatter', overBound, {})).rejects.toThrow(/Invalid parameters/)
+      // 2.1.3-beta.34 (lane MB): memory:writeFrontmatter is no longer registered.
+      expect(handlers.has('memory:writeFrontmatter')).toBe(false)
     })
   })
 }
@@ -225,9 +226,9 @@ describe('memory:read and memory:delete on an account memory path', () => {
     expect(fake.calls.open).toEqual([])
   })
 
-  it('memory:writeFrontmatter stays Claude\'s: an account memory path is refused', async () => {
+  it('memory:writeFrontmatter is gone (2.1.3-beta.34): nothing writes frontmatter, to an account memory or any other', async () => {
     register()
-    await expect(call('memory:writeFrontmatter', `${MEM}\\MEMORY.md`, { name: 'x' })).rejects.toThrow(/traversal/i)
+    expect(handlers.has('memory:writeFrontmatter')).toBe(false)
     expect(claude.fm).not.toHaveBeenCalled()
   })
 
@@ -244,7 +245,7 @@ describe('who may ask', () => {
   it('with the window wired, every memory channel answers only the app window main frame', async () => {
     register()
     for (const [ch, args] of [['memory:scan', []], ['memory:read', [`${MEM}\\MEMORY.md`]], ['memory:delete', [`${MEM}\\MEMORY.md`]],
-      ['memory:writeFrontmatter', ['x', {}]], ['memory:recentSessions', ['F--X']]] as const) {
+      ['memory:map', []], ['memory:open', [`${MEM}\\MEMORY.md`]], ['memory:reveal', [MEM]]] as const) {
       await expect(handlers.get(ch)!(fromElsewhere, ...args), ch).rejects.toThrow(/not accepted/)
     }
     expect(source).not.toHaveBeenCalled()

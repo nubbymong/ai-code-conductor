@@ -25,7 +25,9 @@
 // Permissions (section 10, question 7, built as its default A): the default
 // runs `-s read-only`; the dialog's per-run skip-permissions choice runs as
 // Codex's Auto preset, `-s workspace-write` (exec asks nothing, and the agent
-// can change files only inside its project). Never danger-full-access, and
+// can change files inside its project, and in the folders the account's file
+// adds under sandbox_workspace_write, which may be the user's own settings
+// brought into it, ADR-068). Never danger-full-access, and
 // never a flag that bypasses the sandbox: under danger-full-access Codex
 // wrote the project's trust entry into the account's config.toml on every
 // run (PB5), and a background run changes none of the account's settings.
@@ -49,11 +51,14 @@
 import path from 'node:path'
 import type { BackgroundRunInput, BackgroundRunResult, ProviderBackgroundOperations } from '../core'
 import { reviewerEnv, redactFailure as redact, redactHead, clip, WINDOW, MARGIN, MAX_MESSAGE } from '../review-support'
-import { cliCommandLine, codexShellEnv, runCodexCli } from './cli-runner'
+import { cliCommandLine, codexExecFlags, codexShellEnv, runCodexCli } from './cli-runner'
 import type { CodexCommand, CodexRunDeps } from './cli-runner'
 import { createCodexExecEventReader, CODEX_EXEC_EXIT_SETTLE_MS } from './review'
+import { codexProvenVersionOf, codexWindowsSandboxFactsFor } from './discovery'
+import { codexStartFolder, spellCodexTmpdir } from './rollout-lookup'
 import { computeCodexCostUsd } from './pricing'
 import { isCodexModelId } from '../../../shared/model-registry'
+import { codexWindowsSandboxArgs, codexWindowsSandboxChoice, type CodexWindowsSandbox, type CodexWindowsSandboxFacts } from './session-flags'
 
 /** The two sandboxes an agent runs in. Never danger-full-access. */
 export type CodexAgentSandbox = 'read-only' | 'workspace-write'
@@ -227,16 +232,22 @@ export function codexAgentSandbox(skipPermissions: boolean): CodexAgentSandbox {
 }
 
 /** The argv of one agent run, or why there is none. */
-export function codexAgentArgs(opts: { model?: unknown; effort?: unknown; sandbox: unknown }): string[] | { refused: string } {
+export function codexAgentArgs(opts: { model?: unknown; effort?: unknown; sandbox: unknown; windowsSandbox?: CodexWindowsSandbox | null }): string[] | { refused: string } {
   const model = opts.model === undefined || opts.model === '' ? undefined : opts.model
   if (model !== undefined && !isCodexModelId(model)) return { refused: 'the model is not one this app passes to Codex' }
   const effort = opts.effort === undefined || opts.effort === '' || opts.effort === 'none' ? undefined : opts.effort
   if (effort !== undefined && (typeof effort !== 'string' || !CODEX_AGENT_EFFORTS.includes(effort))) return { refused: 'the reasoning effort is not one Codex takes' }
   if (opts.sandbox !== 'read-only' && opts.sandbox !== 'workspace-write') return { refused: 'not a sandbox an agent runs in' }
+  const windows = opts.windowsSandbox ?? null
+  if (windows !== null && windows !== 'mxc' && windows !== 'elevated' && windows !== 'unelevated') return { refused: 'not a Windows sandbox an agent runs in' }
   return [
     'exec', '--json',
     ...(model !== undefined ? ['-m', model as string] : []),
     ...(effort !== undefined ? ['-c', `model_reasoning_effort=${effort}`] : []),
+    // CXSB (2.1.3-beta.35, Part 5.2): on Windows, the sandbox the app chose
+    // by the launch's rule (session-flags.ts codexWindowsSandboxChoice), so
+    // no background run starts Codex's administrator setup.
+    ...codexWindowsSandboxArgs(windows),
     '-s', opts.sandbox, '--skip-git-repo-check', '-',
   ]
 }
@@ -244,13 +255,13 @@ export function codexAgentArgs(opts: { model?: unknown; effort?: unknown; sandbo
 /** How to run one agent against one prepared executable, or why not. */
 export function codexAgentCommandLine(
   executable: string,
-  opts: { model?: unknown; effort?: unknown; sandbox: unknown },
+  opts: { model?: unknown; effort?: unknown; sandbox: unknown; windowsSandbox?: CodexWindowsSandbox | null; version?: string | null },
   platform: NodeJS.Platform,
   env: Readonly<Record<string, string | undefined>>,
 ): CodexCommand | { refused: string } {
   const args = codexAgentArgs(opts)
   if (!Array.isArray(args)) return args
-  return cliCommandLine(executable, args, platform, codexShellEnv(env, platform), 'Codex')
+  return cliCommandLine(executable, codexExecFlags(args, opts.version), platform, codexShellEnv(env, platform), 'Codex')
 }
 
 /** A drive or a share, never `\x` (the current drive's root), `\\?\` or `\\.\`;
@@ -267,7 +278,14 @@ function emit(fn: ((text: string) => void) | undefined, text: string): void {
   try { fn(text) } catch { /* the run goes on */ }
 }
 
-export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platform; runDeps?: () => CodexRunDeps } = {}): ProviderBackgroundOperations {
+/** The run's account folder: the realm's CODEX_HOME, in any spelling on
+ *  Windows (one spelling only; two that differ name none). */
+export function codexHomeOf(env: Readonly<Record<string, string | undefined>>): string | undefined {
+  const values = new Set(Object.keys(env).filter((k) => k.toUpperCase() === 'CODEX_HOME').map((k) => env[k]).filter((v): v is string => typeof v === 'string' && v !== ''))
+  return values.size === 1 ? [...values][0] : undefined
+}
+
+export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platform; runDeps?: () => CodexRunDeps; sandboxFacts?: (executable: string, home: string | undefined) => CodexWindowsSandboxFacts } = {}): ProviderBackgroundOperations {
   const platform = deps.platform ?? process.platform
   return {
     async run(input: BackgroundRunInput): Promise<BackgroundRunResult> {
@@ -277,7 +295,18 @@ export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platfo
       }
       if (typeof input.prompt !== 'string') return { ok: false, code: 'not-started', message: 'Codex could not be started: no task was given.' }
       const env = codexAgentEnv(input.env, platform)
-      const cmd = codexAgentCommandLine(input.executable, { model: input.model, effort: input.effort, sandbox: codexAgentSandbox(input.skipPermissions === true) }, platform, env)
+      spellCodexTmpdir(env, platform)
+      const sandbox = codexAgentSandbox(input.skipPermissions === true)
+      // CXSB (Part 5.2): on Windows the run's sandbox by the launch's rule,
+      // from what main reads of this program and the run's account folder
+      // (its CODEX_HOME), read here, before the run, never by the run.
+      let windowsSandbox: CodexWindowsSandbox | null = null
+      if (win32) {
+        let facts: CodexWindowsSandboxFacts = { windows: true }
+        try { facts = (deps.sandboxFacts ?? codexWindowsSandboxFactsFor)(input.executable, codexHomeOf(input.env)) } catch { facts = { windows: true } }
+        windowsSandbox = codexWindowsSandboxChoice({ ...facts, windows: true })
+      }
+      const cmd = codexAgentCommandLine(input.executable, { model: input.model, effort: input.effort, sandbox, windowsSandbox, version: codexProvenVersionOf(input.executable) }, platform, env)
       if ('refused' in cmd) return { ok: false, code: 'not-started', message: `Codex could not be started: ${cmd.refused}.` }
       // cmd.exe cannot use a network path as its current directory: it would
       // start the shim in the Windows folder, and the agent would work there.
@@ -295,7 +324,8 @@ export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platfo
         if (errTail.length > WINDOW + MARGIN) { errTail = errTail.slice(-(WINDOW + MARGIN)); errCut = true }
       }
       const r = await runCodexCli(
-        { ...cmd, cwd: input.cwd },
+        // In the folder's real spelling where only the letter case differs (#867).
+        { ...cmd, cwd: codexStartFolder(input.cwd, platform) },
         // Settles soon after codex exits even while a process it started
         // still holds the output pipes; a stop takes everything below codex.
         { env, timeoutMs: CODEX_AGENT_TIMEOUT_MS, stdin: input.prompt, maxOutput: AGENT_MAX_CAPTURE, onChunk, settleAfterExitMs: CODEX_EXEC_EXIT_SETTLE_MS, killScope: 'tree', ...(input.signal ? { signal: input.signal } : {}) },

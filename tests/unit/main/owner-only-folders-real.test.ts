@@ -31,7 +31,8 @@
 // HOST QUARANTINE: this suite writes a temp directory, changes rights on it
 // and starts processes (Windows PowerShell and icacls). It runs in CI and on
 // the VM, never on the owner's workstation.
-import { describe, it, expect, afterAll } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -67,18 +68,79 @@ function sddl(dir: string, scratch: string): string {
   return text.split(/\r?\n/)[1] ?? ''
 }
 
+/**
+ * beta.34 (FL2): this worker's first Windows PowerShell starts and its first icacls, made here before any test, timed.
+ * In CI they come in the unit step's opening burst, beside the files that start the most processes (the picker's
+ * PowerShell file, the installer file), and the file's first test paid them: on windows-2025 it took 4.0 to 12.9 s in
+ * 18 of the 20 runs before 2026-12-11 that ran it (median 5.4 s), and ran out its 30 s in the other two (runs
+ * 48639817081 and 48680785804), while each later test of the file, the same rule and reads made warm, took 0.2 to 4.6 s
+ * in those two jobs (windows-11-arm, whose bound is 120 s: 6.1 to 18.3 s for it). The rule bounds one Windows
+ * PowerShell call at 30 s (owner-only-folders.ts POWERSHELL_TIMEOUT_MS): a cold start that takes most of that is within
+ * its contract, but not within a test that makes six such calls in 30 s. So the cold start is made here, under the
+ * rule's own bounds for what it runs (two Windows PowerShell calls and one icacls, 30 s each), and its times are
+ * printed, so a run says what it cost; the first test then runs warm, in its own bound.
+ */
+const WARM_UP_MS = 3 * 30_000
+/**
+ * beta.35 (CXSB round 6, NIT 2): the room each case has. A case here makes up to six real Windows PowerShell calls with
+ * the rule, and the rule bounds each call at 30 s. On a slow runner those calls can each end inside their own bound and
+ * still add up past the 30 s a case gets by default (120 s on windows-11-arm): CI run 48680785804 (windows-2025) ended
+ * this file's first case at 30000 ms on a slow start (TestTimeoutError), the precedent for giving the cases room. So a
+ * case may take 150 s, as the realm isolation suite gives its cases that prepare folders with this rule (its
+ * REAL_RULE_BUDGET). Every case here asks the rule directly (secureFoldersWindows, the Constrained Language route or
+ * secureOwnerOnlyFolders), and each such ask is one Windows PowerShell call that is never asked again: a call ended at
+ * its own 30 s bound still answers `unread`/`timedOut` and fails its case on its assertion, whatever this budget. The
+ * ask-again belongs to the callers (the account folders' prepare, the hook folders' prepare, the scripts folders'
+ * check), whose own tests cover it; and the cold start belongs to the warm-up above. The budget measures the runner,
+ * not the code; this suite is host-quarantined and runs only in CI and on the VM.
+ */
+const REAL_RIGHTS_BUDGET = 150_000
+vi.setConfig({ testTimeout: REAL_RIGHTS_BUDGET })
+beforeAll(async () => {
+  if (!IS_WIN) return
+  const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), PREFIX)))
+  made.push(top)
+  const warm = path.join(top, 'warm')
+  const t0 = performance.now()
+  const user = (await runWindowsPowerShell('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value', {})).trim()
+  const t1 = performance.now()
+  const out = await secureFoldersWindows([warm])
+  const t2 = performance.now()
+  // The call must have worked, not only made the folder the read below needs: a failure detail with the folder made
+  // would be absorbed under this bound, and the first test would then run on a rule that had not.
+  expect(out.map((r) => [r.ok, r.detail]), 'the rule\'s first call, on a new folder').toEqual([[true, 'owner-only']])
+  sddl(warm, top)
+  const t3 = performance.now()
+  console.log(`[owner-only-real] warm-up: Windows PowerShell's first start ${Math.round(t1 - t0)} ms (${/^S-1-/.test(user) ? 'a SID' : 'no SID'}), the rule's first call ${Math.round(t2 - t1)} ms (${out.map((r) => r.detail).join(', ')}), icacls /save ${Math.round(t3 - t2)} ms`)
+}, WARM_UP_MS)
+
 /** Each entry of an SDDL DACL as `type|flags|mask|SID`, the SID in full.
  *  SDDL writes some accounts as a two-letter abbreviation (SY for SYSTEM; LA
  *  for the built-in Administrator, the account CI runs as), so Windows
  *  itself parses the SDDL (RawSecurityDescriptor) and each SID is compared
  *  whole, as the product compares them. Sorted. */
 async function acesBySid(sddlText: string): Promise<string[]> {
+  return (await acesBySidAll([sddlText]))[0]
+}
+/** acesBySid for several SDDLs in ONE Windows PowerShell start, in order.
+ *  The type's own constructor, not New-Object: on the windows-11-arm CI
+ *  runner each start that named a cmdlet by its bare name, which Windows
+ *  PowerShell has to look up, cost about 20 s (from 2.1.3-beta.30, plan step
+ *  L10.7: run 47528301969, where round 5 below, one start per folder, ran
+ *  past 300 s; 2.1 s in run 47530801883). SDDL holds no `|`, so it
+ *  separates them. */
+async function acesBySidAll(sddlTexts: string[]): Promise<string[][]> {
+  if (sddlTexts.some((s) => s.includes('|'))) throw new Error('an SDDL with | in it')
   const out = await runWindowsPowerShell([
     "$ErrorActionPreference = 'Stop'",
-    '$d = New-Object Security.AccessControl.RawSecurityDescriptor($env:CCC_T_SDDL)',
-    "@($d.DiscretionaryAcl | ForEach-Object { '{0}|{1}|{2}|{3}' -f [int]$_.AceType, [int]$_.AceFlags, [int]$_.AccessMask, $_.SecurityIdentifier.Value }) -join ','",
-  ].join('\n'), { CCC_T_SDDL: sddlText })
-  return out.trim().split(',').filter(Boolean).sort()
+    "foreach ($s in $env:CCC_T_SDDLS.Split('|')) {",
+    '  $d = [Security.AccessControl.RawSecurityDescriptor]::new($s)',
+    "  '[' + (@($d.DiscretionaryAcl | ForEach-Object { '{0}|{1}|{2}|{3}' -f [int]$_.AceType, [int]$_.AceFlags, [int]$_.AccessMask, $_.SecurityIdentifier.Value }) -join ',') + ']'",
+    '}',
+  ].join('\n'), { CCC_T_SDDLS: sddlTexts.join('|') })
+  const lines = out.split(/\r?\n/).filter((l) => l.startsWith('['))
+  if (lines.length !== sddlTexts.length) throw new Error(`${sddlTexts.length} SDDLs, ${lines.length} reads: ${out}`)
+  return lines.map((l) => l.trim().slice(1, -1).split(',').filter(Boolean).sort())
 }
 /** An allow entry (type 0), inherited by folders and files inside (flags 3),
  *  full control (FA, 0x1F01FF), for `sid`. */
@@ -202,12 +264,14 @@ describe.runIf(IS_WIN)('secureFoldersWindows: the real rights it leaves (P3.10 r
     const dirs = names.map((n) => path.join(top, n))
     const out = await secureFoldersWindows(dirs)
     expect(out.map((r) => [r.dir, r.ok, r.detail])).toEqual(dirs.map((d) => [d, true, 'owner-only']))
-    for (const d of dirs) {
-      expect(fs.statSync(d).isDirectory(), d).toBe(true)
-      const s = sddl(d, scratch)
-      expect(s.startsWith('D:P'), d).toBe(true)
-      expect(await acesBySid(s), `${d}: ${s}`).toEqual([fullFor(user), fullFor(SYSTEM_SID)].sort())
-    }
+    for (const d of dirs) expect(fs.statSync(d).isDirectory(), d).toBe(true)
+    // Every folder's rights read in one Windows PowerShell start (acesBySidAll).
+    const read = dirs.map((d) => sddl(d, scratch))
+    const aces = await acesBySidAll(read)
+    dirs.forEach((d, i) => {
+      expect(read[i].startsWith('D:P'), d).toBe(true)
+      expect(aces[i], `${d}: ${read[i]}`).toEqual([fullFor(user), fullFor(SYSTEM_SID)].sort())
+    })
     const dotted = await secureFoldersWindows([path.join(top, 'sub.')])
     expect(dotted.map((r) => r.ok)).toEqual([false])
     expect(fs.existsSync(path.join(top, 'sub'))).toBe(false)

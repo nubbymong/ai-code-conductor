@@ -3,6 +3,9 @@ import { clampRegionScale } from '../utils/typography'
 
 const REGION_KEYS: TypographyRegionKey[] = ['status', 'sidebar', 'header', 'panels']
 
+/** The Serif choice is gone (#887): one saved by an older build, for the app or for one region, reads as Inter. */
+const withoutSerif = (family: string): TypographySettings['globalFontFamily'] => (family === 'serif' ? 'inter' : family as TypographySettings['globalFontFamily'])
+
 // Produce a fully-formed TypographySettings on hydrate. If the saved config
 // already carries a `typography` blob, deep-merge it over defaults (fresh region
 // objects, never sharing the DEFAULT_TYPOGRAPHY references). Otherwise seed
@@ -13,10 +16,14 @@ export function migrateTypography(settings: Partial<AppSettings>): TypographySet
 
   const existing = settings.typography
   if (existing && typeof existing.globalScale === 'number') {
-    for (const k of REGION_KEYS) regions[k] = { ...(existing.regions?.[k] || {}) }
+    for (const k of REGION_KEYS) {
+      regions[k] = { ...(existing.regions?.[k] || {}) }
+      const family = regions[k].fontFamily
+      if (family !== undefined) regions[k].fontFamily = withoutSerif(family)
+    }
     return {
       globalScale: existing.globalScale,
-      globalFontFamily: existing.globalFontFamily ?? 'inter',
+      globalFontFamily: withoutSerif(existing.globalFontFamily ?? 'inter'),
       regions,
     }
   }

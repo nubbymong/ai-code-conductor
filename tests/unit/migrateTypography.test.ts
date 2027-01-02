@@ -32,12 +32,29 @@ describe('migrateTypography', () => {
 
   it('existing typography wins over legacy migration', () => {
     const t = migrateTypography({
-      typography: { globalScale: 1.2, globalFontFamily: 'serif', regions: { status: {}, sidebar: {}, header: {}, panels: {} } },
+      typography: { globalScale: 1.2, globalFontFamily: 'system', regions: { status: {}, sidebar: {}, header: {}, panels: {} } },
       statusLine: { fontSize: 16, font: 'mono' } as never,
     })
     expect(t.globalScale).toBe(1.2)
-    expect(t.globalFontFamily).toBe('serif')
+    expect(t.globalFontFamily).toBe('system')
     expect(t.regions.status.scale).toBeUndefined()
+  })
+
+  it('a saved Serif, for the app or one region, reads as Inter, and nothing else of the font settings changes (#887)', () => {
+    const saved = {
+      globalScale: 1.1,
+      globalFontFamily: 'serif',
+      regions: { status: { scale: 0.9, fontFamily: 'serif' }, sidebar: { fontFamily: 'mono' }, header: { scale: 1.1 }, panels: {} },
+    }
+    const t = migrateTypography({ typography: saved as never })
+    expect(t).toEqual({
+      globalScale: 1.1,
+      globalFontFamily: 'inter',
+      regions: { status: { scale: 0.9, fontFamily: 'inter' }, sidebar: { fontFamily: 'mono' }, header: { scale: 1.1 }, panels: {} },
+    })
+    // Read again, as an older build's file is later, it reads the same and does not fail.
+    expect(migrateTypography({ typography: saved as never })).toEqual(t)
+    expect(saved.regions.status.fontFamily).toBe('serif')
   })
 
   it('does not share references with an existing regions object', () => {

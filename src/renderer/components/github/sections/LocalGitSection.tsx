@@ -1,40 +1,18 @@
-import { useEffect, useState } from 'react'
 import SectionFrame from '../SectionFrame'
-import type { LocalGitState } from '../../../../shared/github-types'
+import NotReadSection from './NotReadSection'
+import type { LocalGitRead } from '../../../hooks/useLocalGitRead'
+import { WaitEdge } from '../../ui/Waiting'
 import { relativeTime } from '../../../utils/relativeTime'
 
 interface Props {
   sessionId: string
   cwd?: string
+  /** The panel's one read of the session's local git (hooks/useLocalGitRead.ts). */
+  read: LocalGitRead
 }
 
-export default function LocalGitSection({ sessionId, cwd }: Props) {
-  const [state, setState] = useState<LocalGitState | null>(null)
-
-  useEffect(() => {
-    // Reset to loading state on cwd change so the section doesn't briefly
-    // render the previous repo's branch/status while the first new poll
-    // is in flight.
-    setState(null)
-    if (!cwd) return
-    let alive = true
-    const poll = async () => {
-      try {
-        const r = await window.electronAPI.github.getLocalGit(cwd)
-        if (alive && r.ok) setState(r.state as LocalGitState)
-      } catch {
-        // Keep the previous state; a transient IPC failure shouldn't
-        // flip the section to empty, and swallowing here prevents an
-        // unhandled rejection every poll tick.
-      }
-    }
-    void poll()
-    const t = setInterval(poll, 15_000)
-    return () => {
-      alive = false
-      clearInterval(t)
-    }
-  }, [cwd])
+export default function LocalGitSection({ sessionId, cwd, read }: Props) {
+  const { state, notRead } = read
 
   if (!cwd) {
     return (
@@ -44,10 +22,14 @@ export default function LocalGitSection({ sessionId, cwd }: Props) {
     )
   }
 
+  // A session that runs on another machine is not read here: its git is read where it
+  // runs, or not at all.
+  if (notRead) return <NotReadSection sessionId={sessionId} id="localGit" title="Local Git" />
+
   if (!state) {
     return (
       <SectionFrame sessionId={sessionId} id="localGit" title="Local Git" emptyIndicator>
-        <div className="text-xs text-overlay0">Loading</div>
+        <div className="relative flex min-h-[24px] items-center pb-1"><WaitEdge word="Loading" testId="local-git-wait" /></div>
       </SectionFrame>
     )
   }
@@ -57,7 +39,8 @@ export default function LocalGitSection({ sessionId, cwd }: Props) {
   // Suppress summary when there's no branch — "clean" against a missing
   // repo would mislead the user. The empty indicator in the section
   // header already conveys the "no git here" state at a glance.
-  const summary = empty ? undefined : dirtyCount > 0 ? `${dirtyCount} changes` : 'clean'
+  // Files that were not read are never counted: neither 'clean' nor a number.
+  const summary = empty || state.filesNotShown ? undefined : dirtyCount > 0 ? `${dirtyCount} changes` : state.submodulesNotRead ? 'clean, submodules not read' : 'clean'
 
   return (
     <SectionFrame
@@ -84,6 +67,12 @@ export default function LocalGitSection({ sessionId, cwd }: Props) {
               </span>
             )}
           </div>
+          {state.filesNotShown && (
+            <div className="text-overlay1" data-testid="local-git-files-not-shown">
+              Changed files are not shown here, because this project sets a git filter this panel does not read. Run git
+              status in the session to see them.
+            </div>
+          )}
           {state.staged.length > 0 && (
             <details>
               <summary className="cursor-pointer text-green">

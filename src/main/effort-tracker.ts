@@ -5,11 +5,12 @@
 // reads the live value, dedupes per session, and pushes it to the renderer.
 // Mirrors channel-permissions.ts (subscribe once at boot; push via webContents).
 import { BrowserWindow } from 'electron'
-import { getGateway } from './hooks/index'
+import { onHookEvent } from './session-signals/hooks'
 import { IPC } from '../shared/ipc-channels'
 import type { HookEvent } from '../shared/hook-types'
 import { getRegistry } from './model-registry-service'
 import { sentinelObserve } from './sentinel/index'
+import { hold } from './sessions/release-table'
 import {
   noteSessionStart,
   noteSubagentStart,
@@ -17,6 +18,7 @@ import {
   noteBackgroundToolStart,
   noteBackgroundToolStop,
   noteTurnEnd,
+  noteWorkEvent,
   isBackgroundContext,
 } from './background-context'
 
@@ -64,12 +66,14 @@ function transcriptOf(e: HookEvent): string | undefined {
 }
 
 function track(e: HookEvent): void {
+  // #849: the agents and workflows at work, for the app log's minute line.
+  noteWorkEvent(e)
   // Background-context lifecycle (see background-context.ts): anchor the main
   // transcript at SessionStart, bracket subagent/workflow-agent execution with
   // SubagentStart/Stop. These carry no effort we want to push.
   if (e.event === 'SessionStart') { noteSessionStart(e.sessionId, transcriptOf(e)); return }
-  if (e.event === 'SubagentStart') { noteSubagentStart(e.sessionId); return }
-  if (e.event === 'SubagentStop') { noteSubagentStop(e.sessionId); return }
+  if (e.event === 'SubagentStart') { noteSubagentStart(e.sessionId, e.agentId); return }
+  if (e.event === 'SubagentStop') { noteSubagentStop(e.sessionId, e.agentId); return }
   // Turn ended -> drop the session's last-effort so the map can't grow
   // unbounded, and clear any dangling subagent depth. Mirrors
   // channel-permissions.ts clearing per-session state on Stop.
@@ -95,14 +99,15 @@ function track(e: HookEvent): void {
   // PreToolUse/PostToolUse events reach the main session's hook endpoint, but
   // the effort is the agent's, not the main window's.
   if (level && e.sessionId
-      && !isBackgroundContext(e.sessionId, transcriptOf(e))
+      && !isBackgroundContext(e.sessionId, transcriptOf(e), e)
       && lastBySession.get(e.sessionId) !== level) {
     lastBySession.set(e.sessionId, level)
+    hold(e.sessionId, 'effort', forgetSessionEffort) // S2.9: let go of at the tab's session's end (release-table.ts)
     pushEffort(e.sessionId, level)
   }
 
-  if (spawnTool && e.event === 'PreToolUse') noteBackgroundToolStart(e.sessionId)
-  if (spawnTool && e.event === 'PostToolUse') noteBackgroundToolStop(e.sessionId)
+  if (spawnTool && e.event === 'PreToolUse') noteBackgroundToolStart(e.sessionId, e)
+  if (spawnTool && e.event === 'PostToolUse') noteBackgroundToolStop(e.sessionId, e)
 }
 
 /** Test seam. */
@@ -110,12 +115,26 @@ export function _emitForTest(e: HookEvent): void { track(e) }
 /** Test seam. */
 export function _resetEffort(): void { lastBySession.clear() }
 
+/** Plan S2.6, H7: the session's end lets go of its last effort level (a
+ *  session that ends mid-turn sends no Stop). The release table's effort
+ *  row's release (held since S2.9: said where a level is kept, above). */
+export function forgetSessionEffort(sessionId: string): void {
+  lastBySession.delete(sessionId)
+}
+
 export function startEffortTracker(): void {
   if (started) return
   started = true
   // Wire Sentinel Trigger A: unknown effort levels are reported for registry
   // proposals. sentinelObserve is a no-op before initSentinel (fail-open).
   setEffortObserver((v) => { try { sentinelObserve({ kind: 'effort', value: v, source: 'hooks' }) } catch { /* must not break tracking */ } })
-  const gw = getGateway()
-  if (gw) gw.subscribe(track)
+  // The gateway's events, from the session signals module (ADR-030 row 13).
+  onHookEvent(track)
+}
+
+/** beta.34 S2.1.2: whether the last effort level is
+ *  held for `sessionId` (lastBySession), for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function effortHeldForTest(sessionId: string): boolean {
+  return lastBySession.has(sessionId)
 }

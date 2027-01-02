@@ -14,15 +14,15 @@
  * place as one of its commands (login, logout, ...).
  */
 import { describe, it, expect, vi } from 'vitest'
-import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
+import { doorParse, doorSafeParse } from '../../helpers/spawn-door'
 import { sanitizeRestoredSpawnOptions, codexExtraArgsProblem, codexExtraArgWords } from '../../../src/main/sanitize-restored-spawn-options'
 
 const codex = (extraArgs: unknown) => ({
   cwd: 'C:/work', provider: 'codex', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard', extraArgs },
 })
-const accepts = (v: unknown): boolean => spawnOptionsSchema.safeParse(codex(v)).success
+const accepts = (v: unknown): boolean => doorSafeParse(codex(v)).success
 const refusal = (v: unknown): string => {
-  const r = spawnOptionsSchema.safeParse(codex(v))
+  const r = doorSafeParse(codex(v))
   return r.success ? '' : r.error.message
 }
 
@@ -158,9 +158,9 @@ describe('the refusal says which argument and why', () => {
 
 describe('Claude\'s field follows the same shape', () => {
   it('a Claude session refuses a plain word and its own managed flags, and takes a folder given with =', () => {
-    expect(spawnOptionsSchema.safeParse({ extraArgs: '--add-dir docs' }).success).toBe(false)
-    expect(spawnOptionsSchema.safeParse({ extraArgs: '--add-dir=docs' }).success).toBe(true)
-    expect(spawnOptionsSchema.safeParse({ extraArgs: '--settings x.json' }).success).toBe(false)
+    expect(doorSafeParse({ extraArgs: '--add-dir docs' }).success).toBe(false)
+    expect(doorSafeParse({ extraArgs: '--add-dir=docs' }).success).toBe(true)
+    expect(doorSafeParse({ extraArgs: '--settings x.json' }).success).toBe(false)
   })
   it('the Codex field refuses -c whole', () => {
     expect(accepts('-c')).toBe(false)
@@ -184,7 +184,7 @@ describe('a restored Codex session with extra arguments the schema refuses launc
       expect(out.codexOptions.model).toBe('gpt-5.5')
       expect(out.codexOptions.permissionsPreset).toBe('auto')
       expect(log).toHaveBeenCalledWith(expect.stringMatching(/extra CLI arguments/))
-      expect(() => spawnOptionsSchema.parse({ cwd: 'C:/work', ...out })).not.toThrow()
+      expect(() => doorParse({ cwd: 'C:/work', ...out })).not.toThrow()
     }
   })
   it('keeps valid ones', () => {
@@ -194,6 +194,6 @@ describe('a restored Codex session with extra arguments the schema refuses launc
   it('a Codex leftover on a Claude session is dropped the same way, so it cannot stop that session', () => {
     const out = sanitizeRestoredSpawnOptions({ provider: 'claude', codexOptions: { permissionsPreset: 'standard', extraArgs: '--yolo' } })
     expect(out.codexOptions?.extraArgs).toBeUndefined()
-    expect(() => spawnOptionsSchema.parse({ cwd: 'C:/work', ...out })).not.toThrow()
+    expect(() => doorParse({ cwd: 'C:/work', ...out })).not.toThrow()
   })
 })

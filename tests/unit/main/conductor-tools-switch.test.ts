@@ -22,7 +22,6 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logWarn: (...args: unknown[]) => { h.warns.push(args.map(String).join(' ')) },
   logError: () => {},
   logInfo: () => {},
-  logDebug: () => {},
 }))
 
 type SwitchModule = typeof import('../../../src/main/conductor-tools-switch')
@@ -48,7 +47,7 @@ describe('the built-in tools switches', () => {
 
   it('reads the settings without moving the file aside', () => {
     mod.readConductorToolSwitches()
-    expect(h.calls).toEqual([{ key: 'settings', opts: { quarantineUnparseable: false } }])
+    expect(h.calls).toEqual([{ key: 'settings', opts: { quarantineUnparseable: false, kept: true } }])
   })
 
   it('saved on, and a missing master key, keep the built-in tools on', () => {
@@ -83,7 +82,7 @@ describe('the built-in tools switches', () => {
   })
 
   it('keeps only saved true/false group switches (anything else reads as on)', () => {
-    setRead('ok', { conductorTools: { vision: false, canvas: true, hostTransfer: 'no', claudeReview: null } })
+    setRead('ok', { conductorTools: { vision: false, canvas: true, codexReview: 'no', claudeReview: null } })
     expect(mod.readConductorToolSwitches()).toEqual({ master: true, switches: { vision: false, canvas: true } })
     setRead('ok', { conductorTools: 'off' })
     expect(mod.readConductorToolSwitches()).toEqual({ master: true, switches: {} })

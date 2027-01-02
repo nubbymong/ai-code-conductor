@@ -37,7 +37,7 @@ describe('#307 re-index is Codex-scoped', () => {
   // the temp dir can be removed (Windows refuses to delete an open db).
   let opened: ReturnType<typeof openTkDb>[] = []
   const openTkDb = (p: string) => { const db = openTkDbRaw(p); opened.push(db); return db }
-  beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tk307-')); dbPath = path.join(tmp, 'tk.db'); opened = [] })
+  beforeEach(() => { tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tk307-'))); dbPath = path.join(tmp, 'tk.db'); opened = [] })
   afterEach(() => {
     for (const db of opened) { try { db.close() } catch { /* already closed */ } }
     fs.rmSync(tmp, { recursive: true, force: true })
@@ -71,6 +71,18 @@ describe('#307 re-index is Codex-scoped', () => {
     // before = 3 Claude @ $5 + 2 Codex @ $1 = $17; after = the Claude $15 only.
     expect(before.kpis.lifeToDateCostUsd).toBeCloseTo(17, 5)
     expect(after.kpis.lifeToDateCostUsd).toBeCloseTo(15, 5)
+    db.close()
+  })
+
+  it('the kept event count agrees with a real COUNT after the re-index, and moves with the next insert (FRZ40 PR 4)', () => {
+    seedPreUpgradeDb()
+    const db = openTkDb(dbPath)
+    const real = () => (db.raw.prepare('SELECT count(1) AS c FROM tk_events').get() as { c: number }).c
+    expect(db.eventCount()).toBe(real())
+    expect(db.eventCount()).toBe(3)
+    expect(db.insertEvents([claudeEvent(4)])).toBe(1)
+    expect(db.eventCount()).toBe(4)
+    expect(db.eventCount()).toBe(real())
     db.close()
   })
 
@@ -125,7 +137,7 @@ describe('#307 re-index -- re-attack findings', () => {
   let dbPath: string
   let opened: ReturnType<typeof openTkDbRaw>[] = []
   const openTkDb = (p: string) => { const db = openTkDbRaw(p); opened.push(db); return db }
-  beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tk307b-')); dbPath = path.join(tmp, 'tk.db'); opened = [] })
+  beforeEach(() => { tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tk307b-'))); dbPath = path.join(tmp, 'tk.db'); opened = [] })
   afterEach(() => {
     for (const db of opened) { try { db.close() } catch { /* already closed */ } }
     fs.rmSync(tmp, { recursive: true, force: true })

@@ -77,7 +77,6 @@ describe('Logs disabled states — SidebarNav', () => {
         onViewChange={onViewChange}
         insightsStatus={null}
         insightsMessage={null}
-        cloudAgentRunning={0}
       />
     )
     unmount = u
@@ -85,7 +84,7 @@ describe('Logs disabled states — SidebarNav', () => {
     // The Logs button carries an `aria-label` set to the tooltip text when
     // logging is disabled (the slow native `title` was removed; the accessible
     // name now comes from aria-label only).
-    const TOOLTIP = 'Turn on "Index conversation logs" in Settings'
+    const TOOLTIP = 'Turn on "Indexing" in Settings'
 
     const logsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.getAttribute('aria-label') === TOOLTIP ||

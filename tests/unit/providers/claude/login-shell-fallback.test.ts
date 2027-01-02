@@ -5,6 +5,7 @@
 // login-shell.ts. Pinned here through the REAL helper (only the platform and
 // the filesystem are stubbed), so a launch that regrows its own fallback is red.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 const host = vi.hoisted(() => ({ platform: 'linux' as NodeJS.Platform, present: new Set<string>() }))
 vi.mock('os', async (importOriginal) => {
@@ -27,10 +28,13 @@ const asked = vi.hoisted(() => ({ files: [] as string[] }))
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
   execFileSync: (file: string) => { asked.files.push(file); throw new Error('no answer in this test') },
+  // An interactive question (fish) is started by spawn.
+  spawn: (file: string) => { asked.files.push(file); throw new Error('no answer in this test') },
   execFile: (file: string, _a: unknown, _o: unknown, cb?: (e: unknown) => void) => { asked.files.push(file); cb?.(new Error('no answer in this test')); return { pid: 1 } },
 }))
 
-const { buildClaudeLocalSpawn } = await import('../../../../src/main/providers/claude/spawn')
+const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } = await import('../../../../src/main/providers/claude/spawn')
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
 const { _resetClaudeLoginShellLookupForTest } = await import('../../../../src/main/claude-cli-probe')
 
 const BASE_OPTS = { sessionId: 'ses-1', cwd: '/work', cols: 80, rows: 24 }
@@ -77,7 +81,7 @@ describe('buildClaudeLocalSpawn -- the launch shell', () => {
     for (const s of ['/opt/homebrew/bin/fish', '/usr/local/bin/pwsh']) {
       process.env.SHELL = s
       expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true }), s).toMatchObject({ cmd: s, args: ['-l'] })
-      expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, elevated: true }), s).toMatchObject({ cmd: 'sudo', args: [s, '-l'] })
+      expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, elevated: true }), s).toMatchObject({ cmd: 'sudo', args: ['env', 'CLAUDE_CODE_DISABLE_MOUSE=1', 'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1', 'CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1', 'CLAUDE_CODE_FORCE_SYNC_OUTPUT=1', s, '-l'] })
     }
   })
 
@@ -100,7 +104,7 @@ describe('buildClaudeLocalSpawn -- the launch shell', () => {
   it('the same shell reaches the shell-only and elevated launches', () => {
     host.present = new Set(['/bin/zsh'])
     expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true })).toMatchObject({ cmd: '/bin/zsh', args: ['-l'] })
-    expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, elevated: true })).toMatchObject({ cmd: 'sudo', args: ['/bin/zsh', '-l'] })
+    expect(buildClaudeLocalSpawn({ ...BASE_OPTS, shellOnly: true, elevated: true })).toMatchObject({ cmd: 'sudo', args: ['env', 'CLAUDE_CODE_DISABLE_MOUSE=1', 'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1', 'CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1', 'CLAUDE_CODE_FORCE_SYNC_OUTPUT=1', '/bin/zsh', '-l'] })
   })
 
   it('Windows never consults the login shell: PowerShell by its full path in the system folder', () => {

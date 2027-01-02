@@ -44,7 +44,7 @@
  * inert outside copy-mode.
  *
  * Shared because BOTH sides must agree byte-for-byte: the main process binds
- * the tmux keys (ssh-tmux.ts) and the renderer writes them (tmuxWheelScroll.ts).
+ * the tmux keys (remote-helper/tmux-reattach.ts) and the renderer writes them (tmuxWheelScroll.ts).
  */
 
 /** Wheel-up / enter-copy-mode. tmux key name `C-M-F12`. */

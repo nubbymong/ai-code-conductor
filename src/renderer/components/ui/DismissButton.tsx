@@ -22,11 +22,13 @@ export interface DismissButtonProps {
   className?: string
   'data-testid'?: string
   title?: string
+  ref?: React.Ref<HTMLButtonElement>
 }
 
-export function DismissButton({ onClick, label, text, size = 10, disabled, className, title, ...rest }: DismissButtonProps): React.JSX.Element {
+export function DismissButton({ onClick, label, text, size = 10, disabled, className, title, ref, ...rest }: DismissButtonProps): React.JSX.Element {
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onClick}
       disabled={disabled}

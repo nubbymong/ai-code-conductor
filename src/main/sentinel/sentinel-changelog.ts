@@ -1,52 +1,41 @@
-// sentinel-changelog.ts — Fetch and slice the Claude Code CHANGELOG.md.
-// Fetch pattern mirrors tk-pricing.ts (dynamic https import, same error handling).
+// sentinel-changelog.ts — Fetch and slice the Claude Code CHANGELOG.md, read
+// through the one reader for the pages of Anthropic that Sentinel reads
+// (public-text-read.ts).
+import { logInfo } from '../debug-logger'
+import { readPublicText, type PublicTextFetch } from '../public-text-read'
 import { compareSemver } from './sentinel-version'
+import { cutNotes } from './sentinel-quote'
+import { REQUEST_NAME } from '../../shared/app-name'
 
 /** PR 4 (owner answers, the Sentinel chase): the longest the changelog read
- *  takes in all, as well as the socket's idle limit (a reply that keeps
- *  trickling in never trips that one), so unread notes are said promptly. */
+ *  takes in all, so unread notes are said promptly. */
 export const CHANGELOG_DEADLINE_MS = 20_000
+/** The most bytes read of it (about 1.7 MB on 23 December 2026). */
+export const CHANGELOG_MAX_BYTES = 8 * 1024 * 1024
 
-export async function fetchChangelog(timeoutMs = 10000): Promise<string | null> {
-  try {
-    const https = await import('https')
-    return await new Promise<string | null>((resolve) => {
-      let settled = false
-      // Declared before done(): an answer that arrives at once must not find
-      // the timer missing.
-      let deadline: ReturnType<typeof setTimeout> | undefined
-      const done = (v: string | null) => { if (!settled) { settled = true; clearTimeout(deadline); resolve(v) } }
-      const req = https.request({
-        hostname: 'raw.githubusercontent.com',
-        path: '/anthropics/claude-code/main/CHANGELOG.md',
-        method: 'GET', timeout: timeoutMs,
-      }, (res) => {
-        // PR 4: only the changelog itself is the changelog. Any other answer
-        // (a proxy refusing, a limit, a server error) could not be read; it is
-        // never analysed as if it were the notes. Its connection is closed at
-        // once (owner answers review), not drained with no deadline left.
-        if (res.statusCode !== 200) { done(null); res.destroy(); return }
-        let d = ''
-        res.setEncoding('utf8')
-        res.on('data', (c: string) => { d += c })
-        res.on('end', () => done(d))
-        res.on('error', () => done(null))
-        res.on('close', () => done(null))          // cut off before its end
-      })
-      if (!settled) {
-        deadline = setTimeout(() => { req.destroy(new Error('timeout')); done(null) }, CHANGELOG_DEADLINE_MS)
-        ;(deadline as unknown as { unref?: () => void }).unref?.()
-      }
-      req.on('error', () => done(null))
-      req.on('timeout', () => { req.destroy(new Error('timeout')) })
-      req.end()
-    })
-  } catch { return null }                       // offline -> caller raises "analysis unavailable" (spec §7)
+/** The changelog's text, or null when it could not be read (offline, or any
+ *  answer but the file), which the caller says. Never throws. */
+export async function fetchChangelog(
+  timeoutMs = CHANGELOG_DEADLINE_MS,
+  fetchImpl: PublicTextFetch = (url, init) => fetch(url, init),
+): Promise<string | null> {
+  const got = await readPublicText(fetchImpl, 'https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md', {
+    withinPath: '/anthropics/claude-code/',
+    outsideReason: 'redirected out of its repository',
+    maxBytes: CHANGELOG_MAX_BYTES,
+    timeoutMs,
+    headers: { accept: 'text/markdown, text/plain;q=0.9, */*;q=0.1', 'user-agent': `${REQUEST_NAME}-sentinel` },
+  })
+  if (got.ok) return got.text
+  logInfo(`[sentinel] the Claude Code changelog could not be read: ${got.reason}`)
+  return null
 }
 
 const MAX_SLICE = 20000                          // prompt-size cap
 
-/** Entries (lastSeen, current]. Heading format: `## <semver>` or `## v<semver>`. Unknown bounds -> head of file, capped. */
+/** Entries (lastSeen, current]. Heading format: `## <semver>` or `## v<semver>`. Unknown bounds -> head of file, capped.
+ *  Entries too long together keep their start and, of the rest, the lines that say a deprecation (cutNotes). The head of
+ *  the file is cut as it was: a newer release's deprecation would be told as this one's. */
 export function sliceChangelog(md: string, lastSeen: string, current: string): string {
   const sections = md.split(/^## /m).slice(1).map((s) => '## ' + s)
   const inRange = sections.filter((s) => {
@@ -54,6 +43,7 @@ export function sliceChangelog(md: string, lastSeen: string, current: string): s
     if (!v) return false
     return compareSemver(v, lastSeen) > 0 && compareSemver(v, current) <= 0
   })
-  const out = inRange.length ? inRange.join('\n') : sections.slice(0, 5).join('\n')
-  return out.slice(0, MAX_SLICE)
+  if (!inRange.length) return sections.slice(0, 5).join('\n').slice(0, MAX_SLICE)
+  const { head, kept } = cutNotes(inRange.join('\n'), MAX_SLICE)
+  return [head, ...kept].join('\n')
 }

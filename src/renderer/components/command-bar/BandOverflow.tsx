@@ -1,11 +1,14 @@
 import React from 'react'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import type { CustomCommand, CommandSection } from '../../stores/commandStore'
 import type { SessionCapabilities } from '../../lib/session-capabilities'
 import { CommandIcon } from '../command-icons'
 import { DEFAULT_COMMAND_COLOR } from '../../lib/command-swatches'
-import { TargetMark } from './chips'
+import { TargetMark, BroadcastPill } from './chips'
+import { isBroadcastButton } from '../../lib/commandBroadcast'
 import { clusterOf, type BandPlan } from './layout'
 import { isContextMenuGesture } from '../../lib/pointer'
+import { commandHoldsSecret } from '../../../shared/command-secret'
 
 interface Props {
   plan: BandPlan
@@ -28,6 +31,7 @@ interface Props {
  */
 export default function BandOverflow({ plan, folded, caps, anchor, onRun, onContextMenu, onManage, onClose }: Props) {
   const [query, setQuery] = React.useState('')
+  useMenuOccludesNativePanes()
   const [active, setActive] = React.useState(0)
   const ref = React.useRef<HTMLDivElement>(null)
   const [pos, setPos] = React.useState<{ left: number; top?: number; bottom?: number }>({ left: anchor.left })
@@ -137,11 +141,14 @@ export default function BandOverflow({ plan, folded, caps, anchor, onRun, onCont
                     data-command-id={cmd.id}
                     data-inapplicable={reason ? 'true' : undefined}
                   >
-                    <TargetMark kind={clusterOf(cmd, caps)} caps={caps} />
+                    <TargetMark kind={clusterOf(cmd, caps)} />
                     <CommandIcon icon={cmd.icon} color={color} label={cmd.label} size={14} />
                     <span className="truncate">{cmd.label}</span>
+                    {/* #399: the same pill as on the bar, so a folded broadcast
+                        button is not mistaken for a single one. */}
+                    {!reason && isBroadcastButton(cmd) && <BroadcastPill cmd={cmd} />}
                     <span className="ml-auto text-[10.5px] shrink-0" style={{ color: 'var(--text-muted)' }}>
-                      {reason ? "can't run here" : [cmd.hasSecretArg ? 'secret' : null, cmd.defaultArgs?.length ? 'args' : null, cmd.pinned ? 'pinned' : null].filter(Boolean).join(' · ')}
+                      {reason ? "can't run here" : [commandHoldsSecret(cmd) ? 'secret' : null, cmd.defaultArgs?.length ? 'args' : null, cmd.pinned ? 'pinned' : null].filter(Boolean).join(' · ')}
                     </span>
                   </button>
                 )

@@ -1,0 +1,54 @@
+{
+  "about": "A group with the section name elsewhere is another group and stays one.",
+  "input": {
+    "configs": [
+      {
+        "id": "l1",
+        "label": "Config l1",
+        "sectionId": "s1"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      }
+    ],
+    "groups": [
+      {
+        "id": "gx",
+        "name": "Data"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Data"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "l1",
+        "label": "Config l1",
+        "sectionId": "s1",
+        "groupId": "section-s1"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      }
+    ],
+    "groups": [
+      {
+        "id": "section-s1",
+        "name": "Data"
+      },
+      {
+        "id": "gx",
+        "name": "Data"
+      }
+    ]
+  }
+}

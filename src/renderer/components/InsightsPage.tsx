@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useInsightsStore } from '../stores/insightsStore'
+import { useOnChange } from '../stores/paneOcclusionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useProviderAccountsStore, accountDisplayName, providerAccountActions } from '../stores/providerAccountsStore'
@@ -10,6 +11,8 @@ import { resolveAccountNameByEmail, resolveAccountName } from '../../shared/acco
 import KpiSidebar from './KpiSidebar'
 import type { CrossAccountInsights, InsightsData } from '../types/electron'
 import PageFrame from './PageFrame'
+import { TK_SCOPE } from './tokenomics/tk-labels'
+import { WaitColumn, WaitEdge } from './ui/Waiting'
 import { parseInsightsReport, parseCodexInsightsReport, type ParsedInsights } from './insights/parseInsightsReport'
 import { InsightsSections } from './insights/InsightsSections'
 import CrossAccountReport from './insights/CrossAccountReport'
@@ -30,7 +33,7 @@ import {
 
 interface InsightsPageProps {
   /** Switch to the sessions view. Re-auth opens a login shell session, so the
-   *  user has to be taken to it — same contract AccountUsagePanel uses. */
+   *  user has to be taken to it — same contract the Accounts page uses. */
   onNavigateToSessions?: () => void
 }
 
@@ -179,19 +182,28 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
 
   // A changed account choice closes an open confirmation: it named the other
   // one. So does a run starting, from this page or a roll-up.
-  useEffect(() => { setConfirming(false) }, [selected.value])
+  // (Once per choice, not once per show of a hidden page, PageHost: only a
+  // changed choice closes it.)
+  useOnChange(() => { setConfirming(false) }, [selected.value])
   useEffect(() => { if (status === 'running' || status === 'extracting_kpis' || batchActive) setConfirming(false) }, [status, batchActive])
 
+  // The run whose report is drawn. The effect below is set up again when a hidden
+  // page is shown (PageHost) and when the catalogue is read again: the same run
+  // is read again quietly, its report stays on screen, and its help stays as it is.
+  const drawnRunId = useRef<string | null>(null)
   useEffect(() => {
     if (!selectedRunId) {
+      drawnRunId.current = null
       setParsed(null)
       setCurrentKpis(null)
       setPreviousKpis(null)
       return
     }
 
-    setLoading(true)
-    setHelpOpen(false)
+    if (drawnRunId.current !== selectedRunId) {
+      setLoading(true)
+      setHelpOpen(false)
+    }
     const sel = catalogue?.runs.find((r) => r.id === selectedRunId)
     // P4.7: a Codex report is data (report.json), checked and drawn as text;
     // Claude's is its report.html, parsed into the same cards.
@@ -201,11 +213,13 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
       window.electronAPI.insights.getReport(selectedRunId),
       window.electronAPI.insights.getKpis(selectedRunId),
     ]).then(([text, kpis]) => {
+      drawnRunId.current = selectedRunId
       setParsed(text ? (codexRun ? parseCodexInsightsReport(text) : parseInsightsReport(text)) : null)
       setCurrentKpis(kpis)
       setLoading(false)
     }).catch(() => {
       // A read main could not make is no report, never a page left waiting.
+      drawnRunId.current = null
       setParsed(null)
       setCurrentKpis(null)
       setLoading(false)
@@ -340,8 +354,8 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
   const reauthAccount = useReauthAccount()
   const handleReauth = (entry: ReauthEntry): void => {
     if (entry.provider === 'codex') {
-      // A Codex account signs in again from Settings, Accounts.
-      window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))
+      // A Codex account signs in again from its line on the Accounts page.
+      window.dispatchEvent(new CustomEvent('app:openAccounts'))
       return
     }
     const profile = profiles.find((p) => p.id === entry.id)
@@ -425,7 +439,8 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
             </div>
             <div>
               <h1 className="text-base font-semibold text-text">Insights</h1>
-              <p className="text-[11px] text-overlay0 mt-0.5">AI-generated analysis of your workflow</p>
+              {/* D23 (PARI42 PR 7): the scope first, in the words the Tokenomics header uses (insights read this computer's sessions only). */}
+              <p className="text-[11px] text-overlay0 mt-0.5">{TK_SCOPE} {String.fromCharCode(0xb7)} AI-generated analysis of your workflow</p>
             </div>
           </div>
         </div>
@@ -444,13 +459,11 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
             </div>
             <h3 className="text-sm font-medium text-subtext1 mb-2">{latestRun?.status === 'failed' ? 'Last run failed' : 'No Insights Yet'}</h3>
             {isRunning ? (
-              <div className="flex flex-col items-center gap-3">
-                <svg className="w-5 h-5 animate-spin text-teal" viewBox="0 0 24 24" fill="none">
-                  <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" strokeDasharray="32" strokeLinecap="round" />
-                </svg>
-                <span className="text-xs text-teal font-medium">
-                  {statusMessage || (status === 'extracting_kpis' ? 'Extracting KPIs...' : 'Generating insights...')}
-                </span>
+              <div className="flex flex-col items-center gap-3 w-[280px] max-w-full">
+                <WaitColumn
+                  word={statusMessage || (status === 'extracting_kpis' ? 'Extracting KPIs' : 'Generating insights')}
+                  testId="insights-wait"
+                />
                 <span className="text-[11px] text-overlay0">This may take a few minutes</span>
               </div>
             ) : (
@@ -550,19 +563,15 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
           data-testid="insights-new-run"
           className={`text-xs px-2.5 py-0.5 rounded border font-medium transition-all flex items-center gap-1.5 ${
             isRunning
-              ? 'bg-surface0 border-surface1 text-teal cursor-wait'
+              ? 'relative overflow-hidden bg-surface0 border-surface1 text-teal cursor-wait'
               : selectedClaudeOff || selected.disabled
                 ? 'bg-surface0 border-surface1 text-overlay0 cursor-not-allowed'
                 : 'bg-teal/10 border-teal/30 text-teal hover:bg-teal/20'
           }`}
         >
           {isRunning ? (
-            <>
-              <svg className="w-3 h-3 animate-spin" viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" strokeDasharray="32" strokeLinecap="round" />
-              </svg>
-              {statusMessage || 'Running…'}
-            </>
+            // The button's own word while a run is under way, with the line along its lower edge; the press asked for it, so it is drawn at once.
+            <WaitEdge word={statusMessage || 'Running'} appearAfterMs={0} testId="insights-run-wait" />
           ) : 'New run'}
         </button>
         {confirmPopover}
@@ -597,7 +606,7 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
   )
 
   const insightsContext = (
-    <>{completedRuns.length} report{completedRuns.length !== 1 ? 's' : ''} generated</>
+    <>{TK_SCOPE} {String.fromCharCode(0xb7)} {completedRuns.length} report{completedRuns.length !== 1 ? 's' : ''} generated</>
   )
 
   // P4.7: a roll-up's columns carry their assistant's mark (D7), read from
@@ -627,11 +636,8 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
         <div className="flex-1 overflow-hidden">
           {loading ? (
             <div className="flex items-center justify-center h-full">
-              <div className="flex items-center gap-2.5 text-overlay1">
-                <svg className="w-4 h-4 animate-spin text-teal" viewBox="0 0 24 24" fill="none">
-                  <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" strokeDasharray="32" strokeLinecap="round" />
-                </svg>
-                <span className="text-xs">Loading report...</span>
+              <div className="w-[280px] max-w-full">
+                <WaitColumn word="Loading report" testId="insights-load-wait" />
               </div>
             </div>
           ) : crossAccount && selectedRun ? (

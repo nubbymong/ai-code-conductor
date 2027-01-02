@@ -30,8 +30,11 @@
  * One answer comes from this machine rather than the caller: whether Windows
  * finds node, which runs the resume list, at a path the line can start it by
  * (pickerNodeFor, which reads pickerNodeOnWindows; pickerNodeFound gives the
- * same answer as a yes or no). Without it a fresh session starts Claude Code
- * directly, and the log says why. On macOS
+ * same answer as a yes or no). A launch asks it once and hands the answer to
+ * everything that reads it (`pickerAnswer`: the program the agent templates are
+ * written for, the line or the direct start, and the word a tab whose
+ * conversation is nowhere is told, resumeNotFoundWord). Without it a fresh
+ * session starts Claude Code directly, and the log says why. On macOS
  * and Linux the session's own shell is asked instead, on the line itself, and
  * the session says why (RESUME_LIST_SKIPPED_NOTICE).
  */
@@ -39,10 +42,13 @@
 import * as nodePath from 'node:path'
 import * as nodeOs from 'node:os'
 import { UUID_RE, claudeProjectDirName, type ClaudeLaunchFolderOptions } from './logging/transcript-discovery'
-import { CMD_EXE_LINE_LIMIT, PS_LEGACY_ARGUMENT_PASSING, agentsRef, askPromptRef, startsAsExe, windowsCommandLineLimit } from './terminal-launch-line'
+import { CMD_EXE_LINE_LIMIT, PS_LEGACY_ARGUMENT_PASSING, PS_SET_LOCATION, agentsRef, askPromptRef, leftOutStatement, startsAsExe, windowsCommandLineLimit } from './terminal-launch-line'
 import { escapeForCwdQuote, quoteArgForShell } from '../shared/shell-quote'
-import { findOnWindowsPath, findOnWindowsPathAsync, windowsEnvValue } from './windows-programs'
+import { sessionNameRef } from './session-name-launch'
+import { findOnWindowsPath, findOnWindowsPathAsync, folderFileTest, pathWalkDeadline, windowsEnvValue, withPathWalkDeadline, type PathWalkInFlight } from './windows-programs'
 import { logInfo } from './debug-logger'
+import { launchLookupsArmed } from './launch-lookups-armed'
+import { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE, type ResumeNotFoundNote } from '../shared/resume-not-found'
 
 export interface BuildClaudeLaunchCommandOptions {
   /** 'win32' produces a PowerShell command; anything else produces a POSIX sh command. */
@@ -84,6 +90,14 @@ export interface BuildClaudeLaunchCommandOptions {
   /** Resolved resume-picker.js path, or null when not deployed. */
   pickerScript: string | null
   /**
+   * The answer to the one question the resume list asks of this computer (pickerNodeFor),
+   * when the caller already asked it for this launch: used as it is, so the line, the
+   * program the agent templates are written for and whatever else the caller decides
+   * from it (a tab's note) cannot disagree. Absent: this builder asks, as it did.
+   * Ignored where no list is asked for, has no script, or an exact resume bypasses it.
+   */
+  pickerAnswer?: PickerAnswer
+  /**
    * When set, BYPASS the picker and launch `claude --resume <uuid>` directly.
    * The caller has already validated the uuid + transcript/companion/cwd
    * existence; this builder trusts it. Absent => golden no-resume behaviour.
@@ -102,6 +116,22 @@ export interface BuildClaudeLaunchCommandOptions {
    * for an opening prompt.
    */
   askPrompt?: boolean
+  /**
+   * 2.1.3-beta.34 (lane NS): the tab's name rides the session's environment
+   * (SESSION_NAME_ENV, set to sessionNameEnvValue before the spawn) and the
+   * line carries `--name` and only a reference to it (sessionNameRef), after
+   * the app's own options and before the user's words. A boolean, as
+   * `askPrompt` is: the name never reaches this builder as text. On Windows
+   * the line starts with PS_LEGACY_ARGUMENT_PASSING, as with `agentsFromEnv`.
+   */
+  nameFromEnv?: boolean
+  /** The session's environment names what the shell clears before the program starts (LEFT_OUT_ENV: a session on an
+   *  added account, or a sign-in tab): the line clears it (leftOutStatement) after its folder change. A boolean: the names never reach this
+   *  builder. */
+  leftOutFromEnv?: boolean
+  /** Windows, with `nameFromEnv`: the length of SESSION_NAME_ENV's value,
+   *  counted where the agent templates' command line is measured. */
+  nameValueLength?: number
   /**
    * The session this line is for, named in the log line a skipped resume
    * list writes (CLAUDE_RESUME_LIST_SKIPPED_NO_NODE) when it is a plain id
@@ -199,6 +229,20 @@ export function parseWorktreePaths(porcelainText: string): string[] {
   return out
 }
 
+/**
+ * The file reads the exact check and the check under the tab's own folder make, each in
+ * one place, so neither names a synchronous call of its own: the main thread's ratchet
+ * counts them by name, and this file's number is held
+ * (tests/unit/architecture/sync-fs-ratchet.json). `present`: the path exists.
+ * `isFolder`: it exists and is a directory.
+ */
+function present(deps: Pick<ResolveResumeLaunchDeps, 'existsSync'>, p: string): boolean {
+  return deps.existsSync(p)
+}
+function isFolder(deps: Pick<ResolveResumeLaunchDeps, 'existsSync' | 'statSync'>, p: string): boolean {
+  return deps.existsSync(p) && deps.statSync(p).isDirectory()
+}
+
 export function expandResumeTargetCwd(cwd: string, home: string): string {
   if (cwd === '~') return home
   if (cwd.startsWith('~/') || cwd.startsWith('~\\')) return nodePath.join(home, cwd.slice(2))
@@ -209,7 +253,7 @@ export function expandResumeTargetCwd(cwd: string, home: string): string {
  * Decide whether to launch `claude --resume <uuid>` with an overridden cwd.
  *
  * Encapsulates the path/cwd existence gate (extracted from the old inline block
- * in pty-manager.spawnPty). The provider / discoveryOn gating stays in the
+ * in pty-manager.spawnPty). The provider gating stays in the
  * caller — this function is concerned ONLY with paths.
  *
  * CRITICAL (Fix 1 — deleted-worktree regression guard): the gate stats the
@@ -252,13 +296,12 @@ export function resolveResumeLaunch(
 
     // Stat the RAW (expanded) cwd directly — the regression guard. A deleted
     // worktree misses here and we fall back; we never silently retarget homedir.
-    if (!deps.existsSync(expanded)) return null
-    if (!deps.statSync(expanded).isDirectory()) return null
+    if (!isFolder(deps, expanded)) return null
 
     const projDir = nodePath.join(deps.projectsRoot, deps.mangleCwdToProjectDir(target.cwd))
     const transcriptPath = nodePath.join(projDir, `${target.uuid}.jsonl`)
     // The transcript MUST exist — without it there is no conversation to resume.
-    if (!deps.existsSync(transcriptPath)) return null
+    if (!present(deps, transcriptPath)) return null
 
     // The companion dir is NO LONGER a precondition. A conversation worked on
     // directly (no subagent/workflow) never got one from the CLI, yet it is a
@@ -270,6 +313,63 @@ export function resolveResumeLaunch(
     return { resumeUuid: target.uuid, claudeCwd: expanded }
   } catch {
     // Fail-open: any unexpected error drops resume and falls back.
+    return null
+  }
+}
+
+// ---------------------------------------------------------------------------
+// resolveConfiguredFolderResume — the transcript is under the tab's own folder
+// ---------------------------------------------------------------------------
+
+/**
+ * The next check when {@link resolveResumeLaunch} found nothing: this
+ * conversation's transcript under the TAB'S OWN configured folder.
+ *
+ * Claude Code keeps a transcript under the folder the session was LAUNCHED in
+ * (`projectsRoot/<mangled launch folder>/<uuid>.jsonl`), and the first folder
+ * the transcript records can already be a subfolder of it. The exact check
+ * builds the path from that recorded folder, so it looks in the wrong place,
+ * drops the resume, and the tab opens without its conversation.
+ *
+ * `configuredCwd` is the tab's configured folder as the app holds it
+ * (`options.cwd`), never a folder read out of the transcript: the recorded
+ * folder is transcript content, not a trusted value, and the launch folder
+ * also decides what the canvas serves. So no folder is derived from the
+ * recorded one, and none above it is tried. It is spelled as the launch spells
+ * it (a leading `~`; empty, `.` and `~` are the home folder), but a configured
+ * folder that is MISSING is not the home folder: the stat is on the folder
+ * itself, never through `resolveCwd`, which collapses a missing path to home.
+ * A tab configured to the home folder may resume what is stored there.
+ *
+ * Returns `{ resumeUuid, claudeCwd }` (claudeCwd = the configured folder) only
+ * when ALL hold: the target has a canonical uuid; the configured folder exists
+ * and is a directory; the transcript `projectsRoot/<mangle(folder)>/<uuid>.jsonl`
+ * exists and its folder resolves INSIDE projectsRoot. Nothing is moved or
+ * copied (the companion folder is ensured, best-effort, as the exact check
+ * does). Any miss or error is null (fail-open: the caller goes on to the
+ * deleted-worktree recovery, then the fresh start).
+ */
+export function resolveConfiguredFolderResume(
+  target: ResumeTarget | undefined,
+  configuredCwd: string | undefined,
+  deps: ResolveResumeLaunchDeps,
+): { resumeUuid: string; claudeCwd: string } | null {
+  try {
+    if (!target || !target.uuid || !UUID_RE.test(target.uuid)) return null
+
+    const home = deps.homedir()
+    const folder = nodePath.resolve(!configuredCwd || configuredCwd === '.' ? home : expandResumeTargetCwd(configuredCwd, home))
+    if (!isFolder(deps, folder)) return null
+
+    const projDir = nodePath.resolve(nodePath.join(deps.projectsRoot, deps.mangleCwdToProjectDir(folder)))
+    const rootWithSep = deps.projectsRoot.endsWith(nodePath.sep) ? deps.projectsRoot : deps.projectsRoot + nodePath.sep
+    if (!projDir.startsWith(rootWithSep)) return null
+    if (!present(deps, nodePath.join(projDir, `${target.uuid}.jsonl`))) return null
+
+    try { deps.ensureCompanionDir(projDir, target.uuid) } catch { /* best-effort */ }
+
+    return { resumeUuid: target.uuid, claudeCwd: folder }
+  } catch {
     return null
   }
 }
@@ -462,12 +562,12 @@ export function buildResumeTranscriptPath(
 }
 
 /** A folder cmd.exe cannot start in: a share or a device path (two leading
- *  slashes of either kind). Claude Code's npm launcher (claude.cmd) runs
- *  under cmd.exe, so it is never started there. */
+ *  slashes of either kind). Claude Code's batch launcher (claude.cmd or
+ *  claude.bat) runs under cmd.exe, so it is never started there. */
 const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
-/** Why a launch through Claude Code's npm launcher in such a folder is
+/** Why a launch through that launcher in such a folder is
  *  refused (the resume picker says the same, scripts/resume-picker.js). */
-export const CLAUDE_NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
+export const CLAUDE_NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its claude.cmd or claude.bat launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
 
 /**
  * The user's extra CLI arguments as a launch line carries them: each word
@@ -491,6 +591,20 @@ export const CLAUDE_RESUME_LIST_SKIPPED_NO_NODE = 'Node.js was not found in a fo
  *  directly because the node.exe found is at a path the line does not start
  *  a program from (PICKER_NODE_UNSTARTABLE_RE). Never the path itself. */
 export const CLAUDE_RESUME_LIST_SKIPPED_NODE_PATH = 'Node.js was found, but its folder path holds [ or ], which a launch line does not start a program from, so the resume list was skipped and Claude Code starts directly. Install Node.js in a folder without [ or ] to use the resume list'
+
+/** What the log says when a fresh session on Windows starts Claude Code
+ *  directly because the look for node.exe has not ended in time
+ *  (windows-programs.ts WINDOWS_PATH_WALK_WAIT_MS): a folder PATH names has
+ *  not answered, so which node.exe PATH names first is not known. The resume
+ *  list is left out for this launch; never the node.exe of a later folder,
+ *  and nothing is walked in place. */
+export const CLAUDE_RESUME_LIST_SKIPPED_PATH_NOT_ANSWERING = 'A folder PATH names did not answer in time, so Node.js (node.exe) could not be looked for, the resume list was skipped and Claude Code starts directly'
+
+/** (2.1.3-beta.5) What the log says when a launch asked for the resume list
+ *  before the look for node.exe had an answer to read: the look is made off the
+ *  event loop and a launch is held for it, so this is a launch asked for in
+ *  the moment between. The resume list is left out for this launch. */
+export const CLAUDE_RESUME_LIST_SKIPPED_LOOKING = 'Node.js (node.exe) was still being looked for in the folders PATH names, so the resume list was skipped and Claude Code starts directly'
 
 /** What a macOS or Linux session prints, in the session itself, when its
  *  shell finds no node and Claude Code starts without the resume list
@@ -599,6 +713,9 @@ let pickerNodeAnswer: { path: string; exe: string | null; at: number } | null = 
 /** The look warmPickerNodeOnWindows has in flight, so a slow one (a PATH
  *  folder on a share that does not answer) is never joined by another. */
 let pickerNodeWarming: Promise<void> | null = null
+/** That look with the deadline of a launch that waits for it
+ *  (pickerNodeLookAnswered). */
+let pickerNodeLook: PathWalkInFlight<void> | null = null
 
 /** The answer kept for `pathValue` when it is less than PICKER_NODE_REUSE_MS
  *  old (the full path, or null for none); undefined when there is none. */
@@ -615,22 +732,73 @@ function recentPickerNodeAnswer(pathValue: string, now: number): string | null |
  * answer, the full path found or none, for pickerNodeOnWindows. The CLI
  * check calls it beside its own look for
  * Claude Code (ipc/cli-handlers.ts), so a launch normally reads a recent
- * answer and walks no PATH on the main process. Only one look runs at a time;
+ * answer and walks no PATH on the main process; a session's launch that has
+ * none to read waits for this look first (claude-launch-walk.ts), a bounded
+ * time (pickerNodeLookAnswered). The look itself waits for every folder in
+ * PATH's order, however long one takes, one file test at a time in a folder
+ * (windows-programs.ts folderFileTest): it never goes past a folder that has
+ * not answered, so the node.exe it names is the one a walk in place would.
+ * Its one deadline begins with it, for a launch that waits and for its file
+ * tests, which wait behind another walk's test in a folder until then and no
+ * longer.
+ * Only one look runs at a time;
  * a call while one is in flight gets that one. Elsewhere: nothing.
  */
 export function warmPickerNodeOnWindows(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   if (process.platform !== 'win32') return Promise.resolve()
   if (pickerNodeWarming) return pickerNodeWarming
   const pathValue = windowsEnvValue(env, 'PATH') ?? ''
-  const run: Promise<void> = findOnWindowsPathAsync([PICKER_NODE_FILE], env)
+  const deadline = pathWalkDeadline()
+  let look: Promise<string | null>
+  try {
+    look = findOnWindowsPathAsync([PICKER_NODE_FILE], env, folderFileTest(undefined, deadline))
+  } catch (e) {
+    // No look began: its deadline's timer is not left behind.
+    deadline.clear()
+    throw e
+  }
+  const run: Promise<void> = look
     .then(
       (exe) => { pickerNodeAnswer = { path: pathValue, exe, at: performance.now() } },
       () => { /* no answer: a launch looks for itself */ },
     )
     // Only this look's own mark: one started after a reset is left in flight.
-    .finally(() => { if (pickerNodeWarming === run) pickerNodeWarming = null })
+    .finally(() => {
+      if (pickerNodeWarming !== run) return
+      pickerNodeWarming = null
+      pickerNodeLook = null
+    })
   pickerNodeWarming = run
+  pickerNodeLook = withPathWalkDeadline(run, deadline)
   return run
+}
+
+/** For a launch that opens the resume list and has no answer about node.exe
+ *  to read, which waits a bounded time: the look under way, or a new one for
+ *  `env`'s PATH, waited for until it ends (true) or until its deadline
+ *  passes with a folder still unanswered (false; windows-programs.ts
+ *  WINDOWS_PATH_WALK_WAIT_MS, counted from the look's own start, so a launch
+ *  that joins a look already past it does not wait at all). Never rejects.
+ *  Elsewhere: true at once. */
+export function pickerNodeLookAnswered(env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  if (process.platform !== 'win32') return Promise.resolve(true)
+  void warmPickerNodeOnWindows(env)
+  return pickerNodeLook ? pickerNodeLook.answered : Promise.resolve(true)
+}
+
+/** No answer about node.exe is kept for this process's PATH, and the look
+ *  under way is past its deadline with a folder still unanswered: which
+ *  node.exe PATH names first is not known. Reads no file. */
+function pickerNodeLookUnanswered(): boolean {
+  if (pickerNodeLook?.overdue !== true) return false
+  return recentPickerNodeAnswer(windowsEnvValue(process.env, 'PATH') ?? '', performance.now()) === undefined
+}
+
+/** Whether an answer about node.exe is kept for `env`'s PATH, found or not,
+ *  less than PICKER_NODE_REUSE_MS old: a launch then walks no PATH for it
+ *  (pickerNodeOnWindows). Reads no file. */
+export function pickerNodeAnswerKept(env: NodeJS.ProcessEnv = process.env): boolean {
+  return recentPickerNodeAnswer(windowsEnvValue(env, 'PATH') ?? '', performance.now()) !== undefined
 }
 
 /**
@@ -648,13 +816,17 @@ export function warmPickerNodeOnWindows(env: NodeJS.ProcessEnv = process.env): P
  * PATH walked here, on the main process (findOnWindowsPath), and that answer
  * kept in turn.
  *
- * One launch asks twice: for the program its agent templates' value is
- * written for (claudeLaunchProgram), then for the line
- * (buildClaudeLaunchCommand), in one synchronous run with no await between,
- * so no look off the event loop can land between them. Both get the same
- * answer unless the kept one runs out in the milliseconds between the two
- * questions and node.exe appeared or went in those same milliseconds. A
- * changed PATH is asked again at once.
+ * A Claude launch asks once (providers/claude/local-launch.ts) and hands that
+ * answer on (`pickerAnswer`) to the program its agent templates' value is
+ * written for (claudeLaunchProgram), to the line or the direct start, and to
+ * the word a tab whose conversation is nowhere is told (resumeNotFoundWord),
+ * so none of them can disagree, whatever the kept answer does meanwhile. A
+ * builder driven alone, with no answer handed in, asks for itself, and
+ * claudeLaunchProgram and the line then ask one after the other in one
+ * synchronous run with no await between, so no look off the event loop can
+ * land between them; they get the same answer unless the kept one runs out in
+ * the milliseconds between the two questions and node.exe appeared or went in
+ * those same milliseconds. A changed PATH is asked again at once.
  *
  * What is seen while the app runs: node.exe removed, or put into a folder
  * this process's PATH already names, within a minute. Not a fresh install of
@@ -665,11 +837,22 @@ export function warmPickerNodeOnWindows(env: NodeJS.ProcessEnv = process.env): P
  * registry and adds the new folder (windows-path-refresh.ts). After either,
  * PATH reads differently and the next launch asks again.
  */
-function pickerNodeOnWindows(): string | null {
+function pickerNodeOnWindows(): string | null | undefined {
   const pathValue = windowsEnvValue(process.env, 'PATH') ?? ''
   const now = performance.now()
   const recent = recentPickerNodeAnswer(pathValue, now)
   if (recent !== undefined) return recent
+  // 2.1.3-beta.5: from the start of main on, PATH is not walked here: the
+  // look off the event loop (warmPickerNodeOnWindows) is started, and keeps
+  // its answer for the next launch. A launch that opens the resume list is
+  // held for it first (claude-launch-walk.ts), so this is one asked for in
+  // the moment between: no answer yet (undefined), and the resume list is
+  // left out for this one. Before main has started no launch is asked for,
+  // and a unit test that drives one walks in place, as before.
+  if (launchLookupsArmed()) {
+    try { void warmPickerNodeOnWindows(process.env) } catch { /* no look began: a later launch asks again */ }
+    return undefined
+  }
   const exe = findOnWindowsPath([PICKER_NODE_FILE], process.env)
   pickerNodeAnswer = { path: pathValue, exe, at: now }
   return exe
@@ -678,11 +861,18 @@ function pickerNodeOnWindows(): string | null {
 /** The node.exe a Windows launch line starts the resume picker with: the
  *  path pickerNodeOnWindows found (`exe`), or null with what the log says
  *  instead (`skipped`): none found, or one at a path the line does not start
- *  a program from (PICKER_NODE_UNSTARTABLE_RE). */
-function windowsPickerNode(): { exe: string; skipped: null } | { exe: null; skipped: string } {
+ *  a program from (PICKER_NODE_UNSTARTABLE_RE); or, with no answer kept and
+ *  the look off the event loop past its deadline (pickerNodeLookUnanswered),
+ *  no answer: PATH is not walked here then, where the folder that has not
+ *  answered would hold the main process. With `direct` (a start that names
+ *  the program by its path to the PTY, no PowerShell reading it, #556) the
+ *  brackets are no reason: only PowerShell's `&` reads them as a pattern. */
+function windowsPickerNode(direct = false): { exe: string; skipped: null } | { exe: null; skipped: string } {
+  if (pickerNodeLookUnanswered()) return { exe: null, skipped: CLAUDE_RESUME_LIST_SKIPPED_PATH_NOT_ANSWERING }
   const exe = pickerNodeOnWindows()
+  if (exe === undefined) return { exe: null, skipped: CLAUDE_RESUME_LIST_SKIPPED_LOOKING }
   if (exe === null) return { exe: null, skipped: CLAUDE_RESUME_LIST_SKIPPED_NO_NODE }
-  if (PICKER_NODE_UNSTARTABLE_RE.test(exe)) return { exe: null, skipped: CLAUDE_RESUME_LIST_SKIPPED_NODE_PATH }
+  if (!direct && PICKER_NODE_UNSTARTABLE_RE.test(exe)) return { exe: null, skipped: CLAUDE_RESUME_LIST_SKIPPED_NODE_PATH }
   return { exe, skipped: null }
 }
 
@@ -707,12 +897,18 @@ export function pickerNodeFound(): boolean {
 export function _resetPickerNodeFoundForTest(): void {
   pickerNodeAnswer = null
   pickerNodeWarming = null
+  pickerNodeLook?.forget()
+  pickerNodeLook = null
 }
 
 /** What decides whether a launch line starts the resume picker, and the
  *  platform the line is for (this machine's when not given; the builder
  *  always gives its own). */
-type PickerLaunchOptions = Pick<BuildClaudeLaunchCommandOptions, 'useResumePicker' | 'pickerScript' | 'resumeUuid'> & { platform?: string }
+type PickerLaunchOptions = Pick<BuildClaudeLaunchCommandOptions, 'useResumePicker' | 'pickerScript' | 'resumeUuid' | 'pickerAnswer'> & { platform?: string }
+
+/** The answer to what the resume list asks of this computer: the node a launch
+ *  line starts it with (`node`), or none with what the log says (`skipped`). */
+export interface PickerAnswer { node: string | null; skipped: string | null }
 
 /** The node a launch line starts the resume picker with (`node`), or null
  *  when the line starts Claude Code itself (no picker asked for or deployed,
@@ -720,11 +916,15 @@ type PickerLaunchOptions = Pick<BuildClaudeLaunchCommandOptions, 'useResumePicke
  *  line: the full path of the node.exe the app found (windowsPickerNode),
  *  the program it starts; when there is none it can start, `skipped` is
  *  what the log says. Elsewhere `node`, which the session's own shell looks
- *  up. */
-function pickerNodeFor(opts: PickerLaunchOptions): { node: string | null; skipped: string | null } {
+ *  up. A direct start (claude-direct-launch.ts, #556) asks the same, with
+ *  `direct`: the PTY starts the program by its path and no PowerShell reads
+ *  it, so a path holding [ or ] is started too. */
+export function pickerNodeFor(opts: PickerLaunchOptions & { direct?: boolean }): PickerAnswer {
   if (opts.resumeUuid || !opts.useResumePicker || !opts.pickerScript) return { node: null, skipped: null }
+  // Asked already, once, by the launch (`pickerAnswer`): the same answer for everything built from it.
+  if (opts.pickerAnswer) return opts.pickerAnswer
   if ((opts.platform ?? process.platform) !== 'win32') return { node: 'node', skipped: null }
-  const found = windowsPickerNode()
+  const found = windowsPickerNode(opts.direct === true)
   return { node: found.exe, skipped: found.skipped }
 }
 
@@ -734,8 +934,33 @@ function pickerNodeFor(opts: PickerLaunchOptions): { node: string | null; skippe
  *  builder and for the program whose agent templates' value is chosen
  *  before the spawn (claudeLaunchProgram). Never when no node is found that
  *  the line can start it with. */
-export function launchStartsPicker(opts: PickerLaunchOptions): boolean {
+export function launchStartsPicker(opts: PickerLaunchOptions & { direct?: boolean }): boolean {
   return pickerNodeFor(opts).node !== null
+}
+
+/**
+ * What a Claude Code tab is told when it was asked to resume a conversation whose
+ * transcript is nowhere, so it started a new one, decided from the ONE answer its
+ * launch asked of this computer about the resume list (`answer`, asked as if the
+ * list were asked for, so a restored tab, which does not ask for it, is judged by
+ * the same rule as a restarted one):
+ *  - null: nothing. The list is asked for and its node is found, so the list is what
+ *    starts and is the answer;
+ *  - the first word (the tab's toast offers Pick one, a Restart that opens the list):
+ *    the list can start here but this launch does not open it, or the check for node
+ *    has not answered yet (a slow check counts as can start, so a press is never
+ *    withheld for it);
+ *  - the second (no action): it cannot start here. Its script is not deployed; or, on
+ *    Windows, there is no node.exe to run it, it is at a path the line does not start,
+ *    or a PATH folder did not answer in time. The press of Pick one could only start
+ *    another empty conversation.
+ * macOS and Linux: the session's own shell finds node and says so in the terminal when
+ * it cannot, so there only the script missing counts.
+ */
+export function resumeNotFoundWord(o: { asked: boolean; answer: PickerAnswer }): ResumeNotFoundNote | null {
+  if (o.asked && o.answer.node !== null) return null
+  const canStart = o.answer.node !== null || o.answer.skipped === CLAUDE_RESUME_LIST_SKIPPED_LOOKING
+  return canStart ? RESUME_NOT_FOUND_NOTE : RESUME_NOT_FOUND_NO_LIST_NOTE
 }
 
 /** The program a Claude launch line starts: `node` when it runs the resume
@@ -857,12 +1082,13 @@ const PS_SINGLE_QUOTES = '\u0027\u2018\u2019\u201A\u201B'
 
 /** One argument of a Windows launch line: its text as PowerShell hands it on,
  *  and what of it was written outside single quotes. */
-interface LineWord { text: string; bare: string }
+export interface LineWord { text: string; bare: string }
 
 /** The arguments in `line`, a run of words this builder writes for
  *  PowerShell: each bare or single-quoted (a doubled delimiter inside quotes
- *  is one literal), separated by spaces. */
-function powerShellWords(line: string): LineWord[] {
+ *  is one literal), separated by spaces. A direct start (#556) reads the
+ *  app's own options back into arguments with it. */
+export function powerShellWords(line: string): LineWord[] {
   const words: LineWord[] = []
   let cur: LineWord | null = null
   let quote = false
@@ -899,7 +1125,7 @@ function argumentName(words: readonly LineWord[], i: number): string {
 }
 
 /** How a refusal of a line cmd.exe would read starts. */
-const NPM_LAUNCHER_REFUSAL = 'Cannot start Claude Code through its npm launcher'
+const NPM_LAUNCHER_REFUSAL = 'Cannot start Claude Code through its claude.cmd or claude.bat launcher'
 
 /** Why a Windows line that starts Claude Code through a program cmd.exe may
  *  read is refused, or null: the batch launcher's own path (`launcher`, when
@@ -920,6 +1146,24 @@ function cmdReadLineRefusal(launcher: string | null, args: string): string | nul
 }
 
 export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions): string {
+  return claudeLaunchLine(opts, () => {})
+}
+
+/**
+ * How many characters of an opening text (`opts.askPrompt`) go on the line
+ * these options build, when cmd.exe reads it: its limit less everything else
+ * on the line, counted as for the agent templates, with their room kept
+ * (AGENTS_LAUNCHER_ROOM). The text itself is never given here. Throws as the
+ * line does.
+ */
+export function openingTextRoom(opts: BuildClaudeLaunchCommandOptions): number {
+  let handed = 0
+  claudeLaunchLine(opts, (length) => { handed = length })
+  return CMD_EXE_LINE_LIMIT - (handed - askPromptRef(true).length)
+}
+
+/** The line; on Windows `counted` gets the length of the command line its program is handed, the opening text by its reference. */
+function claudeLaunchLine(opts: BuildClaudeLaunchCommandOptions, counted: (length: number) => void): string {
   const { cwd, claudeBin, useResumePicker, pickerScript, resumeUuid } = opts
   const isWin32 = opts.platform === 'win32'
   // Windows, templates in the environment: the line names the variable, and
@@ -928,12 +1172,18 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
   const agentsFromEnv = isWin32 && opts.agentsFromEnv === true
   if (agentsFromEnv && opts.agentsFlag) throw new Error('buildClaudeLaunchCommand: agentsFlag and agentsFromEnv are exclusive')
   const agentsFlag = agentsFromEnv ? ` --agents ${agentsRef()}` : opts.agentsFlag
-  const lead = agentsFromEnv ? `${PS_LEGACY_ARGUMENT_PASSING}; ` : ''
+  // 2.1.3-beta.34 (lane NS): the tab's name, by reference to the session's
+  // variable (session-name-launch.ts), after the app's own options.
+  const nameFlag = opts.nameFromEnv === true ? ` --name ${sessionNameRef(isWin32)}` : ''
+  const lead = agentsFromEnv || (isWin32 && nameFlag) ? `${PS_LEGACY_ARGUMENT_PASSING}; ` : ''
+  // What the session's environment names is cleared in the shell, after the shell's own files ran.
+  const clear = opts.leftOutFromEnv === true ? leftOutStatement(isWin32) : ''
   // The app's own options, then the user's words: an option among them that
   // takes a value can never take one of the app's options as that value.
-  const extraFlags = `${opts.extraFlags}${claudeUserArgsOnLine(opts.userArgs, isWin32)}`
-  // Every line below that starts Claude Code itself starts it in `cwd`: an
-  // npm launcher there is refused, with the reason, when cmd.exe cannot start
+  const userArgsOnLine = claudeUserArgsOnLine(opts.userArgs, isWin32)
+  const extraFlags = `${opts.extraFlags}${nameFlag}${userArgsOnLine}`
+  // Every line below that starts Claude Code itself starts it in `cwd`: a
+  // batch launcher there is refused, with the reason, when cmd.exe cannot start
   // in that folder. The picker line starts node, which can; the picker
   // refuses its own launch there. `pickerNode`: the node the picker line
   // starts (on Windows the full path the app found), asked once per line;
@@ -984,13 +1234,15 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
   // writes for this program, nor the resume id, a checked uuid), must be
   // read by cmd.exe as text. Otherwise the launch is refused, with the
   // reason, before anything starts. The opening question's reference
-  // (askPromptRef) is not checked here either: its value is the user's own
-  // question, in which cmd.exe may still expand a `%` (askPromptEnvValue
-  // says why it is left so). The picker's line starts node.exe by its full
-  // path, an `.exe` cmd.exe never reads, and is not checked here.
+  // (askPromptRef) is not checked here either, nor is the tab name's
+  // (sessionNameRef): each value is written for cmd.exe to read as text
+  // (askPromptEnvValue, sessionNameEnvValue: in double quotes, no `"`, `%`
+  // or `!` in it, no backslash at its end). The
+  // picker's line starts node.exe by its full path, an `.exe` cmd.exe never
+  // reads, and is not checked here.
   // opts.agentsFlag is '' whenever the templates ride the environment.
   if (isWin32 && !startsPicker && !startsAsExe(claudeBin)) {
-    const refused = cmdReadLineRefusal(/\.(cmd|bat)$/i.test(claudeBin) ? claudeBin : null, `${opts.agentsFlag}${extraFlags}`)
+    const refused = cmdReadLineRefusal(/\.(cmd|bat)$/i.test(claudeBin) ? claudeBin : null, `${opts.agentsFlag}${opts.extraFlags}${userArgsOnLine}`)
     if (refused) throw new Error(refused)
   }
   // Every Windows line: `run` is the program and its arguments. With the
@@ -1003,18 +1255,21 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
   // program and its arguments as the length is counted, `run` unless given.
   // The session folder is named to Set-Location by -LiteralPath, which takes
   // the folder as written, `[ ]` included, in Windows PowerShell 5.1 and
-  // PowerShell 7, as the terminal tab's line does (pty-manager.ts).
+  // PowerShell 7, as the terminal tab's line does (pty-manager.ts). The
+  // cmdlet is named with its module (PS_SET_LOCATION), so the line makes no
+  // look through the module path for it.
   const windowsLine = (run: string, pre = '', measured = run): string => {
-    if (agentsFromEnv && opts.agentsValueLength !== undefined) {
-      // claudeLaunchProgram's answer, from this build's one look for node.
-      const program = startsPicker ? 'node' : claudeBin
-      const limit = windowsCommandLineLimit(program)
-      // A line cmd.exe reads may name the launcher's folder once more.
-      const again = limit === CMD_EXE_LINE_LIMIT ? claudeBin.length : 0
-      const length = measured.length - agentsRef().length + opts.agentsValueLength + AGENTS_LAUNCHER_ROOM + again
-      if (length > limit) throw new Error(agentsTooLongRefusal(length, limit, program))
-    }
-    return `${lead}Set-Location -LiteralPath '${escapedCwd}'; ${pre}${run}; exit`
+    // claudeLaunchProgram's answer, from this build's one look for node.
+    const program = startsPicker ? 'node' : claudeBin
+    const limit = windowsCommandLineLimit(program)
+    // A line cmd.exe reads may name the launcher's folder once more.
+    const again = limit === CMD_EXE_LINE_LIMIT ? claudeBin.length : 0
+    const named = nameFlag && opts.nameValueLength !== undefined ? opts.nameValueLength - sessionNameRef(true).length : 0
+    const templates = agentsFromEnv && opts.agentsValueLength !== undefined ? opts.agentsValueLength - agentsRef().length : null
+    const length = measured.length + (templates ?? 0) + named + AGENTS_LAUNCHER_ROOM + again
+    if (templates !== null && length > limit) throw new Error(agentsTooLongRefusal(length, limit, program))
+    counted(length)
+    return `${lead}${PS_SET_LOCATION} -LiteralPath '${escapedCwd}'; ${clear}${pre}${run}; exit`
   }
   // The picker starts the Claude Code this line would start itself
   // (CLAUDE_BIN_ENV), as an exact resume and a Restart do: the installed one
@@ -1045,7 +1300,7 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
     const resumeFlag = ` --resume ${resumeUuid}`
     return isWin32
       ? windowsDirectLine(`& ${quotedBin}${resumeFlag}${agentsFlag}${extraFlags}`)
-      : `cd '${escapedCwd}' && ${quotedBin}${resumeFlag}${agentsFlag}${extraFlags}; exit`
+      : `cd '${escapedCwd}' && ${clear}${quotedBin}${resumeFlag}${agentsFlag}${extraFlags}; exit`
   }
 
   // No-resume behaviour. P1.1: the picker-script branch forwards agentsFlag too
@@ -1107,15 +1362,44 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
     // so and starts Claude Code directly. An alias in front of a node on PATH
     // does not hide that node.
     if (quotedPicker && !isWin32) {
-      return `cd '${escapedCwd}' && export ${CLAUDE_BIN_ENV}=${quotedBin} && if { unalias node; command -v node; } >/dev/null 2>&1; then set -- node ${quotedPicker}; else printf '%s\\n' '${RESUME_LIST_SKIPPED_NOTICE}'; set -- "$${CLAUDE_BIN_ENV}"; fi && "$@"${agentsFlag}${extraFlags}; exit`
+      return `cd '${escapedCwd}' && ${clear}export ${CLAUDE_BIN_ENV}=${quotedBin} && if { unalias node; command -v node; } >/dev/null 2>&1; then set -- node ${quotedPicker}; else printf '%s\\n' '${RESUME_LIST_SKIPPED_NOTICE}'; set -- "$${CLAUDE_BIN_ENV}"; fi && "$@"${agentsFlag}${extraFlags}; exit`
     }
     // Fallback: no picker script found, launch Claude directly.
     return isWin32
       ? windowsDirectLine(`& ${quotedBin}${agentsFlag}${extraFlags}`)
-      : `cd '${escapedCwd}' && ${quotedBin}${agentsFlag}${extraFlags}; exit`
+      : `cd '${escapedCwd}' && ${clear}${quotedBin}${agentsFlag}${extraFlags}; exit`
   }
 
   return isWin32
     ? windowsDirectLine(`& ${quotedBin}${agentsFlag}${extraFlags}${promptArg}`)
-    : `cd '${escapedCwd}' && ${quotedBin}${agentsFlag}${extraFlags}${promptArg}; exit`
+    : `cd '${escapedCwd}' && ${clear}${quotedBin}${agentsFlag}${extraFlags}${promptArg}; exit`
+}
+
+/**
+ * The line a sign-in tab on this computer types:
+ * the installed Claude Code (`claudeBin`, resolveClaudeForPty's answer), in
+ * `cwd`, with no options, no resume list and no conversation to resume.
+ *
+ * It is buildClaudeLaunchCommand's line, not a line of its own, so it is
+ * quoted, refused and preceded by the program lookup exactly as a Claude
+ * tab's is. On Windows that means the full path of claude.exe, claude.cmd or
+ * claude.bat after PowerShell's call operator, never the bare name `claude`:
+ * the tab's shell is Windows PowerShell 5.1, which reads `claude` as npm's
+ * claude.ps1 when it sits beside claude.cmd, and the default script policy
+ * on Windows client editions refuses to run it. The user then only signs in,
+ * when it asks or with /login. The account is the tab's own (withProfileHome),
+ * as for any shell of that account; pty-manager types this line only under
+ * that account's home, never on this computer's own Claude sign-in.
+ */
+export function buildClaudeSignInLine(opts: { platform: BuildClaudeLaunchCommandOptions['platform']; cwd: string; claudeBin: string; leftOutFromEnv?: boolean }): string {
+  return buildClaudeLaunchCommand({
+    platform: opts.platform,
+    cwd: opts.cwd,
+    claudeBin: opts.claudeBin,
+    extraFlags: '',
+    agentsFlag: '',
+    useResumePicker: false,
+    pickerScript: null,
+    leftOutFromEnv: opts.leftOutFromEnv,
+  })
 }

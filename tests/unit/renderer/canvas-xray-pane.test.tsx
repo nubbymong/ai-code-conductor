@@ -36,7 +36,7 @@ vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.f
 // never answers anything else — an inspect left in flight is what the
 // one-inspect-at-a-time rule is about, and is not this file's subject.
 // It echoes both switches the way the bridge does: `clicks` follows `enabled`
-// when a request names no click setting (aicc_planning#107).
+// when a request names no click setting.
 const answerAsARealFrameWould = (_target: unknown, _canvasId: unknown, payload: { type?: string; enabled?: boolean; clicks?: boolean }) =>
   payload?.type === 'hoverReporting'
     ? Promise.resolve({ enabled: payload.enabled, clicks: payload.clicks === undefined ? payload.enabled : payload.clicks })
@@ -67,6 +67,7 @@ const { useCanvasStore } = await import('../../../src/renderer/stores/canvasStor
 const { useCanvasReviewStore } = await import('../../../src/renderer/stores/canvasReviewStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { resolveCanvasXrayMode } = await import('../../../src/renderer/canvas/xray-mode')
+const { waitDeadlinesLeft } = await import('../../../src/renderer/components/ui/Waiting')
 
 const SID = 'session-1'
 const STATE: CanvasState = {
@@ -116,6 +117,9 @@ interface Handlers {
 
 let container: HTMLDivElement
 let root: Root
+/** Every pane a test mounted: one test mounts a second over a first, and each must be unmounted, or the first one's wait keeps its
+ *  timer past the file's window and throws there ("window is not defined", after every case has passed). */
+const mounted: Array<{ root: Root; container: HTMLDivElement }> = []
 
 function handlers(): Handlers {
   return (createChannel.mock.calls[0][0] as { handlers: Handlers }).handlers
@@ -159,7 +163,7 @@ function hoverReportingCalls(): boolean[] {
     .map((p) => p.enabled as boolean)
 }
 
-/** The same requests with BOTH switches the pane asked for (aicc_planning#107). */
+/** The same requests with BOTH switches the pane asked for. */
 function reportingRequests(): Array<{ enabled: unknown; clicks: unknown }> {
   return askFrame.mock.calls
     .map((c) => (c as unknown as unknown[])[2] as { type?: string; enabled?: unknown; clicks?: unknown })
@@ -172,6 +176,7 @@ async function renderPane(mode?: CanvasXrayMode): Promise<void> {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
+  mounted.push({ root, container })
   await act(async () => {
     root.render(<AgentCanvasPane sessionId={SID} />)
   })
@@ -203,8 +208,13 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  await act(async () => root.unmount())
-  container.remove()
+  for (const m of mounted.splice(0)) {
+    await act(async () => m.root.unmount())
+    m.container.remove()
+  }
+  // A test that leaves a pane mounted leaves its waiting part's moments registered with the one timer (components/ui/Waiting.tsx), and
+  // the timer can fire after this file's page is gone: "window is not defined" (#836). Red here, at the test that left it.
+  expect(waitDeadlinesLeft(), 'a waiting part is still mounted after the test: its moments are still registered with the one timer').toBe(0)
 })
 
 describe('x-ray ON — what shipped', () => {
@@ -360,7 +370,7 @@ describe('x-ray OFF — the page behaves like a normal browser tab', () => {
     expect(hoverReportingCalls()).toEqual([false])
   })
 
-  it('asks the frame to stop reporting clicks as well as moves (aicc_planning#107)', async () => {
+  it('asks the frame to stop reporting clicks as well as moves', async () => {
     // Clicks are a switch of their own now (a plan keeps them while its pointer
     // stream is off), so Off has to name both rather than lean on one.
     await renderPane('off')
@@ -784,7 +794,7 @@ describe('the redesigned chrome (item C)', () => {
     expect(hoverReportingCalls().every((v) => v === false)).toBe(true)
   })
 
-  // aicc_planning#107: in beta.2 the request above was the frame's ONLY
+  // In beta.2 the request above was the frame's ONLY
   // switch, and the bridge silenced contentClick with it, so a click on a plan
   // section never reached onContentClick and nothing was selected, although the
   // toolbar says "click a section to point a note at it". The host half (the
@@ -799,7 +809,7 @@ describe('the redesigned chrome (item C)', () => {
     await renderPane(mode)
   }
 
-  it('a PLAN keeps the frame reporting CLICKS while its pointer stream is off (aicc_planning#107)', async () => {
+  it('a PLAN keeps the frame reporting CLICKS while its pointer stream is off', async () => {
     await renderPlan('on')
     await act(async () => handlers().onReady())
     expect(reportingRequests()).toEqual([{ enabled: false, clicks: true }])

@@ -10,7 +10,7 @@
  *     itself; anything else opens no tab, never a blank page;
  *   - every place that pointed at "Settings -> Codex" (in any spelling) now
  *     points at Settings, Accounts: the launch reason, the review tool card,
- *     the training step, the Codex tip, the Feature Guide and the reply the
+ *     the Codex tip, the Feature Guide and the reply the
  *     code-review tool gives a session that cannot use it. A sweep over the
  *     app source catches any pointer this list forgets.
  */
@@ -21,8 +21,8 @@ import { join, resolve } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { resolveSettingsTab, openSettingsHandler, SETTINGS_TAB_IDS, TabsRail } from '../../../src/renderer/components/SettingsPage'
 import { CODEX_OFF_LAUNCH_REASON } from '../../../src/renderer/hooks/useLaunchConfig'
-import CodexReviewSubTool from '../../../src/renderer/components/conductor-mcp/CodexReviewSubTool'
-import { trainingSteps } from '../../../src/renderer/training-steps'
+import { reviewToolView } from '../../../src/renderer/components/settings/CodeReviewTools'
+import { PROVIDER_ENABLED_SETTING } from '../../../src/renderer/stores/providerAccountsStore'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 
@@ -86,7 +86,7 @@ describe('a deep link to a Settings tab', () => {
     const at = src.indexOf("window.addEventListener('app:openSettings', onOpenSettings)")
     expect(at).toBeGreaterThan(0)
     const handler = src.slice(src.lastIndexOf('const onOpenSettings = ', at), at)
-    expect(handler).toMatch(/^const onOpenSettings = openSettingsHandler\(\{ openTab: setPendingSettingsTab, showSettings: \(\) => setView\('settings'\) \}\)/)
+    expect(handler).toMatch(/^const onOpenSettings = openSettingsHandler\(\{ openTab: askSettingsTab, showSettings: \(\) => setView\('settings'\) \}\)/)
   })
 })
 
@@ -95,17 +95,14 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
     expect(CODEX_OFF_LAUNCH_REASON).toBe('Codex is off. Turn it on in Settings, Accounts to launch this config.')
   })
 
-  it('the Codex review tool card', () => {
-    const html = renderToStaticMarkup(<CodexReviewSubTool />)
-    expect(html).toContain('while Codex is on (Settings, Accounts)')
-    expect(html).not.toMatch(OLD_POINTER)
-  })
-
-  it('the Codex training step', () => {
-    const step = trainingSteps.find((s) => s.id === 'codex-provider')!
-    expect(step.howToTrigger!.find((h) => h.label === 'Auth')!.value).toBe('Settings, Accounts: add a Codex account')
-    expect(step.proTip).toContain(NEW_POINTER)
-    expect(JSON.stringify(step)).not.toMatch(OLD_POINTER)
+  // 2.1.3-beta.38: the Conductor MCP page's review card went with the page;
+  // the Agent tools page's Codex review switch says the way back in its hover
+  // title, the reason reviewToolView gives (code-review-tools.test.tsx pins
+  // that the title is that reason).
+  it('the Agent tools page\'s Codex review switch, with Codex off', () => {
+    const view = reviewToolView(null, 'codexReview', { platform: 'win32', loaded: true, settings: { [PROVIDER_ENABLED_SETTING.codex]: false } })
+    expect(view.message).toBe('Codex is off. Turn it on in Settings, Accounts.')
+    expect(view.message).not.toMatch(OLD_POINTER)
   })
 
   it('the Codex sessions tip', () => {
@@ -116,17 +113,20 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
 
   it('the Feature Guide: the Codex section and the troubleshooting section', () => {
     const codex = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'codex')!
-    expect(codex.body).toContain('in Settings, Accounts: sign in with ChatGPT or an API key')
+    // Codex is turned on on the Providers
+    // card; its accounts are added on the Accounts page.
+    expect(codex.body).toContain('Turn Codex on in Settings, Accounts (the Providers card), and add one or more Codex accounts with Add account on the Accounts page: sign in with ChatGPT or an API key')
     // Device-code sign-in is off (experimental upstream): never advertised.
     expect(codex.body).not.toMatch(/device code/i)
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(`${s.title} ${s.body}`, s.id).not.toMatch(OLD_POINTER)
-    expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes('check the Codex row in Settings, Accounts'))).toBe(true)
-    expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes('Check sign-in, in an account menu, asks Codex again'))).toBe(true)
+    expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes('check the Codex row on the Providers card in Settings, Accounts'))).toBe(true)
+    // 2.1.3-beta.31: Check sign-in is in the account's details.
+    expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("Check sign-in, in an account's details, asks Codex again"))).toBe(true)
   })
 
   it("the code-review tool's reply to a session that cannot use it (main, source-level)", () => {
     const src = readFileSync(resolve(ROOT, 'src/main/codex-review-mcp-tool.ts'), 'utf8')
-    expect(src).toContain('while Codex is on (Settings, Accounts) and Codex review is on (Settings, General, Built-in Tools).')
+    expect(src).toContain('while Codex is on (Settings, Accounts) and Codex review is on (the Agent tools page).')
   })
 
   it('a sweep of the app source finds no pointer to the retired tab, in copy or in comments', () => {

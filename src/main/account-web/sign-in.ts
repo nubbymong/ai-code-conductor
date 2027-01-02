@@ -18,8 +18,8 @@
  *     else; one partition per account is the isolation boundary.
  *   - CCC never reads the user's normal browser profile.
  *   - The browser binary is resolved from the system-wide install locations
- *     first and, on Windows, the per-user %LOCALAPPDATA% install last
- *     (aicc_planning#43). That last location is user-writable, which adds no
+ *     first and, on Windows, the per-user %LOCALAPPDATA% install last.
+ *     That last location is user-writable, which adds no
  *     principal boundary: whoever can plant a binary there already runs as this
  *     user, and the app never runs elevated or as a service with a borrowed
  *     environment. No shell is involved -- the path goes to spawn() as argv[0].
@@ -28,7 +28,7 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { session as electronSession } from 'electron'
 import { logError, logInfo } from '../debug-logger'
@@ -47,6 +47,7 @@ import {
   type CliAuthMethod,
 } from '../../shared/account-web-session'
 import { DEVTOOLS_PORT_FILE, authProfileDir, buildAuthBrowserArgs, type AuthBrowser } from './browser-launch'
+import { waitForDevtoolsEndpoint } from '../devtools-port-file'
 import { harvestClaudeCookies, type CdpCookie } from './cookie-harvest'
 import { closeInAppSignInWindow, runInAppSignIn } from './in-app-sign-in'
 // A type only: erased at build, so the record store's module graph stays out.
@@ -59,6 +60,8 @@ import { notifyPartitionRevoked } from './partition-revocation'
 // One web sign-in at a time ACROSS services: a Codex account's chatgpt.com
 // sign-in (codex-web-session.ts) and this one never run together (P4.6).
 import { registerSignInFlight, signInInFlightElsewhere } from './sign-in-flight'
+import { yieldRewriteOf } from '../browser-store/rewrite-yield'
+import { keptSession, keyDoorOpen, removeKeptStore } from '../browser-store/door'
 
 /** Lazy require so a missing optional dep never crashes boot (mirrors vision-manager). */
 let CDP: any = null
@@ -170,7 +173,7 @@ function notifyClosing(profileId: string): void {
 
 /**
  * Resolve the first installed browser binary that exists -- system-wide or, on
- * Windows, the per-user install under %LOCALAPPDATA% (aicc_planning#43).
+ * Windows, the per-user install under %LOCALAPPDATA%.
  */
 export function resolveBrowserBinary(preferred: AuthBrowser = DEFAULT_AUTH_BROWSER): { browser: AuthBrowser; path: string } | null {
   for (const b of [preferred, preferred === 'chrome' ? 'edge' : 'chrome'] as AuthBrowser[]) {
@@ -189,36 +192,6 @@ export function resolveBrowserBinary(preferred: AuthBrowser = DEFAULT_AUTH_BROWS
  */
 export function detectAuthBrowsers(): AuthBrowser[] {
   return (['edge', 'chrome'] as AuthBrowser[]).filter((b) => resolveBrowserBinary(b)?.browser === b)
-}
-
-/**
- * Read the port Chrome actually bound, from the file only the process owning
- * this profile dir can write.
- *
- * This is the verification half of the ephemeral-port decision: it yields the
- * port AND proves the endpoint belongs to the browser CCC launched, rather than
- * to whatever got to a published port first.
- */
-async function waitForDebugPort(
-  profileDir: string,
-  deadline: number,
-  // WATCH FOR A BROWSER THAT DIED ON THE WAY UP. Without this, a browser blocked
-  // from starting (policy, AV, a bad binary) was waited on for the FULL five
-  // minutes, and single-flight refused every other account's sign-in for that
-  // whole time. The poll loop below already respects browserExited; this loop
-  // runs before it and did not.
-  exited: () => boolean = () => false,
-): Promise<number | null> {
-  const file = join(profileDir, DEVTOOLS_PORT_FILE)
-  while (Date.now() < deadline && !cancelled && !exited()) {
-    try {
-      const first = readFileSync(file, 'utf-8').split('\n')[0]?.trim()
-      const port = Number(first)
-      if (Number.isInteger(port) && port > 0) return port
-    } catch { /* not written yet */ }
-    await new Promise((r) => setTimeout(r, 200))
-  }
-  return null
 }
 
 /**
@@ -343,7 +316,7 @@ export function retryProfileRemoval(
  * handles on the profile directory. Observed 2026-08-08: the harvest succeeded,
  * `proc.kill()` returned, `proc` reported exit, and the very next `rmSync` threw
  *
- *   EPERM, Permission denied: ...\account-web\profile-mrbhy8is-b85405
+ *   EPERM, Permission denied: ...\account-web\profile-mnop3456-9d0e1f
  *
  * leaving a directory on disk that still contained `sessionKey`. That is the
  * exact outcome this module's dedicated-profile design exists to prevent, so the
@@ -816,7 +789,8 @@ export async function runSignIn(opts: RunSignInOpts): Promise<SignInState> {
     // process that owns this dir writes that file, so this both discovers the
     // port and establishes the endpoint is OUR browser — a fixed port could be
     // answered by anything local that got there first.
-    const port = await waitForDebugPort(profileDir, deadline, () => browserExited)
+    // A browser that died on the way up is not waited for.
+    const port = (await waitForDevtoolsEndpoint(profileDir, deadline, () => cancelled || browserExited))?.port ?? null
     if (port === null) {
       await cleanup(profileDir)
       current = tag({
@@ -921,7 +895,7 @@ export async function runSignIn(opts: RunSignInOpts): Promise<SignInState> {
 
         if (revoked()) { await closeQuietly(client); break }
 
-        const store = electronSession.fromPartition(partition)
+        const store = keptSession(partition)
         let aborted = false
         for (const c of harvest.cookies) {
           if (revoked()) { aborted = true; break }
@@ -990,7 +964,7 @@ export async function runSignIn(opts: RunSignInOpts): Promise<SignInState> {
           expiresAt: harvest.expiresAt,
           origin: 'system-browser',
         }
-        logInfo(`[account-web] ${profileId}: signed in as ${email}, ${harvest.cookies.length} cookie(s), ${harvest.dropped} dropped`)
+        logInfo(`[account-web] ${profileId}: signed in, ${harvest.cookies.length} cookie(s), ${harvest.dropped} dropped`)
         current = tag({ phase: 'done', profileId, session: acquired })
         return current
       }
@@ -1043,6 +1017,8 @@ type PartitionStore = ReturnType<typeof electronSession.fromPartition>
 async function clearStorageBarred(profileId: string, store: PartitionStore): Promise<void> {
   const unbar = barWhileClearing(profileId)
   try {
+    const saving = yieldRewriteOf(store)
+    if (saving) await saving
     const cleared = Promise.resolve(store.clearStorageData())
     unbar.holdUntil(cleared)
     await withTimeout(cleared, IO_CALL_TIMEOUT_MS, 'clearStorageData')
@@ -1062,7 +1038,12 @@ async function clearStorageBarred(profileId: string, store: PartitionStore): Pro
  * when its bounded wait gives up first.
  */
 async function wipeClaudePartition(partition: string, profileId: string, unbar: ClearingShare): Promise<void> {
-  const store = electronSession.fromPartition(partition)
+  // No session of it can exist while the door has not opened: the store goes unopened.
+  if (!keyDoorOpen(partition)) {
+    await removeKeptStore(partition)
+    return
+  }
+  const store = keptSession(partition)
   await clearPartitionStorage(store, unbar)
   await clearPartitionCaches(store, profileId)
 }
@@ -1072,7 +1053,10 @@ async function wipeClaudePartition(partition: string, profileId: string, unbar: 
 async function clearPartitionStorage(store: PartitionStore, unbar: ClearingShare): Promise<void> {
   // BOUNDED, like every other IO in this module: a `clearStorageData` that
   // never settles would otherwise leave the sign-out and account-delete IPC
-  // calls unresolved forever.
+  // calls unresolved forever. A save of this store under way stops first
+  // (browser-store/rewrite-yield.ts), so nothing comes back after the clear.
+  const saving = yieldRewriteOf(store)
+  if (saving) await saving
   const cleared = Promise.resolve(store.clearStorageData())
   unbar.holdUntil(cleared)
   await withTimeout(cleared, IO_CALL_TIMEOUT_MS, 'clearStorageData')
@@ -1111,7 +1095,7 @@ async function wipeAfterIncompleteRun(profileId: string, partition: string): Pro
     notifyClosing(profileId)
     let store: PartitionStore
     try {
-      store = electronSession.fromPartition(partition)
+      store = keptSession(partition)
       await clearPartitionStorage(store, unbar)
     } catch (err) {
       logError(`[account-web] could not clear a cancelled in-app session for ${profileId}: ${(err as Error)?.message ?? err}`)

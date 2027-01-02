@@ -18,7 +18,7 @@ describe('findConfigForCwd', () => {
     expect(findConfigForCwd('f:/WORK/App', configs)?.configId).toBe('b')
   })
   it('returns null when no config matches', () => {
-    expect(findConfigForCwd('C:\\Users\\nicho\\elsewhere', configs)).toBeNull()
+    expect(findConfigForCwd('C:\\Users\\dev\\elsewhere', configs)).toBeNull()
   })
   it('returns null for empty cwd or empty config list', () => {
     expect(findConfigForCwd('', configs)).toBeNull()
@@ -32,7 +32,7 @@ describe('findConfigForCwd', () => {
 describe('isJunkCwd', () => {
   it('flags system + temp + hookprobe dirs', () => {
     expect(isJunkCwd('C:\\Windows\\System32')).toBe(true)
-    expect(isJunkCwd('C:\\Users\\nicho\\AppData\\Local\\Temp\\x')).toBe(true)
+    expect(isJunkCwd('C:\\Users\\dev\\AppData\\Local\\Temp\\x')).toBe(true)
     expect(isJunkCwd('F:\\hookprobe-1234')).toBe(true)
   })
   it('passes real project dirs', () => {

@@ -3,20 +3,25 @@
 //
 // The Codex rows are the list-visible models of the supported Codex CLI's own
 // catalogue (the models catalogue bundled in the 0.153.4 binary, read as bytes,
-// and in 0.155.1 and 0.156.1; resources/codex-model-catalogue.json), with each
-// model's supported reasoning levels. gpt-6-sol and gpt-6-luna come from 0.156.1,
-// the newest Codex the app calls supported (CODEX_MAX_TESTED_VERSION). Claude's
-// pickers never show a Codex row, and Codex's never a Claude one.
+// and in 0.155.1, 0.156.1, 0.157.1, 0.170.0, 0.171.0, 0.172.0 and 0.177.1; resources/codex-model-catalogue.json),
+// with each model's supported reasoning levels. gpt-6-sol and gpt-6-luna come
+// from 0.156.1 on; 0.170.0 lists four more, first, and so do 0.171.0, 0.172.0,
+// 0.177.1 and 0.180.0, the newest Codex the app calls supported (CODEX_MAX_TESTED_VERSION). Claude's pickers never
+// show a Codex row, and Codex's never a Claude one.
 import { describe, it, expect } from 'vitest'
 import {
   buildModelPickerRows,
   buildEffortRows,
+  codexEffortRuns,
+  resolveModelInfo,
   groupPickerRows,
   familyProvider,
   effortLevelsFor,
   mergeRegistry,
   evaluateCodexModelCoverage,
   isCodexModelId,
+  codexModelLabel,
+  codexModelShown,
   type ModelRegistry,
   type ExpectedModelSet,
   type OverlayModelEntry,
@@ -28,7 +33,10 @@ import catalogueJson from '../../resources/codex-model-catalogue.json'
 const reg = baselineJson as unknown as ModelRegistry
 const catalogue = catalogueJson as unknown as ExpectedModelSet
 
-const CODEX_IDS = ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2']
+const CODEX_IDS = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2']
+
+/** The four models Codex 0.170.0 adds, in its order, with its labels. */
+const NEW_IN_0170 = [['gpt-6.2-sol', 'GPT-6.2-Sol'], ['gpt-6.2-astra', 'GPT-6.2-Astra'], ['gpt-6.1-terra', 'GPT-6.1 Terra'], ['gpt-6.1-sol', 'GPT-6.1-Sol']]
 
 describe('Codex model catalogue from the registry (row 39)', () => {
   it('offers the list-visible models of the Codex CLI catalogue, in its order, under one Codex group', () => {
@@ -119,6 +127,42 @@ describe('Codex model catalogue from the registry (row 39)', () => {
     expect(rows.find((r) => r.value === 'gpt-6-sol')!.label).toBe('GPT-6-Sol')
     expect(rows.find((r) => r.value === 'gpt-6-luna')!.label).toBe('GPT-6-Luna')
   })
+
+  // 2.1.3-beta.11: Codex 0.170.0 lists four models before
+  // the seven of 0.157.1, with the labels its catalogue gives (rust-v0.170.0;
+  // the real CLI listed the same ids in this order on Windows, macOS and
+  // Linux in CI run 44547276658). 0.171.0 lists the same eleven ids in the
+  // same order (CI run 44688602365), and so do 0.172.0 (CI run
+  // 45756034358, 2.1.3-beta.19) and 0.177.1 (CI run 49077551487,
+  // 2.1.3-beta.37), so the four are listed from 0.170.0 on.
+  it('names the four models 0.170.0 adds, first, with the labels Codex gives them', () => {
+    const cat = catalogueJson as unknown as { cliVersions: string[]; models: Array<{ id: string; label: string; cliVersions?: string[] }> }
+    expect(cat.cliVersions).toContain('0.170.0')
+    expect(cat.cliVersions).toContain('0.171.0')
+    expect(cat.cliVersions).toContain('0.172.0')
+    expect(cat.cliVersions).toContain('0.177.1')
+    expect(cat.cliVersions).toContain('0.180.0')
+    expect(cat.models.filter((m) => m.cliVersions?.[0] === '0.170.0').map((m) => [m.id, m.label, m.cliVersions])).toEqual(NEW_IN_0170.map(([id, label]) => [id, label, ['0.170.0', '0.171.0', '0.172.0', '0.177.1', '0.180.0']]))
+    expect(cat.models.slice(1, 5).map((m) => [m.id, m.label])).toEqual(NEW_IN_0170)
+    expect(buildModelPickerRows(reg, 'codex').slice(1, 5).map((r) => [r.value, r.label])).toEqual(NEW_IN_0170)
+  })
+
+  // CXF38 (2.1.3-beta.38): Codex 0.177.4 lists GPT-6.3-Astra first, before the
+  // eleven of 0.177.1 (a CI leg of 2026-12-13, `codex debug models --bundled`:
+  // gpt-6.3-astra [low medium high xhigh max ultra persistent]), with the
+  // display name codex-rs/models-manager/models.json gives it at rust-v0.177.4.
+  // The row carries the levels the app's Codex level list knows: "persistent"
+  // is a level this app does not launch yet.
+  it('names the model 0.177.4 adds, first, with the name Codex gives it', () => {
+    const cat = catalogueJson as unknown as { cliVersions: string[]; models: Array<{ id: string; label: string; cliVersions?: string[] }> }
+    expect(cat.cliVersions).toContain('0.177.4')
+    // 0.180.0 (2.1.3-beta.45) lists the same twelve.
+    expect(cat.models[0]).toEqual({ label: 'GPT-6.3-Astra', id: 'gpt-6.3-astra', cliVersions: ['0.177.4', '0.180.0'] })
+    expect(cat.models.filter((m) => m.cliVersions?.includes('0.177.4')).map((m) => m.id)).toEqual(['gpt-6.3-astra'])
+    const row = reg.models.find((m) => m.id === 'gpt-6.3-astra')!
+    expect(row).toMatchObject({ family: 'codex', label: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] })
+    expect(buildModelPickerRows(reg, 'codex')[0]).toMatchObject({ value: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' })
+  })
 })
 
 describe('Codex effort levels per model (row 40)', () => {
@@ -135,6 +179,7 @@ describe('Codex effort levels per model (row 40)', () => {
 
   it('marks the levels a model does not support, as the Codex CLI catalogue lists them', () => {
     const supported = (id: string) => buildEffortRows(reg, id, 'codex').filter((r) => r.supported).map((r) => r.value)
+    for (const [id] of NEW_IN_0170) expect(supported(id), id).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
     expect(supported('gpt-6-astra')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
     expect(supported('gpt-6-sol')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
     expect(supported('gpt-6-luna')).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
@@ -150,6 +195,31 @@ describe('Codex effort levels per model (row 40)', () => {
     expect(rows.map((r) => r.value)).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
     expect(rows.every((r) => r.supported)).toBe(true)
     expect(buildEffortRows(reg, '', 'codex').every((r) => r.supported)).toBe(true)
+  })
+
+  // 2.1.3-beta.3: an id that ends in a digit is not the start of a name whose
+  // next character is a digit, so gpt-5.55 is not read as gpt-5.5 any more
+  // (nor gpt-5.25 as gpt-5.2). It was, by an id match, and took that model's
+  // levels: a launch on it with max dropped the effort. Now only the catch-all
+  // pattern places it, a pattern match is not trusted for an effort list, and
+  // it is held as any model the registry cannot place: every level runs. The
+  // session dialog, the command bar pill and the launch in main all ask
+  // codexEffortRuns.
+  it('a name that only carries a shipped Codex id\'s number on takes every level: gpt-5.55 runs max', () => {
+    expect(resolveModelInfo(reg, 'gpt-5.55')).toMatchObject({ id: 'codex-family', matchKind: 'pattern' })
+    expect(codexEffortRuns(reg, 'gpt-5.55', 'max')).toBe(true)
+    expect(codexEffortRuns(reg, 'gpt-5.25', 'ultra')).toBe(true)
+    expect(buildEffortRows(reg, 'gpt-5.55', 'codex').every((r) => r.supported)).toBe(true)
+    // The model itself, its dated id and a name with other text after it keep
+    // the model's own levels: no max on gpt-5.5.
+    for (const name of ['gpt-5.5', 'gpt-5.5-20260101', 'gpt-5.5-pro']) {
+      expect(codexEffortRuns(reg, name, 'max'), name).toBe(false)
+      expect(codexEffortRuns(reg, name, 'xhigh'), name).toBe(true)
+    }
+    // A level Codex's list does not hold never runs, on any name.
+    expect(codexEffortRuns(reg, 'gpt-5.55', 'minimal')).toBe(false)
+    // No effort is the model's own default: it always runs.
+    expect(codexEffortRuns(reg, 'gpt-5.55', undefined)).toBe(true)
   })
 
   it("never gates one provider's levels by the other provider's model", () => {
@@ -171,5 +241,33 @@ describe('Codex effort levels per model (row 40)', () => {
       expect(m.efforts && m.efforts.length).toBeTruthy()
       for (const e of m.efforts!) expect(known.has(e)).toBe(true)
     }
+  })
+})
+// CXF38 (2.1.3-beta.38): the model and level a Codex tab shows, the one rule
+// the strip's Model pill and the sidebar card read.
+describe("a Codex tab's model and level (CXF38)", () => {
+  it('names a model by its registry name, from its id or its display name, either case, a hyphen or a space alike', () => {
+    expect(codexModelLabel(reg, 'gpt-6.3-astra')).toBe('GPT-6.3-Astra')
+    expect(codexModelLabel(reg, 'GPT-6.3 Astra')).toBe('GPT-6.3-Astra')
+    expect(codexModelLabel(reg, 'gpt-6.1 terra')).toBe('GPT-6.1 Terra')
+    for (const none of ['gpt-9-nova', 'codex-family', 'claude-opus-4-8', '', null, undefined]) expect(codexModelLabel(reg, none), String(none)).toBeNull()
+  })
+  const all = { footer: { model: 'GPT-6.3-Astra', level: 'xhigh' }, reported: 'gpt-6-astra', reportedLevel: 'low', configured: 'gpt-5.5', configuredLevel: 'high' }
+  it("the pill: the footer's, else the reported, else the config's", () => {
+    expect(codexModelShown(reg, all, { configuredLevel: true })).toEqual({ name: 'GPT-6.3-Astra', level: 'xhigh' })
+    expect(codexModelShown(reg, { ...all, footer: null }, { configuredLevel: true })).toEqual({ name: 'GPT-6-Astra', level: 'low' })
+    expect(codexModelShown(reg, { ...all, footer: null, reported: null, reportedLevel: null }, { configuredLevel: true })).toEqual({ name: 'GPT-5.5', level: 'high' })
+    expect(codexModelShown(reg, {}, { configuredLevel: true })).toEqual({ name: null, level: null })
+  })
+  it("a footer read at \"default\" shows no level, and a footer's unreadable name falls back to the reported one", () => {
+    expect(codexModelShown(reg, { ...all, footer: { model: 'GPT-6.3-Astra', level: null } }, { configuredLevel: true })).toEqual({ name: 'GPT-6.3-Astra', level: null })
+    expect(codexModelShown(reg, { ...all, footer: { model: null, level: 'max' } }, { configuredLevel: true })).toEqual({ name: 'GPT-6-Astra', level: 'max' })
+  })
+  it("the card: the config's level never shows alone", () => {
+    expect(codexModelShown(reg, { configured: 'gpt-5.5', configuredLevel: 'high' }, { configuredLevel: false })).toEqual({ name: 'GPT-5.5', level: null })
+    expect(codexModelShown(reg, { ...all, footer: null }, { configuredLevel: false })).toEqual({ name: 'GPT-6-Astra', level: 'low' })
+  })
+  it('a name no registry row is keeps the name as given', () => {
+    expect(codexModelShown(reg, { footer: { model: 'GPT-9-Nova', level: 'low' } }, { configuredLevel: true })).toEqual({ name: 'GPT-9-Nova', level: 'low' })
   })
 })

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { registryFallbackPricing } from '../../src/main/tokenomics/tk-pricing'
+import { registryFallbackPricing } from '../../src/main/providers/claude/pricing'
 
 // The registry-derived fallback prices (no live list in a unit test). The
 // P4.11 review (P411-1) removed getPricing / getPricingWithSource, which nothing
@@ -15,7 +15,7 @@ describe('registryFallbackPricing', () => {
   it('[host] P4.11: Opus 5.5 and Sonnet 5.5 carry their published rates', () => {
     const fallback = registryFallbackPricing()
     expect(fallback['claude-opus-5-5']).toEqual({ input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 })
-    expect(fallback['claude-sonnet-5-5']).toEqual({ input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 })
+    expect(fallback['claude-sonnet-5-5']).toEqual({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 })
   })
 
   it('[host] Haiku 5.5 carries its published rates', () => {

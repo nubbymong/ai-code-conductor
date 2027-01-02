@@ -27,7 +27,7 @@ let onChangedCb:
   | null = null
 const getState = vi.fn().mockResolvedValue(null)
 const reviewGetState = vi.fn().mockResolvedValue(null)
-const listAll = vi.fn().mockResolvedValue([])
+const totals = vi.fn().mockResolvedValue({ bySessionId: {} })
 ;(globalThis as any).window.electronAPI = {
   ...((globalThis as any).window?.electronAPI ?? {}),
   canvas: {
@@ -38,7 +38,7 @@ const listAll = vi.fn().mockResolvedValue([])
     },
     getState,
     reviewGetState,
-    listAll,
+    totals,
   },
 }
 
@@ -56,7 +56,7 @@ beforeEach(() => {
   useExcalidrawStore.getState().setOpen(SID, false)
   getState.mockResolvedValue(null)
   reviewGetState.mockResolvedValue(null)
-  listAll.mockResolvedValue([])
+  totals.mockResolvedValue({ bySessionId: {} })
   setupCanvasListener() // idempotent; first call arms, later calls no-op
   expect(onChangedCb).toBeTruthy()
 })
@@ -177,7 +177,8 @@ describe('the Canvas button (pick B)', () => {
     await act(async () => {
       ;(container.querySelector('[data-testid="canvas-queue-count"]') as HTMLElement).click()
     })
-    expect(container.querySelector('[data-testid="canvas-queue-popover"]')).toBeTruthy()
+    // The queue is drawn on the page (the one menu part), under the count.
+    expect(document.querySelector('[data-testid="canvas-queue-popover"]')).toBeTruthy()
     expect(useExcalidrawStore.getState().bySessionId[SID]?.isOpen ?? false).toBe(false)
   })
 })

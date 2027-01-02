@@ -37,7 +37,7 @@ export function makeObserver(state: SentinelState, getRegistry: () => ModelRegis
   // are housekeeping, not breaking changes, so Sentinel no longer raises findings
   // for them. The registry overlay still auto-reconciles on CCC update
   // (reconcileOnUpdate); this observer is now a safe no-op kept for the Trigger A
-  // call sites (effort-tracker / statusline-watcher). guessFamily/draftProposal
+  // call sites (effort-tracker / the status fan-out). guessFamily/draftProposal
   // stay exported for the registry tooling.
   void state; void getRegistry
   return function observe(_obs: Observation): void { /* no-op: findings cut */ }

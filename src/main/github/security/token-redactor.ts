@@ -12,14 +12,3 @@ export function redactTokens(line: string): string {
   }
   return out
 }
-
-/**
- * Wraps a logging function so every string argument is passed through
- * `redactTokens`. Non-string arguments are passed through unchanged.
- */
-export function wrapLogger<T extends (...args: unknown[]) => void>(logFn: T): T {
-  return ((...args: unknown[]) => {
-    const redacted = args.map((a) => (typeof a === 'string' ? redactTokens(a) : a))
-    logFn(...redacted)
-  }) as T
-}

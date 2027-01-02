@@ -98,3 +98,19 @@ describe('log worker transport', () => {
     })
   })
 })
+
+// WAIT42 PR 4: the worker's side of the e2e gate for the hold the Logs spec asks for (the same two variables main's
+// e2eHooksOn reads; whether the app is packaged is main's to say, and main is the only asker).
+describe('holdForTestAllowed', () => {
+  it('only CCC_E2E_WATCHDOG exactly 1 and an e2e data folder', async () => {
+    const { holdForTestAllowed } = await import('../../../src/main/logging/log-worker-transport')
+    const on = { CCC_E2E_WATCHDOG: '1', CCC_E2E_DATA_DIR: 'X:/data' }
+    expect(holdForTestAllowed(on)).toBe(true)
+    expect(holdForTestAllowed({ ...on, CCC_E2E_WATCHDOG: 'true' })).toBe(false)
+    expect(holdForTestAllowed({ ...on, CCC_E2E_WATCHDOG: '0' })).toBe(false)
+    expect(holdForTestAllowed({ ...on, CCC_E2E_WATCHDOG: undefined })).toBe(false)
+    expect(holdForTestAllowed({ ...on, CCC_E2E_DATA_DIR: '' })).toBe(false)
+    expect(holdForTestAllowed({ ...on, CCC_E2E_DATA_DIR: undefined })).toBe(false)
+    expect(holdForTestAllowed({})).toBe(false)
+  })
+})

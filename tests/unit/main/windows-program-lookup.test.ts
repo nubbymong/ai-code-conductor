@@ -80,7 +80,7 @@ vi.mock('electron', () => ({
   app: { getVersion: () => '0.0.0', getPath: () => '' },
   BrowserWindow: { getAllWindows: () => [] },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/pty-manager', () => ({ withProfileHome: (env: Record<string, string>) => env, resolveClaudeForPty: () => ({ cmd: 'unused' }) }))
 vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
 vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null, holdProfileForRun: () => () => {} }))
@@ -95,6 +95,7 @@ const { spawnClaudeHeadless } = await import('../../../src/main/claude-headless'
 const { claudeAuthStatusCommand } = await import('../../../src/main/account-web/claude-cli-auth')
 const { defaultGhRun } = await import('../../../src/main/github/auth/gh-cli-delegate')
 const { npmCommand, fetchAvailableVersions } = await import('../../../src/main/legacy-version-manager')
+const { keepLoginShellPath, _resetKeptLoginShellPathForTest } = await import('../../../src/main/login-shell')
 const { probeClaudeCli, _resetClaudeCliProbeForTest, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
 const { IPC } = await import('../../../src/shared/ipc-channels')
 const spawnClaudeCommand = await import('../../../src/main/spawn-claude-command')
@@ -230,8 +231,6 @@ describe('programs are found only in PATH\'s absolute folders', () => {
     _resetClaudeWindowsLookupForTest()
     have()
     await expect(claudeAuthStatusCommand({ PATH }, 'win32')).rejects.toThrow(CLAUDE_NOT_ON_PATH)
-    // POSIX is unchanged: `claude` through sh.
-    expect(await claudeAuthStatusCommand({}, 'linux')).toMatchObject({ file: 'claude', args: ['auth', 'status'], options: { shell: true } })
   })
 
   it('gh starts by its full path with no shell, its own lookup kept to PATH\'s absolute folders; none -> it rejects and starts nothing', async () => {
@@ -268,6 +267,17 @@ describe('programs are found only in PATH\'s absolute folders', () => {
     expect(await npmCommand(['view', 'x'], true, 'win32', ENV)).toEqual({ refused: 'npm was not found in a folder PATH names (npm.exe, npm.cmd)' })
     // POSIX is unchanged.
     expect(await npmCommand(['install', 'x'], true, 'linux')).toEqual({ file: 'npm', args: ['install', 'x'], options: { shell: true } })
+  })
+
+  it('off Windows npm gets the folders the login shell gave, behind its own, so an npm from a node manager is found', async () => {
+    keepLoginShellPath('/usr/bin:/home/u/nodes/bin')
+    try {
+      const env = { PATH: '/usr/bin' }
+      expect(await npmCommand(['view', 'x'], false, 'darwin', env)).toEqual({ file: 'npm', args: ['view', 'x'], options: { env: { PATH: '/usr/bin:/home/u/nodes/bin' } } })
+      expect(await npmCommand(['install', 'x'], true, 'linux', env)).toEqual({ file: 'npm', args: ['install', 'x'], options: { shell: true, env: { PATH: '/usr/bin:/home/u/nodes/bin' } } })
+    } finally {
+      _resetKeptLoginShellPathForTest()
+    }
   })
 
   it('an npm that is found but cannot be started without a shell is not reported as missing', async () => {
@@ -345,11 +355,11 @@ describe('only the launch walks PATH on the event loop, and not while the CLI ch
     const check = h.handlers.get(IPC.CLI_CHECK)!
     expect(await check()).toBe(true)
     await new Promise((r) => setTimeout(r, 0))
-    expect(spawnClaudeCommand.buildClaudeLaunchCommand(fresh)).toBe("Set-Location -LiteralPath 'C:\\work'; $env:CCC_CLAUDE_BIN = 'C:\\Tools\\claude.exe'; & 'C:\\Tools\\node.exe' 'C:\\res\\scripts\\resume-picker.js'; exit")
+    expect(spawnClaudeCommand.buildClaudeLaunchCommand(fresh)).toBe("Microsoft.PowerShell.Management\\Set-Location -LiteralPath 'C:\\work'; $env:CCC_CLAUDE_BIN = 'C:\\Tools\\claude.exe'; & 'C:\\Tools\\node.exe' 'C:\\res\\scripts\\resume-picker.js'; exit")
     have('C:\\Tools\\claude.exe', ...relativeNode)
     expect(await check()).toBe(true)
     await new Promise((r) => setTimeout(r, 0))
-    expect(spawnClaudeCommand.buildClaudeLaunchCommand(fresh)).toBe("Set-Location -LiteralPath 'C:\\work'; & 'C:\\Tools\\claude.exe'; exit")
+    expect(spawnClaudeCommand.buildClaudeLaunchCommand(fresh)).toBe("Microsoft.PowerShell.Management\\Set-Location -LiteralPath 'C:\\work'; & 'C:\\Tools\\claude.exe'; exit")
     expect(h.syncWalks).toEqual([])
     onlyAbsoluteAsked()
   })

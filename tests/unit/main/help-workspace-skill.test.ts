@@ -12,6 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { APP_NAME } from '../../../src/shared/app-name'
 
 // Seams for the rebuild's failure paths (P4.3 review, A2-4): one fs call made
 // to fail, or to report success without doing it, for one path; the bytes the
@@ -151,7 +152,7 @@ describe('ensureHelpWorkspace stages the helper-skill files', () => {
 // [host] WP2 PR 4, P4.3: the AGENTS.md Codex reads, and the folder rebuilt to
 // exactly the app's own files before every Ask launch.
 describe('AGENTS.md for an Ask session on Codex (P4.3)', () => {
-  const KNOWLEDGE_MARK = '# AI Code Conductor: user guide'
+  const KNOWLEDGE_MARK = `# ${APP_NAME}: user guide`
 
   it('is written beside CLAUDE.md, and the folder holds the six files and nothing else', () => {
     const dir = ensureHelpWorkspace(tmp, { appVersion: '9.9.9', platform: 'linux' })
@@ -388,7 +389,7 @@ describe('template generators (pure)', () => {
   // assistants: a Codex skill that says the app runs Claude Code sessions, and
   // triggers on Claude settings questions, would not trigger on Codex ones.
   it('the helper skill templates read for both assistants, Claude Code and Codex', () => {
-    const marker = '# AI Code Conductor: user guide'
+    const marker = `# ${APP_NAME}: user guide`
     for (const md of [askConductorSkillMarkdown('X:\\help'), askConductorSkillPortableMarkdown('1.2.3')]) {
       // The template's own words (the portable copy embeds the user guide after them).
       const own = md.includes(marker) ? md.slice(0, md.indexOf(marker)) : md
@@ -408,7 +409,7 @@ describe('template generators (pure)', () => {
 
   it('portable generator embeds the knowledge exactly once', () => {
     const md = askConductorSkillPortableMarkdown('1.2.3')
-    const marker = '# AI Code Conductor: user guide'
+    const marker = `# ${APP_NAME}: user guide`
     expect(md.indexOf(marker)).toBeGreaterThan(-1)
     expect(md.indexOf(marker)).toBe(md.lastIndexOf(marker))
   })

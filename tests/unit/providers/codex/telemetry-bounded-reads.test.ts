@@ -6,6 +6,7 @@
 // conversation another session holds is not walked for every second, and no
 // link is followed on the way to a new rollout (thesis 4). Real files in a
 // temp folder; fake timers.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { join, dirname, basename } from 'path'
@@ -38,7 +39,8 @@ function dayOf(sessions: string, d: Date): string {
 }
 const metaLine = (id: string, cwd: string, iso: string) => JSON.stringify({ timestamp: iso, type: 'session_meta', payload: { id, timestamp: iso, cwd, cli_version: '0.155.1' } })
 const startedLine = (iso: string, window: number) => JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'task_started', model_context_window: window } })
-const tokenLine = (iso: string, input: number) => JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0, total_tokens: input + 1 } }, rate_limits: null } })
+// A token_count's total is `input` (no output), so the tokens in the window the status line reports (inputTokens) are `input`, the marker the assertions read.
+const tokenLine = (iso: string, input: number) => JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: input } }, rate_limits: null } })
 const filler = (bytes: number) => {
   const line = JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'x'.repeat(900) }] } })
   return Array.from({ length: Math.ceil(bytes / (line.length + 1)) }, () => line).join('\n') + '\n'

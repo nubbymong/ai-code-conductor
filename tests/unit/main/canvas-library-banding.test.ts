@@ -10,6 +10,7 @@
 // The flags are DISPLAY ONLY and this file says so on purpose: delete is id-only
 // with no ownership check at the IPC seam, so a "mine" badge must never be read
 // as a permission.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import * as fs from 'fs'

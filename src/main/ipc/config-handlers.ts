@@ -3,11 +3,12 @@
  */
 
 import { ipcMain } from 'electron'
-import { loadAllConfig, saveConfig, migrateFromLocalStorage, isRendererConfigKey, readConfig } from '../config-manager'
+import { loadAllConfig, loadLazyConfig, isLazyConfigKey, saveConfig, migrateFromLocalStorage, isRendererConfigKey, readConfig } from '../config-manager'
 import { deleteCredential } from '../credential-store'
 import { isValidConfigsPayload, sshCredentialKeysToInvalidate } from '../config-save-guard'
 import { logInfo, logWarn } from '../debug-logger'
 import { refreshTokenomicsConfigs } from '../tokenomics/tokenomics-service'
+import { cleanLogHead } from '../log-clean'
 
 export interface ConfigHandlerHooks {
   /** Fired after the 'settings' config persists, so main-side services whose
@@ -16,8 +17,11 @@ export interface ConfigHandlerHooks {
   onSettingsSaved?: () => void
   /** P3.12 round 1 (V1): fired after the 'configs' list persists, so a
    *  config's own logging switch turned off stops indexing its running
-   *  session at once. */
-  onConfigsSaved?: () => void
+   *  session at once. 2.1.3-beta.37 (crash recovery, phase 2): handed the
+   *  list just saved (already checked by isValidConfigsPayload), so the
+   *  config accounts record lets a removed config's entries go with no read
+   *  of configs.json. */
+  onConfigsSaved?: (configs: unknown[]) => void
 }
 
 export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
@@ -27,6 +31,16 @@ export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
     return loadAllConfig()
   })
 
+  // One key the bulk load leaves out, read when its feature is first opened.
+  // Only those keys: anything else is refused (failed, one warning).
+  ipcMain.handle('config:load', async (_event, key: unknown) => {
+    if (!isLazyConfigKey(key)) {
+      logWarn(`[config-handlers] config:load refused for key ${JSON.stringify(typeof key === 'string' ? cleanLogHead(key, 64) : typeof key)}`)
+      return { value: null, failed: true }
+    }
+    return loadLazyConfig(key)
+  })
+
   // Save a specific config key. `key` is a string from the renderer, not a
   // ConfigKey: the type annotation would be compile-time only, so it is checked
   // here against the renderer allowlist. An unregistered key and a secret key
@@ -34,7 +48,7 @@ export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
   // writing conductor-secret.json or ssh-credentials.json.
   ipcMain.handle('config:save', async (_event, key: unknown, data: unknown) => {
     if (!isRendererConfigKey(key)) {
-      logWarn(`[config-handlers] config:save refused for key ${JSON.stringify(typeof key === 'string' ? key.slice(0, 64) : typeof key)}`)
+      logWarn(`[config-handlers] config:save refused for key ${JSON.stringify(typeof key === 'string' ? cleanLogHead(key, 64) : typeof key)}`)
       return false
     }
     // The 'configs' value gets two extra guards the other renderer keys don't
@@ -57,7 +71,8 @@ export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
       // changed, in the SAME save. A legitimate edit re-prompts; a silent rewrite
       // is left with nothing to send. See config-save-guard.ts and the audit
       // comments at each loadCredential-then-connect site in pty-handlers.ts.
-      const toDrop = sshCredentialKeysToInvalidate(readConfig('configs'), data)
+      // `fresh`: this guard compares the new list with the file itself, never with a copy kept in memory.
+      const toDrop = sshCredentialKeysToInvalidate(readConfig('configs', { fresh: true }), data)
       if (toDrop.length > 0) {
         let allDropped = true
         for (const credKey of toDrop) {
@@ -81,7 +96,7 @@ export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
       try { refreshTokenomicsConfigs() } catch { /* non-fatal */ }
     }
     if (result && key === 'configs') {
-      try { hooks.onConfigsSaved?.() } catch { /* non-fatal */ }
+      try { hooks.onConfigsSaved?.(data as unknown[]) } catch { /* non-fatal */ }
     }
     if (result && key === 'settings') {
       try { hooks.onSettingsSaved?.() } catch { /* non-fatal */ }

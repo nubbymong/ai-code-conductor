@@ -7,7 +7,9 @@
 // blocking "version not verified" finding; if it ever cached a stale or wrong
 // answer, an out-of-date CLI would read as verified. Both directions are
 // covered below.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { pidAnswers, writtenPid } from '../../helpers/started-processes'
 
 type ExecCb = (err: Error | null, stdout?: string) => void
 let execFileImpl: (bin: string, args: string[], opts: unknown, cb: ExecCb) => unknown
@@ -52,8 +54,8 @@ afterEach(() => {
 describe('parseClaudeCliVersion', () => {
   it('reads the version out of the CLI banner', () => {
     expect(parseClaudeCliVersion('2.1.278 (Claude Code)')).toBe('2.1.278')
-    expect(parseClaudeCliVersion('claude 2.1.0')).toBe('2.1.0')
-    expect(parseClaudeCliVersion('2.1.0-beta.1')).toBe('2.1.0-beta.1')
+    expect(parseClaudeCliVersion('2.1.0-beta.1 (Claude Code)')).toBe('2.1.0-beta.1')
+    // Every other line: claude-cli-version-parse.test.ts.
   })
 
   it('answers null rather than guessing when there is no version in the output', () => {
@@ -462,7 +464,12 @@ describe.runIf(process.platform === 'win32')('probeClaudeCliVersion on Windows',
     const cliDir = pathMod.join(dir, 'node_modules', '@anthropic-ai', 'claude-code')
     fsMod.mkdirSync(cliDir, { recursive: true })
     const pidFile = pathMod.join(root, 'grandchild.pid')
-    fsMod.writeFileSync(pathMod.join(cliDir, 'cli.js'), `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 120000)\n`)
+    // The hung CLI is a node.exe the test knows only by number, so it ends
+    // itself once stopFile exists (or after 120 s): the test never ends it by
+    // its pid, which may be another process's by now, a vitest worker say
+    // (tests/helpers/started-processes.ts).
+    const stopFile = pathMod.join(root, 'grandchild.stop')
+    fsMod.writeFileSync(pathMod.join(cliDir, 'cli.js'), `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid) + '\\n'); setInterval(() => { if (fs.existsSync(${JSON.stringify(stopFile)})) process.exit(0) }, 100); setTimeout(() => process.exit(0), 120000)\n`)
     fsMod.writeFileSync(pathMod.join(dir, 'claude.cmd'), NODE_SHIM)
     process.env.PATH = `${dir};${nodeDir}`
 
@@ -473,18 +480,14 @@ describe.runIf(process.platform === 'win32')('probeClaudeCliVersion on Windows',
     _setProbeTimeoutForTest(TIMEOUT)
     const t0 = Date.now()
     const answer = probeClaudeCliVersion()
-    let pid = 0
-    let alive = true
     try {
-      for (const end = Date.now() + TIMEOUT; !(pid > 0) && Date.now() < end;) {
-        try { pid = Number(fsMod.readFileSync(pidFile, 'utf8')) } catch { /* not written yet */ }
-        if (!(pid > 0)) await new Promise((r) => setTimeout(r, 100))
-      }
-      expect(pid, 'the hung CLI never started, so this case proved nothing').toBeGreaterThan(0)
+      // With no number the hung CLI never started, and this case proves nothing.
+      const pid = await writtenPid(pidFile, { ms: TIMEOUT })
       expect(await answer).toBeNull()
       expect(Date.now() - t0).toBeLessThan(TIMEOUT + 10_000)
+      let alive = true
       for (const end = Date.now() + 8000; Date.now() < end;) {
-        try { process.kill(pid, 0) } catch { alive = false; break }
+        if (!pidAnswers(pid)) { alive = false; break }
         await new Promise((r) => setTimeout(r, 200))
       }
       expect(alive, `the CLI (pid ${pid}) outlived its timed-out probe`).toBe(false)
@@ -495,8 +498,9 @@ describe.runIf(process.platform === 'win32')('probeClaudeCliVersion on Windows',
       clearTimeout(raceTimer)
       expect(cmdGone, 'cmd.exe outlived its timed-out probe').toBe(true)
     } finally {
-      // Only a pid last seen ALIVE is ours to kill: a dead one may be reused.
-      if (pid > 0 && alive) { try { process.kill(pid) } catch { /* already gone */ } }
+      // A CLI the probe left running ends itself on its stop file. Not by its
+      // pid: a pid that still answers may be another process's by now.
+      fsMod.writeFileSync(stopFile, '')
       await answer.catch(() => null)
     }
   }, 60_000)
@@ -508,7 +512,7 @@ describe.runIf(process.platform === 'win32')('probeClaudeCliVersion on Windows',
     const dir = pathMod.join(root, folder)
     const cliDir = pathMod.join(dir, 'node_modules', '@anthropic-ai', 'claude-code')
     fsMod.mkdirSync(cliDir, { recursive: true })
-    fsMod.writeFileSync(pathMod.join(cliDir, 'cli.js'), 'console.log("2.1.280 (Claude Code) args=" + JSON.stringify(process.argv.slice(2)))\n')
+    fsMod.writeFileSync(pathMod.join(cliDir, 'cli.js'), 'console.log("2.1.280 (Claude Code)\\nargs=" + JSON.stringify(process.argv.slice(2)))\n')
     // A `node` planted beside the shim: it must NOT be the one that runs.
     fsMod.writeFileSync(pathMod.join(dir, 'node.bat'), '@echo PLANTED_NODE_RAN\r\n')
     const shim = pathMod.join(dir, 'claude.cmd')

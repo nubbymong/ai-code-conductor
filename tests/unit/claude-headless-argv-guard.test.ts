@@ -5,15 +5,11 @@ import { buildCrossAccountSpawnArgs } from '../../src/main/insights-cross-accoun
 import { CLAUDE_ANALYSIS_ARGS } from '../../src/main/sentinel/sentinel-analysis'
 import { windowsBatchFileCommand } from '../../src/main/windows-programs'
 
-// Regression guard for the MAJOR finding from the adversarial pass on PR #206:
-// `spawnClaudeHeadless` uses `shell: true`, so argv is concatenated into a shell
-// command line WITHOUT quoting, and the safety property lived only in comments
-// 500 lines away. The attacker demonstrated all three payloads below against a
-// real echo shim on cmd.exe and `sh -c`.
-//
-// The previous tests walked the two STATIC arrays and asserted no element was
-// empty or contained whitespace. They could not fail for a dynamic argument and
-// did not run at the sink. This one runs at the sink.
+// The arguments a headless Claude Code run takes are plain words, checked where
+// the run is started (claude-headless.ts assertSafeArgv): an empty one, a space
+// or a shell metacharacter of either system is refused. An npm claude.cmd on
+// Windows runs through cmd.exe. The check is run here itself, so a value built at
+// run time is covered as well as the static lists.
 
 describe('assertSafeArgv', () => {
   it('accepts the argv every real call site passes', () => {
@@ -73,10 +69,9 @@ describe('assertSafeArgv', () => {
   })
 
   it('rejects the glob CHARACTER CLASS brackets — the 1M model id (#144/#385)', () => {
-    // `[1m]` is a POSIX glob character class. This path spawns with shell:true
-    // and cannot quote its argv, so a bracketed model id must be refused here
-    // rather than silently glob-expanded (under zsh: "no matches found",
-    // aborting the whole command). Every other --model emitter quotes instead.
+    // `[1m]` is a POSIX glob character class. A headless run takes plain words
+    // only, so a bracketed model id is refused here. Every other --model
+    // emitter quotes instead.
     for (const payload of ['opus[1m]', 'claude-opus-4-6[1m]', 'claude-opus-5[1m]']) {
       expect(() => assertSafeArgv(['-p', '--model', payload]), payload).toThrow(/unsafe argv element/)
     }

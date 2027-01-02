@@ -1,0 +1,61 @@
+{
+  "about": "A section with nothing in it gives nothing, and a section whose groups hold nothing keeps them as they are.",
+  "input": {
+    "configs": [
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      },
+      {
+        "id": "u",
+        "label": "Config u"
+      }
+    ],
+    "groups": [
+      {
+        "id": "gx",
+        "name": "Other"
+      },
+      {
+        "id": "ge",
+        "name": "Empty",
+        "sectionId": "s2"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Nothing"
+      },
+      {
+        "id": "s2",
+        "name": "Holds an empty group"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      },
+      {
+        "id": "u",
+        "label": "Config u"
+      }
+    ],
+    "groups": [
+      {
+        "id": "ge",
+        "name": "Empty",
+        "sectionId": "s2"
+      },
+      {
+        "id": "gx",
+        "name": "Other"
+      }
+    ]
+  }
+}

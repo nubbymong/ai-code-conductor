@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useGitHubStore } from '../stores/githubStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { useClaudeOff, CLAUDE_OFF_ACCOUNTS_LINE } from '../lib/claudeOff'
 import { usesCodex } from '../onboarding/provider-choice'
 import { formatCredits, formatBilledUsd, selectUsagePool } from '../lib/ai-usage-format'
 import { formatResetTime } from '../utils/terminalFormatting'
 import { DialogButton } from './ui/Dialog'
+import { unknownAssistantOf } from '../../shared/providers/ids'
 
 // No \u{...} escapes in JSX (esbuild). U+21BB CLOCKWISE OPEN CIRCLE ARROW.
 const REFRESH_GLYPH = String.fromCodePoint(0x21bb)
@@ -30,8 +32,11 @@ function usd(n: number): string {
 
 // A 5h / 7d rate-limit window pair, read from a session's statusline telemetry.
 // Shared by the Codex and Claude provider sections so both render identically.
+// Each window from its own field (2.1.3-beta.19 fix round 5): a status line can
+// give the weekly window and no 5-hour one, so only a session with neither has
+// no telemetry, and a window left out of a report says not reported.
 function RateWindows({ session }: { session: Session | null }) {
-  if (!session || session.rateLimitCurrent == null) {
+  if (!session || (session.rateLimitCurrent == null && session.rateLimitWeekly == null)) {
     return (
       <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
         no session telemetry this run
@@ -46,9 +51,11 @@ function RateWindows({ session }: { session: Session | null }) {
       <div className="flex items-center justify-between gap-2">
         <span>
           5h window{' '}
-          <span style={{ color: 'var(--text-primary)' }}>{Math.round(session.rateLimitCurrent)}%</span>
+          {session.rateLimitCurrent == null
+            ? <span style={{ color: 'var(--text-muted)' }}>not reported</span>
+            : <span style={{ color: 'var(--text-primary)' }}>{Math.round(session.rateLimitCurrent)}%</span>}
         </span>
-        {session.rateLimitCurrentResets && (
+        {session.rateLimitCurrent != null && session.rateLimitCurrentResets && (
           <span style={{ color: 'var(--text-muted)' }}>
             resets {formatResetTime(session.rateLimitCurrentResets)}
           </span>
@@ -131,6 +138,7 @@ function AiUsagePopoverBody({
   anchor?: { right: number; bottom: number } | null
 }) {
   const aiUsage = useGitHubStore((s) => s.aiUsage)
+  useMenuOccludesNativePanes()
   const aiUsageStatus = useGitHubStore((s) => s.aiUsageStatus)
   const aiUsageCycle = useGitHubStore((s) => s.aiUsageCycle)
   const loadAiUsage = useGitHubStore((s) => s.loadAiUsage)
@@ -157,8 +165,12 @@ function AiUsagePopoverBody({
     setEntered(false)
   }, [open])
 
+  // The chip portals it inside <PortalOnScreen>, so it stays on screen (and
+  // keeps its keys) when the session area is hidden. Drawn in a tab instead,
+  // it would hear nothing while that tab is hidden (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
-    if (!open) return
+    if (!open || !onScreen) return
     const onDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement
       // The chip owns its own toggle; ignore clicks on it so the toggle isn't
@@ -171,7 +183,8 @@ function AiUsagePopoverBody({
       if (e.key === 'Escape') onClose(true)
     }
     // Fixer 8b: it is placed once, from the chip's rect when it opened, so a
-    // resize closes it rather than leaving it away from the chip (RowMenu's rule).
+    // resize closes it rather than leaving it away from the chip (a menu that
+    // follows its trigger, ui/ItemMenu.tsx, places itself again on a resize instead).
     const onResize = () => onClose()
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
@@ -181,7 +194,7 @@ function AiUsagePopoverBody({
       document.removeEventListener('keydown', onKey)
       window.removeEventListener('resize', onResize)
     }
-  }, [open, onClose])
+  }, [open, onClose, onScreen])
 
   // Fixer 8b (IdentityOverflow's keyboard handling): focus moves into the
   // popover when it opens, so its buttons are reachable from the keyboard (it
@@ -196,8 +209,13 @@ function AiUsagePopoverBody({
   // when it is Codex, else the most-recent Codex session. "Most-recent" is the
   // highest createdAt so a just-spawned session wins, matching what the user is
   // looking at. Both fall back to a quiet "no session this run" line.
-  const active = sessions.find((s) => s.id === activeSessionId) || null
-  const byRecency = [...sessions].sort((a, b) => b.createdAt - a.createdAt)
+  // A terminal-only tab is neither: it runs no agent, and a tab with no provider
+  // counts as Claude (useLaunchConfig), so without this it was picked as the
+  // Claude session and its shell text's 5h/7d read as Claude Code's
+  // (a session's figures from the wrong source).
+  const agentSessions = sessions.filter((s) => !s.shellOnly && unknownAssistantOf(s.provider) === undefined)
+  const active = agentSessions.find((s) => s.id === activeSessionId) || null
+  const byRecency = [...agentSessions].sort((a, b) => b.createdAt - a.createdAt)
   const isCodex = (s: Session) => (s.provider ?? 'claude') === 'codex'
   const claudeSession =
     (active && !isCodex(active) ? active : null) || byRecency.find((s) => !isCodex(s)) || null
@@ -236,6 +254,7 @@ function AiUsagePopoverBody({
       ref={ref}
       role="dialog"
       aria-label="AI usage"
+      data-testid="ai-usage-popover"
       tabIndex={-1}
       // D2: fixed at the chip and rising from it (the chip sits at the
       // window's bottom edge), so it enters from below. (Its width, w-80,

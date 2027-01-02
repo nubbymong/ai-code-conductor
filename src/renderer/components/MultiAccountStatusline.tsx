@@ -1,5 +1,8 @@
 import React from 'react'
-import { useSessionStore, type Session } from '../stores/sessionStore'
+import type { Session } from '../stores/sessionStore'
+import { sessionsEqualOn, useSessionsKept } from '../lib/sessionsOn'
+import { sameStatusValue } from '../lib/sameValue'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -9,18 +12,25 @@ import {
   canonicaliseEmail,
 } from '../../shared/account-chip-color'
 import { resolveIdentityColor, type IdentityColorKey } from '../../shared/identity-colors'
-import RateLimitBar, { RateLimitBarPending, RateLimitBarNoReading } from './terminal/RateLimitBar'
+import { RateLimitBarPending, RateLimitNotReported, WindowMeter } from './terminal/RateLimitBar'
+import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import type { AccountProfile } from '../../shared/account-types'
 import type { UsageBucket } from '../../shared/usage-types'
 import type { AccountsSnapshot, AccountView, IdentityView, ProviderId } from '../../shared/providers'
-import { bucketPastReset, footerHiddenLabelsFor } from '../../shared/usage-labels'
+import { bucketPastReset, footerHiddenLabelsFor, isModelBucket } from '../../shared/usage-labels'
 import { formatResetTime } from '../utils/terminalFormatting'
 import {
   useProviderAccountsStore, accountForLegacyId, accountDisplayName, providerView, signInMethodLabel, ACCOUNT_NAME_FALLBACK,
 } from '../stores/providerAccountsStore'
 import { usesCodex } from '../onboarding/provider-choice'
+import { PROVIDER_NAMES } from '../provider-names'
+import { sessionCountedAccount } from '../utils/accountChip'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
+import { useRenderEvery } from '../hooks/useRenderEvery'
+import { limitAgeTick, timedWindow } from '../lib/limitWindows'
+import { readingTimeOf, relAgo, windowShown } from '../../shared/usage-labels'
 import { ProviderMark } from './sidebar/Badges'
+import { NoReadingDot, PendingDot, RAG_WORD, UsageDot, ragFor, type RagState } from './usage-dots'
 
 // Stable empty ref so the Zustand selector for an absent denylist doesn't spin a
 // fresh array each render (re-render cascade guard).
@@ -39,19 +49,31 @@ export interface LiveAccount {
   isPrimary: boolean
 }
 
+/** What the footer reads of a session (liveIdentityUsage, sessionUsageBuckets): who it is, the account it counts under and its
+ *  allowance. A field the footer reads and this list misses is a change it does not draw
+ *  (status-tick-render-count.test.tsx holds them). */
+export const FOOTER_SESSION_FIELDS = [
+  'id', 'status', 'provider', 'sessionType', 'accountEmail', 'sshRemoteAccount', 'profileId', 'accountColour', 'providerAccountId',
+  'usageUnavailable', 'allowanceReported', 'allowanceCredits', 'usageBuckets',
+  'rateLimitCurrent', 'rateLimitCurrentResets', 'rateLimitWeekly', 'rateLimitWeeklyResets', 'usageReadAt', 'usageTimeUnknown',
+] as const
+const SAME_FOOTER_SESSIONS = sessionsEqualOn(FOOTER_SESSION_FIELDS)
+
 /**
  * The usage buckets a single session contributes: the dynamic `usageBuckets`
  * when the CLI reports them, else a legacy synthesis from the old
  * rateLimitCurrent/Weekly fields so pre-usageBuckets sessions still show 5h/Weekly.
  */
 function sessionUsageBuckets(s: Session): UsageBucket[] {
-  if (s.usageBuckets && s.usageBuckets.length > 0) return s.usageBuckets
+  // Each window carries the time of its session's last status where it has
+  // none of its own (PARI42 PR 2), so the footer says how old a limit is.
+  if (s.usageBuckets && s.usageBuckets.length > 0) return s.usageBuckets.map((b) => timedWindow(b, s))
   const out: UsageBucket[] = []
   if (typeof s.rateLimitCurrent === 'number') {
-    out.push({ key: '5h', label: '5h', group: 'session', percent: s.rateLimitCurrent, resetsAt: s.rateLimitCurrentResets ?? '', severity: 'normal' })
+    out.push(timedWindow({ key: '5h', label: '5h', group: 'session', percent: s.rateLimitCurrent, resetsAt: s.rateLimitCurrentResets ?? '', severity: 'normal' } as UsageBucket, s))
   }
   if (typeof s.rateLimitWeekly === 'number') {
-    out.push({ key: 'weekly', label: 'Weekly', group: 'weekly', percent: s.rateLimitWeekly, resetsAt: s.rateLimitWeeklyResets ?? '', severity: 'normal' })
+    out.push(timedWindow({ key: 'weekly', label: 'Weekly', group: 'weekly', percent: s.rateLimitWeekly, resetsAt: s.rateLimitWeeklyResets ?? '', severity: 'normal' } as UsageBucket, s))
   }
   return out
 }
@@ -74,16 +96,20 @@ const MIDDOT = String.fromCharCode(0xb7)
  *     email (aliases and colour overrides), and no provider mark.
  *   - `words`: when nothing will ever report, its group says so in one word
  *     (D3) instead of a placeholder.
+ *   - `accountReport`: its sessions carry the account's own report
+ *     (`allowanceReported`, `allowanceCredits`; CXF38 part 2, 2.1.3-beta.38):
+ *     once it has come, a window it left out is not coming, and the
+ *     account's credits are shown, by the strip's rule. Another provider's
+ *     session never has them read.
  */
-interface FooterProviderRules { byEmail: boolean; plainAlone: boolean; words: boolean }
+interface FooterProviderRules { byEmail: boolean; plainAlone: boolean; words: boolean; accountReport: boolean }
 /** Claude Code: attributed by the email its status line reports. */
-const EMAIL_ATTRIBUTED: FooterProviderRules = { byEmail: true, plainAlone: true, words: false }
+const EMAIL_ATTRIBUTED: FooterProviderRules = { byEmail: true, plainAlone: true, words: false, accountReport: false }
 /** Codex: attributed by the registry account its session runs under. */
-const ACCOUNT_ATTRIBUTED: FooterProviderRules = { byEmail: false, plainAlone: false, words: true }
+const ACCOUNT_ATTRIBUTED: FooterProviderRules = { byEmail: false, plainAlone: false, words: true, accountReport: true }
 const FOOTER_PROVIDER: Readonly<Record<ProviderId, FooterProviderRules>> = { claude: EMAIL_ATTRIBUTED, codex: ACCOUNT_ATTRIBUTED }
 const PROVIDER_ORDER = Object.keys(FOOTER_PROVIDER) as ProviderId[]
 const DEFAULT_PROVIDER: ProviderId = PROVIDER_ORDER[0]
-const PROVIDER_NAME: Readonly<Record<ProviderId, string>> = { claude: 'Claude Code', codex: 'Codex' }
 
 /** D3: why a provider's group will never show a meter. */
 export type UsageGroupWord = 'per token' | 'no reading'
@@ -107,6 +133,15 @@ export interface LiveUsageGroup {
   buckets: UsageBucket[]
   /** D3: nothing will ever report for it. */
   word?: UsageGroupWord
+  /** With no bucket and no word: the account's report came with no window
+   *  and no other account of the group still owes one (FooterProviderRules
+   *  `accountReport`), so nothing is waited for: its credits, or "Limits:
+   *  not reported" once (ADR-042: never a zero bar or a waiting meter). */
+  reported?: true
+  /** The account's credits as the strip says them ("1,250", "Unlimited"):
+   *  the account behind the group's worst bucket, or with no bucket the
+   *  first by id that has a figure. Shown after the meters. */
+  credits?: string
   /** The account email its sessions report (the providers attributed by it). */
   email?: string
   /** How its account signs in ("ChatGPT sign-in", "API key"), for the
@@ -143,7 +178,9 @@ const SAME_WINDOW_MS = 10 * 60_000
  * reset has passed (an idle session's old window must not hide the current
  * one, D2 would then show no reading at all); percentages are compared only
  * within the same window (worst case, so a stale tick never reads low); of
- * two different windows, the later one.
+ * two different windows, the later one. At an equal percent of one window, the
+ * reading whose time is known, then the newest (PARI42 PR 2): the footer says
+ * the age of the reading it draws, never of whichever session came first.
  */
 export function preferBucket(prev: UsageBucket, next: UsageBucket, now: number): boolean {
   const prevPast = bucketPastReset(prev, now)
@@ -152,11 +189,30 @@ export function preferBucket(prev: UsageBucket, next: UsageBucket, now: number):
   const pt = Date.parse(prev.resetsAt)
   const nt = Date.parse(next.resetsAt)
   if (Number.isFinite(pt) && Number.isFinite(nt) && Math.abs(nt - pt) > SAME_WINDOW_MS) return nt > pt
-  return next.percent > prev.percent
+  if (next.percent !== prev.percent) return next.percent > prev.percent
+  // An equal percent of one window: the reading whose time is known, then the
+  // newest, so an idle session listed first never decides the age (PARI42,
+  // as windowsDrawn does; the same rule for the time).
+  const prevAt = readingTimeOf(prev, now)
+  const nextAt = readingTimeOf(next, now)
+  if (Number.isFinite(nextAt) !== Number.isFinite(prevAt)) return Number.isFinite(nextAt)
+  return Number.isFinite(nextAt) && nextAt > prevAt
 }
 
-/** One provider account's sessions in an identity's group. */
-interface GroupAccount { id: string; method?: string; perToken: boolean; sessions: number; unavailable: number }
+/** One provider account's sessions in an identity's group. `reported`: a
+ *  session of it carries the account's report; `credits`: its credits as the
+ *  strip says them (FooterProviderRules `accountReport`). */
+interface GroupAccount { id: string; method?: string; perToken: boolean; sessions: number; unavailable: number; reported: boolean; credits?: string }
+
+/** The account's credits as the strip says them (SessionStatusStrip's
+ *  creditsShown): the count from the Accounts page's own words, ADR-023 (a
+ *  count, never money). Null with none to show, or a value that is not the
+ *  three fields of the right types (checked again at the point of use). */
+function creditsShown(v: unknown): string | null {
+  const c = allowanceCreditsOf(v)
+  const text = c ? codexCreditsText(c) : null
+  return text === null ? null : creditsCount(text)
+}
 /** A group's bucket for one label, and the account whose session reported it. */
 interface Picked { bucket: UsageBucket; from: string }
 
@@ -211,7 +267,10 @@ function identityOf(snapshot: AccountsSnapshot | null, account: AccountView | un
  * registry, or no profile for the email) it is keyed by the email, exactly as
  * before. A session with no email is skipped, as before. A session of any
  * other provider (Codex) is grouped by the registry account it runs under,
- * else that provider's default account; with neither, it is skipped.
+ * else that provider's default account; with neither, it is skipped. One that
+ * runs on another machine is grouped by the account its record names (the
+ * folder it runs in there), and skipped on the machine's own sign-in, as a
+ * Claude Code one with no email is (sessionCountedAccount).
  *
  * Per provider, per bucket label, the current window's WORST-CASE (max)
  * utilisation (preferBucket) across the identity's live sessions, whichever
@@ -275,9 +334,9 @@ export function liveIdentityUsage(
       identity = identityOf(snapshot, account)
       key = identity ? `identity:${identity.id}` : `email:${canon}`
     } else {
-      account = s.providerAccountId
-        ? snapshot?.accounts.find((a) => a.id === s.providerAccountId && a.providerId === providerId)
-        : snapshot?.accounts.find((a) => a.providerId === providerId && a.isProviderDefault && a.lifecycle !== 'archived')
+      // The account it runs under, else the provider default; a session on another machine under the account its record names, none
+      // on the machine's own sign-in (2.1.3-beta.42, D37: one counting rule, as a Claude Code session on a machine is counted).
+      account = sessionCountedAccount({ provider: providerId, providerAccountId: s.providerAccountId, sessionType: s.sessionType }, snapshot)
       identity = identityOf(snapshot, account)
       if (!account || !identity) continue
       key = `identity:${identity.id}`
@@ -304,13 +363,18 @@ export function liveIdentityUsage(
     const accountKey = !how.byEmail && account ? account.id : ''
     let ga = g.accounts.get(accountKey)
     if (!ga) {
-      const provider = providerView(snapshot, providerId) ?? { providerId, displayName: PROVIDER_NAME[providerId] }
+      const provider = providerView(snapshot, providerId) ?? { providerId, displayName: PROVIDER_NAMES[providerId] }
       const method = !how.byEmail && account && !account.external ? signInMethodLabel(account, provider) : null
-      ga = { id: accountKey, ...(method ? { method } : {}), perToken: account?.authMethod === 'apiKey', sessions: 0, unavailable: 0 }
+      ga = { id: accountKey, ...(method ? { method } : {}), perToken: account?.authMethod === 'apiKey', sessions: 0, unavailable: 0, reported: false }
       g.accounts.set(accountKey, ga)
     }
     ga.sessions++
     if (s.usageUnavailable === 'no-reading') ga.unavailable++
+    if (how.accountReport) {
+      if (s.allowanceReported === true) ga.reported = true
+      const credits = creditsShown(s.allowanceCredits)
+      if (credits !== null && ga.credits === undefined) ga.credits = credits
+    }
     for (const b of sessionUsageBuckets(s)) {
       const prev = g.labels.get(b.label)
       // Order-free: of two equal readings, the lower account id's.
@@ -333,6 +397,14 @@ export function liveIdentityUsage(
       if (FOOTER_PROVIDER[providerId].words && group.buckets.length === 0) {
         const word = groupWord(accounts)
         if (word) group.word = word
+      }
+      if (FOOTER_PROVIDER[providerId].accountReport) {
+        const source = picked.length > 0 ? accounts.find((a) => a.id === groupSource(picked, accounts, now)) : accounts.find((a) => a.credits !== undefined)
+        if (source?.credits !== undefined) group.credits = source.credits
+        // A window left out is not coming once an account has reported and
+        // none still owes its first report (per token and given up owe none).
+        const owing = accounts.some((a) => !a.reported && !a.perToken && a.unavailable < a.sessions)
+        if (group.buckets.length === 0 && !group.word && !owing && accounts.some((a) => a.reported)) group.reported = true
       }
       groups.push(group)
     }
@@ -372,9 +444,11 @@ export function liveAccountUsage(
   }))
 }
 
-/** The footer grows to at most two rows; past that the tail goes behind the
- *  "+N" overflow control rather than eating more of the terminal's height. */
-export const FOOTER_MAX_ROWS = 2
+/** The footer is ONE row: what does not fit goes behind the "+N" overflow
+ *  control, and the footer never takes height from the terminal (2.1.3-beta.33,
+ *  lane V3; the Fable review of beta.32, finding 15: a second row moved the
+ *  pane by ~33px on a narrow window). It grew to two rows before. */
+export const FOOTER_MAX_ROWS = 1
 /** Horizontal gap between pills, in px. Applied as an INLINE style (not a
  *  Tailwind `gap-x-*` class) so the number the layout is computed with and the
  *  number the browser lays out with are the same one -- rem-based utilities
@@ -398,7 +472,8 @@ export interface FooterRowLayout<T> {
 
 export interface FooterLayoutOptions {
   /** Free width of the footer's centre zone, in px. <= 0 means "not measured
-   *  yet" and yields one row of everything (CSS flex-wrap then wraps it). */
+   *  yet" and yields one row of everything (the row never wraps: it clips at
+   *  its right end until it is measured). */
   available: number
   gap?: number
   maxRows?: number
@@ -592,17 +667,29 @@ function useMeasuredFooterRows(
 }
 
 function providerNameOf(providerId: ProviderId, snapshot: AccountsSnapshot | null): string {
-  return providerView(snapshot, providerId)?.displayName ?? PROVIDER_NAME[providerId]
+  return providerView(snapshot, providerId)?.displayName ?? PROVIDER_NAMES[providerId]
 }
 
-/** A reset time as the pill tooltips say it ("5h -- reset 3:10 pm, no reading since"). */
+/** How old a window's figure is, as the strip says it ("3h old"); none when it was read lately or its time is not known. */
+function ageOf(b: UsageBucket, now: number): string | undefined {
+  const shown = windowShown(b, now)
+  return shown.kind === 'aged' ? shown.age : undefined
+}
+
+/** A dot's own title for one window: its label, its figure and, when old, its age. */
+function dotLine(b: UsageBucket, now: number): string {
+  const age = ageOf(b, now)
+  return `${b.label} ${Math.round(b.percent)}%${age ? ` ${age}` : ''}`
+}
+
+/** A reset time as the pill tooltips say it ("5h -- Not read, reset 3:10 pm"). */
 function pastLine(b: UsageBucket): string {
-  return `${b.label} ${DASH} reset ${formatResetTime(b.resetsAt)}, no reading since`
+  return `${b.label} ${DASH} Not read, reset ${formatResetTime(b.resetsAt)}`
 }
 
-/** The same for a dot's own title, as drawn ("5h reset 3:10 pm, no reading since"). */
+/** The same for a dot's own title, as drawn ("5h Not read, reset 3:10 pm"). */
 function pastDotLine(b: UsageBucket): string {
-  return `${b.label} reset ${formatResetTime(b.resetsAt)}, no reading since`
+  return `${b.label} Not read, reset ${formatResetTime(b.resetsAt)}`
 }
 
 function tooltip(
@@ -622,9 +709,16 @@ function tooltip(
       lines.push(`${providerNameOf(g.providerId, snapshot)}${sub ? ` ${MIDDOT} ${sub}` : ''}`)
       if (g.word) { lines.push(USAGE_WORD_TIP[g.word]); continue }
     }
+    // CXF38 part 2: the account's report came with no window: its credits,
+    // or that no window was reported; nothing is waited for.
+    if (g.buckets.length === 0 && g.reported) {
+      lines.push(g.credits !== undefined ? `credits: ${g.credits}` : notReportedTitle(providerNameOf(g.providerId, snapshot)))
+      continue
+    }
     // Usage track MP6 (as drawn): a pill still waiting for its first reading
-    // says so, a plain one too.
-    if (g.buckets.length === 0 && opts?.showPending) { lines.push('Waiting for the status line'); continue }
+    // says so, a plain one too. L5.5: in the meter's own words,
+    // which claim no wait for the status line (usage-dots.tsx PendingDot).
+    if (g.buckets.length === 0 && opts?.showPending) { lines.push('No reading yet; it shows once the session reports one'); continue }
     for (const b of g.buckets) {
       if (bucketPastReset(b, now)) { lines.push(pastLine(b)); continue }
       // In minimal mode the dots carry a BAND, not a figure, so the exact number
@@ -632,12 +726,30 @@ function tooltip(
       // a supplement to a visible bar.
       const parts = [b.label]
       if (opts?.withPercent) parts.push(`${Math.round(b.percent)}%`)
+      // An old figure says how old it is here too (PARI42 PR 2).
+      const age = ageOf(b, now)
+      if (age) parts.push(age)
       // A plain pill keeps its text as it always was; the others say the time.
       if (b.resetsAt) parts.push(`resets ${a.plain ? b.resetsAt : formatResetTime(b.resetsAt)}`)
       if (parts.length > 1) lines.push(parts.join(` ${DASH} `))
     }
+    if (g.buckets.length > 0 && g.credits !== undefined) lines.push(`credits: ${g.credits}`)
   }
   return lines.join('\n')
+}
+
+/** What a group whose account's report came with no window says, in its
+ *  title and its tooltip (the strip's words). */
+function notReportedTitle(providerName: string): string {
+  return `${providerName} reported no 5-hour or weekly window for this account`
+}
+
+/** The account's credits after a group's meters, as the strip draws them:
+ *  muted and tabular, with no sentence. */
+function CreditsText({ credits }: { credits: string }) {
+  return (
+    <span className="tabular-nums whitespace-nowrap" style={{ color: 'var(--text-muted)' }} data-testid="multi-account-credits">credits: {credits}</span>
+  )
 }
 
 /** The labels hidden from a provider's group (the shared reader of the
@@ -650,37 +762,15 @@ function shownBuckets(a: { buckets: UsageBucket[] }, hidden: string[]): UsageBuc
   return a.buckets.filter((b) => !hidden.includes(b.label))
 }
 
-/**
- * Whether a bucket is a PER-MODEL weekly (Fable, and whatever follows it) as
- * opposed to a time window (5h, Weekly-all).
- *
- * Group alone cannot decide this: `usage-buckets.ts` gives a per-model weekly
- * `group: 'weekly'`, the same as weekly-all. What it does do is encode the model
- * into the key as `<kind>:<model display name>`, leaving that segment empty for
- * the time windows -- so the key is the producer's own answer to the question.
- * The legacy synthesis in this file uses bare keys with no colon at all, which
- * lands on "not a model bucket", which is right.
- */
-export function isModelBucket(b: UsageBucket): boolean {
-  const i = b.key.indexOf(':')
-  return i >= 0 && b.key.slice(i + 1).trim() !== ''
-}
+// isModelBucket moved to shared/usage-labels.ts (the Account usage page reads
+// it too); re-exported here for this file's callers.
+export { isModelBucket }
 
-export type RagState = 'green' | 'amber' | 'red'
-
-/**
- * Traffic-light state for a utilisation percentage.
- *
- * These are the boundaries RateLimitBar already paints at -- its fill turns
- * peach at 70 and red at 90 -- deliberately, so a dot can never disagree with
- * the bar the user sees when they switch the setting back, and so there is no
- * second set of thresholds to keep in step.
- */
-export function ragFor(percent: number): RagState {
-  if (percent >= 90) return 'red'
-  if (percent >= 70) return 'amber'
-  return 'green'
-}
+// The dots and their thresholds moved to ./usage-dots (2.1.3-beta.31, #534) so
+// the Accounts page draws the same ones; re-exported here for this file's
+// callers.
+export { ragFor }
+export type { RagState }
 
 export interface AccountDotSummary {
   /** Worst of the time-window buckets, plus the windows that fed it. Null when
@@ -688,32 +778,6 @@ export interface AccountDotSummary {
   usage: { worst: UsageBucket; windows: UsageBucket[] } | null
   /** One entry per per-model bucket, in the API's order. Usually just Fable. */
   models: UsageBucket[]
-}
-
-/**
- * Minimal mode's counterpart to RateLimitBarPending: an account whose statusline
- * has not reported yet. Neutral and hollow, in none of the three traffic-light
- * hues, because any of them would be a claim about usage nobody has measured.
- */
-function PendingDot() {
-  return (
-    <span
-      role="img"
-      aria-label="waiting for the status line"
-      title="Waiting for the status line"
-      data-testid="account-usage-dot-pending"
-      className="statusline-pending-track"
-      style={{
-        width: 9,
-        height: 9,
-        borderRadius: 999,
-        border: '1.5px dashed var(--text-muted)',
-        background: 'transparent',
-        flex: 'none',
-        display: 'inline-block',
-      }}
-    />
-  )
 }
 
 /**
@@ -736,53 +800,6 @@ export function summariseAccountDots(a: { buckets: UsageBucket[] }, hidden: stri
   return { usage: worst ? { worst, windows } : null, models }
 }
 
-const RAG_TOKEN: Record<RagState, string> = {
-  green: 'var(--color-green)',
-  amber: 'var(--color-yellow)',
-  red: 'var(--color-red)',
-}
-
-const RAG_WORD: Record<RagState, string> = {
-  green: 'fine',
-  amber: 'running low',
-  red: 'nearly exhausted',
-}
-
-/**
- * One traffic-light dot.
- *
- * Shape carries the state as well as hue -- hollow ring, half-filled, solid with
- * a halo -- because the pill's own tint is the ACCOUNT IDENTITY. A state told in
- * colour alone would be a second colour language inside the same nine pixels,
- * and would be unreadable to anyone who cannot separate the two hues.
- */
-function UsageDot({ rag, title, label }: { rag: RagState; title: string; label: string }) {
-  const c = RAG_TOKEN[rag]
-  const base: React.CSSProperties = {
-    width: 9,
-    height: 9,
-    borderRadius: 999,
-    border: `1.5px solid ${c}`,
-    flex: 'none',
-  }
-  const shape: React.CSSProperties =
-    rag === 'green'
-      ? { background: 'transparent' }
-      : rag === 'amber'
-        ? { backgroundColor: 'transparent', backgroundImage: `linear-gradient(180deg, transparent 0 50%, ${c} 50% 100%)` }
-        : { background: c, boxShadow: `0 0 0 2.5px color-mix(in srgb, ${c} 22%, transparent)` }
-  return (
-    <span
-      role="img"
-      aria-label={label}
-      title={title}
-      data-testid="account-usage-dot"
-      data-rag={rag}
-      style={{ ...base, ...shape, display: 'inline-block' }}
-    />
-  )
-}
-
 /**
  * Placeholder meters for an account whose statusline has not reported yet.
  * These two always exist once a payload lands (model buckets like Fable are
@@ -791,32 +808,6 @@ function UsageDot({ rag, title, label }: { rag: RagState; title: string; label: 
  * may never appear.
  */
 export const PENDING_FOOTER_LABELS = ['5h', 'Weekly']
-
-/**
- * D2 in minimal mode: a window with no reading since its reset. The pending
- * dot's hollow dashed ring without its shimmer: nothing is known to be on
- * its way, and none of the three traffic-light hues, since any would be a
- * claim about usage nobody has measured.
- */
-function NoReadingDot({ title }: { title: string }) {
-  return (
-    <span
-      role="img"
-      aria-label="no reading since its reset"
-      title={title}
-      data-testid="account-usage-dot-no-reading"
-      style={{
-        width: 9,
-        height: 9,
-        borderRadius: 999,
-        border: '1.5px dashed var(--text-muted)',
-        background: 'transparent',
-        flex: 'none',
-        display: 'inline-block',
-      }}
-    />
-  )
-}
 
 /**
  * What one provider's group shows, or null for nothing: its meters (bars, or
@@ -831,6 +822,7 @@ function groupContent(
   const hidden = hiddenFor(g.providerId, opts.hidden)
   const compact = !opts.full
   const dots = opts.minimal && !opts.full
+  const credits = g.credits === undefined ? null : <CreditsText credits={g.credits} />
   if (g.buckets.length === 0) {
     if (g.word) {
       return (
@@ -838,6 +830,17 @@ function groupContent(
           {g.word}
         </span>
       )
+    }
+    // CXF38 part 2 (2.1.3-beta.38), the strip's rule: the account's report
+    // came with no window, so a window left out is not coming. Its credits,
+    // or "Limits: not reported" once; never a waiting meter or dot, never a
+    // zero bar (ADR-042). Hidden like the placeholder it stands for: when
+    // both windows are hidden, or the status line is off.
+    if (g.reported) {
+      if (credits) return credits
+      if (!opts.showPending || (hidden.includes('5h') && hidden.includes('Weekly'))) return null
+      const title = notReportedTitle(PROVIDER_NAMES[g.providerId])
+      return dots ? <NoReadingDot title={title} label="no 5-hour or weekly window reported" /> : <RateLimitNotReported label="Limits" title={title} />
     }
     // The account is live but its status line has not reported yet. An
     // account with no meters at all reads as an account with no usage, which
@@ -871,7 +874,7 @@ function groupContent(
         {summary.usage ? (
           <UsageDot
             rag={ragFor(summary.usage.worst.percent)}
-            title={summary.usage.windows.map((b) => `${b.label} ${Math.round(b.percent)}%`).join(` ${MIDDOT} `)}
+            title={summary.usage.windows.map((b) => dotLine(b, opts.now)).join(` ${MIDDOT} `)}
             label={`Usage ${RAG_WORD[ragFor(summary.usage.worst.percent)]} ${DASH} worst is ${summary.usage.worst.label} at ${Math.round(summary.usage.worst.percent)}%`}
           />
         ) : pastWindows.length > 0 ? (
@@ -884,7 +887,7 @@ function groupContent(
             <UsageDot
               key={b.key}
               rag={ragFor(b.percent)}
-              title={`${b.label} ${Math.round(b.percent)}%`}
+              title={dotLine(b, opts.now)}
               label={`${b.label} ${RAG_WORD[ragFor(b.percent)]} at ${Math.round(b.percent)}%`}
             />
           ),
@@ -892,11 +895,10 @@ function groupContent(
       </>
     )
   }
-  return shown.map((b) =>
-    past(b)
-      ? <RateLimitBarNoReading key={b.key} label={b.label} resetsAt={b.resetsAt} compact={compact} />
-      : <RateLimitBar key={b.key} label={b.label} pct={b.percent} resets={b.resetsAt || undefined} compact={compact} />,
-  )
+  const meters = shown.map((b) => <WindowMeter key={b.key} label={b.label} bucket={b} now={opts.now} compact={compact} />)
+  // The credits after the meters, where the strip has them (in dots mode
+  // they are in the pill's tooltip: the dots carry no text).
+  return credits ? <>{meters}{credits}</> : meters
 }
 
 /** Whether a group is led by its provider's mark: in a linked identity's pill
@@ -1000,6 +1002,29 @@ function IdentityPill({
   )
 }
 
+/** What a pill draws of the clock: each window's standing at `now` (current, its age, not read and since when, or waiting)
+ *  and the day (a reset time of today is said without its date). */
+function pillClock(identity: LiveIdentity, now: number): string {
+  const parts = [new Date(now).toDateString()]
+  for (const g of identity.groups) {
+    for (const b of g.buckets) {
+      const w = windowShown(b, now)
+      parts.push(JSON.stringify(w) + (w.kind === 'not-read' && w.readAt !== null ? relAgo(w.readAt, now) : ''))
+    }
+  }
+  return parts.join('|')
+}
+
+/** A pill is drawn again when what it shows changes. Every prop is compared as it is, so a new one is covered without being
+ *  named, but two: `identity`, which the footer builds anew each time, is compared by value, and `now` by what it changes in
+ *  the pill. One account's tick draws no other account's pill. */
+export function samePill(a: Parameters<typeof IdentityPill>[0], b: Parameters<typeof IdentityPill>[0]): boolean {
+  const props = Object.keys({ ...a, ...b }) as (keyof typeof a)[]
+  return props.every((k) => k === 'identity' || k === 'now' || a[k] === b[k])
+    && sameStatusValue(a.identity, b.identity) && pillClock(a.identity, a.now) === pillClock(b.identity, b.now)
+}
+const Pill = React.memo(IdentityPill, samePill)
+
 const OVERFLOW_POPOVER_W = 320
 
 /**
@@ -1036,6 +1061,7 @@ function IdentityOverflow({
   snapshot: AccountsSnapshot | null
 }) {
   const [open, setOpen] = React.useState(false)
+  useMenuOccludesNativePanes(open)
   const [pos, setPos] = React.useState<{ left: number; bottom: number } | null>(null)
   const btnRef = React.useRef<HTMLButtonElement>(null)
   const popRef = React.useRef<HTMLDivElement>(null)
@@ -1185,7 +1211,8 @@ function IdentityOverflow({
  * bar's height.
  */
 export default function MultiAccountStatusline() {
-  const sessions = useSessionStore((s) => s.sessions)
+  // Told of what the pills show and nothing else: a tick of another field draws nothing here.
+  const sessions = useSessionsKept(SAME_FOOTER_SESSIONS)
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const aliases = useSettingsStore((s) => s.settings.accountAliases)
   const overrides = useSettingsStore((s) => s.settings.accountColourOverrides)
@@ -1217,12 +1244,21 @@ export default function MultiAccountStatusline() {
     return out
   }, [sessions])
   useRenderAtNextReset(resets)
+  // PARI42 PR 2: the age on a limit moves while nothing else changes: the
+  // footer draws again once a minute while it shows a window whose time moves
+  // (a meter's age, or the age in a dot's title), and starts no timer with none.
+  const ageWindows = identities.flatMap((i) => i.groups.flatMap((g) => shownBuckets(g, hidden)))
+  useRenderEvery(limitAgeTick(ageWindows, now))
+  // An age on a meter changes its width, as a window past its reset does; a dot's title does not.
+  const ageSignature = minimal ? '' : ageWindows.map((b) => { const w = windowShown(b, now); return w.kind === 'aged' ? w.age : '' }).join(',')
 
   // What a pill SHOWS decides its width: the denylist, minimal mode, the
   // pending placeholder and a window past its reset all change it without
   // changing the set of identities. The hook re-measures when this changes.
   const pastSignature = identities.map((i) => i.groups.map((g) => g.buckets.filter((b) => bucketPastReset(b, now)).length).join('.')).join(',')
-  const contentSignature = `${hidden.join(',')}|${minimal ? 'dots' : 'meters'}|${statusLineEnabled ? 'p' : '-'}|${pastSignature}`
+  // The credits and a report with no window change it too (CXF38 part 2).
+  const reportSignature = identities.map((i) => i.groups.map((g) => `${g.reported ? 'r' : ''}${g.credits ?? ''}`).join('.')).join(',')
+  const contentSignature = `${hidden.join(',')}|${minimal ? 'dots' : 'meters'}|${statusLineEnabled ? 'p' : '-'}|${pastSignature}|${reportSignature}|${ageSignature}`
   const { layout, rootRef, pillRef } = useMeasuredFooterRows(identities, contentSignature)
   const { rows, overflow } = layout
 
@@ -1250,18 +1286,20 @@ export default function MultiAccountStatusline() {
         <div
           key={i}
           // The rows are sized by measurement, so a row never exceeds the zone
-          // once the layout effect has run. flex-wrap stays as the safety net
-          // for the frames before it has (first paint, a resize in flight):
-          // an over-wide row wraps onto an extra line the footer can absorb
-          // (its height is a MINIMUM, min-h-7), instead of spilling out of
-          // BOTH sides of its centred zone and being clipped.
-          className="flex flex-wrap items-center justify-center min-w-0 gap-y-1"
+          // once the layout effect has run. For the frames before it has
+          // (first paint, a resize in flight) the row never wraps (lane V3,
+          // finding 15: a wrapped row moved the terminal): it is centred
+          // SAFELY, so an over-wide row keeps its leading pill in place and
+          // runs past the zone's right end instead
+          // of spilling out of both sides (the leading pill cut in half
+          // against the CLI band, #378).
+          className="flex flex-nowrap items-center justify-center-safe min-w-0 max-w-full"
           // Inline px gap, the same constant the layout was computed with.
           style={{ columnGap: FOOTER_PILL_GAP_PX }}
           data-testid="multi-account-row"
         >
           {row.map((a) => (
-            <IdentityPill
+            <Pill
               key={a.key}
               identity={a}
               hidden={hidden}

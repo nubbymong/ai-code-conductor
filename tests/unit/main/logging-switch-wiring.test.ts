@@ -8,11 +8,13 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import indexSource from '../../../src/main/index.ts?raw'
+import ptyManagerSource from '../../../src/main/pty-manager.ts?raw'
+import launchBindingsSource from '../../../src/main/sessions/launch-bindings.ts?raw'
 import loggingServiceSource from '../../../src/main/logging/logging-service.ts?raw'
 import settingsPageSource from '../../../src/renderer/components/SettingsPage.tsx?raw'
-import sessionDialogSource from '../../../src/renderer/components/SessionDialog.tsx?raw'
+import editorGroupsSource from '../../../src/renderer/components/config-editor/groups.tsx?raw'
+import editorHintsSource from '../../../src/renderer/components/config-editor/hints.ts?raw'
 import consentSource from '../../../src/renderer/components/LoggingConsentPrompt.tsx?raw'
-import logIndexTextSource from '../../../src/renderer/lib/log-index-text.ts?raw'
 import knowledgeSource from '../../../src/shared/app-knowledge.ts?raw'
 import tipsSource from '../../../src/renderer/tips-library.ts?raw'
 import changelogSource from '../../../src/renderer/changelog.ts?raw'
@@ -61,6 +63,27 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     expect(configsBody).toMatch(/try \{ applyLoggingSwitches\(\) \} catch \(err\) \{ logError\(/)
   })
 
+  // LOGS40 PR 4: a save of the settings gives the worker the age Keep for saved (logging-service.ts has the rule).
+  it('LOGS40: onSettingsSaved gives the log worker the saved Keep for age', () => {
+    const at = indexSource.indexOf('onSettingsSaved: () => {')
+    expect(at).toBeGreaterThan(-1)
+    const body = indexSource.slice(at, indexSource.indexOf('onConfigsSaved:', at))
+    expect(body).toMatch(/applyLogRetention\(\)/)
+    expect(indexSource).toMatch(/import \{[^}]*applyLogRetention[^}]*\} from '\.\/logging\/logging-service'/)
+  })
+
+  // LOGS40 PR 4: a harness turned off in Settings reaches a running session and a launch by the SAME rule.
+  // (The behaviour of applyLoggingSwitches is pinned in pty-codex-logs.test.ts, which only CI runs.)
+  it('LOGS40: a harness turned off stops its running sessions (applyLoggingSwitches) and is left out of a launch (bindLoggingRun), both by providerIndexingOff and the list in settings', () => {
+    const at = ptyManagerSource.indexOf('export function applyLoggingSwitches()')
+    expect(at).toBeGreaterThan(-1)
+    const body = ptyManagerSource.slice(at).split(/\r?\n\}\r?\n/)[0]
+    expect(body).toMatch(/providerIndexingOff\(settings, run\.provider\)/)
+    expect(body).toMatch(/loggingOffProviders\?: unknown/)
+    expect(launchBindingsSource).toMatch(/loggingOffProviders\?: unknown/)
+    expect(launchBindingsSource).toMatch(/shouldRegisterRun\(registerOptions, settings\)/)
+  })
+
   it('P3.12 (W4, X1, X3): main keeps the conversations written while not indexed from start-up, before (and whether or not) logging starts; the worker starts with them and is told of each change; they are written at quit', () => {
     const gapsAt = indexSource.indexOf("initIndexingGaps(join(getDataDirectory(), 'logging-gaps.json'))")
     expect(gapsAt).toBeGreaterThan(-1)
@@ -80,25 +103,27 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
 
   it('P3.12 round 2 (W4): every text about the switch says off stops indexing at once and on applies to sessions started after it', () => {
     const flat = (s: string) => s.replace(/\s+/g, ' ')
-    for (const [name, src] of Object.entries({ settingsPageSource, sessionDialogSource, consentSource, logIndexTextSource, knowledgeSource, tipsSource })) {
+    // The config editor's hover on the Index transcripts row lives in its hints table.
+    for (const [name, src] of Object.entries({ editorHintsSource, consentSource, knowledgeSource, tipsSource })) {
       expect(flat(src), name).toMatch(/sessions started after/)
     }
-    expect(flat(sessionDialogSource)).not.toMatch(/They keep the settings they launched with; your edits apply/)
+    // LOGS40 PR 4: the switch moved to the Logs group in Settings, which says it in no sentence; Security holds none of it.
+    expect(flat(settingsPageSource)).not.toMatch(/Index conversation logs|sessions started after|Clear index/)
+    expect(flat(editorGroupsSource + editorHintsSource)).not.toMatch(/They keep the settings they launched with; your edits apply/)
   })
 
   it('P3.16a (U2): no text says the conversation index powers Tokenomics; the Tokenomics cost index is its own, which the switch does not stop', () => {
     const flat = (s: string) => s.replace(/\s+/g, ' ')
     // The premise the texts follow: app knowledge says the two indexes are separate.
     expect(flat(knowledgeSource)).toMatch(/the Tokenomics cost index, which reads Claude and Codex transcripts locally, is separate and not affected by that switch/)
-    const tipAt = tipsSource.indexOf("title: 'Session Activity Logging'")
+    const tipAt = tipsSource.indexOf("title: 'Transcript indexing'")
     expect(tipAt).toBeGreaterThan(-1)
     const bodyAt = tipsSource.indexOf('body:', tipAt)
     const tipBody = tipsSource.slice(bodyAt, tipsSource.indexOf('\n', bodyAt))
     const privacyAt = privacySource.indexOf('an index of your Claude Code and Codex session transcripts')
     expect(privacyAt).toBeGreaterThan(-1)
     const surfaces: Record<string, string> = {
-      'log-index-text.ts': logIndexTextSource,
-      'the Session Activity Logging tip': tipBody,
+      'the Transcript indexing tip': tipBody,
       'PRIVACY.md (the index entry)': privacySource.slice(privacyAt).split(/\r?\n- /)[0],
     }
     // A sentence that names Tokenomics beside power/powered/used to power would
@@ -108,8 +133,8 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     // and a regression after the path went unseen).
     const powersTokenomics = (text: string) => flat(text).split(/\.\s/)
       .some((s) => /(?:[Pp]owers?|powered by|used to power)\b.*\bTokenomics\b|\bTokenomics\b.*\b(?:is|are) powered by\b/.test(s))
-    expect(powersTokenomics("Powers the Logs page by indexing Claude's own transcripts (~/.claude/projects) and the Tokenomics page.")).toBe(true)
-    expect(powersTokenomics("Powers the Logs page by indexing Claude's own transcripts (~/.claude/projects). Tokenomics reads them with an index of its own.")).toBe(false)
+    expect(powersTokenomics("Powers the Transcripts page by indexing Claude's own transcripts (~/.claude/projects) and the Tokenomics page.")).toBe(true)
+    expect(powersTokenomics("Powers the Transcripts page by indexing Claude's own transcripts (~/.claude/projects). Tokenomics reads them with an index of its own.")).toBe(false)
     for (const [name, src] of Object.entries(surfaces)) expect(powersTokenomics(src), name).toBe(false)
   })
 

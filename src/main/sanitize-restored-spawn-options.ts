@@ -30,12 +30,14 @@
  */
 import { UUID_RE } from './logging/transcript-discovery'
 import { CODEX_MODEL_ID_MAX, CODEX_MODEL_ID_RE } from '../shared/model-registry'
-import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../shared/extra-args'
+import { claudeExtraArgsProblem, codexExtraArgsProblem, type ClaudeLaunchHost } from '../shared/extra-args'
+import { CODEX_PERMISSION_PRESETS } from '../shared/types'
 
-/** The Codex permission presets. 'plan' (P3.8, L2; round 2, PM1) is Claude's
- *  Plan mode launch option: it launches read-only, as 'read-only' does, then
- *  Codex's own /plan is typed into its first ready prompt. */
-export const CODEX_PRESETS = ['read-only', 'standard', 'auto', 'unrestricted', 'plan'] as const
+/** The Codex permission presets (the one list, src/shared/types.ts). 'plan'
+ *  (P3.8, L2; round 2, PM1) is Claude's Plan mode launch option: it launches
+ *  read-only, as 'read-only' does, then Codex's own /plan is typed into its
+ *  first ready prompt. */
+export const CODEX_PRESETS = CODEX_PERMISSION_PRESETS
 
 // ── The spawn schema's own rules for the two persisted claude fields ─────────
 // Exported and consumed by spawnOptionsSchema (pty-handlers) so the sanitizer
@@ -70,9 +72,20 @@ export {
   codexExtraArgsProblem,
 } from '../shared/extra-args'
 
+/** What the spawn's door knows of the launch for the extra CLI arguments
+ *  rule: the kind of machine it
+ *  runs on (`host`: the door resolves it before this step, as the launch
+ *  does), and where to say why saved arguments were left out (`extraArgsLeftOut`,
+ *  the rule's own reason; the door hands it to the tab, S34). */
+export interface RestoredSpawnLaunch {
+  readonly host?: ClaudeLaunchHost
+  readonly extraArgsLeftOut?: (why: string) => void
+}
+
 export function sanitizeRestoredSpawnOptions<T>(
   options: T,
   log: (msg: string) => void = () => {},
+  launch: RestoredSpawnLaunch = {},
 ): T {
   const o = options as any
   if (!o || typeof o !== 'object') return options
@@ -128,6 +141,11 @@ export function sanitizeRestoredSpawnOptions<T>(
       log('[pty] dropping invalid persisted Codex extra CLI arguments; the session launches without them')
       out.codexOptions = { ...out.codexOptions, extraArgs: undefined }
     }
+    // #852: the window asks for Standard or nothing (never saved).
+    if (out.codexOptions.resumePermissions !== undefined && out.codexOptions.resumePermissions !== 'standard') {
+      log('[pty] dropping an invalid Codex resume permissions request')
+      out.codexOptions = { ...out.codexOptions, resumePermissions: undefined }
+    }
   }
 
   // Phase 5 started PERSISTING these two, so a corrupt-but-parseable file can
@@ -144,12 +162,18 @@ export function sanitizeRestoredSpawnOptions<T>(
     }
   }
   if (out.extraArgs !== undefined) {
-    // The cap, charset, trailing backslash and managed-flag refine the schema
-    // applies (claudeExtraArgsProblem, src/shared/extra-args.ts).
-    const ok = claudeExtraArgsProblem(out.extraArgs) === null
-    if (!ok) {
-      log('[pty] #397: dropping invalid persisted extraArgs; the session launches without them')
+    // The cap, charset, trailing backslash and the table's rule the schema
+    // applies (claudeExtraArgsProblem, src/shared/extra-args.ts), with the
+    // kind of machine the launch runs on when the door gives it
+    // (a drive path is a folder of the session's own on a Mac
+    // or Linux machine). The log says why, and so does `extraArgsLeftOut`,
+    // which the door hands to the tab (S34); the tab's mark reads its saved
+    // arguments against the same rule (src/shared/extra-args-marks.ts).
+    const problem = claudeExtraArgsProblem(out.extraArgs, { host: launch.host })
+    if (problem !== null) {
+      log(`[pty] #397: dropping invalid persisted extraArgs; the session launches without them: ${problem}`)
       out.extraArgs = undefined
+      launch.extraArgsLeftOut?.(problem)
     }
   }
 

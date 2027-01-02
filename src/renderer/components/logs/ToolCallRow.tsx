@@ -1,4 +1,5 @@
 import { memo, useState } from 'react'
+import { toolInputLine } from '../../../shared/logs-plain'
 
 /**
  * One collapsed tool-call row in the transcript (kind==='tool_call').
@@ -24,17 +25,16 @@ export interface ToolCallRowProps {
   kind?: 'tool_call' | 'sidechain'
 }
 
-/** First-line, length-bounded summary of the args for the collapsed row. */
-function previewOf(meta: string | null): string {
-  if (!meta) return ''
-  const firstLine = meta.split('\n')[0].trim()
-  return firstLine.length > 80 ? `${firstLine.slice(0, 80)}…` : firstLine
+/** The collapsed line: the one Plain draws for the same call (its command or its file), so a call reads one way in both views. */
+function previewOf(toolName: string, meta: string | null): string {
+  const line = toolInputLine(toolName, meta)
+  return line.length > 80 ? `${line.slice(0, 80)}…` : line
 }
 
 function ToolCallRowImpl({ toolName, toolMeta, kind = 'tool_call' }: ToolCallRowProps) {
   const [expanded, setExpanded] = useState(false)
   const isSidechain = kind === 'sidechain'
-  const preview = previewOf(toolMeta)
+  const preview = previewOf(toolName, toolMeta)
   const hasDetail = !!toolMeta
 
   return (

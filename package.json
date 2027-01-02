@@ -1,6 +1,6 @@
 {
   "name": "claude-conductor",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "description": "Multi-session Claude Code and Codex terminal orchestrator",
   "author": "Nicholas Moger",
   "main": "./out/main/index.js",
@@ -9,28 +9,27 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "package": "electron-vite build && electron-builder --win --dir --config.npmRebuild=false",
-    "package:win": "electron-vite build && electron-builder --win --config.npmRebuild=false",
-    "package:store": "electron-vite build && electron-builder --win appx --config.npmRebuild=false",
-    "package:mac": "electron-vite build && electron-builder --mac",
-    "package:linux": "electron-vite build && electron-builder --linux",
+    "package": "electron-vite build && node scripts/write-helper-manifest.mjs --package win && node scripts/with-7z-filter.mjs electron-builder --win --dir --config.npmRebuild=false && npm run verify:helper",
+    "package:win": "electron-vite build && node scripts/write-helper-manifest.mjs --package win && node scripts/with-7z-filter.mjs electron-builder --win --config.npmRebuild=false && npm run verify:helper",
+    "package:store": "electron-vite build && node scripts/write-helper-manifest.mjs --package win && electron-builder --win appx --config.npmRebuild=false && npm run verify:helper",
+    "package:mac": "electron-vite build && node scripts/write-helper-manifest.mjs --package mac && node scripts/node-pty-close-on-exec.mjs && electron-builder --mac && npm run verify:helper",
+    "package:linux": "electron-vite build && node scripts/write-helper-manifest.mjs --package linux && node scripts/node-pty-close-on-exec.mjs && electron-builder --linux && npm run verify:helper",
     "verify:package": "node scripts/verify-native-unpack.mjs",
+    "verify:helper": "node scripts/verify-bundled-helper.mjs",
     "test": "vitest run && npm run test:unit:native && npx playwright test",
     "test:unit": "vitest run",
     "test:unit:native": "node scripts/run-native-tests.mjs",
-    "test:live:ssh": "vitest run --config vitest.live.config.ts",
     "verify:release": "node scripts/verify-release.mjs",
-    "verify:release:full": "node scripts/verify-release.mjs --full",
     "test:e2e": "npx playwright test",
     "release": "node scripts/release.js",
     "promote": "node scripts/promote.js",
     "changelog": "node scripts/gen-changelog.js",
     "changelog:check": "node scripts/gen-changelog.js --check",
+    "feature-map:page": "node scripts/feature-map.mjs page",
     "prepare": "husky",
     "update-server": "node scripts/update-server.js",
     "postinstall": "node scripts/postinstall-native.mjs",
     "rebuild": "electron-rebuild",
-    "capture-training": "npx tsx scripts/capture-training-screenshots.ts",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.bridge.json --noEmit",
     "test:minimal": "electron test/minimal/main.js"
   },
@@ -42,75 +41,82 @@
     "@xterm/addon-webgl": "^0.19.0",
     "@xterm/headless": "^6.0.0",
     "@xterm/xterm": "^6.0.0",
-    "better-sqlite3": "13.0.3",
+    "better-sqlite3": "13.2.0",
     "chrome-remote-interface": "^0.34.0",
-    "dompurify": "^3.4.16",
+    "dompurify": "^3.5.0",
     "electron-screenshots": "^0.6.2",
-    "marked": "^18.0.11",
-    "node-pty": "1.2.0-beta.15",
+    "marked": "^18.4.2",
+    "node-pty": "1.2.0-beta.19",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "ws": "^8.21.3",
-    "zod": "^4.5.4",
-    "zustand": "^5.0.14"
+    "three": "0.187.0",
+    "ws": "^8.23.4",
+    "zod": "^4.6.5",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@babel/parser": "^7.29.7",
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.3",
-    "@electron/rebuild": "^4.2.0",
+    "@electron/asar": "3.4.1",
+    "@electron/fuses": "^1.8.0",
+    "@electron/rebuild": "^4.2.1",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/better-sqlite3": "^9.6.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "@types/ws": "^8.18.1",
+    "@types/three": "0.187.0",
+    "@types/ws": "^8.18.2",
     "axe-core": "^4.13.0",
     "dom-accessibility-api": "^0.7.1",
-    "electron": "44.5.1",
+    "electron": "44.13.4",
     "electron-builder": "^26.15.3",
-    "electron-vite": "^5.0.0",
+    "electron-vite": "^6.0.0",
     "esbuild": "^0.28.2",
     "husky": "^9.1.7",
-    "jsdom": "~30.0.1",
+    "jsdom": "~31.0.1",
     "tailwindcss": "^4.3.1",
     "typescript": "^7.0.2",
-    "vite": "^7.3.5",
-    "vitest": "^4.1.11"
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "esbuild": "$esbuild",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "hono": "^4.12.34",
-    "@hono/node-server": "^2.0.5",
+    "hono": "^4.13.26",
+    "es-toolkit": "^1.53.1",
+    "@hono/node-server": "^2.1.6",
     "lodash-es": "^4.18.1",
-    "ip-address": "^10.7.1",
+    "ip-address": "^10.7.4",
     "@xmldom/xmldom": "^0.8.13",
-    "minimatch": "^10.2.3",
-    "tar": "^7.5.21",
+    "minimatch": "^11.0.12",
+    "tar": "^8.1.7",
+    "unzipper": "^0.12.4",
     "lodash": "^4.18.0",
-    "picomatch": "^4.0.4",
-    "postcss": "^8.5.18",
-    "rollup": "^4.59.0",
+    "picomatch": "^4.0.7",
+    "postcss": "^8.5.34",
     "@tootallnate/once": "^3.0.1",
     "nanoid": "^5.1.16",
-    "fast-uri": "^3.1.8",
+    "fast-uri": "^3.1.9",
     "mermaid": "^11.16.1",
+    "katex": "^0.18.2",
     "qs": "^6.15.2",
     "uuid": "^11.1.1",
     "tmp": "^0.2.6",
     "chrome-remote-interface": {
-      "ws": "^7.5.11"
+      "ws": "^7.5.16"
     },
     "body-parser": "^2.3.0",
     "immutable": "^4.3.9",
     "js-yaml": "^4.3.1",
     "brace-expansion": "^5.0.12",
-    "dompurify": "^3.4.16",
+    "dompurify": "^3.5.0",
     "undici": "^7.30.0",
     "node-gyp": {
-      "undici": "^6.28.1"
+      ".": "^13.2.0",
+      "undici": "^8.14.1"
     },
     "@excalidraw/excalidraw": {
       "sass": "1.79.4"
@@ -118,7 +124,13 @@
   },
   "build": {
     "appId": "com.claudeconductor.app",
-    "productName": "AI Code Conductor",
+    "productName": "AI Dev Conductor",
+    "electronFuses": {
+      "enableCookieEncryption": true,
+      "resetAdHocDarwinSignature": true
+    },
+    "afterPack": "./scripts/win-exe-version.cjs",
+    "afterSign": "./scripts/win-exe-version.cjs",
     "files": [
       "out/**/*",
       "resources/**/*",
@@ -129,7 +141,8 @@
       "scripts/ccc-codex-hook.cmd",
       "scripts/vision-cli.js",
       "scripts/vision-prompt.txt",
-      "NOTICE"
+      "NOTICE",
+      "!node_modules/three"
     ],
     "win": {
       "executableName": "AI Code Conductor",
@@ -137,7 +150,8 @@
         {
           "target": "nsis",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         }
       ],
@@ -147,7 +161,75 @@
         ],
         "rfc3161TimeStampServer": "http://ts.ssl.com",
         "publisherName": "Nicholas Moger"
-      }
+      },
+      "extraResources": [
+        {
+          "from": "helper/target/app-win-${arch}",
+          "to": "helper",
+          "filter": [
+            "aicc-helper.exe"
+          ]
+        },
+        {
+          "from": "helper/target/helper-linux-musl",
+          "to": "helper/linux-x64",
+          "filter": [
+            "aicc-helper"
+          ]
+        },
+        {
+          "from": "helper/target/helper-linux-musl-arm64",
+          "to": "helper/linux-arm64",
+          "filter": [
+            "aicc-helper"
+          ]
+        },
+        {
+          "from": "helper/target/helper-darwin-arm64",
+          "to": "helper/darwin-arm64",
+          "filter": [
+            "aicc-helper"
+          ]
+        },
+        {
+          "from": "helper/target/helper-darwin-x64",
+          "to": "helper/darwin-x64",
+          "filter": [
+            "aicc-helper"
+          ]
+        },
+        {
+          "from": "helper/target/helper-windows-x64/aicc-helper.exe",
+          "to": "helper/windows-x64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/conpty.dll",
+          "to": "helper/windows-x64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/OpenConsole.exe",
+          "to": "helper/windows-x64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/aicc-helper.exe",
+          "to": "helper/windows-arm64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/conpty.dll",
+          "to": "helper/windows-arm64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/OpenConsole.exe",
+          "to": "helper/windows-arm64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-manifest",
+          "to": "helper",
+          "filter": [
+            "manifest.json"
+          ]
+        }
+      ]
     },
     "mac": {
       "executableName": "AI Code Conductor",
@@ -166,7 +248,70 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "notarize": true
+      "notarize": true,
+      "extendInfo": {
+        "NSDesktopFolderUsageDescription": "Your sessions work in the folders you choose on the Desktop.",
+        "NSDocumentsFolderUsageDescription": "Your sessions work in the folders you choose in Documents.",
+        "NSDownloadsFolderUsageDescription": "Your sessions work in the folders you choose in Downloads.",
+        "NSRemovableVolumesUsageDescription": "Your sessions work in the folders you choose on an external disk.",
+        "NSNetworkVolumesUsageDescription": "Your sessions work in the folders you choose on a network disk.",
+        "NSLocalNetworkUsageDescription": "AI Dev Conductor connects to the machines you add on your local network.",
+        "CFBundleDisplayName": "AI Code Conductor",
+        "LSHasLocalizedDisplayName": true
+      },
+      "extraResources": [
+        {
+          "from": "helper/target/release/aicc-helper",
+          "to": "helper/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-linux-musl/aicc-helper",
+          "to": "helper/linux-x64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-linux-musl-arm64/aicc-helper",
+          "to": "helper/linux-arm64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-darwin-arm64/aicc-helper",
+          "to": "helper/darwin-arm64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-darwin-x64/aicc-helper",
+          "to": "helper/darwin-x64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/aicc-helper.exe",
+          "to": "helper/windows-x64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/conpty.dll",
+          "to": "helper/windows-x64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/OpenConsole.exe",
+          "to": "helper/windows-x64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/aicc-helper.exe",
+          "to": "helper/windows-arm64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/conpty.dll",
+          "to": "helper/windows-arm64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/OpenConsole.exe",
+          "to": "helper/windows-arm64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-manifest/manifest.json",
+          "to": "helper/manifest.json"
+        }
+      ],
+      "signIgnore": [
+        "/Contents/Resources/helper/(?:linux-x64|linux-arm64|darwin-arm64|darwin-x64|windows-x64|windows-arm64)/"
+      ]
     },
     "linux": {
       "target": [
@@ -178,18 +323,67 @@
         }
       ],
       "category": "Development",
-      "artifactName": "AI-Code-Conductor-${version}-linux-${arch}.${ext}"
+      "artifactName": "AI-Code-Conductor-${version}-linux-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "helper/target/release/aicc-helper",
+          "to": "helper/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-linux-musl/aicc-helper",
+          "to": "helper/linux-x64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-linux-musl-arm64/aicc-helper",
+          "to": "helper/linux-arm64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-darwin-arm64/aicc-helper",
+          "to": "helper/darwin-arm64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-darwin-x64/aicc-helper",
+          "to": "helper/darwin-x64/aicc-helper"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/aicc-helper.exe",
+          "to": "helper/windows-x64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/conpty.dll",
+          "to": "helper/windows-x64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-x64/conpty/OpenConsole.exe",
+          "to": "helper/windows-x64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/aicc-helper.exe",
+          "to": "helper/windows-arm64/aicc-helper.exe"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/conpty.dll",
+          "to": "helper/windows-arm64/conpty/conpty.dll"
+        },
+        {
+          "from": "helper/target/helper-windows-arm64/conpty/OpenConsole.exe",
+          "to": "helper/windows-arm64/conpty/OpenConsole.exe"
+        },
+        {
+          "from": "helper/target/helper-manifest/manifest.json",
+          "to": "helper/manifest.json"
+        }
+      ]
     },
     "dmg": {
       "sign": false,
-      "title": "AI Code Conductor"
+      "title": "${productName}"
     },
     "appx": {
       "identityName": "nicholas-moger.AICodeConductor",
       "publisher": "CN=219653A3-6C91-474A-9D0D-CC64FC96BD70",
       "publisherDisplayName": "nicholas-moger",
       "applicationId": "AICodeConductor",
-      "displayName": "AI Code Conductor",
       "backgroundColor": "#0b0e15",
       "showNameOnTiles": true,
       "artifactName": "AI-Code-Conductor-${version}-store.${ext}"
@@ -200,9 +394,8 @@
       "allowElevation": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "AI Code Conductor",
       "runAfterFinish": true,
-      "uninstallDisplayName": "AI Code Conductor",
+      "uninstallDisplayName": "${productName}",
       "installerSidebar": "build/installerSidebar.bmp",
       "uninstallerSidebar": "build/installerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp",

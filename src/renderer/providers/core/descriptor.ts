@@ -6,6 +6,102 @@
 // or a provider-specific IPC identifier.
 import type { ProviderId, CapabilityKey, CapabilityPlatform, ProviderCapabilities, ProviderInstallation, ScopedCapabilityKey } from '../../../shared/providers'
 import { resolveCapability } from '../../../shared/providers'
+import { joinNames, type HostSignInWords } from '../../../shared/host-accounts'
+import type { ModelControl } from '../../../shared/providers/model-control'
+import type { ModeControl } from '../../../shared/providers/mode-control'
+import type { ScreenRunning } from '../../../shared/hook-types'
+import type { ModelRegistry } from '../../../shared/model-registry'
+import type { HarnessIcon } from '../../../shared/providers/harness'
+import type { RendererConfigForm } from './config-form'
+
+/** A harness's model and effort control as the core holds it
+ *  (shared/providers/model-control.ts): read from the registry main hands
+ *  the window and a session's record. The core names no store (R1 of the
+ *  dependency boundaries), so the record and its patch are left open here:
+ *  each harness writes its member over the session's record
+ *  (`SessionModelControl`, stores/sessionStore.ts), and the strip, which hands
+ *  it that record, reads it back so.
+ *
+ *  The contract of that one cast (strip/ModelEffortControls.tsx): a harness's
+ *  member is always written as `SessionModelControl` and registered here as
+ *  it is, and the strip is its only reader. The compiler cannot check the
+ *  cast, so a member written over another record shape would pass it and fail
+ *  at its first read: the strip's tests mount each harness's real member
+ *  (Claude Code's and Codex's) and a made-up third, which would. */
+export type RendererModelControl = ModelControl<ModelRegistry, never, unknown>
+
+/** A harness's mode control as the core holds it (shared/providers/mode-control.ts), with the record and its patch left open as
+ *  RendererModelControl leaves them: each harness writes its member over the session's record (`SessionModeControl`,
+ *  stores/sessionStore.ts), and its readers (the strip's pill, the status subscription) hand it that record. */
+export type RendererModeControl = ModeControl<never, unknown>
+
+/** One row of a tab's live screen, as the app's one screen reader reports it
+ *  (the shape of shared/claude-screen.ts ScreenRow, written here so the core
+ *  reaches no provider's own module): its text, and the same text with every
+ *  dim cell as a space. */
+export interface ProviderScreenRow {
+  readonly text: string
+  readonly typed: string
+  readonly inverse?: string
+}
+
+/** What a harness's own plain right press does on its screen, and from which
+ *  of its versions (2.1.3-beta.42, #854). One rule reads it
+ *  (renderer/utils/terminalInput.ts programPress): where the program already
+ *  copies and pastes by itself and draws nothing selected, the app opens no
+ *  menu on that click; otherwise it opens it unless the press copied. A
+ *  program pastes only the clipboard of the computer it runs on (never another
+ *  machine's session), and only on a press with no Ctrl, Alt or Meta held.
+ *  It copies with its own selection, which it draws in reverse video. */
+export interface ProviderRightPress {
+  /** From this version a plain right press with a selection copies it. */
+  readonly copiesFrom: string
+  /** From this version, on these systems (process.platform), a plain right
+   *  press with nothing selected pastes the clipboard. */
+  readonly pastes?: { readonly from: string; readonly platforms: readonly string[] }
+}
+
+/** #874: how far a harness's own screen moves for one wheel report, while it
+ *  tracks the mouse, and from which of its versions that number of rows holds
+ *  (not the version that first draws the screen). One rule reads it
+ *  (components/terminal/wheelReports.ts): the terminal sends as many reports as
+ *  match the rows its own scroll would move for the same event. An older
+ *  version is left to the terminal's one report; a version the app has not read
+ *  is taken to move this far. */
+export interface ProviderWheelScroll {
+  readonly rowsPerReport: number
+  readonly from: string
+}
+
+/** #875: the settings of Settings, General, Terminal, one list, held by
+ *  tests/unit/architecture/terminal-feel.test.ts. A new one there goes on one of
+ *  these two. These act on a session's start or screen, and each assistant's
+ *  package answers for each. */
+export const ASSISTANT_TERMINAL_SETTINGS = ['classicTerminalCopyPaste', 'clickableQuestions', 'disableBackgroundTasks', 'startClaudeInPowerShell'] as const
+export type AssistantTerminalSetting = (typeof ASSISTANT_TERMINAL_SETTINGS)[number]
+/** These the app acts on itself, the same for every assistant's tabs; the font
+ *  ones are on Settings, Font (terminalFontSize is the older name of the size,
+ *  still saved beside it). */
+export const EVERY_TERMINAL_SETTINGS = [
+  'cursorStyle', 'cursorBlink', 'gpuRendering', 'fontFamily', 'fontSize', 'lineHeight', 'terminalFontSize',
+] as const
+/** true: the switch reaches the assistant's sessions. Else what it does
+ *  instead, in a few words that follow its name. */
+export type TerminalSettingAnswer = true | { readonly instead: string }
+
+/** #875: the line under a Terminal switch: which assistants it reaches, then
+ *  what each other one does instead. '' where it reaches every one. */
+export function terminalSettingReach(assistants: readonly { readonly name: string; readonly answer: TerminalSettingAnswer }[]): string {
+  const reached: string[] = []
+  const others: string[] = []
+  for (const { name, answer } of assistants) {
+    if (answer === true) reached.push(name)
+    else others.push(`${name} ${answer.instead}.`)
+  }
+  if (others.length === 0) return ''
+  const only = reached.length ? [`${joinNames(reached)} only.`] : []
+  return [...only, ...others].join(' ')
+}
 
 export type SetupStepKind = 'detect' | 'install' | 'auth' | 'verify'
 export interface SetupStepDescriptor {
@@ -24,7 +120,6 @@ export interface AuthMethodDescriptor {
 }
 
 export interface ProviderCopy {
-  enableQuestion: string
   enabledSubtitle: string
   cliMissing: string
   cliMissingHint: string
@@ -57,6 +152,19 @@ export interface ProviderActionRequest {
   reason?: string
 }
 
+/** 2.1.3-beta.42 (#852): for a harness whose resumed conversation can keep
+ *  rights of its own, what a start asks about them and what the tab's record
+ *  keeps of it, from the record and whether the list of conversations is asked
+ *  for. Called once, before the start is issued, so the record holds whatever
+ *  becomes of the start. The record is left open here, as the model control's
+ *  is: the harness writes its own fields on the session. */
+export type ConversationRights = (record: object, list: boolean) => {
+  /** What this start's spawn request takes, over the request as built. */
+  readonly request: object
+  /** What the record keeps. */
+  readonly keep: object
+}
+
 export interface RendererProviderDescriptor {
   readonly id: ProviderId
   readonly displayName: string
@@ -64,9 +172,125 @@ export interface RendererProviderDescriptor {
   readonly maturity: 'stable' | 'beta'
   /** CSS custom property that carries the provider's accent colour. */
   readonly accentToken: string
+  /** The harness's mark as data: a viewBox and a list of SVG paths
+   *  (HarnessIcon). Every mark the window draws for the harness (the pill, the
+   *  account's mark, the glyph beside a name) is drawn from it, and a harness
+   *  with none draws the neutral mark. Absent today: the two shipped harnesses'
+   *  marks are still the sidebar's own glyphs (a built-in row of the harness
+   *  checklist, until they move here). */
+  readonly icon?: HarnessIcon
   readonly copy: ProviderCopy
   readonly setupSteps: readonly SetupStepDescriptor[]
   readonly authMethods: readonly AuthMethodDescriptor[]
+  /** An account signs in on this computer in a
+   *  tab main starts the CLI in, so the add-account and re-auth tabs ask main
+   *  to (pty:spawn's localAccountSignIn) and the user then only signs in,
+   *  when the CLI asks or with its own sign-in command (signInBanner.ts
+   *  signInTabStartsClaude). Main asks its own registry the same
+   *  (SessionProvider.localSignInTab). Absent: such a tab is a plain shell. */
+  readonly localSignInTab?: true
+  /** 2.1.3-beta.45: from how many accounts on this computer a too old program is too old for use: below that nothing
+   *  the person does needs the newer version (Claude Code's floor holds for running more than one account). Absent: the
+   *  floor holds for any use. */
+  readonly versionFloorFromAccounts?: number
+  /** 2.1.3-beta.25 phase 2: a session of this provider
+   *  on another machine runs through the session helper there only, never on
+   *  the usual SSH path, so never under tmux (session-persistence.ts asks
+   *  this at restore). Main asks its own registry the same
+   *  (ProviderRemoteLaunch.helperOnly). Absent: the usual path is open to it. */
+  readonly remoteHelperOnly?: true
+  /** #852: absent, its resumed conversations take what the launch names. */
+  readonly conversationRights?: ConversationRights
+  /** #852: what a tab restored from a saved record comes back with of the above. */
+  readonly restoredRights?: (record: object) => object
+  /** 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): its launch on another machine can open the CLI's own list of conversations for a
+   *  pick (Restart and pick a conversation), as main's package says the same: its remote launch's `resumeArgs` for a pick are not
+   *  empty (tests/wp1/provider-conformance.test.ts holds both). The Restart warning offers the choice on a tab on a machine for a
+   *  harness that says so, whether or not its machine keeps the session (a Restart ends the CLI there first). Absent: none is
+   *  offered there. */
+  readonly remoteConversationList?: true
+  /** 2.1.3-beta.25 plan phase 4: its accounts sign in on
+   *  other machines as registry accounts, and a tab names its account by
+   *  `providerAccountId` (main's package says the same:
+   *  RemoteAccounts.accountOption). Absent: the accounts machines sign in
+   *  are this computer's account profiles (`profileId`). */
+  readonly remoteAccounts?: 'registry'
+  /** 2.1.3-beta.25 plan phase 4, fix round 1: how a sentence says a sign-in
+   *  of its accounts on another machine (shared/host-accounts.ts). Absent:
+   *  Claude Code's words (utils/hostAccounts.ts DEFAULT_HOST_SIGN_IN_WORDS). */
+  readonly remoteSignInWords?: HostSignInWords
+  /** The harness's rule for its own notice that it installed
+   *  an update which applies once it is started again, read from the tab's
+   *  live screen (Claude Code's footer "Update installed ... restart to
+   *  apply": shared/claude-screen.ts claudeUpdateInstalled). While it reads
+   *  true, the status line's one Restart says an update is waiting
+   *  (2.1.3-beta.34, Restart session v2), on every kind of tab. Absent: the
+   *  harness has no such notice (Codex's asks for an install first, which a
+   *  restart does not do); its update is read from versions instead. */
+  readonly updateInstalledOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => boolean
+  /** 2.1.3-beta.34 (Restart session v2, D3): what the harness's screen says it
+   *  runs, which a restart ends (the warning's chip: `total`). null: its prompt
+   *  is not on this screen, so a count the app holds stands. undefined: a
+   *  question or a menu stands in the prompt's place, so the program is there
+   *  and the count stands too. Absent: none is read. */
+  readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => ScreenRunning | null | undefined
+  /** The harness's events list what it keeps running only when a turn or an
+   *  agent ends, and its screen counts it at any moment: read for every open
+   *  tab (stores/activeStore.ts readTabScreen), a turn on or not, it raises and
+   *  lowers the count, and where it says its own total (`whole`) that is the
+   *  number. Absent: the events alone say it (or runningFromScreenOnly). */
+  readonly screenCountsRunning?: true
+  /** 2.1.3-beta.44: the harness's events list nothing of what it keeps
+   *  running, so its screen's count is the count: read for every open tab
+   *  (stores/activeStore.ts readTabScreen), it raises and lowers, and the
+   *  session works while it is above none. Absent: its events say it, and the
+   *  screen only lowers a count of a turn that has ended. */
+  readonly runningFromScreenOnly?: true
+  /** 2.1.3-beta.44: what the harness calls a shell it keeps running, one of
+   *  them; the card's count says it so. Absent: a shell. */
+  readonly shellCalled?: string
+  /** 2.1.3-beta.44: what the harness's screen says of the session and the app
+   *  keeps on its record (its footer's model, level and mode), read for every
+   *  open tab (stores/activeStore.ts readTabScreen): the patch for the record,
+   *  or null where nothing new is read. Absent: the harness says these
+   *  elsewhere. */
+  readonly footerShown?: (lines: readonly ProviderScreenRow[], sessionId: string, record: object) => object | null
+  /** QWARN40: whether the harness's screen (and its window title, where it
+   *  keeps one) shows a turn running. The close dialog and the Restart warning
+   *  say "working" by it (renderer/lib/sessionSign.ts), where nothing in the
+   *  app sets a session's status to working. Absent: the harness has no such
+   *  rule, and output moving says it. `silentAtLimit`: the account ran out and
+   *  the session has been neither heard nor printed for a minute, so a row that
+   *  only says it waits for agents was left there and is no turn. */
+  readonly turnOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined, title: string | null, silentAtLimit?: boolean) => boolean
+  /** #854: what the harness's own plain right press does (ProviderRightPress).
+   *  Absent: it does neither, and the app's right click is as before. */
+  readonly rightPress?: ProviderRightPress
+  /** #874: see ProviderWheelScroll. Absent: one report a wheel event, as the
+   *  terminal sends by itself. */
+  readonly wheelScroll?: ProviderWheelScroll
+  /** #854 (ADR-069): the keys, held with Ctrl and in lowercase, that the harness
+   *  copies on besides Ctrl+C. A copy it sends to the terminal
+   *  is taken just after one (shared/program-clipboard.ts). */
+  readonly copyKeys?: readonly string[]
+  /** #875: for each Terminal setting that acts on a session's start or screen,
+   *  whether it reaches this harness's sessions and, if not, what the harness
+   *  does instead. The Settings page says it under the switch where an
+   *  assistant in use is not reached. */
+  readonly terminalSettings: Readonly<Record<AssistantTerminalSetting, TerminalSettingAnswer>>
+  /** 2.1.3-beta.38 (lane PICKM38, ADR-053): the harness's models and levels,
+   *  and how a pick of either is applied: the status strip's Model and Effort
+   *  controls (components/strip/ModelEffortControls.tsx) read this alone.
+   *  Absent: the strip shows neither control. */
+  readonly modelControl?: RendererModelControl
+  /** 2.1.3-beta.42 (#847): the mode the session really runs in and how it is changed: the status strip's one mode pill
+   *  (components/strip/ModeControl.tsx) reads this alone. Absent: the strip shows no pill. */
+  readonly modeControl?: RendererModeControl
+  /** 2.1.3-beta.39 (the config editor): the harness's own part of the config
+   *  editor (components/ConfigEditor.tsx): its options' values, its permission
+   *  list, the rule its extra arguments are held to, the rows it adds and where
+   *  each of its option fields is set. Absent: the editor draws it no tab. */
+  readonly configForm?: RendererConfigForm
   /** A plain function (safe to pass as a prop); never depends on `this`. */
   readonly actions: (ctx: ProviderActionContext) => readonly ProviderActionRequest[]
 }

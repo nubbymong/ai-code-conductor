@@ -21,10 +21,11 @@ import {
 // reintroduce the pattern by forgetting a check.
 
 describe('isValidProfileId', () => {
-  it('accepts the ids the app actually generates', () => {
+  it('accepts ids of the shape the app generates', () => {
     // createProfile(): `profile-${Date.now().toString(36)}-${randomBytes(3).hex}`
-    expect(isValidProfileId('profile-ms2g2ioy-36efc8')).toBe(true)
-    expect(isValidProfileId('profile-mpwf25b0-90707c')).toBe(true)
+    // (made-up ids of that shape)
+    expect(isValidProfileId('profile-test0001-abc123')).toBe(true)
+    expect(isValidProfileId('profile-test0002-def456')).toBe(true)
   })
 
   it('rejects every separator a traversal could be built from', () => {
@@ -75,8 +76,8 @@ describe('getProfileConfigDir', () => {
   })
 
   it('returns a contained path for a valid id', () => {
-    const dir = getProfileConfigDir('profile-ms2g2ioy-36efc8')
-    expect(resolve(dir)).toBe(resolve(getProfilesRoot(), 'profile-ms2g2ioy-36efc8'))
+    const dir = getProfileConfigDir('profile-test0002-def456')
+    expect(resolve(dir)).toBe(resolve(getProfilesRoot(), 'profile-test0002-def456'))
     expect(resolve(dir).startsWith(resolve(getProfilesRoot()) + sep)).toBe(true)
   })
 

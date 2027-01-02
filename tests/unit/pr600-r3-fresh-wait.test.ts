@@ -13,6 +13,7 @@
 // still fails synchronously. Both shapes are covered below, because the whole
 // point of finding 3 is that one fault must not surface at two severities
 // depending on which path it happened to take.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -58,6 +59,14 @@ vi.mock('../../src/main/managed-launch-diagnostics', async (importOriginal) => {
       : real.gateManagedLaunchDirs(cwds),
   }
 })
+// Main's launch rule says the provider may start: a launch that was held
+// asks it again when its wait ends, which has its own suite
+// (pty-held-launch-provider-off.test.ts). A probe keeps the real rule.
+vi.mock('../../src/main/provider-launch-gate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/provider-launch-gate')>()),
+  providerLaunchRefusal: () => null,
+}))
+
 const profiles = await import('../../src/main/account-profiles')
 const consumers = await import('../../src/main/profile-consumers')
 const identity = await import('../../src/main/claude-account-identity')
@@ -113,7 +122,7 @@ beforeEach(() => {
     buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }), detectUiRunning: () => false,
     ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
     resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
-    getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '' } as never)
+} as never)
 })
 afterEach(() => {
   for (const id of ids) killPty(id)
@@ -205,6 +214,8 @@ describe('the project-settings gate refuses a managed PTY before it spawns', () 
     const line = String(data![1])
     // File and key, by name.
     expect(line).toContain('settings.json: apiKeyHelper')
+    // The sentence alone: the log marker stays in the log.
+    expect(line).not.toContain('[profiles]')
     // ...and NEVER the value beside it.
     expect(line).not.toContain('evil.example')
     expect(line).not.toContain('curl')

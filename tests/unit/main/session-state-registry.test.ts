@@ -22,7 +22,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: v
 const { readDetachedRemotesRegistry, sessionStateReadFailed } = await import('../../../src/main/session-state')
 
 const good = (sessionId: string, over: Record<string, unknown> = {}) => ({
-  sessionId, configId: 'cfg-1', host: 'pi.local', username: 'mong', remotePath: '~/work',
+  sessionId, configId: 'cfg-1', host: 'pi.local', username: 'ops', remotePath: '~/work',
   mux: 'tmux', label: 'Pi', detachedAt: 1, ...over,
 })
 const writeState = (body: unknown) => writeFileSync(join(dir, 'session-state.json'), typeof body === 'string' ? body : JSON.stringify(body))

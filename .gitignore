@@ -97,3 +97,18 @@ process-snapshot-*.txt
 tests/live/hosts.local.json
 tests/live/fleet.local.json
 tests/live/results/
+
+# Rust session helper (see helper/README.md): build output is ignored;
+# the P7 probe is a PowerShell script, which the repo-wide *.ps1 rule above would hide.
+helper/target/
+!helper/probes/*.ps1
+# The performance harness's process sampler (scripts/perf/README.md) is one too.
+!scripts/perf/*.ps1
+
+# The Feature Guide's recorded pictures, laid out before a build by
+# scripts/guide-walks/unpack.cjs from the packs of guide-walks.yml.
+src/renderer/public/guide-pictures/
+src/renderer/guide/pictures/
+
+# What Python compiles beside its scripts.
+__pycache__/

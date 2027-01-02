@@ -1,4 +1,5 @@
 // HOST QUARANTINE: plants symbolic links. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 // NOTE: 'fs' and 'node:fs' resolve to the SAME module under vitest, so the
 // fixture writes below DO go through the mock. An earlier version of this comment

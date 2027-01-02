@@ -1,5 +1,8 @@
 # Security Policy
 
+This policy covers AI Dev Conductor. Its repository and its installer files
+still carry the earlier name, AI Code Conductor.
+
 ## Reporting a Vulnerability
 
 Report privately via [GitHub Security Advisories](../../security/advisories/new). Private
@@ -58,56 +61,27 @@ Security fixes land on the current release line only. The channel model is descr
 | Current beta / rc | Yes |
 | Anything older | No — upgrade |
 
-There are no long-term-support branches. Because the app self-updates, "upgrade" is
-usually a restart.
+There are no long-term-support branches. The app tells you when a new version is
+out and downloads it when you choose to install it. On Windows Setup then opens,
+on a Mac you drag the app to Applications, and on Linux the new version starts
+by itself.
 
 ## Embargo
 
-**A finding stays out of every tracked artefact until its fix has shipped.** Not just the
-issue tracker:
+**A finding stays out of every issue, pull request, commit message, branch name
+and file of this repository until its fix has shipped.** Anything that gets
+pushed is publication, and that includes the running log in `CONTEXT.d/`, the
+ADRs and the changelog.
 
-- issues and pull requests
-- commit messages and branch names
-- `CONTEXT.d/` fragments — these are **tracked files in a public repository**
-- ADRs under `architecture/decisions/`
-- `src/renderer/changelog.ts` and `CHANGELOG.md`
+The fix is made in the private fork GitHub attaches to the advisory, never in a
+branch here. You do not need to be the repository owner to start: any GitHub
+account can file the report and get that fork. The public record (the log entry,
+the changelog line and the advisory) is written once the fix is out, all
+together.
 
-`CONTEXT.d/` is the one people get wrong, and it is the one this rule was written for. The
-running log feels like a private notebook. It is not — it is committed, and pushing it
-publishes a diff containing the repro. "Don't file a public issue" is the wrong mental
-model. The right one is: **anything that gets pushed is publication.**
-
-The workflow:
-
-1. The advisory is created first. It is private.
-2. Development happens in the **private fork GitHub attaches to the advisory** — not in a
-   branch on this repo, however innocently named.
-3. The fix merges and releases. Only then is the public record written: the `CONTEXT.d/`
-   fragment, the changelog entry, and the advisory publication, together.
-4. A public issue may be opened at that point to track follow-up hardening.
-
-**You do not need to be the repository owner to start this.** Private vulnerability
-reporting is enabled here, so any GitHub account — external reporter, or a contributor who
-tripped over something mid-task — can file the advisory *and* get the private fork to fix
-it in. A contributor with plain `write` access can carry a finding all the way to a
-reviewable PR; only accepting the report, merging, and publishing need the owner.
-
-This is worth stating explicitly because the obvious API call is the wrong one:
-`POST /repos/{owner}/{repo}/security-advisories` is the *maintainer* endpoint and returns
-403 without admin, which reads like "no private channel is available to you". It isn't.
-The endpoint behind the link above is
-`POST /repos/{owner}/{repo}/security-advisories/reports`, and it is open to anyone.
-
-**[`docs/security-embargo-runbook.md`](docs/security-embargo-runbook.md) is the
-step-by-step procedure** — permissions, the `gh` recipes, working in the private fork, and
-the traps. If you are about to write a finding down anywhere, read that first.
-
-A fragment written during an embargo may record *that* a finding exists and was routed
-privately. It must not name the component, the mechanism, or the repro.
-
-Regression tests are the one careful exception: a test that pins the fix ships with the
-fix, and its name and comments will describe the bug. That is correct and unavoidable —
-write them at release time, not before.
+Contributors:
+[`docs/security-embargo-runbook.md`](docs/security-embargo-runbook.md) is the
+step-by-step procedure. Read it before you write a finding down anywhere.
 
 ## Scope
 
@@ -115,8 +89,11 @@ The following are in scope:
 
 - **Update and installer integrity** — the in-app updater downloads and launches
   installers. This ships code to a user's machine and is the highest-consequence surface
-  in the product. (Checksum verification is tracked in #111 and is not yet complete;
-  reports are welcome, but that specific gap is already known.)
+  in the product. (The updater checks each download against the SHA-256 digest in the
+  release's `CHECKSUMS.txt` and refuses it on a mismatch or a missing entry. That file
+  is published with the release and is not itself signed, so the check catches a
+  corrupted download or an installer replaced on its own, not a release whose files were
+  all replaced. Reports are welcome, but that limit is already known.)
 - **Credential storage and handling** — OS credential store usage, and any place a token
   or secret is written to disk or handed to a child process
 - **Account isolation** — a session or review signing in as a different Claude or Codex
@@ -131,7 +108,8 @@ The following are in scope:
   tools it exposes. Some exposed tooling executes code by design (browser evaluation via
   the vision tools); the boundary under test is *authentication and authorisation of that
   tooling*, not its existence.
-- **Malicious or compromised MCP upstreams** reached through Conductor Proxy
+- **A malicious or compromised MCP server** of yours that reaches the app, or another
+  account, through a session the app starts
 - **SSH session handling**, including data a remote host can send back to the app
 - **Local file access outside intended directories** — path traversal, symlink handling
 - **Privilege boundaries between local user accounts** on a shared machine
@@ -142,8 +120,9 @@ The following are in scope:
 - Issues in the Codex CLI itself — report to [OpenAI](https://github.com/openai/codex)
 - Issues in Electron, Node, or Chromium — report upstream
 - Social engineering
-- Attacks requiring physical access to an unlocked machine. Credentials are machine-bound
-  by design; an attacker at the keyboard of an unlocked session has already won.
+- Attacks requiring physical access to an unlocked machine. Where the computer has a key
+  store, credentials are bound to it; an attacker at the keyboard of an unlocked session has
+  already won.
 - Anything requiring the user to already be running attacker-controlled code under their
   own account
 - Missing hardening with no demonstrated impact (absent headers, version disclosure, and
@@ -157,20 +136,30 @@ boundary is already covered, so they stop looking — which is exactly where bug
 accumulate. Where a property is conditional, it says so.
 
 - **No telemetry.** The app sends no analytics or tracking data.
-- **Local-only storage.** Config, logs, and session state stay on the machine. Network
-  egress is to provider APIs, hosts you explicitly SSH to, and the update endpoint.
+- **Local storage.** Config, logs, and session state stay on your computer and, for a machine
+  you add, almost all in the app's own folder there. The addresses the app connects to are
+  listed in [PRIVACY.md](PRIVACY.md#every-network-request-the-app-makes).
 - **Renderer sandboxing — enforced.** Application windows run with
   `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true`. All
-  renderer↔main communication crosses a typed preload bridge.
+  renderer↔main communication crosses a typed preload bridge. On Linux, the engine's own
+  process sandbox also needs user namespaces for normal users. Where the system turns them
+  off, as Ubuntu 24.04 does as installed, the AppImage starts without it.
 - **Credential storage — the OS credential store for the credentials the app owns.** Provider
-  OAuth credentials are held by the OS store. This is *not* a claim that no secret is ever
-  on disk: the app also mints local secrets (for example the loopback MCP token) that are
-  persisted in the resources directory and passed to child processes, because a spawned
-  session has to be able to read them. Those are local-trust values rather than account
-  credentials, and they are only as protected as the user's own file permissions.
-- **IPC validation — enforced at the preload bridge.** Renderer↔main channels are typed
-  and schema-validated. Data arriving over *other* paths is not uniformly held to the same
-  standard, and hardening those paths is ongoing. Treat them as in scope for reports.
+  sign-ins are not among them: Claude Code and Codex keep their own, in a file in the
+  account's own folder, except that on a Mac Claude Code keeps its own in the Keychain. This
+  is *not* a claim that no secret is ever on disk: the app also mints local secrets (for
+  example the loopback MCP token) that are persisted in the resources directory and passed
+  to child processes, because a spawned session has to be able to read them. Those are
+  local-trust values rather than account credentials, and they are only as protected as the
+  user's own file permissions. The built-in browser keeps its sign-ins encrypted with this
+  computer's own key store. A Linux computer with no key store has none to use: there a
+  saved password, a GitHub sign-in or a protected note is encrypted with a fixed key, which
+  the app says before it saves one, and the built-in browser's sign-ins with a key built
+  into the browser engine.
+- **IPC: one typed bridge.** The windows reach the main process only through a typed preload
+  bridge. What is checked in the main process, and how, differs from channel to channel:
+  with a schema on some, by hand on others. Every channel, and data that arrives over other
+  paths, is in scope for reports.
 - **Code execution — no `eval` of remote content, but some tooling executes code by
   design.** The app loads no remote scripts and does not `eval` untrusted input.
   Separately and intentionally, the vision MCP tools evaluate JavaScript in the controlled

@@ -2,9 +2,10 @@
 // CLI itself (P3.9, row 39): `codex debug models --bundled`, which prints the
 // catalogue shipped in the binary as JSON (each model's slug, display name,
 // visibility, reasoning levels and priority) with no sign-in and no network
-// (P3.1 evidence, addenda 12 and 13). Sentinel compares the model registry
-// with this list, so its Codex check follows the version actually installed
-// rather than the list shipped with this build.
+// (P3.1 evidence, addenda 12 and 13). The app's Codex model picker offers
+// this list, each model with its own reasoning levels
+// (src/main/installed-codex-models.ts), so a Codex release that adds a model
+// needs no app release; Sentinel's Codex check reads it too.
 //
 // The read runs the executable discovery last proved, re-verified just before
 // and after the run (a file replaced meanwhile gives no list), and only for a
@@ -16,7 +17,9 @@
 // working folder the executable's own (the runner's rule). The output is
 // capped, and read strictly: one JSON object with a `models` list, each model
 // an object; only the models the picker lists (`visibility: "list"`), each
-// with a slug the app accepts as a Codex model id; anything else is no list.
+// with a slug the app accepts as a Codex model id and, when it has
+// `supported_reasoning_levels`, a list of objects each naming its `effort`
+// as a level name; anything else is no list.
 import type { ModelCatalogueEntry, ModelCatalogueResult, ModelCatalogueFailureCode } from '../core'
 import { isCodexModelId } from '../../../shared/model-registry'
 import { stripSpoofableText } from '../../../shared/safe-text'
@@ -35,12 +38,18 @@ export const CODEX_CATALOGUE_MAX_CHARS = 4 * 1024 * 1024
 export const CODEX_CATALOGUE_MAX_MODELS = 256
 /** A display name longer than this is cut. */
 export const CODEX_CATALOGUE_LABEL_MAX = 64
+/** The most reasoning levels read for one model; more is no list. */
+export const CODEX_CATALOGUE_MAX_LEVELS = 16
+/** A reasoning level's name as the list may give it (`low`, `xhigh`). */
+const LEVEL_NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/
 
 export interface CodexCatalogueDeps {
   /** The CLI discovery last proved: the package's own record, never a caller's. */
   proven(): CodexDiscovery | null
-  /** Re-resolving and re-reading the executable, as a launch does. */
-  executablePorts: Pick<CodexDiscoveryDeps, 'resolve' | 'realpath' | 'stat' | 'platform'>
+  /** Re-resolving and re-reading the executable, as a launch does: through
+   *  the lookup made off the main thread (`lookUp`) when it is given, which
+   *  is waited for. */
+  executablePorts: Pick<CodexDiscoveryDeps, 'resolve' | 'lookUp' | 'realpath' | 'stat' | 'platform'>
   /** The environment the allowlist is taken from (the login shell's PATH on macOS and Linux). */
   baseEnv(): Promise<Readonly<Record<string, string | undefined>>>
   run(cmd: CodexCommand, opts: CodexRunOptions): Promise<CodexRunResult>
@@ -74,12 +83,29 @@ export function parseCodexModelCatalogue(stdout: string): ModelCatalogueEntry[] 
     seen.add(id)
     const name = own(m, 'display_name')
     const label = typeof name === 'string' ? stripSpoofableText(name, CODEX_CATALOGUE_LABEL_MAX).trim() : ''
+    const efforts = reasoningLevels(own(m, 'supported_reasoning_levels'))
+    if (efforts === null) return null
     const p = own(m, 'priority')
-    listed.push({ id, label: label || id, priority: typeof p === 'number' && Number.isFinite(p) ? p : Number.POSITIVE_INFINITY, index })
+    listed.push({ id, label: label || id, ...(efforts ? { efforts } : {}), priority: typeof p === 'number' && Number.isFinite(p) ? p : Number.POSITIVE_INFINITY, index })
   }
   if (listed.length === 0) return null
   listed.sort((a, b) => (a.priority === b.priority ? a.index - b.index : a.priority < b.priority ? -1 : 1))
-  return listed.map(({ id, label }) => ({ id, label }))
+  return listed.map(({ id, label, efforts }) => ({ id, label, ...(efforts ? { efforts } : {}) }))
+}
+
+/** A model's reasoning levels, in the list's order with any repeat dropped;
+ *  undefined when the model gives none (the field is absent); null when the
+ *  field is not a list this app reads (fail closed: the whole list goes). */
+function reasoningLevels(levels: unknown): string[] | undefined | null {
+  if (levels === undefined) return undefined
+  if (!Array.isArray(levels) || levels.length > CODEX_CATALOGUE_MAX_LEVELS) return null
+  const out: string[] = []
+  for (const l of levels) {
+    const effort = isRecord(l) ? own(l, 'effort') : undefined
+    if (typeof effort !== 'string' || !LEVEL_NAME_RE.test(effort)) return null
+    if (!out.includes(effort)) out.push(effort)
+  }
+  return out
 }
 
 const fail = (code: ModelCatalogueFailureCode, detail: string): ModelCatalogueResult => ({ ok: false, code, detail })
@@ -96,8 +122,10 @@ export async function readCodexModelCatalogue(deps: CodexCatalogueDeps, opts: { 
   const platform = deps.executablePorts.platform
   let base: Readonly<Record<string, string | undefined>>
   try { base = await deps.baseEnv() } catch { return fail('not-started', 'the environment for the Codex CLI could not be prepared') }
-  // Checked as late as possible: the file that runs is the one proved.
-  const check = verifyCodexExecutable(identity, deps.executablePorts)
+  // Checked as late as possible: the file that runs is the one proved. The
+  // check waits for the lookup (off the main thread) and reads the file
+  // straight after it answers; nothing below waits before the run.
+  const check = await verifyCodexExecutable(identity, deps.executablePorts)
   if (!check.ok) return fail('executable-changed', check.detail)
   let scratch: { home: string; dispose(): void }
   try { scratch = deps.scratchHome() } catch { return fail('not-started', 'no empty folder could be made for the read') }
@@ -120,7 +148,7 @@ export async function readCodexModelCatalogue(deps: CodexCatalogueDeps, opts: { 
     if (r.truncated) return fail('unreadable', 'the Codex CLI printed more than this app reads')
     // The list is that version's only if the file that answered is still the
     // one proved.
-    const after = verifyCodexExecutable(identity, deps.executablePorts)
+    const after = await verifyCodexExecutable(identity, deps.executablePorts)
     if (!after.ok) return fail('executable-changed', after.detail)
     const models = parseCodexModelCatalogue(r.stdout)
     if (!models) return fail('unreadable', 'the Codex CLI did not print a model list this app reads')

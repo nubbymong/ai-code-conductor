@@ -1,5 +1,5 @@
 // What a Codex launch needs for the Agent Canvas (WP2 PR 4, P4.1, row 51),
-// decided in one place so the Codex branch of pty-manager.ts stays small:
+// decided in one place so Codex's local launch (providers/codex/local-launch.ts) stays small:
 //  - the worktree CCC designates for the session (CCC_SESSION_WORKTREE), as a
 //    Claude session's (codex-canvas-roots.ts);
 //  - the skills, in the account's own skills folder (codex-guidance.ts): a
@@ -13,7 +13,7 @@ import * as fs from 'fs'
 import type { CanvasSessionGuidance } from '../../shared/types'
 import type { RealmOwnership } from '../../shared/providers'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
-import { readConductorToolSwitches } from '../conductor-tools-switch'
+import { readConductorToolSwitches, skillsSwitchedOff } from '../conductor-tools-switch'
 import { codexDesignatedWorktree } from './codex-canvas-roots'
 import { codexLaunchGuidance, codexGuidanceNotStaged } from './codex-guidance'
 import { logWarn } from '../debug-logger'
@@ -97,6 +97,7 @@ function guidanceFor(input: CodexCanvasLaunchInput): CanvasSessionGuidance | nul
     // itself, as the saved settings hold it (settings that cannot be read
     // say nothing is switched off).
     toolsSwitchedOff: toolsSwitchedOff(),
+    skillsOff: skillsSwitchedOff(),
     managed,
     managedSkillsDir: skillsDir,
     ruleSkillsDir,

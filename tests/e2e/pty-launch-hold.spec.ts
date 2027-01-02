@@ -4,7 +4,7 @@
  * must reach the launched program, not the bare shell that briefly precedes it.
  *
  * Driven through the app's own IPC rather than the UI, so it exercises
- * pty-manager end to end without depending on session-dialog selectors.
+ * pty-manager end to end without depending on the config editor's selectors.
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
@@ -23,12 +23,13 @@ test.afterAll(async () => {
 
 test.describe('PTY launch hold', () => {
   test('a write during the launch window lands after the launcher, and is not lost', async () => {
-    test.setTimeout(60_000)
+    test.setTimeout(90_000)
 
-    const out = await page.evaluate(async () => {
+    const { out, took } = await page.evaluate(async () => {
       const api = (window as unknown as { electronAPI: any }).electronAPI
       const id = 'e2e-launch-hold-' + Date.now()
       const chunks: string[] = []
+      const from = Date.now()
       const off = api.pty.onData(id, (d: string) => { chunks.push(d) })
 
       await api.pty.spawn(id, {
@@ -44,11 +45,19 @@ test.describe('PTY launch hold', () => {
       // straight to the bare shell.
       api.pty.write(id, 'echo CCC_HELD_WRITE\r')
 
-      await new Promise((r) => setTimeout(r, 8000))
+      // Read until both words are there; a slow shell start takes longer than a quick one. What came is judged below.
+      const bothCame = () => {
+        const text = chunks.join('')
+        return text.includes('CCC_LAUNCHER_RAN') && text.includes('CCC_HELD_WRITE')
+      }
+      while (!bothCame() && Date.now() - from < 45_000) await new Promise((r) => setTimeout(r, 100))
+      const took = Date.now() - from
       off?.()
       api.pty.kill(id)
-      return chunks.join('')
+      return { out: chunks.join(''), took }
     })
+
+    console.log(`launch hold: read for ${took} ms`)
 
     // Strip ANSI so ordering is measured on text, not escape sequences.
     const clean = out.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')

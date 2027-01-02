@@ -6,9 +6,31 @@
 export const IPC = {
   // App info
   APP_IS_DEV: 'app:isDev',
+  // Command buttons v1 (ADR-040): this computer's home folder, for the header
+  // of this computer's partner terminal. No argument; the app's window only.
+  APP_HOME_DIR: 'app:homeDir',
+  // The step a close or an update is on (2.1.3-beta.42, WAIT42 PR 5, #823): main to the app's own window, one way, BEFORE the
+  // step's work starts. A closed union (shared/app-steps.ts); the window parses it, keeps the last one and sends nothing back.
+  APP_STEP: 'app:step',
+  /** Window to main, one way, one boolean (2.1.3-beta.42, WAIT42 PR 6): a restore is under way. Only the splash reads it. */
+  APP_READY: 'app:ready',
+
+  // A link clicked in a terminal (2.1.3-beta.42, MACU42 pull request 1): the
+  // address and the terminal's id, nothing else. Main parses the address
+  // itself (http and https only; shared/terminal-link.ts), opens nothing for an
+  // address of this computer printed on another machine, and answers
+  // { opened } or { opened: false, why }. The shared 'shell:openExternal'
+  // stays https only for every other caller. The app's window only.
+  SHELL_OPEN_TERMINAL_LINK: 'shell:openTerminalLink',
+
+  // The Agent tools page (2.1.3-beta.38): for each of its rows (vision,
+  // canvas, review), the ids of the sessions using it now. No argument; the
+  // app's window only.
+  AGENT_TOOLS_IN_USE: 'agentTools:inUse',
 
   // Config management
   CONFIG_LOAD_ALL: 'config:loadAll',
+  CONFIG_LOAD: 'config:load',
   CONFIG_SAVE: 'config:save',
   CONFIG_MIGRATE: 'config:migrateFromLocalStorage',
 
@@ -22,33 +44,57 @@ export const IPC = {
   WINDOW_IS_MAXIMIZED: 'window:isMaximized',
   WINDOW_MAXIMIZED_CHANGED: 'window:maximized-changed',
   WINDOW_CLOSE_REQUESTED: 'window:closeRequested',
+  // Issue #848: the window asks whether its size has settled (the screens, the
+  // system's moves; window-home.ts). No argument; an empty answer, when it has;
+  // the app's window only.
+  WINDOW_SETTLED: 'window:settled',
 
   // Dialog
   DIALOG_OPEN_FOLDER: 'dialog:openFolder',
 
-  // Clipboard
-  CLIPBOARD_SAVE_IMAGE: 'clipboard:saveImage',
+  // Clipboard. (clipboard:saveImage, which answered a saved picture's path,
+  // went with the path route in 2.1.3-beta.22: ADR-032.)
   // Main-process clipboard text read (#145). Focus-independent, unlike the
   // renderer's navigator.clipboard.readText(), and retried for Windows
   // delayed-render. Used by the terminal paste keybinding.
   CLIPBOARD_READ_TEXT: 'clipboard:readText',
-  // Input diagnostics (#145): identify what an external tool actually sends.
-  // Enabled only when CCC_INPUT_DEBUG=1 is set for the main process.
-  DEBUG_INPUT_ENABLED: 'debug:inputEnabled',
-  DEBUG_LOG_INPUT: 'debug:logInput',
+  // 2.1.3-beta.42 (#854, ADR-069): renderer -> main, the text a program in a
+  // terminal sent for the clipboard (OSC 52), taken by the window's rule
+  // (shared/program-clipboard.ts). Main checks the text's shape again, writes
+  // it for the app's own window alone, and logs none of it.
+  CLIPBOARD_WRITE_PROGRAM_COPY: 'clipboard:writeProgramCopy',
+  // ADR-032 (plan 2.1.3-beta.21 phase 2): renderer -> main, PasteKeyPress ->
+  // PasteKeyResult. The image paste key (or the text paste chord with no text
+  // on the clipboard) was pressed in a session, focused or not. No clipboard
+  // content and no path: main reads the clipboard itself (src/main/paste).
+  PASTE_IMAGE_KEY: 'paste:imageKey',
 
   // Credentials
   CREDENTIALS_SAVE: 'credentials:save',
   CREDENTIALS_DELETE: 'credentials:delete',
+  KEY_STORE_KIND: 'keyStore:kind',
 
   // PTY
   PTY_SPAWN: 'pty:spawn',
   PTY_WRITE: 'pty:write',
   PTY_RESIZE: 'pty:resize',
+  PTY_EARLIER: 'pty:earlier',   // renderer -> main: a tab id. main -> renderer, suffixed with :sessionId at runtime: EarlierMessage (shared/earlier-output.ts), the tab's earlier lines in parts, then the end (#848)
   PTY_KILL: 'pty:kill',
   PTY_DATA: 'pty:data',   // Suffixed with :sessionId at runtime
   PTY_EXIT: 'pty:exit',   // Suffixed with :sessionId at runtime
+  PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data, and ReplayOver once it is over
+  PTY_PLAN_MODE_NOTE: 'pty:planModeNote',   // main -> renderer, suffixed with :sessionId at runtime: PlanModeWhy, a Codex Plan mode launch whose /plan main could not type, here or on another machine
+  PTY_USUAL_PATH_NOTE: 'pty:usualPathNote',   // main -> renderer, suffixed with :sessionId at runtime: one line of text (at most REMOTE_ROUTE_NOTE_MAX), `<reason key>: <sentence>` (shared/remote-machines.ts routeNoteOf), why this start of an SSH tab started nothing; the window reads the key for the tab's state and action (2.1.3-beta.30; the key from 2.1.3-beta.38, the remote cutover); a tab on this computer is sent one of two words (RESUME_NOT_FOUND_NOTE or RESUME_NOT_FOUND_NO_LIST_NOTE, shared/resume-not-found.ts: the resume list can or cannot start here) when the conversation it was asked to resume is nowhere, or OPENING_TEXT_NOT_SENT_NOTE (shared/opening-text-note.ts) when it started without its opening text (2.1.3-beta.40)
+  PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, one channel (not suffixed), payload the terminal's id (a tab's, or its partner's): its held terminal could not be attached again, just before its pty:exit; heard whether or not a view of it listens
+  PTY_HELD_LINK: 'pty:heldLink',   // main -> renderer, one channel (not suffixed), payload { sessionId, link: 'up' | 'off' | 'none', terminal }: a tab's own terminal on this computer that the session helper holds says its link to its holder (2.1.3-beta.34, the approved "Restart session" mockup v2: Reconnect beside Restart)
+  PTY_LINK_RETRY: 'pty:linkRetry',   // main -> renderer, one channel (not suffixed), payload { sessionId, terminal, word: 'retrying' | 'back' | 'gaveup' }: a tab's own terminal, on this computer or another machine, starts to attach again, is attached again, or gave up (2.1.3-beta.40, the approved "Title bar statuses" v1: the title bar names the machine and the session that were lost). Read by shared/link-retry.ts; nothing from the terminal goes with it
+  PTY_RECONNECT_HELD: 'pty:reconnectHeld',   // renderer -> main (invoke), payload the tab's id: the status line's Reconnect on a tab on this computer the session helper holds, whose link is off; its terminal attaches again to the session its holder kept, never an end or a new start; answers 'started' | 'linked' | 'gone' (2.1.3-beta.34); 2.1.3-beta.42 (REACH41 PR 3, PR 5): the payload may also be a left-running card's id, which main resolves from the saved state it read itself, and the answers are also 'ended' and 'restart' (a card never answers 'restart'); an id main did not hand out answers 'gone'
+  REMOTE_REACH: 'remote:reach',   // main -> renderer, one channel (not suffixed), on change only, to the app's window only: ReachView (shared/reach-view.ts), the machines tabs wait for (Reconnecting, Checking, Unreachable, Needs Check) and the tab ids that wait, were taken, ended or never launched (2.1.3-beta.42, lane REACH41 PR 3); only ids and words cross
+  REMOTE_REACH_READ: 'remote:reachRead',   // renderer -> main (invoke), no payload: the same view once, for a window that reloaded; the app's window only
   PTY_INTEGRITY_REPORT: 'pty:integrityReport',   // renderer -> main per-session byte/resize report
+  PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd? }[], the tabs Resume restored, a local agent tab with its folder (2.1.3-beta.19; its config id for an unmarked SSH Persistent tab went in 2.1.3-beta.40)
+  PTY_TABS_COMING_BACK: 'pty:tabsComingBack',   // renderer -> main: string[], the ids of the tabs an after-update restore brings back, named at the startup load before any is restored
+  PTY_TAB_SHOWN: 'pty:tabShown',   // renderer -> main: string, a tab shown and starting now
 
   // SSH connection-flow controller (manual mode user-gated stages).
   // Main->renderer notification is suffixed with :<sessionId> at runtime.
@@ -63,15 +109,9 @@ export const IPC = {
   // item 4: renderer asks main to END the remote (tmux kill-session + sidecar
   // cleanup over a separate ssh exec) before/instead of a plain close.
   SSH_END_REMOTE: 'ssh:endRemote',
-  // SSH Persistent (resume liveness): renderer asks main whether a set of
-  // detached `ccc-<sessionId>` tmux sessions are still ALIVE on a config's host,
-  // via a `tmux ls` over a separate ssh exec. Returns DetachedRemoteLiveness.
-  SSH_CHECK_DETACHED_LIVE: 'ssh:checkDetachedLive',
-  // SSH Persistent (resume liveness, TIER 1): is a HOST answering at all? One
-  // ICMP echo with a TCP:22 fallback — no ssh, no auth, no credentials. Cheap
-  // enough to run on a slow timer, and DEMOTE-ONLY: a reachable host never
-  // promotes anything to live (only SSH_CHECK_DETACHED_LIVE can do that).
-  SSH_PING_HOST: 'ssh:pingHost',
+  // 2.1.3-beta.42 (REACH41 PR 5): the two doors that let the window ask main to dial a machine at its own word (ssh:checkDetachedLive,
+  // a list read over ssh; ssh:pingHost, an ICMP echo and a knock on the SSH port) are gone. The cards read what main says of each machine
+  // (REMOTE_REACH), and a press names a card main read from its own saved state (PTY_RECONNECT_HELD).
 
   // Statusline
   STATUSLINE_UPDATE: 'statusline:update',
@@ -92,23 +132,15 @@ export const IPC = {
   SENTINEL_RERUN: 'sentinel:rerun',
 
   // Debug
-  DEBUG_ON_DEBUG: 'claude:debug',
-  DEBUG_ENABLE: 'debug:enable',
-  DEBUG_DISABLE: 'debug:disable',
-  DEBUG_IS_ENABLED: 'debug:isEnabled',
   DEBUG_OPEN_FOLDER: 'debug:openFolder',
+  LOG_MARK: 'log:mark',                                         // renderer -> main: (kind, number or page id), one way (#849)
   // WP2 PR 4 (P4.4, row 56): a provider account's own log folders, beside the
-  // app's "Open log folder". Keyed by account id: main resolves every folder
+  // app's "Open logs folder". Keyed by account id: main resolves every folder
   // (the account's log folder, and the one its settings name when they name
   // one) and never takes a path from the renderer; replies name folder kinds,
   // never paths.
   DEBUG_ACCOUNT_LOG_FOLDERS: 'debug:accountLogFolders',       // renderer -> main: () -> AccountLogFolders[]
   DEBUG_OPEN_ACCOUNT_LOG_FOLDER: 'debug:openAccountLogFolder', // renderer -> main: { accountId, folder } -> AccountLogFolderOpenResult
-
-  // Usage
-  USAGE_SESSION: 'usage:session',
-  USAGE_TOTAL: 'usage:total',
-  USAGE_HISTORY: 'usage:history',
 
   // T8b (bug #5): the exact-conversation resume target for a session — {uuid,cwd}
   // read off the latest bound transcript, or null. Used at session-save time to
@@ -127,21 +159,46 @@ export const IPC = {
   // worker). Args are Zod-validated in logs2-handlers.ts before the supervisor is
   // ever called. LOGS2_NEW_MESSAGES is a PUSH (main -> renderer) forwarding the
   // worker's new-messages fan-out so the open chat view can live-tail.
-  LOGS2_LIST_SLOTS: 'logs2:listSlots',
+  // LOGS40: the page lists conversations. Groups (by: recent | projects | machines |
+  // accounts | dates), a page of one group, the outline of one conversation, the facts and
+  // lists of one (read only), the conversation a session is in, and the delete of one.
+  LOGS2_CONVERSATION_GROUPS: 'logs2:conversationGroups',
+  LOGS2_CONVERSATIONS: 'logs2:conversations',
+  LOGS2_OUTLINE: 'logs2:outline',
+  LOGS2_CONVERSATION: 'logs2:conversation',
+  LOGS2_CONVERSATION_FOR_SESSION: 'logs2:conversationForSession',
+  LOGS2_DELETE_CONVERSATION: 'logs2:deleteConversation',
   LOGS2_READ_MESSAGES: 'logs2:readMessages',
-  LOGS2_TURN_SUMMARY: 'logs2:turnSummary',
   LOGS2_SEARCH: 'logs2:search',
-  LOGS2_DELETE_SLOT: 'logs2:deleteSlot',
   LOGS2_RENAME_SESSION: 'logs2:renameSession',
   LOGS2_CLEAR_ALL: 'logs2:clearAll',
   LOGS2_INGEST_STATUS: 'logs2:ingestStatus',
   LOGS2_NEW_MESSAGES: 'logs2:newMessages',   // push: main -> renderer
-  LOGS2_SESSION_CONFIG: 'logs2:sessionConfig',
+  // 2.1.3-beta.39 (LG1): a Logs view is on screen (the Logs page, or a session's
+  // Logs pane) or none is. main: { on: boolean } (strict), only from the app
+  // window's main frame; true makes the log worker read live transcripts every
+  // second, false once a minute. The renderer leaving sends false for itself.
+  LOGS2_FOLLOW: 'logs2:follow',
+  // LOGS40 actions on a conversation, each by its id alone: main finds the files, the folder and the config
+  // in the index and never takes a path from the page. Resume's target, Export (a save dialog or a folder
+  // dialog in main, or the clipboard), a name, and the folder opened in the shell.
+  LOGS2_RESUME_TARGET: 'logs2:resumeTarget',
+  LOGS2_EXPORT: 'logs2:export',
+  LOGS2_RENAME_CONVERSATION: 'logs2:renameConversation',
+  LOGS2_OPEN_PROJECT_FOLDER: 'logs2:openProjectFolder',
+  // LOGS40 PR 4 (Settings, Logs group): the index's size and the counts Keep for names, and Reclaim space.
+  // Neither takes an argument (strict): main reads and compacts its own file and never takes a path.
+  LOGS2_STORAGE: 'logs2:storage',
+  LOGS2_RECLAIM: 'logs2:reclaim',
 
   // Updates
   UPDATE_CHECK: 'update:check',
   UPDATE_GET_VERSION: 'update:getVersion',
   UPDATE_INSTALL_RESTART: 'update:installAndRestart',
+  // The update dialog's counts (read-only, counts only).
+  UPDATE_SESSIONS_KEPT: 'update:sessionsKept',
+  // 2.1.3-beta.34 (lane UH): what came of each restored tab after an update (read-only; ids, outcomes and reason keys only).
+  UPDATE_RESTORE_OUTCOMES: 'update:restoreOutcomes',
   UPDATE_HAS_SOURCE_PATH: 'update:hasSourcePath',
   UPDATE_GET_SOURCE_PATH: 'update:getSourcePath',
   UPDATE_SET_SOURCE_PATH: 'update:setSourcePath',
@@ -151,18 +208,31 @@ export const IPC = {
   UPDATE_SERVER_CONNECTED: 'update:serverConnected',
 
   // Setup
-  SETUP_IS_COMPLETE: 'setup:isComplete',
-  SETUP_GET_DEFAULT_DATA_DIR: 'setup:getDefaultDataDir',
-  SETUP_SELECT_DATA_DIR: 'setup:selectDataDir',
-  SETUP_SET_DATA_DIR: 'setup:setDataDir',
-  SETUP_GET_DATA_DIR: 'setup:getDataDir',
-  SETUP_GET_RESOURCES_DIR: 'setup:getResourcesDir',
-  SETUP_SELECT_RESOURCES_DIR: 'setup:selectResourcesDir',
-  SETUP_SET_RESOURCES_DIR: 'setup:setResourcesDir',
-  SETUP_IS_CLI_READY: 'setup:isCliReady',
+  /** The page's first question: answered once main has checked that the window hears keys. */
+  SETUP_WINDOW_HEARS: 'setup:windowHears',
   SETUP_PROBE_CLI: 'setup:probeCli',
-  SETUP_SPAWN_CLI_SETUP: 'setup:spawnCliSetup',
-  SETUP_KILL_CLI_SETUP: 'setup:killCliSetup',
+
+  // 2.1.3-beta.45: the one short setup (ipc/first-setup-handlers.ts). The LINE and ENDED channels are main's own sends
+  // to the window that asked; the rest are asked by the app's own window.
+  FIRST_SETUP_RUN: 'firstSetup:run',
+  FIRST_SETUP_STOP_RUN: 'firstSetup:stopRun',
+  FIRST_SETUP_RUN_LINE: 'firstSetup:runLine',
+  FIRST_SETUP_RUN_ENDED: 'firstSetup:runEnded',
+  FIRST_SETUP_SIGN_IN: 'firstSetup:signIn',
+  FIRST_SETUP_CANCEL_SIGN_IN: 'firstSetup:cancelSignIn',
+  FIRST_SETUP_SIGN_IN_LINE: 'firstSetup:signInLine',
+  FIRST_SETUP_FOLDER: 'firstSetup:folder',
+  FIRST_SETUP_PICK_FOLDER: 'firstSetup:chooseFolder',
+  FIRST_SETUP_USE_FOLDER: 'firstSetup:useFolder',
+  FIRST_SETUP_COMPUTER_NAME: 'firstSetup:computerName',
+  FIRST_SETUP_FOLDER_THERE: 'firstSetup:folderThere',
+  /** The setup is done: the folders in use are written down. */
+  FIRST_SETUP_FINISHED: 'firstSetup:finished',
+  // The Mac's permissions page: what Screen Recording says, the request, the pane of System Settings, and a restart.
+  FIRST_SETUP_SCREEN: 'firstSetup:screen',
+  FIRST_SETUP_ASK_SCREEN: 'firstSetup:askScreen',
+  FIRST_SETUP_SCREEN_SETTINGS: 'firstSetup:screenSettings',
+  FIRST_SETUP_REOPEN: 'firstSetup:reopen',
 
   // #374: write a glyph-corruption diagnostic (atlas event log + a window
   // screenshot) so a user who sees the fault can capture and share it.
@@ -172,16 +242,25 @@ export const IPC = {
   SCREENSHOT_CAPTURE_RECTANGLE: 'screenshot:captureRectangle',
   SCREENSHOT_CAPTURE_WINDOW: 'screenshot:captureWindow',
   SCREENSHOT_LIST_WINDOWS: 'screenshot:listWindows',
-  SCREENSHOT_LIST_RECENT: 'screenshot:listRecent',
-  SCREENSHOT_CLEANUP: 'screenshot:cleanup',
-  SCREENSHOT_REGION_SELECTED: 'screenshot:regionSelected',
-  SCREENSHOT_CANCELLED: 'screenshot:cancelled',
+  // Snap's own overlay (src/main/snap/overlay.ts), its page only: the page asks
+  // for its display's picture once (invoke), then answers once (send). Spelled
+  // out again in src/preload/snap-overlay.ts, a sandboxed preload that may not
+  // load this file (tests/unit/main/snap-overlay.test.ts holds the two equal).
+  SNAP_OVERLAY_READY: 'snapOverlay:ready',
+  SNAP_OVERLAY_ANSWER: 'snapOverlay:answer',
+  // 2.1.3-beta.32 (plan D17, D18, lane L0): the pictures folder the app kept before this
+  // beta, for the one Settings line: its count, size and oldest date, and Clear. Shapes in
+  // shared/pictures.ts; served in ipc/screenshot-handlers.ts (lane L2), which also removed the
+  // renderer's start-up clean-up channel: the sweep runs in main (pictures-sweep.ts).
+  PICTURES_SUMMARY: 'pictures:summary', // -> PicturesSummaryAnswer
+  PICTURES_CLEAR: 'pictures:clear',     // -> PicturesClearResult
 
   // Session persistence
   SESSION_SAVE: 'session:save',
   SESSION_LOAD: 'session:load',
   SESSION_CLEAR: 'session:clear',
   SESSION_HAS_SAVED: 'session:hasSaved',
+  SESSION_OFFER_STANDING: 'session:offerStanding', // renderer -> main: no argument; whether each saved session its machine keeps is held, ended or unanswered (ids and machines from main's saved file)
   SESSION_GRACEFUL_EXIT: 'session:gracefulExit',
 
   // Insights
@@ -217,6 +296,8 @@ export const IPC = {
   VISION_SAVE_CONFIG: 'vision:saveConfig',
   VISION_GET_CONFIG: 'vision:getConfig',
   VISION_STATUS_CHANGED: 'vision:statusChanged',
+  /** 2.1.3-beta.42 (#787): the window to main, one way: the sessions it draws working, when that list changes. */
+  VISION_SESSIONS_AT_WORK: 'vision:sessionsAtWork',
 
   // Cloud agents
   CLOUD_AGENT_DISPATCH: 'cloudAgent:dispatch',
@@ -235,13 +316,88 @@ export const IPC = {
   SERVICE_HEALTH_GET: 'serviceHealth:get',
   SERVICE_HEALTH_UPDATE: 'serviceHealth:update',
   SERVICE_RESTART: 'serviceHealth:restart',
+  // 2.1.3-beta.32 (lane L17 step L17.2): the helpers' reports
+  // for the Services overlay; true while it is open -> HelperHealthSnapshot.
+  HELPER_HEALTH_GET: 'serviceHealth:helpers',
+  // 2.1.3-beta.36 (lane SVB): usage, read once for each card as the overlay
+  // opens, in both views. The app's own -> AppUsage; one machine's, by its
+  // key (a length-capped string) -> MachineUsage.
+  APP_USAGE_GET: 'serviceHealth:appUsage',
+  MACHINE_USAGE_GET: 'serviceHealth:machineUsage',
+
+  // Machines page (2.1.3-beta.6): This computer's session helper and the
+  // terminals it holds. All four are renderer -> main invokes; the page reads
+  // on open, when its tab comes back to the front, on Refresh and after each
+  // action, so there is no push.
+  MACHINES_STATUS: 'machines:status',              // -> MachineStatus (never rejects; a helper that cannot answer reads failed)
+  MACHINES_SELF_TEST: 'machines:selfTest',         // -> SelfTestResult
+  MACHINES_END_SESSION: 'machines:endSession',     // (id: string) -> { ok, message? }
+  MACHINES_REATTACH: 'machines:reattach',          // (id: string) -> { ok, message? }
+  // 2.1.3-beta.17 (plan section A2): Linux machines added for remote sessions
+  // through the session helper. Invokes too; the page reads after each action.
+  MACHINES_REMOTE_STATE: 'machines:remote:state',      // -> RemoteMachinesState
+  MACHINES_REMOTE_PREPARE: 'machines:remote:prepare',  // (configId: string) -> RemoteConsent; nothing is sent
+  MACHINES_REMOTE_ADD: 'machines:remote:add',          // (token: string) -> RemoteActionResult
+  // 2.1.3-beta.45: Stop, while the Add asked under `token` runs: its ssh ends and nothing is recorded.
+  MACHINES_REMOTE_ADD_STOP: 'machines:remote:add-stop', // (token: string) -> boolean, false when none runs
+  // 2.1.3-beta.38 (the upgrade migration): the update flow's machines page, asked once per computer.
+  UPGRADE_MOVE_PLAN: 'upgrade:move:plan',              // -> UpgradeMovePlan; not due when it cannot be read
+  UPGRADE_MOVE_ANSWER: 'upgrade:move:answer',          // (UpgradeMoveRequest) -> UpgradeMoveResult
+  MACHINES_REMOTE_CHECK: 'machines:remote:check',      // (did: string) -> RemoteActionResult
+  MACHINES_REMOTE_REMOVE: 'machines:remote:remove',    // (did: string) -> RemoteActionResult
+  // 2.1.3-beta.34 (lane MB): the Memory page's reading of one machine, through its session helper's
+  // memory mode (counts, sizes and project folders only; helper/src/memory.rs).
+  MACHINES_REMOTE_MEMORY: 'machines:remote:memory',    // (did: string) -> RemoteMemoryAnswer
+  // 2.1.3-beta.19 section 1.2: the sessions the helper keeps (one list exec per machine), End of one by its
+  // machine and helper session id (the card), and End of a tab's own kept session by its app session id
+  // (the close question, or a session left running).
+  MACHINES_REMOTE_SESSIONS: 'machines:remote:sessions',      // -> RemoteSessionsState
+  MACHINES_REMOTE_END_SESSION: 'machines:remote:endSession', // (did: string, sid: string) -> RemoteActionResult
+  MACHINES_REMOTE_END_TAB: 'machines:remote:endTab',         // (sessionId: string, did?: string) -> RemoteActionResult
+  // A tab's next Restart ends its CLI on its machine and launches it again on its conversation.
+  MACHINES_REMOTE_RESTART_PROGRAM: 'machines:remote:restartProgram', // (sessionId: string) -> RemoteActionResult
+  // 2.1.3-beta.34 (Restart session v2, shapes in shared/program-update.ts): what main has read of the
+  // harnesses' updates (and its push when that changes), and a restart's install step where the tab runs.
+  PROGRAM_UPDATE_READING: 'program-update:reading', // () -> ProgramUpdateReading
+  PROGRAM_UPDATE_CHANGED: 'program-update:changed', // push: ProgramUpdateReading
+  PROGRAM_UPDATE_RUN: 'program-update:run',         // (ProgramUpdateRequest) -> ProgramUpdateResult
+  // 2.1.3-beta.20 section 3 (Sign in on this machine; shapes in shared/host-accounts.ts): each machine's
+  // accounts as its last read found them (no exec), a sign-out on a machine, and two pushes: a machine's
+  // accounts after each read, and a helper tab's account notice (it started nothing; a sign-in tab ended).
+  // MACHINES_REMOTE_REMOVE takes (did, opts?: RemoteRemoveOptions) from this beta.
+  MACHINES_REMOTE_ACCOUNTS: 'machines:remote:accounts',                 // -> HostAccountsState
+  MACHINES_REMOTE_ACCOUNT_SIGN_OUT: 'machines:remote:accountSignOut',   // (req: HostSignOutRequest) -> HostSignOutResult
+  MACHINES_REMOTE_ACCOUNTS_CHANGED: 'machines:remote:accountsChanged',  // main -> renderer: HostMachineAccounts
+  REMOTE_ACCOUNT_NOTICE: 'remote:accountNotice',                        // main -> renderer: HostAccountNotice
+  // 2.1.3-beta.32 (lane L15): a tab's session helper update, one channel (not suffixed).
+  REMOTE_HELPER_UPDATE: 'remote:helperUpdate',                          // main -> renderer: HelperUpdateNotice (shared/helper-update.ts)
+  // Round 2 (R1): Adopt, the user's own choice to make folders that read as another computer's this computer's again.
+  MACHINES_REMOTE_ACCOUNTS_ADOPT: 'machines:remote:accountsAdopt',      // (req: HostAdoptRequest) -> HostAdoptResult
+  // 2.1.3-beta.26: a key passphrase or a password the user types for the session helper's
+  // ssh (shapes in shared/remote-sign-in.ts): main asks, and the renderer answers each question once.
+  REMOTE_SIGN_IN_ASK: 'machines:remote:signInAsk', // main -> renderer: RemoteSignInAsk
+  REMOTE_SIGN_IN_ANSWER: 'machines:remote:signInAnswer', // (a: RemoteSignInAnswer) -> boolean (it answered an open question)
+  // 2.1.3-beta.32 (plan v3.2 lane L0): Add a machine by the machine itself (Connect, a
+  // read-only look, then Add on the question's token as today), rename in place, and This computer's tools
+  // reading by a call of its own (D55). Shapes in shared/remote-machines.ts and shared/machines.ts; the
+  // handlers come with lane L5.
+  MACHINES_REMOTE_CONNECT: 'machines:remote:connect', // (req: RemoteConnectRequest) -> RemoteConnectAnswer; nothing is written there
+  MACHINES_REMOTE_RENAME: 'machines:remote:rename',   // (did: string, name: string) -> RemoteActionResult; '' returns to the host's own name
+  MACHINES_TOOLS: 'machines:tools',                   // (refresh: boolean) -> ThisComputerToolsAnswer; from memory under 60 s unless refresh
+  // 2.1.3-beta.32 step L5.5 (the approved mockup's Add panel): Browse for a key file. The
+  // system's file picker; the answer is a path, never the file (the app never opens or reads it).
+  MACHINES_REMOTE_PICK_KEY_FILE: 'machines:remote:pickKeyFile', // () -> string | null
+  // 2.1.3-beta.39 (containers under machines): save one container's entry on its machine (the app
+  // window only): exactly the machine's id, the container's name and its engine, mode, sudo and shell
+  // (shared/container-save.ts). Writes the machine's record; nothing reaches the machine.
+  MACHINES_REMOTE_SAVE_CONTAINER: 'machines:remote:saveContainer', // (req: ContainerSave) -> RemoteActionResult
 
   // CLI
   CLI_CHECK: 'cli:check',
   CLI_PATH: 'cli:path',
   CLI_VERSION: 'cli:version',
 
-  // Ask Command Center help workspace
+  // Ask Conductor help workspace
   HELP_WORKSPACE: 'help:workspace',
   // WP2 PR 4 (P4.3, row 53): Ask Conductor on a provider whose prompt takes a
   // question only as text typed at its ready composer. HAND_OFF gives a live
@@ -251,6 +407,33 @@ export const IPC = {
   // A), or a question not delivered and why.
   ASK_CONDUCTOR_HAND_OFF: 'askConductor:handOff', // renderer -> main: { sessionId, question } -> SubmitTextResult
   ASK_CONDUCTOR_NOTICE: 'askConductor:notice',    // push: main -> renderer: AskConductorNotice
+  ASK_CONDUCTOR_CANCEL: 'askConductor:cancel',    // renderer -> main: { sessionId, question } -> boolean (a waiting question taken back)
+  // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the window's
+  // newest app state for Ask Conductor (shared/ask-app-state.ts), kept by
+  // main for the Conductor MCP server's read-only app_state tool; main keeps
+  // only the allowlist's fields (readAskAppState).
+  ASK_CONDUCTOR_STATE: 'askConductor:state',      // renderer -> main: AskAppState -> boolean (kept)
+  // 2.1.3-beta.45 (GUIDE45): a question about the app, answered where it was
+  // asked (ask-conductor/answer.ts), one at a time; the app's own window only.
+  ASK_ANSWER: 'ask:answer',                       // renderer -> main: { question } -> AskAnswer
+  ASK_CANCEL: 'ask:cancel',                       // renderer -> main: () -> boolean
+  // 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent in
+  // a session's main pane. Main types it by one rule for every session
+  // (session-input submitPrompt) and reads the Send or Type it only setting
+  // itself; the renderer never sends the Enter.
+  PTY_SUBMIT_PROMPT: 'pty:submitPrompt', // renderer -> main: { sessionId, text } -> PromptButtonResult
+  // 2.1.3-beta.25 plan phase 3: Compact (the status
+  // strip) or the model pill (the command bar) on a Codex session on another
+  // machine through the session helper. Main types the command by the run
+  // screen's rule, reading the holder's screen there (session-input
+  // submitCliCommand); only the CLI's own control lines are taken.
+  PTY_SUBMIT_COMMAND: 'pty:submitCommand', // renderer -> main: { sessionId, command } -> SubmitTextResult
+  // 2.1.3-beta.42 (#853): a text of one of the two calls above waits for a
+  // turn to end. `waitId` is the number the preload sent with that call.
+  PTY_SUBMIT_WAITING: 'pty:submitWaiting', // main -> renderer: waitId
+  // renderer -> main: waitId. The caller takes back a pty:submitPrompt text
+  // that still waits (a dialog that closed); nothing not yet typed is typed.
+  PTY_SUBMIT_DROP: 'pty:submitDrop',
 
   // Tokenomics v2 — SQLite-backed summary/sessions/detail + index push
   TOKENOMICS2_SUMMARY: 'tokenomics2:summary',
@@ -262,6 +445,14 @@ export const IPC = {
   // Usage track MP9: the providers and accounts the stored usage has (the
   // Account filter's choices). No arguments; keys and provider names only.
   TOKENOMICS2_ACCOUNTS: 'tokenomics2:accounts',
+  // 2.1.3-beta.4: the page's Rescan. No arguments; every transcript is read
+  // again from its first byte and what is stored stays. Replies TkRescanResult.
+  TOKENOMICS2_RESCAN: 'tokenomics2:rescan',
+  // 2.1.3-beta.39: the Tokenomics page is on screen, or is not. renderer ->
+  // main: { onScreen: boolean } (strict), only from the app window's main
+  // frame; replies nothing. True keeps the usage worker watching; false (or
+  // the renderer going away) lets it go to sleep. Nothing else is taken.
+  TOKENOMICS2_ON_SCREEN: 'tokenomics2:onScreen',
 
   // Provider accounts (WP2 commit 3): the one provider-neutral Accounts
   // surface. Requests name opaque ids only; replies are views, never paths,
@@ -298,6 +489,7 @@ export const IPC = {
   PROVIDER_ACCOUNTS_RECONCILE_SIGN_IN: 'providerAccounts:reconcileSignIn',
   PROVIDER_ACCOUNTS_RESOLVE_CONFLICT: 'providerAccounts:resolveConflict',
   PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT: 'providerAccounts:setReviewerDefault',
+  PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE: 'providerAccounts:setSettingsChoice',
   // Usage track MP3: allowance views, provider-neutral. The stream sends each
   // account's view on the caller's private reply channel
   // (PROVIDER_USAGE_RESULT_PREFIX + 24 hex) as it is ready; nothing for a
@@ -309,11 +501,16 @@ export const IPC = {
   PROVIDER_ACCOUNTS_USAGE_ONE: 'providerAccounts:usageOne',
 
   // Memory
+  // 2.1.3-beta.34 (lane MB, review round 1): memory:recentSessions and
+  // memory:writeFrontmatter are gone with the dashboard that called them.
   MEMORY_SCAN: 'memory:scan',
-  MEMORY_RECENT_SESSIONS: 'memory:recentSessions',
   MEMORY_READ: 'memory:read',
   MEMORY_DELETE: 'memory:delete',
-  MEMORY_WRITE_FRONTMATTER: 'memory:writeFrontmatter',
+  // 2.1.3-beta.34 (lane MB): the Memory page v2's reading of this computer (a worker thread), and Open
+  // and Reveal of a path that reading listed (memory-map.ts).
+  MEMORY_MAP: 'memory:map',                       // -> LocalMemoryAnswer
+  MEMORY_OPEN: 'memory:open',                     // (path: string) -> boolean
+  MEMORY_REVEAL: 'memory:reveal',                 // (path: string) -> boolean
 
   // GitHub sidebar
   GITHUB_CONFIG_GET: 'github:config:get',
@@ -369,6 +566,7 @@ export const IPC = {
   WEBVIEW_OPEN_EXTERNAL: 'webview:openExternal',  // hand a (validated http/https) URL to the OS browser
   WEBVIEW_NAVIGATED: 'webview:navigated',         // main → renderer: { sessionId, url, title, canGoBack, canGoForward, loading }
   WEBVIEW_AGENT_PUSH: 'webview:agentPush',        // main → renderer: { sessionId, url } — the agent pushed a page to the USER's in-app browser (raises the Browser-tool pill; never navigates the active view)
+  BROWSER_STORE_ASK: 'browserStore:ask',          // ask this computer's key store before a page of the built-in browser is shown; answers how the door stands (KeyStoreState)
 
   // Per-account claude.ai web session (#216): sign in via the system browser,
   // hold the cookies in a per-account partition, open artifacts as that account.
@@ -384,6 +582,11 @@ export const IPC = {
   ACCOUNT_WEB_CANCEL: 'accountWeb:cancel',
   ACCOUNT_WEB_SIGN_OUT: 'accountWeb:signOut',
   ACCOUNT_WEB_OPEN_ARTIFACTS: 'accountWeb:openArtifacts',
+  /** A link a sign-in tab's terminal shows (plan 2.1.3-beta.32, L9.3): the
+   *  CLI's sign-in address opens in the account's own window, on its own
+   *  partition; any other link in the system browser. https only
+   *  (main/account-web/sign-in-link.ts). */
+  ACCOUNT_WEB_OPEN_SIGN_IN_LINK: 'accountWeb:openSignInLink',
   ACCOUNT_WEB_SET_AUTH_METHOD: 'accountWeb:setAuthMethod',
   ACCOUNT_WEB_SET_AUTH_BROWSER: 'accountWeb:setAuthBrowser',
   ACCOUNT_WEB_SET_SIGN_IN_MODE: 'accountWeb:setSignInMode',
@@ -396,6 +599,7 @@ export const IPC = {
   ACCOUNT_WEB_PANE_VISIBLE: 'accountWeb:paneVisible',
   ACCOUNT_WEB_PANE_RELOAD: 'accountWeb:paneReload',
   ACCOUNT_WEB_PANE_GET_STATE: 'accountWeb:paneGetState',
+  ACCOUNT_WEB_PANE_CAPTURE: 'accountWeb:paneCapture', // #501: still image (PNG data URL) of the session's account view, for a menu over it
   ACCOUNT_WEB_PANE_STATE: 'accountWeb:paneState', // main → renderer: AccountPaneState
   ACCOUNT_WEB_PANE_CLOSED: 'accountWeb:paneClosed', // main → renderer: main force-closed the surface (sign-out/delete/crash)
   // A Codex account's chatgpt.com web session (WP2 PR 4, P4.6, row 58), keyed
@@ -413,11 +617,9 @@ export const IPC = {
 
   // Hooks gateway
   HOOKS_TOGGLE: 'hooks:toggle',
-  HOOKS_GET_BUFFER: 'hooks:getBuffer',
+  HOOKS_HEARD: 'hooks:heard',
   HOOKS_GET_STATUS: 'hooks:getStatus',
   HOOKS_EVENT: 'hooks:event',
-  HOOKS_SESSION_ENDED: 'hooks:sessionEnded',
-  HOOKS_DROPPED: 'hooks:dropped',
   HOOKS_STATUS: 'hooks:status',
 
   // Codex review MCP (P6)
@@ -443,8 +645,8 @@ export const IPC = {
   CHANNELS_LEDGER_EVENT: 'channels:ledgerEvent',                    // main -> renderer: live ledger row
   CHANNELS_RULE_CRUD: 'channels:ruleCRUD',                          // renderer -> main: payload { op: 'list'|'save'|'delete', ... }
   CHANNELS_STANDING_APPROVAL_CRUD: 'channels:standingApprovalCRUD', // renderer -> main: payload { op: 'list'|'add'|'remove', ... }
-  CHANNELS_RENDERER_READY: 'channels:rendererReady',   // renderer -> main: listeners mounted, safe to gate permissions
-  CHANNELS_ATTENTION: 'channels:attention',            // main -> renderer: { sessionId, needsAttention }
+  CHANNELS_RENDERER_READY: 'channels:rendererReady',   // renderer -> main: listeners mounted (a handshake; main gates no permission)
+  CHANNELS_ATTENTION: 'channels:attention',            // main -> renderer: { sessionId, needsAttention, question? }
   CHANNELS_CAPABILITY_DIAGNOSTICS: 'channels:capabilityDiagnostics',// renderer -> main: capability + handshake history
   CHANNELS_INTRO_DISMISSED: 'channels:introDismissed',              // renderer -> main: persist first-run dismissal
   CHANNELS_KILL_SWITCH: 'channels:killSwitch',                      // renderer -> main: toggle disableConductorChannels
@@ -480,13 +682,65 @@ export const IPC = {
   // Usage track MP3: the bucket labels of the saved and live figures, for the
   // Settings toggles. Cached data only: no network and no credential read.
   ACCOUNT_USAGE_KNOWN_LABELS: 'accountUsage:knownLabels',
+  // Each active profile's newest figure, marked
+  // stale, so the Account usage page draws every card at once with its last
+  // reading. Takes no input. Cached data only: no network, no credential read.
+  ACCOUNT_USAGE_LAST_KNOWN: 'accountUsage:lastKnown',
+
+  // 2.1.3-beta.31, the Accounts dashboard (plan
+  // section 3.1). The names and their shapes only (the beta's contract, lane
+  // L0): each handler and its preload bridge come together with the lane that
+  // answers it (L1), so no renderer call can reach one before main answers it.
+  // The shapes are in shared/account-types.ts. No credential crosses any of them.
+  /** renderer -> main: () -> AccountUsageHistory[]: each account's kept usage
+   *  history (per day, how far its weekly window rose; the weekly window's
+   *  readings over the last 8 days). Cached data only: no network, no
+   *  credential read. (2.1.3-beta.34: the token-usage tracker's own
+   *  history channel is gone with the tracker.) */
+  ACCOUNTS_USAGE_HISTORY: 'accounts:usage-history',
+  /** renderer -> main: (req: SetThrowawayRequest) -> SetThrowawayResult: mark
+   *  an account of either store a throwaway, with the day it drops to the free
+   *  plan, or clear the mark; written beside the rename and colour writes. */
+  ACCOUNTS_SET_THROWAWAY: 'accounts:set-throwaway',
+  /** renderer -> main: () -> SessionAccountEntry[]: the app's own record of the
+   *  sessions it started and the account each runs on (session-accounts.json),
+   *  kept after a tab closes. Ids and titles only. */
+  ACCOUNTS_SESSIONS: 'accounts:sessions',
+  // 2.1.3-beta.37 (crash recovery, phase 2): each saved config's record of
+  // the account it last ran on (config-accounts.json). Ids only. No channel
+  // sets an entry: main writes them at a launch it took.
+  /** renderer -> main: () -> ConfigAccountEntry[]: the record. */
+  ACCOUNTS_CONFIG_ACCOUNTS: 'accounts:config-accounts',
+  /** renderer -> main: (req: ForgetConfigAccountRequest) -> boolean: a
+   *  config's record is let go (the config dialog's edit of its account). */
+  ACCOUNTS_CONFIG_ACCOUNT_FORGET: 'accounts:config-account-forget',
+  /** main -> renderer: ConfigAccountEntry[]: the record after a change. */
+  ACCOUNTS_CONFIG_ACCOUNTS_CHANGED: 'accounts:config-accounts-changed',
+  /** renderer -> main: (req: UsageRefreshRequest) -> UsageRefreshResult
+   *  (shared/usage-types.ts): one account's usage read now, on the user's
+   *  Refresh, only while its held reading is more than 6 hours old or says No
+   *  reading since reset (usage/account-usage.ts readUsageOnAsk). Ids and
+   *  figures only; never a sign-in renewal. */
+  ACCOUNTS_USAGE_REFRESH: 'accounts:usage-refresh',
+  // 2.1.3-beta.44: the setup token (setup-token.ts). No request carries a token and no answer does: Copy puts it on the
+  // clipboard in main, while the window that shows it once is open.
+  /** renderer -> main: () -> SetupTokensState. */
+  ACCOUNTS_SETUP_TOKEN_STATE: 'accounts:setup-token-state',
+  /** renderer -> main: ({ accountId }) -> SetupTokenMade, with the shown start when it is made. */
+  ACCOUNTS_SETUP_TOKEN_MAKE: 'accounts:setup-token-make',
+  ACCOUNTS_SETUP_TOKEN_CANCEL: 'accounts:setup-token-cancel',
+  ACCOUNTS_SETUP_TOKEN_DELETE: 'accounts:setup-token-delete',
+  /** renderer -> main: ({ accountId, machineId, on }) -> boolean. */
+  ACCOUNTS_SETUP_TOKEN_TICK: 'accounts:setup-token-tick',
+  ACCOUNTS_SETUP_TOKEN_COPY: 'accounts:setup-token-copy',
+  ACCOUNTS_SETUP_TOKEN_COPY_CLOSE: 'accounts:setup-token-copy-close',
 
   // Reliable per-session account identity (main -> renderer push at spawn; renderer pull on mount)
   ACCOUNT_IDENTITY_UPDATE: 'identity:accountUpdate',
   ACCOUNT_IDENTITY_GET: 'identity:accountGet',
   ACCOUNT_NEW_DETECTED: 'account:new-detected',
 
-  // Agent Canvas (2.2) — per-session review surface served over ccc-ux://
+  // Agent Canvas — per-session review surface served over ccc-ux://
   CANVAS_GET_STATE: 'canvas:getState',                 // renderer -> main: { sessionId } -> CanvasState | null
   CANVAS_RENDER: 'canvas:render',                      // renderer -> main: register a new content version
   CANVAS_SET_ACTIVE_VERSION: 'canvas:setActiveVersion',// renderer -> main: switch the surfaced version
@@ -494,7 +748,7 @@ export const IPC = {
   CANVAS_SNAPSHOT_REQUEST: 'canvas:snapshotRequest',   // push: main -> renderer: capture the live frame (id-correlated)
   CANVAS_SNAPSHOT_RESULT: 'canvas:snapshotResult',     // renderer -> main: the reply to one snapshotRequest
   CANVAS_RECLAIM: 'canvas:reclaim',                    // renderer -> main: OPEN HERE — point this session at a canvas IT ALREADY OWNS. Transfers nothing; a foreign canvas is refused (M4: the transfer path is canvas:resume)
-  CANVAS_LIST_ALL: 'canvas:listAll',                   // renderer -> main: { openTileSessionIds?, sessionId? } -> CanvasLibraryEntry[] (the totals sweep, scoped to that session's project; read-only, and subject to the SAME privacy rule as libraryList)
+  CANVAS_TOTALS: 'canvas:totals',                      // renderer -> main: { sessionIds, openTileSessionIds? } -> CanvasTotalsAnswer (what the Canvas button of each tab asked about shows, in one answer; the listing's own ownership, privacy and resume rules; no path, no note text)
   CANVAS_DELETE: 'canvas:delete',                      // renderer -> main: the USER deletes a canvas and its files (refused when a LIVE other session owns it; a completed canvas is its owner's alone)
   CANVAS_ARCHIVE_ARTIFACT: 'canvas:archiveArtifact',   // renderer -> main: { sessionId, canvasId, versionId, archived } -> tuck an artifact into (or out of) the Archived history group (reversible; owner-scoped)
   CANVAS_DELETE_ARTIFACT: 'canvas:deleteArtifact',     // renderer -> main: { sessionId, canvasId, versionId } -> permanently delete an artifact, its versions and their review notes (owner-scoped)
@@ -502,10 +756,9 @@ export const IPC = {
   // Agent Canvas M4 — the ownership lease: the project Library, resume/dismiss
   // of ownerless in-flight work, and the read-only view of somebody else's
   // memorialised canvas. The PRIVACY RULE — an in-flight canvas whose owner is
-  // LIVE and is not the caller is invisible — is enforced in MAIN, on both
-  // listing channels, never left to the renderer.
+  // LIVE and is not the caller is invisible — is enforced in MAIN, on the
+  // library and the totals channels, never left to the renderer.
   CANVAS_LIBRARY_LIST: 'canvas:libraryList',           // renderer -> main: { sessionId, openTileSessionIds, query?, tab?, filter?, sort? } -> { rows: CanvasLibraryRow[]; truncated }
-  CANVAS_LIST_RESUMABLES: 'canvas:listResumables',     // renderer -> main: { sessionId, openTileSessionIds } -> ResumableRow[] (ownerless in-flight, same project; independent of what the caller already owns)
   CANVAS_RESUME: 'canvas:resume',                      // renderer -> main: { sessionId, canvasId, expectedOwnerSessionId, openTileSessionIds } -> compare-and-set adoption; first wins, everyone else gets 'changed'
   CANVAS_DISMISS: 'canvas:dismiss',                    // renderer -> main: { sessionId, canvasId, openTileSessionIds } -> DISCARD an ownerless (or own) in-flight canvas and its evidence
   CANVAS_GET_READONLY: 'canvas:getReadonly',           // renderer -> main: { sessionId, canvasId } -> CanvasState | null; COMPLETED canvases only for a non-owner, same project
@@ -517,8 +770,15 @@ export const IPC = {
   CANVAS_REVIEW_SUBMIT: 'canvas:reviewSubmit',         // renderer -> main: freeze the draft (+ sketch PNG exports); carries the decision (approve/reject) — required
   CANVAS_VERSION_VERDICT: 'canvas:versionVerdict',     // renderer -> main: zero-note verdict on a version { sessionId, versionId?, state, note? }; approve/reject also settles that artefact's earlier rounds, approve auto-completes
   CANVAS_AGENT_MARKER: 'canvas:agentMarker',           // renderer -> main (#580): { sessionId, canvasId, line } -> the one chat line that TELLS the agent a verdict/review was filed; owner-only against the named canvas, control-stripped, queued while the agent's turn is open and flushed at the boundary, never written blind into a streaming TUI
+  CANVAS_AGENT_MARKER_WAITING: 'canvas:agentMarkerWaiting', // push: main -> renderer (#880): { sessionId, line, canvasId?, over } -> that canvas note of the session waits for its running turn; over, it was typed or dropped
   CANVAS_AGENT_MARKER_UNDELIVERED: 'canvas:agentMarkerUndelivered', // push: main -> renderer (WP2 PR 4, P4.1): CanvasMarkerUndelivered -> a queued marker the submit primitive could not deliver (no ready prompt within the queue's bound, a prompt on screen, a write never drawn), or a Claude Code marker dropped untyped (claude-marker-typing.ts: held past the same bound, its run ended); the canvas shows it on the review it belongs to
   CANVAS_CLAUDE_MARKER_ASK: 'canvas:claudeMarkerAsk',  // push: main -> renderer: ClaudeMarkerAsk -> read (probe) or type a canvas marker at a Claude Code session's prompt, typed only when the session's own screen reads the ready, empty prompt (src/renderer/lib/claudePrompt.ts); id-correlated
+  // 2.1.3-beta.31 (RC2): the session's canvas decisions that have not reached its agent (canvas/decision-notices.ts), shown on its tab and the Agent Canvas with why, Send again and Copy.
+  CANVAS_DECISION_NOTICES: 'canvas:decisionNotices',   // renderer -> main: { sessionId } -> CanvasDecisionNotice[]; the app window's main frame only
+  CANVAS_DECISION_SEND_AGAIN: 'canvas:decisionSendAgain', // renderer -> main: { sessionId, key } -> { sent }: a listed decision handed to the typing again (a claim, typed once the prompt reads ready)
+  CANVAS_DECISION_DISMISS: 'canvas:decisionDismiss',   // renderer -> main: { sessionId, key } -> { dismissed }: a listed decision leaves the record (offered only after Copy)
+  CANVAS_DECISION_NOTICES_CHANGED: 'canvas:decisionNoticesChanged', // push: main -> renderer: { sessionId } after a change of that session's decisions
+  CANVAS_CLOSED_DECISION_NOTICES: 'canvas:closedDecisionNotices', // renderer -> main: { sessionId } -> ClosedTabDecisionNotice[]: closed tabs' ENDED decisions on this project's canvases (the front page's Copy and Dismiss); the app window's main frame only
   CANVAS_CLAUDE_MARKER_ANSWER: 'canvas:claudeMarkerAnswer', // renderer -> main: ClaudeMarkerAnswer, the reply to one claudeMarkerAsk; the app window's main frame only
   CANVAS_SESSION_GUIDANCE: 'canvas:sessionGuidance',  // renderer -> main (WP2 PR 4, P4.1): { sessionId } -> CanvasSessionGuidance | null; whether that session's launch carried the canvas and vision skills' guidance with the tools, for the canvas page's one line. A pure read of the launch record
   CANVAS_VERSION_REOPEN: 'canvas:versionReopen',       // renderer -> main: C1 reopen a version for review (later ready versions -> withdrawn); wakes no round
@@ -557,4 +817,31 @@ export function ptyDataChannel(sessionId: string): string {
 /** Helper to build per-session PTY exit channels */
 export function ptyExitChannel(sessionId: string): string {
   return `${IPC.PTY_EXIT}:${sessionId}`
+}
+
+/** The per-session channel a restored tab hears on that its next output is
+ *  its replay at the holder's size (shared/replay-at-holder-size.ts). */
+export function ptyReplayAtHolderSizeChannel(sessionId: string): string {
+  return `${IPC.PTY_REPLAY_AT_HOLDER_SIZE}:${sessionId}`
+}
+
+/** Where main sends a tab the earlier lines it asked for with `pty:earlier` (#848). */
+export function ptyEarlierChannel(sessionId: string): string {
+  return `${IPC.PTY_EARLIER}:${sessionId}`
+}
+
+/** 2.1.3-beta.25 plan phase 3, fix round 1: the per-session channel a Codex
+ *  tab hears on why main could not type its Plan mode launch's /plan
+ *  (PlanModeWhy). */
+export function ptyPlanModeNoteChannel(sessionId: string): string {
+  return `${IPC.PTY_PLAN_MODE_NOTE}:${sessionId}`
+}
+
+/** 2.1.3-beta.30: the per-session channel an SSH tab hears
+ *  on why its start took the usual SSH path, and from 2.1.3-beta.38 (the
+ *  remote cutover, ADR-046) why it started nothing, led by the reason's key
+ *  (remote-helper/index.ts sayRouteNote; shared/remote-machines.ts
+ *  routeNoteOf, routeNoteFrom). */
+export function ptyUsualPathNoteChannel(sessionId: string): string {
+  return `${IPC.PTY_USUAL_PATH_NOTE}:${sessionId}`
 }

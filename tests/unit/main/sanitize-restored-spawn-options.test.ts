@@ -138,3 +138,12 @@ describe('sanitizeRestoredSpawnOptions', () => {
     }
   })
 })
+
+// 2.1.3-beta.42 (#852): the window's one request about a resumed conversation; anything else a restored record carries there is dropped.
+describe('a restored resumePermissions', () => {
+  const run = (resumePermissions: unknown) => sanitizeRestoredSpawnOptions({ provider: 'codex', codexOptions: { permissionsPreset: 'default', resumePermissions } }).codexOptions as Record<string, unknown>
+  it('keeps Standard and drops anything else', () => {
+    expect(run('standard').resumePermissions).toBe('standard')
+    for (const bad of ['unrestricted', 'auto', '', 1, null]) expect(run(bad).resumePermissions, String(bad)).toBeUndefined()
+  })
+})

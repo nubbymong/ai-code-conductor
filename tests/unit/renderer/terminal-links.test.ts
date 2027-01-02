@@ -3,8 +3,8 @@ import type { ILink } from '@xterm/xterm'
 import { decorateTerminalLinks, createLinkHoverControl, LINK_HOVER_CLASS } from '../../../src/renderer/components/terminal/terminalLinks'
 
 // hover/leave ignore the event arg (they key off the URI), so a plain cast
-// avoids needing a DOM environment for MouseEvent. activate reads the button
-// (aicc_planning#126), so its events carry one.
+// avoids needing a DOM environment for MouseEvent. activate reads the button,
+// so its events carry one.
 const EV = {} as MouseEvent
 const click = (button: number, ctrlKey = false) => ({ button, ctrlKey }) as MouseEvent
 const LEFT = click(0)
@@ -43,7 +43,7 @@ describe('decorateTerminalLinks (#21)', () => {
     expect(open).toHaveBeenNthCalledWith(2, 'http://b.local')
   })
 
-  describe('only a plain left click opens the link (aicc_planning#126)', () => {
+  describe('only a plain left click opens the link', () => {
     // xterm calls activate on the mouseup of ANY button over a link, so a
     // right-click (whose job is the context menu with "Copy link address")
     // also opened the browser. The decorator now filters the gesture.
@@ -124,12 +124,9 @@ describe('createLinkHoverControl (2026-09-02 hover-flicker fix)', () => {
     }
   }
 
-  it('the hover class stays OUT of the claude-session cursor-nuke net (never contains "xterm-cursor")', () => {
-    // terminalTheme.ts hides any element matching [class*="xterm-cursor"]
-    // inside a Claude session (display:none !important) — reusing xterm's own
-    // xterm-cursor-pointer here display:noned the ENTIRE terminal on hover
-    // (review blocker, 2026-09-02), and xterm strobing that class per render
-    // is what made the original flicker so visible. App-owned name only.
+  it('the hand cursor\'s class is the app\'s own, never one of xterm\'s', () => {
+    // xterm adds and removes its own xterm-cursor-pointer at render cadence,
+    // which is what made the original flicker so visible. App-owned name only.
     expect(LINK_HOVER_CLASS).not.toMatch(/xterm-cursor/)
     // ...and the injected stylesheet actually pairs a cursor rule with it.
     const fs = require('fs') as typeof import('fs')

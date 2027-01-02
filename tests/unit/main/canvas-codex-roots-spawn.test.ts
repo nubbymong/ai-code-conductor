@@ -31,7 +31,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
   const nodeOs = require('node:os') as typeof import('node:os')
   const nodePath = require('node:path') as typeof import('node:path')
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'ccc-codex-roots-res-'))
-  return { getResourcesDirectory: () => dir, getDataDirectory: () => dir, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }
+  return { getResourcesDirectory: () => dir, getDataDirectory: () => dir, registerSetupHandlers: () => {} }
 })
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), on: () => {}, quit: () => {} },
@@ -51,11 +51,15 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
 }))
 const STALE_WT = path.join('F:', 'stale-outer', 'ccc-wt', 'deadbeefdead')
 // The registered Codex provider's pane is the real one (session-screen.ts):
-// the PTY manager reaches it only through the registry.
-vi.mock('../../../src/main/providers', async () => {
+// the PTY manager reaches it only through the registry. Since 2.1.3-beta.18
+// section 4 the doors reach its submit through the Codex package's door
+// members, built here over it.
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (async () => {
   const screen = await import('../../../src/main/providers/codex/session-screen')
-  const runScreen = { open: screen.openCodexScreen, feed: screen.feedCodexScreen, resize: screen.resizeCodexScreen, close: screen.closeCodexScreen, has: screen.hasCodexScreen, submit: screen.submitCodexText }
-  return { getProvider: () => ({
+  const { codexDoorMembers } = await import('../../../src/main/providers/codex/run-screen-doors')
+  const base = { has: screen.hasCodexScreen, submit: screen.submitCodexText }
+  const runScreen = { open: screen.openCodexScreen, feed: screen.feedCodexScreen, resize: screen.resizeCodexScreen, close: screen.closeCodexScreen, ...base, ...codexDoorMembers(base) }
+  return { providerCapability: () => ({ enabled: true }), getProvider: () => ({
     runScreen,
     buildSpawnCommand: (opts: Record<string, unknown>) => {
       h.built.push(opts)
@@ -69,7 +73,8 @@ vi.mock('../../../src/main/providers', async () => {
     },
     ingestSessionTelemetry: (_sid: string, opts: Record<string, unknown>) => { h.telemetry.push(opts); return { stop: () => {} } },
   }) }
-})
+})()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/canvas/canvas-plugin')>()), ensureCanvasPlugin: () => null }))
@@ -98,7 +103,9 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 
 const store = await import('../../../src/main/canvas/canvas-store')
 const link = await import('../../../src/main/canvas/canvas-session-link')
-const { spawnPty, killPty, writeCanvasMarkerLine } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
+// The session input module's submitMarker, which writeCanvasMarkerLine became (2.1.3-beta.9 A1).
+const { submitMarker: writeCanvasMarkerLine } = await import('../../../src/main/session-input')
 type SpawnOpts = NonNullable<Parameters<typeof spawnPty>[2]>
 
 let seq = 0

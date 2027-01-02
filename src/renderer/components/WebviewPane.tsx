@@ -3,14 +3,46 @@ import { useWebviewStore } from '../stores/webviewStore'
 import { useBrowserStore } from '../stores/browserStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
-import { useNativePanesOccluded } from '../stores/paneOcclusionStore'
+import { useNativePaneCover } from '../stores/paneOcclusionStore'
+import { tabToastBand, useTabToastUp } from './TabToast'
 import { useProviderAccountsStore, accountDisplayName } from '../stores/providerAccountsStore'
-import { codexWebActionAccountId } from '../lib/claude-web-targets'
+import { claudeWebActionProfileId, codexWebActionAccountId, reportsAnotherAccount } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
+import { useAccountAuthStore } from '../stores/accountAuthStore'
 import { normaliseBrowserInput, shortUrlLabel } from '../../shared/browser-url'
+import { tabOwnAddressOnAMachine } from '../utils/ownAddress'
+import { TOAST_WORDS } from '../lib/tab-toast-words'
 import heroUrl from '../assets/aicc-browser-http.svg'
+import { WaitEdge } from './ui/Waiting'
+import { askKeyStore } from '../lib/key-store'
+import { CLOSED_PAGE_WORDS, type KeptPage, type KeyStoreState } from '../../shared/browser-store'
 
 const ExcalidrawModal = lazy(() => import('./ExcalidrawModal'))
+
+/** How long a menu waits for the pane's still image before the pane hides
+ *  without one (#501): any longer and the menu sits behind the view. */
+const STILL_CAPTURE_BUDGET_MS = 150
+/** How long the still image stays under the returning view. Main re-attaches
+ *  the view before it answers, but its first frame back can take a moment;
+ *  the image underneath covers that moment instead of a blank. */
+const STILL_RELEASE_DELAY_MS = 100
+
+/**
+ * Decode a still image off screen before it goes into the page (#501). A pane
+ * photo is a multi-megabyte data URL on a large or hi-DPI pane, and the browser
+ * decodes an image the first time it paints it: put straight into the page, the
+ * decode can take longer than the round trip that detaches the native view, and
+ * the placeholder shows empty for a frame or more in between. Decoded first, the
+ * image paints the moment it is in the page. Resolves with the image, or null
+ * when it cannot be decoded; a browser with no ahead-of-time decode is trusted
+ * to have it ready.
+ */
+function decodeStill(src: string): Promise<string | null> {
+  const probe = new Image()
+  probe.src = src
+  if (typeof probe.decode !== 'function') return Promise.resolve(src)
+  return probe.decode().then(() => src, () => null)
+}
 
 interface Props {
   sessionId: string
@@ -22,7 +54,7 @@ interface Props {
    * relying on bounds=0 (which has flicker + reliability issues).
    *
    * Session-level ONLY. Whether something else is on top of the session area
-   * -- a page tab such as Settings, a dialog, the tour -- comes from
+   * -- a page tab such as Settings, a dialog -- comes from
    * `paneOcclusionStore`; the two are folded into `shown` below.
    */
   isActive: boolean
@@ -82,7 +114,12 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   })
   const sessionProfileId = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId)?.profileId)
   const primaryProfileId = useAccountProfilesStore((s) => s.profiles.find((p) => p.isPrimary)?.id)
-  const paneAccountId = paneAccountApplicable ? (sessionProfileId ?? primaryProfileId) : undefined
+  const sessionOwnAccountId = paneAccountApplicable ? (sessionProfileId ?? primaryProfileId) : undefined
+  // None while the session reports another account's email (#910): its surface
+  // would be left over at once.
+  const sessionOwnAccountEmail = useAccountProfilesStore((s) => s.profiles.find((x) => x.id === sessionOwnAccountId)?.accountEmail)
+  const paneAccountOfAnother = useSessionStore((s) => reportsAnotherAccount(s.sessions.find((x) => x.id === sessionId), sessionOwnAccountEmail))
+  const paneAccountId = paneAccountOfAnother ? undefined : sessionOwnAccountId
   const paneAccountLabel = useAccountProfilesStore((s) => {
     const p = paneAccountId ? s.profiles.find((x) => x.id === paneAccountId) : undefined
     return p?.name || p?.accountEmail || null
@@ -110,7 +147,27 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   const openAccountPane = useWebviewStore((s) => s.openAccountPane)
   const openCodexAccountPane = useWebviewStore((s) => s.openCodexAccountPane)
   const closeAccountPaneStore = useWebviewStore((s) => s.closeAccountPane)
+  const endAccountPane = useWebviewStore((s) => s.endAccountPane)
   const setAccountPaneState = useWebviewStore((s) => s.setAccountPaneState)
+  // The account this session's own surface belongs to. A surface of another
+  // account is left from before the session changed account (#910): it is never
+  // drawn, and it ends. So is one whose account's email is not the one the
+  // session reports. Not known yet: it stays.
+  const profiles = useAccountProfilesStore((s) => s.profiles)
+  const claudeSurfaceId = useSessionStore((s) => claudeWebActionProfileId(s.sessions.find((x) => x.id === sessionId), primaryProfileId, profiles))
+  const ownSurfaceId = state?.accountPane?.accountId !== undefined ? codexPaneAccountId : claudeSurfaceId
+  const surfaceId = state?.accountPane?.accountId ?? state?.accountPane?.profileId
+  const surfaceEmail = profiles.find((p) => p.id === state?.accountPane?.profileId)?.accountEmail
+  const surfaceOfAnother = useSessionStore((s) => reportsAnotherAccount(s.sessions.find((x) => x.id === sessionId), surfaceEmail))
+  // Where two of the app's accounts have the email a session on another machine
+  // reports, the one it was started on is its own too.
+  const surfaceStartedOn = useSessionStore((s) => {
+    const sess = s.sessions.find((x) => x.id === sessionId)
+    return !!surfaceEmail && sess?.sessionType === 'ssh' && sess.profileId === surfaceId && !!(sess.accountEmail || sess.sshRemoteAccount)
+  })
+  const surfaceLeftOver = !!surfaceId && (surfaceOfAnother || (!!ownSurfaceId && surfaceId !== ownSurfaceId && !surfaceStartedOn))
+  /** The account surface to draw. */
+  const accountMode = surfaceLeftOver ? null : state?.accountPane ?? null
   const favourites = useBrowserStore((s) => s.favourites)
   const persistedHome = useBrowserStore((s) => s.homeFor(configId))
   const toggleFavourite = useBrowserStore((s) => s.toggleFavourite)
@@ -122,6 +179,11 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   const tryOpenRef = useRef<(() => void) | null>(null)
   /** True once main has a WebContentsView for this session. */
   const viewReadyRef = useRef(false)
+  /** Whether the view is painting right now, as far as this pane has told main: set when
+   *  a view opens and each time a show or hide goes out. A menu photographs the view only
+   *  when it was painting just before; a view a dialog or a page tab already hid is a
+   *  1x1 speck in main, and its photo would be stretched over the placeholder. */
+  const viewShownRef = useRef(false)
   const [frozenImage, setFrozenImage] = useState<string | null>(null)
   const [showFavourites, setShowFavourites] = useState(false)
   const [address, setAddress] = useState('')
@@ -140,10 +202,47 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
 
   // May the native view paint? The session must be the active tab AND nothing
   // may be on top of the session area: a page tab (Settings, Tokenomics, ...),
-  // a dialog, the tour -- `paneOcclusionStore`. Native views ignore CSS
+  // a dialog, a menu -- `paneOcclusionStore`. Native views ignore CSS
   // stacking, so this one flag is what parks an open and what hides a view.
-  const occluded = useNativePanesOccluded()
-  const shown = isActive && !occluded
+  const cover = useNativePaneCover()
+  const shown = isActive && cover === 'none'
+  // Only menus or popovers are over the session area (#501): the view steps
+  // aside behind a still image of itself, so the page does not blank out
+  // beside the menu. A dialog or a page tab keeps the plain hide.
+  const menuOver = isActive && cover === 'menu'
+  /** The still image standing in for the hidden view, and which view it shows. */
+  const [still, setStill] = useState<{ image: string; mode: 'page' | 'account' } | null>(null)
+  const stillRef = useRef(still)
+  useEffect(() => { stillRef.current = still }, [still])
+  /** This menu's capture has settled (an image, or none in time): the view may hide. */
+  const [menuStillSettled, setMenuStillSettled] = useState(false)
+  // While the capture is in flight (at most STILL_CAPTURE_BUDGET_MS) the view
+  // keeps painting, so the image and the hide land together.
+  const holdForStill = menuOver && !menuStillSettled
+  const stillReleaseTimerRef = useRef<number | null>(null)
+  /** Mirrors `menuOver` for the callbacks below, which outlive the render that made them. */
+  const menuOverRef = useRef(menuOver)
+  useEffect(() => { menuOverRef.current = menuOver }, [menuOver])
+  /** The view is back over the image: drop the image a moment later. */
+  const releaseStill = useCallback(() => {
+    // Another menu opened while the view was coming back: the view is hidden for it
+    // again, and the image standing in the placeholder is that menu's, not the last one's.
+    if (menuOverRef.current) return
+    if (stillReleaseTimerRef.current !== null) window.clearTimeout(stillReleaseTimerRef.current)
+    stillReleaseTimerRef.current = window.setTimeout(() => {
+      stillReleaseTimerRef.current = null
+      if (menuOverRef.current) return
+      setStill(null)
+    }, STILL_RELEASE_DELAY_MS)
+  }, [])
+  useEffect(() => () => {
+    if (stillReleaseTimerRef.current !== null) window.clearTimeout(stillReleaseTimerRef.current)
+  }, [])
+  // A dialog or a page tab took over, or the session went to the back: the
+  // pane hides plainly there, as it always has, and keeps no picture.
+  useEffect(() => {
+    if (cover === 'full' || !isActive) setStill(null)
+  }, [cover, isActive])
 
   // Track latest `shown` in a ref so the bounds-reporting helpers and the
   // rAF retry loop can read it without re-firing the lifecycle effect on
@@ -169,20 +268,59 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   // NOT after an explicit Clear (#481) — the user asked for the start page,
   // and auto-homing would make the Clear button a no-op for anyone with a home.
   useEffect(() => {
-    if (state?.isOpen && !currentUrl && home && !state.atStartPage) navigate(sessionId, home)
-  }, [state?.isOpen, currentUrl, home, sessionId, navigate, state?.atStartPage])
+    // Nor under an account surface: that is not a pane opened blank.
+    if (state?.isOpen && !currentUrl && home && !state.atStartPage && !state.accountPane) navigate(sessionId, home)
+  }, [state?.isOpen, currentUrl, home, sessionId, navigate, state?.atStartPage, state?.accountPane])
 
+  // Lane L19, review MAJOR of fix round 1: the native view
+  // paints above the tab's toast, so while one is up the view gives back the
+  // band it rises into (TabToast tabToastBand). Read through a ref, so
+  // measure stays the same function (the view's lifecycle effects key on it:
+  // a new one would close and open the view again); the two bounds effects
+  // key on toastUp, so the rise and the fall each send the bounds at once.
+  const toastUp = useTabToastUp(sessionId)
+  const toastUpRef = useRef(toastUp)
+  toastUpRef.current = toastUp
   const measure = useCallback((): Bounds | null => {
     const el = containerRef.current
     if (!el) return null
     const rect = el.getBoundingClientRect()
+    let bottom = rect.top + rect.height
+    const band = toastUpRef.current ? tabToastBand(sessionId) : null
+    if (band && band.left < rect.left + rect.width && band.right > rect.left && band.top < bottom && band.bottom > rect.top) {
+      bottom = Math.max(rect.top + 1, band.top)
+    }
     return {
       x: Math.round(rect.left),
       y: Math.round(rect.top),
       width: Math.round(rect.width),
-      height: Math.round(rect.height),
+      height: Math.round(bottom - rect.top),
     }
-  }, [])
+  }, [sessionId])
+
+  // This computer's key store is asked before the pane shows a page (never for the start page, nor for a
+  // session that is not on screen). The view effects below wait for its answer.
+  const asked = accountMode
+  const keptPage: KeptPage = !asked ? { sessionId } : asked.accountId !== undefined ? { accountId: asked.accountId } : { profileId: asked.profileId }
+  const keyStore = useKeyStore(keptPage, !!state?.isOpen && shown && (!!asked || !!currentUrl))
+  const storeOpenRef = useRef(keyStore.answer === 'open')
+  storeOpenRef.current = keyStore.answer === 'open'
+  const keyClosed = keyStore.answer === null || keyStore.answer === 'open' ? null : keyStore.answer
+  const emptyingRef = useRef(false)
+  // Start again empties this one page's store, unopened, then asks about the page anew.
+  const startAgain = (): void => {
+    if (emptyingRef.current) return
+    emptyingRef.current = true
+    void emptyStore(keptPage).finally(() => { emptyingRef.current = false; keyStore.retry() })
+  }
+
+  // Before the view effects: at a mount they already find it gone. The page
+  // the pane showed before it comes back through the same path as elsewhere.
+  useEffect(() => {
+    if (!surfaceLeftOver) return
+    endAccountPane(sessionId)
+    queueMicrotask(() => tryOpenRef.current?.())
+  }, [surfaceLeftOver, sessionId, endAccountPane])
 
   // ── View lifecycle ────────────────────────────────────────────────────
   // ONE WebContentsView per pane mount, created lazily the first time there
@@ -196,7 +334,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     let openInFlight = false
 
     const tryOpen = () => {
-      if (cancelled || viewReadyRef.current || openInFlight) return
+      if (cancelled || viewReadyRef.current || openInFlight || !storeOpenRef.current) return
       const st = useWebviewStore.getState().bySessionId[sessionId]
       // The account surface owns the rectangle (#439): the ordinary view must
       // not be (re)created underneath it. Exit restores via this same path.
@@ -225,6 +363,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
             return
           }
           viewReadyRef.current = true
+          viewShownRef.current = shownRef.current
           // Occlusion that arrived DURING the round trip: main attaches the
           // view on create, and a hide sent before the view existed was a
           // no-op there -- so a Settings tab clicked mid-open would end up
@@ -290,10 +429,10 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   // The surface's account: a Claude profile id, or (P4.6) a Codex account id.
   // `accountModeKey` names both the service and the account, so a switch
   // between the two services re-runs the lifecycle below.
-  const accountMode = state?.accountPane ?? null
   const accountModeCodex = accountMode?.service === 'codex'
   const accountModeId = accountMode ? (accountMode.service === 'codex' ? accountMode.accountId : accountMode.profileId) : null
   const accountModeKey = accountModeId ? `${accountModeCodex ? 'codex' : 'claude'}:${accountModeId}` : null
+  const signInAsked = accountMode?.signInAsked
   const accountReadyRef = useRef(false)
   const accountTryOpenRef = useRef<(() => void) | null>(null)
   useEffect(() => {
@@ -304,6 +443,8 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     // visibility effect hides the native view while a freeze is up) with no
     // modal on screen to dismiss — the freeze belonged to the ordinary view.
     setFrozenImage(null)
+    // Likewise a menu's still image of the ordinary view (#501).
+    setStill(null)
 
     // Same older-preload tolerance as the Artifacts tool's accountWeb?. calls.
     // A Codex account's view opens through its own registry-checked channel;
@@ -314,7 +455,8 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
       ? (typeof codexApi?.paneOpen === 'function'
           ? (b: Bounds) => codexApi.paneOpen({ sessionId, accountId: accountModeId, bounds: b })
           : null)
-      : (b: Bounds) => paneApi.paneOpen({ sessionId, profileId: accountModeId, bounds: b })
+      // A sign-in asked for is used up here: this one open tells main of it.
+      : (b: Bounds) => paneApi.paneOpen({ sessionId, profileId: accountModeId, bounds: b, ...(useWebviewStore.getState().takeSignInAsk(sessionId) ? { forSignIn: true } : {}) })
     if (typeof paneApi?.paneOpen !== 'function' || !openView) {
       closeAccountPaneStore(sessionId)
       // The ordinary view was just closed above; bring it back once the store
@@ -327,7 +469,9 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     let rafId: number | null = null
     let inFlight = false
     const tryOpenAccount = () => {
-      if (cancelled || accountReadyRef.current || inFlight) return
+      // A view that is open is opened again only to tell it of a sign-in asked for since (#910).
+      const asked = !!useWebviewStore.getState().bySessionId[sessionId]?.accountPane?.signInAsked
+      if (cancelled || (accountReadyRef.current && !asked) || inFlight || !storeOpenRef.current) return
       if (!shownRef.current) return // parked; retried when the pane may show
       const b = measure()
       if (!b || b.width < 1 || b.height < 1) {
@@ -341,6 +485,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
           if (cancelled) return
           if (r.ok) {
             accountReadyRef.current = true
+            viewShownRef.current = shownRef.current
             // Same mid-open race as the ordinary view: a hide sent before main
             // registered this view was a no-op, so re-send it if the pane may
             // no longer show.
@@ -350,6 +495,11 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
             void paneApi.paneGetState(sessionId).then((s) => {
               if (!cancelled && s.ok && s.state) setAccountPaneState(s.state)
             }).catch(() => { /* strip stays pending */ })
+            // One asked for while this open was on its way.
+            tryOpenAccount()
+          } else if (accountReadyRef.current) {
+            // One that is open stays, also where main could not take the ask; one asked for meanwhile goes now.
+            tryOpenAccount()
           } else {
             if (accountModeCodex) setCodexOpenError(typeof r.error === 'string' && r.error ? r.error : 'chatgpt.com could not open for this session.')
             closeAccountPaneStore(sessionId)
@@ -358,6 +508,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
         .catch(() => {
           inFlight = false
           if (cancelled) return
+          if (accountReadyRef.current) { tryOpenAccount(); return }
           if (accountModeCodex) setCodexOpenError('chatgpt.com could not open for this session.')
           closeAccountPaneStore(sessionId)
         })
@@ -380,15 +531,25 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, accountModeKey, measure, closeAccountPaneStore, setAccountPaneState])
 
-  // Parked account open retries when the pane may show again.
+  // Parked opens go ahead once the key store has answered.
+  useEffect(() => {
+    if (keyStore.answer !== 'open') return
+    tryOpenRef.current?.()
+    accountTryOpenRef.current?.()
+  }, [keyStore.answer])
+
+  // Parked account open retries when the pane may show again, and an open view is told of a sign-in asked of it.
   useEffect(() => {
     if (shown) accountTryOpenRef.current?.()
-  }, [shown])
+  }, [shown, signInAsked])
 
   // Live auth pushes for the strip (sign-in completing inside the pane).
   useEffect(() => {
     return window.electronAPI.accountWeb?.onPaneState?.((st) => {
-      if (st.sessionId === sessionId) setAccountPaneState(st)
+      if (st.sessionId !== sessionId) return
+      setAccountPaneState(st)
+      // The account may be active again by it (#910).
+      if (st.signInDone && st.profileId) void useAccountProfilesStore.getState().hydrate()
     })
   }, [sessionId, setAccountPaneState])
 
@@ -429,13 +590,78 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
       window.removeEventListener('resize', onResize)
       window.clearInterval(tick)
     }
-  }, [sessionId, shown, accountModeKey, measure])
+  }, [sessionId, shown, accountModeKey, measure, toastUp])
 
   useEffect(() => {
     if (!state?.isOpen || !accountModeKey) return
+    if (holdForStill) return // a menu's still image is on its way; the hide waits for it
     const visible = shown && !frozenImage
-    void window.electronAPI.accountWeb?.paneVisible?.({ sessionId, visible }).catch(() => { /* noop */ })
-  }, [sessionId, shown, state?.isOpen, accountModeKey, frozenImage])
+    // Back from behind a menu's still image: bounds first (main left the hidden
+    // view at 1x1), then the view, then the image goes.
+    const restoring = visible && stillRef.current?.mode === 'account'
+    viewShownRef.current = visible
+    const paneApi = window.electronAPI.accountWeb
+    if (restoring && accountReadyRef.current) {
+      const b = measure()
+      if (b && b.width >= 1 && b.height >= 1) void paneApi?.paneBounds?.({ sessionId, bounds: b }).catch(() => { /* noop */ })
+    }
+    void paneApi?.paneVisible?.({ sessionId, visible })
+      .then(() => { if (restoring) releaseStill() })
+      .catch(() => { if (restoring) releaseStill() })
+  }, [sessionId, shown, state?.isOpen, accountModeKey, frozenImage, holdForStill, measure, releaseStill])
+
+  // ── Menus over the pane (#501) ────────────────────────────────────────
+  // A menu or popover opened over the session area (the sidebar's session
+  // menu beside the artifacts pane, say): photograph the view, put the photo
+  // in the placeholder, and only then hide the view, so the menu draws over a
+  // picture of the page instead of being cut off behind the live view or
+  // blanking it. A capture that fails, or takes longer than
+  // STILL_CAPTURE_BUDGET_MS, hides without the photo rather than keep the menu
+  // behind the view any longer; a photo that arrives after that is dropped.
+  useEffect(() => {
+    if (!menuOver || !state?.isOpen) return
+    // A new menu: a release still pending from the last one must not take
+    // this one's image away.
+    if (stillReleaseTimerRef.current !== null) {
+      window.clearTimeout(stillReleaseTimerRef.current)
+      stillReleaseTimerRef.current = null
+    }
+    const mode: 'page' | 'account' = accountModeKey ? 'account' : 'page'
+    let settled = false
+    let timer: number | null = null
+    const settle = (image: string | null) => {
+      if (settled) return
+      settled = true
+      if (timer !== null) window.clearTimeout(timer)
+      setStill(image ? { image, mode } : null)
+      setMenuStillSettled(true)
+    }
+    timer = window.setTimeout(() => settle(null), STILL_CAPTURE_BUDGET_MS)
+    const capture = (): Promise<string | null> => {
+      // Not painting just before this menu (a dialog or a page tab hid it): nothing to photograph.
+      if (!viewShownRef.current) return Promise.resolve(null)
+      if (mode === 'account') {
+        // Older preloads have no account capture: hide without the image.
+        const paneCapture = window.electronAPI.accountWeb?.paneCapture
+        if (!accountReadyRef.current || typeof paneCapture !== 'function') return Promise.resolve(null)
+        return paneCapture(sessionId).then((r) => (r && r.ok && typeof r.image === 'string' && r.image ? r.image : null))
+      }
+      if (!viewReadyRef.current) return Promise.resolve(null)
+      return window.electronAPI.webview.capture(sessionId)
+    }
+    try {
+      capture()
+        .then((image) => (typeof image === 'string' && image ? decodeStill(image) : null))
+        .then(settle, () => settle(null))
+    } catch {
+      settle(null)
+    }
+    return () => {
+      settled = true
+      if (timer !== null) window.clearTimeout(timer)
+      setMenuStillSettled(false)
+    }
+  }, [menuOver, state?.isOpen, sessionId, accountModeKey])
 
   // ── Bounds tracking ───────────────────────────────────────────────────
   // ResizeObserver + window resize for real size changes, plus a 500 ms
@@ -468,7 +694,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     // frozenImage in the deps: the freeze modal is fixed-inset (no ResizeObserver
     // fire) and shrinks the native view to 1x1 on hide, so a re-measure must run
     // when it clears or the pane comes back at 1x1.
-  }, [sessionId, shown, currentUrl, measure, frozenImage])
+  }, [sessionId, shown, currentUrl, measure, frozenImage, toastUp])
 
   // Show/hide on session-active and occlusion changes. Without this, the
   // WebContentsView from an inactive session keeps drawing over the active
@@ -476,12 +702,23 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   // native view layer), and a view whose session IS active paints over any
   // page tab or dialog on top of it. While the freeze-annotate modal is up we
   // ALSO force the live view hidden — native WebContentsView always paints
-  // above HTML.
+  // above HTML. Under a menu alone, the hide waits for the still image (#501).
   useEffect(() => {
     if (!state?.isOpen || !currentUrl) return
+    if (holdForStill) return // a menu's still image is on its way; the hide waits for it
     const visible = shown && !frozenImage
-    window.electronAPI.webview.setVisible(sessionId, visible).catch(() => { /* noop */ })
-  }, [sessionId, shown, state?.isOpen, currentUrl, frozenImage])
+    // Back from behind a menu's still image: bounds first (main left the hidden
+    // view at 1x1), then the view, then the image goes.
+    const restoring = visible && stillRef.current?.mode === 'page'
+    viewShownRef.current = visible
+    if (restoring && viewReadyRef.current) {
+      const b = measure()
+      if (b && b.width >= 1 && b.height >= 1) window.electronAPI.webview.setBounds(sessionId, b).catch(() => { /* noop */ })
+    }
+    window.electronAPI.webview.setVisible(sessionId, visible)
+      .then(() => { if (restoring) releaseStill() })
+      .catch(() => { if (restoring) releaseStill() })
+  }, [sessionId, shown, state?.isOpen, currentUrl, frozenImage, holdForStill, measure, releaseStill])
 
   if (!state || !state.isOpen) return null
 
@@ -492,7 +729,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     const authDot = authed === true ? 'var(--status-success)' : authed === false ? 'var(--status-warning)' : 'var(--text-muted)'
     const authWord = authed === true
       ? (account.email ? `signed in as ${account.email}` : 'signed in')
-      : authed === false ? 'not signed in — sign in below, once' : 'checking…'
+      : authed === false ? 'not signed in — sign in below, once' : null
     // P4.6 (row 58): a Codex account's surface is chatgpt.com, and its
     // signed-out line names the service.
     const accountIsCodex = account.service === 'codex'
@@ -500,13 +737,13 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     const shownAuthWord = accountIsCodex && authed === false ? 'not signed in. Sign in to chatgpt.com below, once' : authWord
     return (
       <div className="flex-1 flex flex-col min-h-0 bg-[var(--surface-stage)] relative" data-testid="browser-pane">
-        <div className="flex items-center gap-2 px-2 py-1 border-b border-[var(--border-subtle)] bg-[var(--surface-chrome)] shrink-0 z-10" data-testid="account-pane-strip">
+        <div className="relative flex items-center gap-2 px-2 py-1 border-b border-[var(--border-subtle)] bg-[var(--surface-chrome)] shrink-0 z-10" data-testid="account-pane-strip">
           <span className="text-[var(--brand)] shrink-0">{Icon.globe}</span>
           <span className="text-xs font-medium text-[var(--text-primary)] shrink-0" data-testid="account-pane-service">{serviceLabel}</span>
           <span className="flex items-center gap-1.5 min-w-0 flex-1">
             <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: authDot }} aria-hidden />
-            <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} data-testid="account-pane-auth">{shownAuthWord}</span>
-            {page?.loading && <span className="text-[10px] text-[var(--text-muted)] shrink-0">loading…</span>}
+            <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} data-testid="account-pane-auth">{shownAuthWord ?? (keyClosed ? null : <WaitEdge word="checking" appearAfterMs={0} testId="account-pane-checking-wait" />)}</span>
+            {page?.loading && <span className="text-[10px] shrink-0"><WaitEdge word="loading" testId="account-pane-loading-wait" /></span>}
           </span>
           <button onClick={() => { void window.electronAPI.accountWeb?.paneReload?.(sessionId) }} className={`${toolBtn} ${toolBtnIdle}`} title="Reload" aria-label="Reload" data-testid="account-pane-reload">{Icon.reload}</button>
           <button
@@ -526,8 +763,12 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
             Close
           </button>
         </div>
-        {/* Placeholder rectangle for the account WebContentsView. */}
-        <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)]" data-testid="account-pane-viewport" />
+        {/* Placeholder rectangle for the account WebContentsView; holds the
+            view's still image while a menu is over it (#501). */}
+        <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)] relative" data-testid="account-pane-viewport">
+          {still?.mode === 'account' && <PaneStill src={still.image} />}
+          {keyClosed && <KeyStoreClosed stands={keyClosed} onRetry={keyStore.retry} onStartAgain={startAgain} />}
+        </div>
         {/* Same always-reachable escape hatch as the ordinary view. */}
         <button
           onClick={() => { closeAccountPaneStore(sessionId); setOpen(sessionId, false) }}
@@ -544,6 +785,8 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   const go = (raw: string) => {
     const result = normaliseBrowserInput(raw)
     if (!result.ok) { setAddressError(result.error); return }
+    // D11 (PARI42 PR 7): an address of this computer's own is not one a tab on another machine can show; say so where the user typed it.
+    if (tabOwnAddressOnAMachine(sessionId, result.url)) { setAddressError(TOAST_WORDS.linkOtherMachine); return }
     setAddressError(null)
     setAddressEditing(false)
     addressRef.current?.blur()
@@ -596,9 +839,10 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
       }
     : status === 'pending'
       ? {
-          text: 'waiting for the page…',
+          // The wait itself is the part's (the pill's word and the line along the nav row's lower edge), drawn at once: the watch is known to be waiting.
+          text: null,
           cls: 'text-[var(--status-info)] border-[color-mix(in_srgb,var(--status-info)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-info)_10%,transparent)]',
-          dot: 'bg-[var(--status-info)] animate-pulse',
+          dot: 'bg-[var(--status-info)]',
         }
       : status === 'failed'
         ? {
@@ -614,7 +858,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--surface-stage)] relative" data-testid="browser-pane">
       {/* Nav row: history, address, watch state, open-externally, favourites, freeze, close. */}
-      <div className="flex items-center gap-1 px-2 py-1 border-b border-[var(--border-subtle)] bg-[var(--surface-chrome)] shrink-0 z-10" data-testid="browser-nav">
+      <div className="relative flex items-center gap-1 px-2 py-1 border-b border-[var(--border-subtle)] bg-[var(--surface-chrome)] shrink-0 z-10" data-testid="browser-nav">
         {/* Icon-only controls carry aria-labels: `title` alone is not a
             reliable accessible name. */}
         <button onClick={() => window.electronAPI.webview.navBack(sessionId)} disabled={!page?.canGoBack} className={`${toolBtn} ${toolBtnIdle}`} title="Back" aria-label="Back" data-testid="browser-back">{Icon.back}</button>
@@ -654,7 +898,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
               aria-invalid={!!addressError}
               data-testid="browser-address"
             />
-            {page?.loading && <span className="text-[10px] text-[var(--text-muted)] shrink-0">loading…</span>}
+            {page?.loading && <span className="text-[10px] shrink-0"><WaitEdge word="loading" testId="browser-loading-wait" /></span>}
           </div>
           {addressError && <div className="text-[10px] text-[var(--status-danger)] mt-0.5 px-1" role="alert" data-testid="browser-address-error">{addressError}</div>}
         </div>
@@ -662,7 +906,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
         {watchPill && (
           <span className={`flex items-center gap-1 px-1.5 h-5 rounded-full border text-[10px] shrink-0 ${watchPill.cls}`} title={state.watchUrl ? `Watching ${state.watchUrl}` : undefined} data-testid="browser-watch">
             <span className={`inline-block w-1.5 h-1.5 rounded-full ${watchPill.dot}`} aria-hidden />
-            {watchPill.text}
+            {watchPill.text ?? <WaitEdge word="waiting for the page" appearAfterMs={0} testId="browser-watch-wait" />}
           </span>
         )}
 
@@ -681,7 +925,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
         {/* Clear (#481): back to the start page without closing the pane. The
             only other way off a page was Close — which hides the whole pane. */}
         <button onClick={handleClear} disabled={!currentUrl} className="px-2 py-0.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors disabled:opacity-35" title="Clear the page — back to the start page" data-testid="browser-clear">Clear</button>
-        <button onClick={handleFreeze} disabled={!currentUrl} className="px-2 py-0.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors disabled:opacity-35" title="Freeze + annotate with Excalidraw">Freeze</button>
+        <button data-testid="browser-freeze" onClick={handleFreeze} disabled={!currentUrl} className="px-2 py-0.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors disabled:opacity-35" title="Freeze + annotate with Excalidraw">Freeze</button>
         <button onClick={handleClose} className="px-2 py-0.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors" title="Back to the terminal" data-testid="browser-close">Close</button>
       </div>
 
@@ -718,8 +962,12 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
 
       {currentUrl ? (
         // Placeholder for the WebContentsView — the main process attaches a
-        // real Chrome view at this rectangle. We just reserve space.
-        <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)]" data-testid="browser-viewport" />
+        // real Chrome view at this rectangle. We just reserve space, and hold
+        // the view's still image while a menu is over it (#501).
+        <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)] relative" data-testid="browser-viewport">
+          {still?.mode === 'page' && <PaneStill src={still.image} />}
+          {keyClosed && <KeyStoreClosed stands={keyClosed} onRetry={keyStore.retry} onStartAgain={startAgain} />}
+        </div>
       ) : (
         <StartPage
           favourites={favourites}
@@ -756,6 +1004,69 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
           <ExcalidrawModal backgroundImage={frozenImage} onClose={() => setFrozenImage(null)} />
         </Suspense>
       )}
+    </div>
+  )
+}
+
+/**
+ * The pane's still image (#501): a photo of the native view, shown in its
+ * placeholder while a menu is over the pane and the view itself is hidden.
+ * Decorative, and never in the way of a click.
+ */
+function PaneStill({ src }: { src: string }) {
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className="absolute inset-0 w-full h-full pointer-events-none select-none"
+      data-testid="browser-pane-still"
+    />
+  )
+}
+
+/**
+ * The key store's answer for the page on show: asked when it is first needed,
+ * and again at Try again. null until the first answer; a yes is not asked again
+ * for the same page.
+ */
+function useKeyStore(page: KeptPage, needed: boolean): { answer: KeyStoreState | null; retry: () => void } {
+  const key = JSON.stringify(page)
+  const [held, setHeld] = useState<{ key: string; stands: KeyStoreState } | null>(null)
+  const answer = typeof window.electronAPI.webview?.askKeyStore !== 'function' ? 'open' : held?.key === key ? held.stands : null
+  const [asks, setAsks] = useState(0)
+  useEffect(() => {
+    if (!needed || answer === 'open') return
+    let live = true
+    void askKeyStore(page).then((stands) => { if (live) setHeld({ key, stands }) })
+    return () => { live = false }
+    // `answer` is not a reason to ask: a closed door is asked again only when the page is needed anew, or at Try again.
+    // `page` is `key`'s own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needed, asks, key])
+  return { answer, retry: () => setAsks((n) => n + 1) }
+}
+
+/** Empty one page's store: the account's sign-out, or the tab's own profile. */
+async function emptyStore(page: KeptPage): Promise<void> {
+  try {
+    if ('sessionId' in page) await window.electronAPI.webview.forget(page.sessionId)
+    else if ('profileId' in page) {
+      await window.electronAPI.accountWeb.signOut(page.profileId)
+      await useAccountAuthStore.getState().refreshWeb(page.profileId)
+    } else await useCodexWebStore.getState().signOut(page.accountId)
+  } catch { /* the page is asked about again, and says how it stands */ }
+}
+
+/** In the place where the page would be, while the door is closed. A refusal holds for the run: no button. */
+function KeyStoreClosed({ stands, onRetry, onStartAgain }: { stands: Exclude<KeyStoreState, 'open'>; onRetry: () => void; onStartAgain: () => void }) {
+  const button = "px-3 py-1 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors"
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center" data-testid="browser-store-closed">
+      <p className="text-[12px] leading-5 max-w-[420px] text-[var(--text-secondary)]">{CLOSED_PAGE_WORDS[stands]}</p>
+      {stands === 'waiting' && <button type="button" onClick={onRetry} className={button} data-testid="browser-store-retry">Try again</button>}
+      {(stands === 'other-kind' || stands === 'nothing-kept') && <button type="button" onClick={onStartAgain} className={button} data-testid="browser-store-start-again">Start again</button>}
     </div>
   )
 }
@@ -800,7 +1111,7 @@ function StartPage(props: {
           <img className="bsp-mast-art" src={heroUrl} alt="" aria-hidden="true" data-testid="browser-start-masthead-art" />
           <h2 className="bsp-mast-word m-0">Browser</h2>
         </div>
-        <p className="text-xs text-[var(--text-secondary)] mb-4">A page of your own, beside the terminal. Type an address, or pick a favourite.</p>
+        <p className="text-xs text-[var(--text-secondary)] mb-4">A page of your own, in the terminal&apos;s place. Type an address, or pick a favourite.</p>
         <form
           onSubmit={(e) => { e.preventDefault(); props.onGo(value) }}
           className="flex items-center gap-2"

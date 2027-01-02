@@ -1,5 +1,5 @@
 import React from 'react'
-import { useOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { useOccludesNativePanes, useSurfaceOnScreen, type OcclusionOptions } from '../../stores/paneOcclusionStore'
 
 /**
  * E5 dialog primitives (#360).
@@ -49,18 +49,21 @@ export const dialogSegStyle = (selected: boolean, disabled?: boolean): React.CSS
 /* ---- overlay --------------------------------------------------------------- */
 
 /**
- * The top layer: the window-close dialogs (CloseDialog, SshCloseDialog) and
- * the "Closing..." overlay. Closing the window can be asked for from anywhere,
+ * The top layer: the window-close dialogs (KeepRunningDialog, SshCloseDialog),
+ * the End notice, the "Closing..." overlay, the covers of a start that restores
+ * (ResumeWindow, RestoringCover) and the crash page (ErrorBoundary.tsx).
+ * Closing the window can be asked for from anywhere,
  * including from under the surfaces that cover the whole window: the
- * onboarding pages (`.ob-root`, z-index 100), the dialogs opened over them
- * (z-[110]) and the introduction's takeover and replay (z-50). A close dialog
+ * onboarding pages (`.ob-root`, z-index 100) and the dialogs opened over them
+ * (z-[110]). A close dialog
  * painted underneath one of those was invisible and still held the focus, so
  * a blind Enter saved the sessions and quit (VM audit 2026-09-25). Nothing
  * else in the app's HTML paints above this layer, and the native panes (the
  * in-app browser and the claude.ai account view, which main paints above all
- * HTML) are hidden while any of the three shows: each holds the occlusion
- * flag itself (useOccludesNativePanes), because an `absolute` overlay does
- * not. Both are pinned in window-close-dialogs.test.tsx.
+ * HTML) are hidden while any of them shows: each holds the occlusion flag
+ * (useOccludesNativePanes, itself or through a `fixed` DialogOverlay),
+ * because an `absolute` overlay does not. Pinned in
+ * window-close-dialogs.test.tsx and crash-page-close.test.tsx.
  */
 export const WINDOW_CLOSE_Z = 'z-[200]'
 
@@ -257,6 +260,8 @@ export interface DialogButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLB
   block?: boolean
   style?: React.CSSProperties
   testId?: string
+  /** The button element (React 19 hands `ref` to a function component as a prop; it goes to the button with the rest). */
+  ref?: React.Ref<HTMLButtonElement>
 }
 
 export function DialogButton({ variant = 'secondary', size = 'sm', block, className = '', style, testId, children, type = 'button', ...rest }: DialogButtonProps) {
@@ -331,8 +336,10 @@ let escapeHolds = 0
  *    a dialog using this hook swallows Escape before an enclosing trap sees
  *    it. When a trapped dialog renders a child that calls this hook, Escape
  *    closes the CHILD only. That is the behaviour we want (innermost wins),
- *    but it is a coupling, not an accident — see `AddProfileModal`, which is
- *    trapped and renders `OAuthDeviceFlow`.
+ *    but it is a coupling, not an accident. `AddProfileModal`, which renders
+ *    `OAuthDeviceFlow`, no longer leans on it: it switches its own trap off
+ *    while the device flow shows, so the trap cannot hear a key the flow does
+ *    not (a flow left in a hidden tab hears nothing, and the trap must not).
  *  - **`stopImmediatePropagation`, not `stopPropagation`.** Both of these
  *    listeners sit on the same target (`window`), and `stopPropagation` does
  *    not stop other listeners on the same target — so two mounted dialogs
@@ -350,10 +357,20 @@ let escapeHolds = 0
  *
  * While a surface holds Escape (useHoldEscape), this leaves the key alone
  * altogether: that surface paints above every dialog and handles it itself.
+ *
+ * A dialog or drawer left open in a kept-mounted tab that is hidden
+ * (TabOnScreen, in paneOcclusionStore) hears nothing: it cannot be seen, and
+ * an Escape it swallowed would never reach the terminal the user is looking
+ * at (it would not interrupt the run) while closing a drawer nobody can see.
+ * It listens again when its tab comes back. A dialog that portals onto
+ * document.body is NOT hidden with its tab: the component that calls this
+ * hook and renders the portal (AccountsModal's callers) passes
+ * `{ onBody: true }`, as the pane-flag hooks do.
  */
-export function useDialogEscape(onClose: (() => void) | undefined, enabled = true, when?: () => boolean) {
+export function useDialogEscape(onClose: (() => void) | undefined, enabled = true, when?: () => boolean, opts?: OcclusionOptions) {
+  const onScreen = useSurfaceOnScreen(opts)
   React.useEffect(() => {
-    if (!enabled || !onClose) return
+    if (!enabled || !onClose || !onScreen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (escapeHolds > 0) return
@@ -364,7 +381,7 @@ export function useDialogEscape(onClose: (() => void) | undefined, enabled = tru
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose, enabled, when])
+  }, [onClose, enabled, when, onScreen])
 }
 
 /**

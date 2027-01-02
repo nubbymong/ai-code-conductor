@@ -15,6 +15,7 @@
 // control starts the bracketed path. No Claude Code, no app, no network;
 // every process gets a fresh environment (isolatedProbeEnv). Windows only.
 // The line's own shape: spawn-claude-no-node.test.ts.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, afterAll, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 
@@ -36,6 +37,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { buildClaudeLaunchCommand, quoteArgForShell, _resetPickerNodeFoundForTest } from '../../../src/main/spawn-claude-command'
 import { isolatedProbeEnv } from '../../helpers/home-guard-core.mjs'
+import { wholeText } from '../../helpers/started-processes'
 
 const BS = String.fromCharCode(92)
 const SYSROOT = process.env.SystemRoot || process.env.SYSTEMROOT || `C:${BS}Windows`
@@ -52,10 +54,14 @@ const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-picker-node-'))
 afterAll(() => { fs.rmSync(ROOT, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) })
 
 /** What a profile may run before the line, each in a session of its own.
- *  `early` is a folder outside the session folder holding node.exe.cmd. */
+ *  `early` is a folder outside the session folder holding node.exe.cmd.
+ *  Each cmdlet is named with its module: a bare name whose module is not
+ *  loaded yet (Set-Alias here) makes Windows PowerShell 5.1 look through every
+ *  module folder of the machine, 25 to 39 seconds a case on the Windows
+ *  runners. spawn-claude-launcher-lookup-parts.test.ts checks it. */
 const PROFILES: Array<[string, (early: string) => string]> = [
-  ['a function named node.exe', () => 'function node.exe { Set-Content -LiteralPath $env:CCC_TEST_MARK -Value OTHER }'],
-  ['an alias named node.exe', () => 'function Write-CccOther { Set-Content -LiteralPath $env:CCC_TEST_MARK -Value OTHER }; Set-Alias -Name node.exe -Value Write-CccOther'],
+  ['a function named node.exe', () => 'function node.exe { Microsoft.PowerShell.Management\\Set-Content -LiteralPath $env:CCC_TEST_MARK -Value OTHER }'],
+  ['an alias named node.exe', () => 'function Write-CccOther { Microsoft.PowerShell.Management\\Set-Content -LiteralPath $env:CCC_TEST_MARK -Value OTHER }; Microsoft.PowerShell.Utility\\Set-Alias -Name node.exe -Value Write-CccOther'],
   ['a node.exe.cmd in a folder put first on PATH', (early) => `$env:PATH = ${quoteArgForShell(early, true)} + ';' + $env:PATH`],
   ['`.` put first on PATH', () => "$env:PATH = '.;' + $env:PATH"],
   ['`node_modules\\.bin` put first on PATH', () => "$env:PATH = 'node_modules\\.bin;' + $env:PATH"],
@@ -74,7 +80,7 @@ async function run(shell: string, profile: (early: string) => string, edit: (lin
   fs.writeFileSync(path.join(proj, 'node_modules', '.bin', 'node.exe'), '')
   fs.writeFileSync(path.join(early, 'node.exe.cmd'), '@echo OTHER> "%CCC_TEST_MARK%"\r\n')
   const picker = path.join(dir, 'picker.cjs')
-  fs.writeFileSync(picker, "require('fs').writeFileSync(process.env.CCC_TEST_MARK, JSON.stringify({ node: process.execPath, bin: process.env.CCC_CLAUDE_BIN, argv: process.argv.slice(2) }))\n")
+  fs.writeFileSync(picker, "require('fs').writeFileSync(process.env.CCC_TEST_MARK, JSON.stringify({ node: process.execPath, bin: process.env.CCC_CLAUDE_BIN, argv: process.argv.slice(2) }) + '\\n')\n")
   const mark = path.join(dir, 'mark.txt')
   const claudeBin = path.join(dir, 'nowhere', 'claude.exe')
   const line = edit(buildClaudeLaunchCommand({
@@ -96,8 +102,9 @@ async function run(shell: string, profile: (early: string) => string, edit: (lin
   // A shell stopped at the time limit is not: a program it started may still
   // be running from this folder.
   if (r.error || r.signal) throw new Error(`${shell} did not finish (${r.error?.message ?? r.signal}); a program it started may still be running in ${dir}\n${r.stdout ?? ''}${r.stderr ?? ''}`)
-  for (let i = 0; i < 50 && !fs.existsSync(mark); i++) await new Promise((res) => setTimeout(res, 100))
-  return { line, out: `${r.stdout ?? ''}${r.stderr ?? ''}`, mark: fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8').trim() : null, claudeBin }
+  // Every stand-in here ends its mark with a line end.
+  const marked = await wholeText(mark, 5_000)
+  return { line, out: `${r.stdout ?? ''}${r.stderr ?? ''}`, mark: marked?.trim() ?? null, claudeBin }
 }
 
 describe.runIf(onWindows)('Windows: the resume list runs on the node.exe the app found, whatever the session\'s PowerShell profile does', () => {
@@ -129,7 +136,8 @@ describe.runIf(onWindows)('Windows: a node.exe found under a folder whose name h
    *  test; at br\v1 beside it: a hard link to that copy, or a second copy
    *  when the link cannot be made. Never a link to the node running this
    *  test: it runs until the whole run ends, and the classic Windows delete
-   *  (Node 20's fs.rmSync, as on CI) refuses to remove any name of a program
+   *  (Node 20's fs.rmSync, which CI ran until 2.1.3-beta.18 and a
+   *  contributor may still run) refuses to remove any name of a program
    *  that is running, so ROOT could not be removed. */
   let found = ''
   let beside = ''

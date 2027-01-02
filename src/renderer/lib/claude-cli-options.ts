@@ -1,7 +1,6 @@
-// Shared Claude Code CLI options — kept in sync with `claude --help` and with
-// Anthropic's Claude Code model configuration support article (the reference
-// for which models/efforts we offer, per the owner on #385):
-//   https://support.claude.com/en/articles/11940350-claude-code-model-configuration
+// Shared Claude Code CLI options — kept in sync with `claude --help`. Which
+// models we offer follows Anthropic's list of them (#385, #844; see
+// docs/versioning.md, "The model list is copied from one page").
 //
 // Claude Code's `--model` flag and `/model` slash command accept both family
 // ALIASES (`opus`, `sonnet`, `haiku`, `opus[1m]`) — which always resolve to the
@@ -70,7 +69,7 @@ export function effortsForModel(
 export { PICKER_VALUE_RE, isWritablePickerValue } from '../../shared/model-registry'
 
 export const PERMISSION_MODES: OptionItem[] = [
-  { label: 'Ask permissions', value: 'default', hint: 'Claude asks before most actions' },
+  { label: 'Ask each time', value: 'default', hint: 'Claude asks before most actions' },
   { label: 'Accept edits', value: 'acceptEdits', hint: 'Auto-accept file edits, ask for others' },
   { label: 'Auto', value: 'auto', hint: 'Auto-accept most actions' },
   { label: 'Plan mode', value: 'plan', hint: 'Read-only, no file edits' },

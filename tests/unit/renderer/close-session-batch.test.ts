@@ -18,6 +18,7 @@ vi.mock('../../../src/renderer/ptyTracker', () => ({
 vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({
   forgetSessionBrowserProfile: (id: string) => { calls.log.push(`forget:${id}`) },
   endContainerSessionRemote: (s: { id: string } | undefined) => { calls.log.push(`end:${s?.id ?? 'none'}`) },
+  keepCardForUnavailable: () => {},
 }))
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
   useSessionStore: { getState: () => ({ sessions: calls.sessions, removeSession: (id: string) => { calls.log.push(`remove:${id}`) } }) },

@@ -419,6 +419,32 @@ describe('the switches (question 5, answered C: removed when Codex or the built-
     expect(isCopied(home, 'conductor-vision')).toBe(true)
   })
 
+  it('[host] Vision switched off between launches takes conductor-vision away from the folder, and leaves the other two', () => {
+    vi.useFakeTimers()
+    const s = { settings: {} as Record<string, unknown> }
+    u.stageCodexUserSkills(home, deps)
+    u.startCodexUserSkills({ settings: () => s.settings, codexOn: () => true, startDelayMs: 5, deps })
+    vi.advanceTimersByTime(5)
+    expect(isCopied(home, 'conductor-vision')).toBe(true)
+    s.settings = { conductorTools: { vision: false } }
+    u.codexUserSkillsSettingsChanged()
+    expect(fs.existsSync(skillDir(home, 'conductor-vision'))).toBe(false)
+    expect(isCopied(home, 'agent-canvas')).toBe(true)
+    expect(isCopied(home, 'canvas-plan')).toBe(true)
+    expect(u.codexUserSkillsHomes(deps)).toEqual([home])
+  })
+
+  it('[host] an app start with Vision off does not write conductor-vision, and takes away the copy already there', () => {
+    vi.useFakeTimers()
+    u.stageCodexUserSkills(home, deps)
+    fs.writeFileSync(path.join(skillDir(home, 'conductor-vision'), 'SKILL.md'), 'an older version of the skill')
+    u.startCodexUserSkills({ settings: () => ({ conductorTools: { vision: false } }), codexOn: () => true, startDelayMs: 5, deps })
+    vi.advanceTimersByTime(5)
+    expect(fs.existsSync(skillDir(home, 'conductor-vision'))).toBe(false)
+    expect(isCopied(home, 'agent-canvas')).toBe(true)
+    expect(isCopied(home, 'canvas-plan')).toBe(true)
+  })
+
   it('[host] stopped: a later settings save does nothing', () => {
     vi.useFakeTimers()
     u.stageCodexUserSkills(home, deps)

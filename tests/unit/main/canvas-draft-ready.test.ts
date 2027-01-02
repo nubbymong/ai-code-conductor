@@ -8,6 +8,7 @@
 // the round as awaiting the user's first review; a render with NO flag behaves
 // as every render did before drafts existed — it surfaces AND counts as ready,
 // so an old-style agent's hand-off is never invisible.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import * as fs from 'fs'

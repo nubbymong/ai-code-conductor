@@ -5,14 +5,14 @@
  * the way a user does, reading the active terminal's text, the Codex switch
  * in Settings, Accounts, and relaunching the app against the same data dir.
  *
- * VM ONLY, like every e2e helper: the specs that use it launch the Electron
- * app. Nothing here reads or writes the runner's own ~/.codex or ~/.claude:
+ * The specs that use it launch the Electron app, so they run on a CI runner or
+ * a test machine. Nothing here reads or writes the runner's own ~/.codex or ~/.claude:
  * the account's folder and the instance's home are inside the spec's data dir
  * (helpers/electron-app.ts, helpers/isolated-env.ts).
  */
 import fs from 'fs'
 import path from 'path'
-import { execFileSync } from 'child_process'
+import { execFileSync, spawnSync } from 'child_process'
 import { expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import {
   emptyRegistry, createIdentity, beginAccountSetup, commitAccountSetup, checkRegistryInvariants, parseRegistryDoc,
@@ -20,6 +20,10 @@ import {
 import type { ProviderRegistryDoc, RegistryResult } from '../../../src/shared/providers'
 import { installFakeCodex, signInFakeRealm } from './fake-codex'
 import { isolatedLaunchEnv } from './isolated-env'
+import { FIRST_SCREENS, confirmable, type FirstScreen } from './codex-first-screens'
+import { editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pickEditorHarness, saveEditor } from './config-editor'
+import { clickOrRead } from './launch-stall'
+import { pidAnswers } from '../../helpers/started-processes'
 
 const APP_PATH = path.resolve(__dirname, '../../../out/main/index.js')
 const IS_WIN = process.platform === 'win32'
@@ -42,6 +46,15 @@ function ok(r: RegistryResult, step: string): ProviderRegistryDoc {
   return r.doc
 }
 
+/** A Codex run outside the app, once (the made-up key's sign-in, a check). npm's
+ *  shim is a .cmd, so it goes through cmd.exe; a program runs itself. */
+export function runCodexOnce(program: string, args: string[], o: { env: Record<string, string>; input?: string; cwd?: string; timeoutMs?: number }) {
+  const how = { env: o.env, input: o.input, cwd: o.cwd, encoding: 'utf8' as const, timeout: o.timeoutMs ?? 60_000, windowsHide: true }
+  if (!/\.cmd$/i.test(program)) return spawnSync(program, args, how)
+  const shell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
+  return spawnSync(shell, ['/d', '/s', '/c', `""${program}" ${args.join(' ')}"`], { ...how, windowsVerbatimArguments: true })
+}
+
 export interface CodexSeedOptions {
   /** Install the fake Codex in fakeDirOf(dataDir) and sign the account's
    *  folder in as far as it can tell. Off for a real-CLI spec. */
@@ -55,8 +68,7 @@ export interface CodexSeedOptions {
 
 /**
  * Codex on and answered (owner decision 2026-09-26: a saved on/off without
- * the answer is ignored), Hello Codex already seen (its one-time takeover
- * would cover the window), and one managed Codex account in the registry,
+ * the answer is ignored), and one managed Codex account in the registry,
  * written with the app's own registry transitions (src/shared/providers), as
  * codex-session-creation.spec.ts seeds it. For launchIsolatedApp's seedExtra,
  * after its clean seed.
@@ -75,10 +87,6 @@ export function seedCodexAccount(dataDir: string, opts: CodexSeedOptions = {}): 
     // saved false stands (settingsStore.ts migrateGpuDefaultOn).
     ...(opts.domTerminal ? { terminal: { ...(settings.terminal ?? {}), gpuRendering: false }, gpuDefaultOnMigrated: true } : {}),
   }, null, 2))
-
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'))
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, helloCodexSeenVersion: meta.setupVersion ?? 'seen' }, null, 2))
 
   const method = opts.method ?? 'apiKey'
   let doc = emptyRegistry()
@@ -138,44 +146,51 @@ export function sameFolder(a: string | null | undefined, b: string): boolean {
 }
 
 /** Whether a process is still running. */
-export function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch { return false }
-}
+export const alive: (pid: number) => boolean = pidAnswers
 
-const dialog = (page: Page) => page.locator('[data-testid="session-dialog"]')
-const providerCard = (page: Page, v: string) => page.locator(`[role="radiogroup"][aria-label="Provider"] label:has(input[value="${v}"])`)
-const transportCard = (page: Page, v: string) => page.locator(`[role="radiogroup"][aria-label="Connection"] label:has(input[value="${v}"])`)
 
 /**
  * Create a Codex config on this computer, bound to the seeded account, the
- * way a user does (the sidebar's Saved tab, "+ New", Config: New saved
- * config), as codex-session-creation.spec.ts drives it. Creating a config
- * also launches it.
+ * way a user does (the sidebar's Saved tab, "+ New", Config: New config),
+ * as codex-session-creation.spec.ts drives it. Creating a config also
+ * launches it.
  */
 export async function createCodexConfig(page: Page, o: { label: string; dir: string }): Promise<void> {
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(dialog(page), 'New saved config did not open').toBeVisible({ timeout: 10000 })
-  await providerCard(page, 'codex').click()
-  await transportCard(page, 'local').click()
-  const picker = page.locator('[data-testid="codex-account-select"]')
-  await expect(picker, 'no "Codex account" picker: the Accounts snapshot has not reached the dialog').toBeVisible({ timeout: 15000 })
-  await expect(picker).toHaveValue(CODEX_ACCOUNT.accountId)
-  await page.locator('input[placeholder*="path"]').first().fill(o.dir)
-  await page.locator('input[placeholder="e.g. App Dev"]').fill(o.label)
-  await expect(page.locator('[data-testid="session-dialog-validation"]'), 'Create config is held back').toHaveText('')
-  await page.locator('[data-testid="session-dialog-submit"]').click()
-  await expect(dialog(page)).toHaveCount(0, { timeout: 15000 })
+  const errors: string[] = []
+  const onError = (e: Error): void => { errors.push(e.message.slice(0, 300)) }
+  page.on('pageerror', onError)
+  try {
+    await createCodexConfigIn(page, o, errors)
+  } finally {
+    page.off('pageerror', onError)
+  }
+}
+
+async function createCodexConfigIn(page: Page, o: { label: string; dir: string }, errors: string[]): Promise<void> {
+  await openNewConfigEditor(page)
+  await pickEditorHarness(page, 'codex')
+  // The Account row shows the seeded account, the default, once the Accounts snapshot has reached the editor.
+  const picker = page.locator('[data-testid="account-launch-control"]')
+  const drew = await picker.waitFor({ state: 'visible', timeout: 15000 }).then(() => null, async () => ({
+    tabs: await page.locator('[data-ux-id^="tab-"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-ux-id')}:${e.getAttribute('aria-checked')}:${(e as HTMLButtonElement).disabled ? 'held' : 'open'}`)),
+    ids: await page.locator('[data-ux-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-ux-id') ?? '')),
+    errors,
+  }))
+  if (drew) throw new Error(`no account on the Account row: the Accounts snapshot has not reached the editor; the editor drew ${JSON.stringify(drew)}`)
+  await expect(picker, 'the Account row shows no account: the Accounts snapshot has not reached the editor').toContainText(CODEX_ACCOUNT.name, { timeout: 15000 })
+  await fillEditorFolder(page, o.dir)
+  await fillEditorName(page, o.label)
+  await expect(editorSave(page), 'Create is held back').toBeEnabled()
+  await saveEditor(page)
 }
 
 /** Bring a session's tab to the front from the sidebar's Running tab. */
 export async function openSession(page: Page, label: string): Promise<void> {
-  await page.locator('[data-testid="panel-tab-running"]').click()
+  const running = page.locator('[data-testid="panel-tab-running"]')
+  await clickOrRead(running, 'open session: the Running tab', () => expect(running).toHaveAttribute('aria-selected', 'true'))
   const card = page.locator('.session-card').filter({ hasText: label }).first()
   await expect(card, `no session card for ${label} in the Running tab`).toBeVisible({ timeout: 30000 })
-  await card.click()
-  await expect(page.locator('[data-terminal-active]')).toHaveCount(1, { timeout: 10000 })
+  await clickOrRead(card, `open session ${label}: its card`, () => expect(page.locator('[data-terminal-active]')).toHaveCount(1, { timeout: 10000 }))
 }
 
 /** The session id of the terminal on screen. */
@@ -205,14 +220,40 @@ export async function ptyWrite(page: Page, sessionId: string, data: string): Pro
   }, [sessionId, data] as const)
 }
 
-/** Restart the tab on screen with the header's Restart, Restart (a fresh
+/** Answer one of Codex's first screens by the 9.2 rules
+ *  (helpers/codex-first-screens.ts): move the selection with that screen's
+ *  own keys, then press Enter only once the LIVE menu's selected row is the
+ *  option the spec answers, read again for a bounded time; otherwise stop
+ *  with nothing confirmed. Returns the screen Enter confirmed. Used by
+ *  codex-real-launch.spec.ts and snap-windows.spec.ts's Codex tab. */
+export async function answerFirstScreen(page: Page, sid: string, kind: FirstScreen): Promise<string> {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  await sleep(400)
+  for (const key of FIRST_SCREENS[kind].keys) { await ptyWrite(page, sid, key); await sleep(300) }
+  let check: ReturnType<typeof confirmable> = { ok: false, row: '' }
+  let rows: string[] = []
+  const until = Date.now() + 3000
+  while (Date.now() < until) {
+    await sleep(400)
+    rows = await terminalRows(page)
+    check = confirmable(rows, kind)
+    if (check.ok) break
+  }
+  if (!check.ok) throw new Error(`${kind} screen: ${check.why ?? 'not confirmable'} (the row read: ${JSON.stringify(check.row.trim())}); nothing was confirmed`)
+  await ptyWrite(page, sid, '\r')
+  await sleep(1500)
+  return rows.join('\n')
+}
+
+/** Restart the tab on screen with the status line's Restart (2.1.3-beta.34:
+ *  the one Restart of every tab), through its warning's Restart (a fresh
  *  start, no conversation picker). */
 export async function restartFresh(page: Page): Promise<void> {
-  const button = page.locator('[data-testid="codex-restart"]').filter({ visible: true })
-  await expect(button, 'the tab header has no Restart (codex-restart)').toHaveCount(1, { timeout: 10000 })
+  const button = page.locator('[data-testid="strip-restart"]').filter({ visible: true })
+  await expect(button, 'the status line has no Restart (strip-restart)').toHaveCount(1, { timeout: 10000 })
   await button.click()
-  await expect(page.locator('[data-testid="codex-restart-menu"]')).toBeVisible({ timeout: 5000 })
-  await page.locator('[data-testid="codex-restart-fresh"]').click()
+  await expect(page.locator('[data-testid="restart-warning"]')).toBeVisible({ timeout: 5000 })
+  await page.locator('[data-testid="restart-warning-restart"]').click()
 }
 
 /** Settings, Accounts, and its Codex row. */
@@ -250,10 +291,11 @@ export function savedSessions(dataDir: string): Array<Record<string, unknown>> {
 /** Launch the app against an existing data dir (a relaunch), with a fresh
  *  Electron user-data dir so the killed instance's single-instance lock does
  *  not collide (session-restore.spec.ts). Waits for the main shell. */
-export async function relaunchAt(dataDir: string, tag: string, env: Record<string, string | undefined>): Promise<{ app: ElectronApplication; page: Page }> {
+export async function relaunchAt(dataDir: string, tag: string, env: Record<string, string | undefined>, homeFolders?: readonly string[]): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
     args: [APP_PATH, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`],
-    env: isolatedLaunchEnv(dataDir, env),
+    // `homeFolders`: the folders made in the run's home (isolated-env.ts), for a spec that reads what the app itself makes there.
+    env: isolatedLaunchEnv(dataDir, env, process.env, homeFolders),
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

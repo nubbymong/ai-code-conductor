@@ -6,9 +6,15 @@
 
 import { join, parse } from 'path'
 import { readFileSync, existsSync, readdirSync, copyFileSync, rmSync, statSync, renameSync } from 'fs'
+import { stat as statAsync } from 'fs/promises'
 import { getResourcesDirectory } from './ipc/setup-handlers'
+import { dropKept, keepText, keptText, type KeptIo } from './config-kept'
+import { readTextOffThread } from './config-read-offthread'
 import { logInfo, logError, logWarn } from './debug-logger'
-import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialFile } from './account-profiles'
+import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialDirForWrite, hardenCredentialDirOffThread, hardenCredentialFile } from './account-profiles'
+import { configSaves } from './config-saves'
+import { GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE, SETUP_TOKENS_FILE, SECRET_CONFIG_DIR_FILES } from './config-dir-files'
+import { unknownAssistantOf } from '../shared/providers/ids'
 
 // All config file names
 const CONFIG_FILES = {
@@ -33,6 +39,9 @@ const CONFIG_FILES = {
   excalidraw: 'excalidraw.json',
   // The browser pane's saved favourites and per-config home pages (item 26).
   browser: 'browser.json',
+  // 2.1.3-beta.34 (lane MB): when the Memory page last read each machine
+  // (renderer memory-read-times.ts): a machine id and a time, nothing more.
+  memoryReads: 'memory-reads.json',
 } as const
 
 export type ConfigKey = keyof typeof CONFIG_FILES
@@ -56,9 +65,27 @@ const SECRET_CONFIG_KEYS = new Set<ConfigKey>(['conductorSecret', 'sshCredential
 const SECRET_FILE_MODE = 0o600
 
 /**
+ * Config keys that main keeps for a feature the app no longer runs, and that
+ * the renderer therefore neither reads nor writes.
+ *
+ * `cloudAgents`: cloud agents is retired in 2.1.3 and replaced in a later version
+ * with new features. The saved list is kept byte for byte for it to take over, and
+ * nothing in the app reads it: the page shows one line and main answers every
+ * request with the retirement words. So `config:loadAll` does not read it (an
+ * unreadable copy no longer locks every config write, and its saved output is
+ * not sent to a renderer that drops it) and `config:save` refuses it. It stays
+ * in CONFIG_FILES, so main can still read it by name and a CONFIG holding only
+ * it is not "empty" (no first-run migration runs over it). The folder move
+ * (config-dir-follow.ts) copies every .json in CONFIG, this one included, and
+ * the daily backup copies it as one of CONFIG_FILES.
+ */
+const RETIRED_CONFIG_KEYS = new Set<ConfigKey>(['cloudAgents'])
+
+/**
  * The config keys the RENDERER may read and write -- every key except the
- * secret ones. The renderer is the less-trusted process (contextIsolation and
- * the sandbox exist so a renderer compromise is not a main-process compromise),
+ * secret ones and the retired ones (RETIRED_CONFIG_KEYS). The renderer is the
+ * less-trusted process (contextIsolation and the sandbox exist so a renderer
+ * compromise is not a main-process compromise),
  * and it has no reader for either secret: `conductorSecret` is consumed by
  * install-secret.ts in main, `sshCredentials` only by the legacy migration. So
  * `config:loadAll` hands over these keys only, and `config:save` accepts these
@@ -66,32 +93,62 @@ const SECRET_FILE_MODE = 0o600
  * Main-process code that needs a secret uses readConfig/saveConfig directly.
  */
 export const RENDERER_CONFIG_KEYS: readonly ConfigKey[] = (Object.keys(CONFIG_FILES) as ConfigKey[])
-  .filter((k) => !SECRET_CONFIG_KEYS.has(k))
+  .filter((k) => !SECRET_CONFIG_KEYS.has(k) && !RETIRED_CONFIG_KEYS.has(k))
 
 /** True when `key` is a config key the renderer is allowed to touch. A string
- *  from IPC is untrusted: unregistered keys AND the secret keys are both false. */
+ *  from IPC is untrusted: unregistered keys, the secret keys and the retired
+ *  keys are all false. */
 export function isRendererConfigKey(key: unknown): key is ConfigKey {
   return typeof key === 'string' && (RENDERER_CONFIG_KEYS as readonly string[]).includes(key)
+}
+
+/**
+ * Keys the bulk load leaves out: each is read when its feature is first opened
+ * (`config:load`). `excalidraw`: the saved drawings, read at a canvas's first
+ * open (2.1.3-beta.43).
+ */
+const LAZY_CONFIG_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey>(['excalidraw'])
+
+/** True for a key read on demand. A string from IPC is untrusted: every other value is false. */
+export function isLazyConfigKey(key: unknown): key is ConfigKey {
+  return typeof key === 'string' && (LAZY_CONFIG_KEYS as ReadonlySet<string>).has(key)
 }
 
 function modeFor(key: ConfigKey): number | undefined {
   return SECRET_CONFIG_KEYS.has(key) ? SECRET_FILE_MODE : undefined
 }
 
-/** The on-disk file NAMES of the secret configs -- used to re-harden a secret
- *  file after it is copied into a daily backup (copyFileSync preserves the
- *  source mode, but a pre-fix 0644 copy must not survive in the backup). */
+/** The on-disk file NAMES in CONFIG that hold secrets (the secret keys' files and
+ *  github-config.json) -- used to re-harden one after it is copied (the daily
+ *  backup, the folder move): copyFileSync preserves the source mode, but a
+ *  pre-fix 0644 copy must not survive. */
 const SECRET_FILE_NAMES: ReadonlySet<string> = new Set(
-  [...SECRET_CONFIG_KEYS].map((k) => CONFIG_FILES[k]),
+  [...[...SECRET_CONFIG_KEYS].map((k) => CONFIG_FILES[k]), ...SECRET_CONFIG_DIR_FILES],
 )
 
-let _configDir: string | null = null
+/** True for the name of a CONFIG file that holds secrets (conductor-secret.json,
+ *  ssh-credentials.json, github-config.json): a copy of one is re-hardened to
+ *  owner-only. */
+export function isSecretConfigFileName(name: string): boolean {
+  return SECRET_FILE_NAMES.has(name)
+}
 
+/**
+ * The CONFIG folder: `CONFIG` in the resources folder, asked for each time.
+ *
+ * NOT cached here. The resources folder can change while the
+ * app runs: first-run setup chooses it after start-up has already read and
+ * written CONFIG. This used to keep the first answer for the life of the
+ * process, so that first session's settings, app-meta, onboarding record and
+ * lastSeenVersion all went to the default folder, and every later start read
+ * the chosen folder's empty CONFIG: the first setup again, no What's New, and
+ * the update check back on the stable channel. getResourcesDirectory keeps its
+ * own cache and updates it when the folder is set, so asking it each time costs
+ * nothing and always names the folder in use. What was written to the old
+ * CONFIG before the choice is carried over by config-dir-follow.ts.
+ */
 export function getConfigDir(): string {
-  if (!_configDir) {
-    _configDir = join(getResourcesDirectory(), 'CONFIG')
-  }
-  return _configDir
+  return join(getResourcesDirectory(), 'CONFIG')
 }
 
 export function ensureConfigDir(): void {
@@ -108,14 +165,60 @@ export function ensureConfigDir(): void {
   // 0700 on POSIX. Re-asserted on EVERY call, not only on create, because
   // existing installs were made at the umask default (0755 observed) and would
   // otherwise stay world-readable forever after an upgrade.
-  hardenCredentialDir(dir)
+  // On Windows a folder this run has proven owner-only is proved again beside
+  // the write from the 8th minute, and past the ten it is the same folder
+  // still: the write goes on and the proof is made beside it, so a write no
+  // longer WAITS for icacls once the folder has been proven. The program's
+  // start is still made on this thread, a few milliseconds (see
+  // hardenCredentialDirOffThread). A folder never proven in this run, or
+  // another one at the path, is hardened here first, as it always was
+  // (hardenCredentialDirForWrite).
+  if (!hardenCredentialDirForWrite(dir)) sayConfigNotThisUsersAlone()
   if (!existed) logInfo(`[config-manager] Created CONFIG directory: ${dir}`)
+}
+
+let saidConfigNotThisUsersAlone = false
+/** CONFIG could not be made readable by this user alone: the line that names the folder, once a run. */
+function sayConfigNotThisUsersAlone(): void {
+  if (saidConfigNotThisUsersAlone) return
+  saidConfigNotThisUsersAlone = true
+  logWarn('[config-manager] the CONFIG folder could not be made readable by this user alone')
+}
+
+/**
+ * At the app's start, once, after the daily snapshot: CONFIG is proved
+ * owner-only beside the start, not waited for (the wait for icacls is off the
+ * main thread; the start of the program is on it), so the first config write
+ * after the window is up finds the folder proven and waits for no icacls
+ * (ensureConfigDir, hardenCredentialDirForWrite). A write that comes before the
+ * proof ends hardens the folder itself, as it always did; nothing waits and no
+ * start step moves. A CONFIG folder that is not there yet (the first run before
+ * setup) is left to its first write. The daily snapshot's own folders (CONFIG's
+ * _backups and the day's folder) are made and hardened by snapshotConfig itself,
+ * once a day, before any window exists. Never throws. Answers when the proof
+ * has ended (true when CONFIG was proven), for a caller that has to know; the
+ * start does not wait for it.
+ */
+export function proveConfigDirOffThread(): Promise<boolean> {
+  try {
+    const dir = getConfigDir()
+    // Looked for off the thread too: a stat of a drive that does not answer
+    // would hold the start where the proof is meant not to.
+    return statAsync(dir).then(async () => {
+      const taken = await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
+      if (!taken) sayConfigNotThisUsersAlone()
+      return taken
+    }).catch(() => false)
+  } catch {
+    return Promise.resolve(false) // the first write hardens it itself
+  }
 }
 
 // ── Daily safety-net backups ──
 //
-// CONFIG/_backups/YYYY-MM-DD/ keeps a copy of every top-level *.json in CONFIG.
-// Idempotent per day, prunes to BACKUP_RETENTION_DAYS most recent. Run once at
+// CONFIG/_backups/YYYY-MM-DD/ keeps a copy of each file the app knows by name
+// (DAILY_COPY_FILES), not of every *.json in CONFIG (2.1.3-beta.43). Idempotent
+// per day, prunes to BACKUP_RETENTION_DAYS most recent. Run once at
 // app startup BEFORE anything writes to CONFIG, so a destructive write on day N
 // still leaves day N-1 intact.
 //
@@ -123,8 +226,27 @@ export function ensureConfigDir(): void {
 // always there. Designed to defend against any accidental loss — corrupted
 // writes, errant tooling (incl. our own capture script), or manual mishaps.
 
-const BACKUP_DIR_NAME = '_backups'
+/** The daily backups' folder inside CONFIG. It exists only in a CONFIG folder
+ *  the app has STARTED from (snapshotConfig runs at start, and skips a CONFIG
+ *  that is not there yet). That alone does not make it a folder in use: a first
+ *  run that was closed at the setup screen and started again backs up what
+ *  start-up wrote. config-dir-follow.ts reads it as "in use" only when a day in
+ *  it holds APP_META_FILE_NAME. */
+export const CONFIG_BACKUP_DIR_NAME = '_backups'
 const BACKUP_RETENTION_DAYS = 7
+
+/** app-meta.json. The renderer writes it only once setup has finished and the
+ *  settings have loaded (nothing in the main process writes it at start), so a
+ *  daily backup that holds it was taken at a start after a finished setup. */
+export const APP_META_FILE_NAME: string = CONFIG_FILES.appMeta
+
+/** What the daily copy takes: config-manager's own files, and the others that hold what a person chose or that decide which account a session
+ *  runs on (config-dir-files.ts). Left out: only what is fetched or read again, the side copies the app sets aside, and files no code writes any
+ *  more. */
+const DAILY_COPY_FILES: readonly string[] = [
+  ...Object.values(CONFIG_FILES),
+  GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE, SETUP_TOKENS_FILE,
+]
 
 export function snapshotConfig(): void {
   try {
@@ -132,7 +254,7 @@ export function snapshotConfig(): void {
     if (!existsSync(configDir)) return
 
     const today = new Date().toISOString().slice(0, 10)
-    const backupRoot = join(configDir, BACKUP_DIR_NAME)
+    const backupRoot = join(configDir, CONFIG_BACKUP_DIR_NAME)
     const todayDir = join(backupRoot, today)
 
     // Once-per-day: if today's folder already exists, just prune and return.
@@ -152,13 +274,10 @@ export function snapshotConfig(): void {
     hardenCredentialDir(todayDir)
 
     let copied = 0
-    for (const name of readdirSync(configDir)) {
-      // Only top-level *.json. Skip the backup dir itself, .tmp/.bak/etc.
-      if (name === BACKUP_DIR_NAME) continue
-      if (!name.endsWith('.json')) continue
+    for (const name of DAILY_COPY_FILES) {
       const src = join(configDir, name)
       try {
-        if (!statSync(src).isFile()) continue
+        if (!statSync(src, { throwIfNoEntry: false })?.isFile()) continue
         const dest = join(todayDir, name)
         copyFileSync(src, dest)
         // copyFileSync preserves the (now 0600) source mode, but re-assert for a
@@ -201,9 +320,49 @@ function pruneOldBackups(backupRoot: string): void {
 }
 
 /**
- * Read a single config file. Returns parsed JSON or null if not found/invalid.
+ * The config keys the main process answers from memory (config-kept.ts), because
+ * timers read them: settings.json was read about 1,300 times an hour, and on 17
+ * Dec 2026 a drive that did not answer held the main thread 11.5 s in one of those
+ * reads (FRZ39). A key is added here only when readConfig's rules suit it as they
+ * are: the app's own writes all go through writeConfig, and a read that is behind a
+ * change made outside the app (until something reads again after a check has run:
+ * config-kept.ts (d) says how far behind, and that there is no bound when nothing
+ * reads) is fine.
+ *
+ * 'configs' (FRZ40 pull request 2, about 51 reads an hour): configs.json has ONE writer,
+ * writeConfig (the renderer saves it through config:save, the migrations through writeConfig;
+ * tests/unit/main/kept-stores.test.ts checks that no other file of src/main names it as a
+ * string), and the save guard that compares the new list with the saved one reads it with
+ * `fresh` (ipc/config-handlers.ts).
  */
-export function readConfig<T = unknown>(key: ConfigKey): T | null {
+const KEPT_CONFIG_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey>(['settings', 'configs'])
+
+/**
+ * What the check of a kept file asks of the file system: asynchronous calls only,
+ * and the read on a worker thread, never fs.promises.readFile. That call leaves
+ * the main thread's own handle on the file open between loop turns, and a save
+ * (a synchronous stage-then-rename that waits for the rename) landing then cannot
+ * replace the file on Windows: EPERM on every retry, the save lost.
+ */
+const keptIo: KeptIo = {
+  stat: (filePath) => statAsync(filePath),
+  readFile: (filePath) => readTextOffThread(filePath),
+  volumeThere: (filePath) => statAsync(parse(filePath).root).then(() => true, () => false),
+  note: (message, level) => (level === 'warn' ? logWarn : logInfo)(`[config-manager] ${message}`),
+}
+
+/**
+ * Read a single config file. Returns parsed JSON or null if not found/invalid.
+ *
+ * A key in KEPT_CONFIG_KEYS is answered from the text kept after its last good
+ * read or write, with no file call (config-kept.ts has the rules): only the first
+ * read of a run, a read for another resources folder's file, and a read that asks
+ * `fresh` go to the file. A caller that must see the file itself (a read-modify-
+ * write that would otherwise write back a copy a few seconds old) passes
+ * `fresh`; one that needs to know WHY a read gave nothing uses readConfigChecked.
+ * What a caller gets is a fresh parse each time, so changing it changes nothing kept.
+ */
+export function readConfig<T = unknown>(key: ConfigKey, opts: { fresh?: boolean } = {}): T | null {
   // Fail closed on an unregistered key. join(dir, undefined) would otherwise
   // throw OUTSIDE the try below, propagating as an uncaught error rather than
   // the documented null. (This is the class of bug that silently broke the
@@ -214,10 +373,33 @@ export function readConfig<T = unknown>(key: ConfigKey): T | null {
     return null
   }
   const filePath = join(getConfigDir(), fileName)
+  // A save waiting for the file thread is the newest text there is (writeConfigOffThread).
+  const waiting = configSaves.answer(filePath)
+  if (waiting !== null) {
+    try { return JSON.parse(waiting) as T } catch { /* what was asked to be saved always parses; read the file */ }
+  }
+  const inMemory = KEPT_CONFIG_KEYS.has(key)
+  if (inMemory && !opts.fresh) {
+    const text = keptText(key, filePath, keptIo)
+    if (text !== null) {
+      try {
+        return JSON.parse(text) as T
+      } catch {
+        // Only text that parsed is ever kept; reaching here means that was not so
+        // for this one. Read the file as a first read does.
+        dropKept(key)
+      }
+    }
+  }
   try {
-    if (!existsSync(filePath)) return null
+    if (!existsSync(filePath)) {
+      if (inMemory) dropKept(key) // a `fresh` read that finds it gone: not kept as good
+      return null
+    }
     const data = readFileSync(filePath, 'utf-8')
-    return JSON.parse(data) as T
+    const parsed = JSON.parse(data) as T
+    if (inMemory) keepText(key, filePath, data, keptIo)
+    return parsed
   } catch (err) {
     logError(`[config-manager] Failed to read ${key}: ${err}`)
     return null
@@ -251,6 +433,13 @@ export interface CheckedRead<T> {
  * An unregistered key is `failed`, not `absent`: `writeConfig` already refuses
  * one, so answering "absent" would invite a caller to build an empty store for
  * a key it can never persist.
+ *
+ * `kept` (FRZ40, 2.1.3-beta.40): a caller that needs the value and the outcome
+ * but not a look at the file itself asks for the kept text, as readConfig does:
+ * no file call, outcome 'ok', a fresh parse each time. Only a key in
+ * KEPT_CONFIG_KEYS has one; with nothing kept it reads the file as it always did
+ * and keeps a good read. A caller that must SEE the file (persist-latch's
+ * recovery read, the renderer's bulk load) does not pass it.
  */
 /**
  * Is the volume the config store lives on actually there?
@@ -271,7 +460,7 @@ function configRootReachable(): boolean {
 
 export function readConfigChecked<T = unknown>(
   key: ConfigKey,
-  opts: { quarantineUnparseable?: boolean } = {},
+  opts: { quarantineUnparseable?: boolean; kept?: boolean } = {},
 ): CheckedRead<T> {
   const quarantine = opts.quarantineUnparseable !== false
   const fileName = CONFIG_FILES[key]
@@ -284,6 +473,29 @@ export function readConfigChecked<T = unknown>(
     return { value: null, outcome: 'failed' }
   }
   const filePath = join(getConfigDir(), fileName)
+  // A save waiting for the file thread is the newest text there is (writeConfigOffThread).
+  const waiting = configSaves.answer(filePath)
+  if (waiting !== null) {
+    try { return { value: JSON.parse(waiting) as T, outcome: 'ok' } } catch { /* what was asked to be saved always parses; read the file */ }
+  }
+  // FRZ40: a caller that only needs the value, and not a look at the file itself, asks for
+  // the kept text ({ kept: true }): answered with no file call, outcome 'ok', a fresh parse
+  // (config-kept.ts rule f). Only a key in KEPT_CONFIG_KEYS has one; anything else reads the
+  // file as before. With nothing kept (a first read, another folder, a file found gone) it
+  // reads the file as it always did, and a good read is kept below.
+  const fromMemory = opts.kept === true && KEPT_CONFIG_KEYS.has(key)
+  if (fromMemory) {
+    const text = keptText(key, filePath, keptIo)
+    if (text !== null) {
+      try {
+        return { value: JSON.parse(text) as T, outcome: 'ok' }
+      } catch {
+        // Only text that parsed is ever kept; reaching here means that was not so for this
+        // one. Read the file as a first read does.
+        dropKept(key)
+      }
+    }
+  }
   let data: string
   try {
     // `existsSync` answers false for ANY stat error, not just ENOENT — a denied
@@ -318,7 +530,9 @@ export function readConfigChecked<T = unknown>(
     return { value: null, outcome: 'failed' }
   }
   try {
-    return { value: JSON.parse(data) as T, outcome: 'ok' }
+    const value = JSON.parse(data) as T
+    if (fromMemory) keepText(key, filePath, data, keptIo)
+    return { value, outcome: 'ok' }
   } catch (parseErr) {
     // Log unconditionally: the renderer bulk-load path passes
     // `quarantineUnparseable: false`, and it is the path that latches every
@@ -339,6 +553,8 @@ export function readConfigChecked<T = unknown>(
       logError(`[config-manager] ${key} did not parse AND could not be moved aside (${(renameErr as Error)?.message ?? renameErr}); refusing writes rather than letting the next save overwrite it`)
       return { value: null, outcome: 'failed' }
     }
+    // The file is gone from its place: what was kept of it is no longer the file's.
+    dropKept(key)
     logInfo(`[config-manager] ${key} moved aside to ${aside}; starting clean`)
     return { value: null, outcome: 'unparseable' }
   }
@@ -366,6 +582,13 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     return false
   }
   const filePath = join(getConfigDir(), fileName)
+  return writeConfigText(key, filePath, () => JSON.stringify(data, null, 2))
+}
+
+/** The write behind writeConfig, for a text already made or made here (the stringify is inside the
+ *  try, as it always was: a value that does not stringify answers false). Also the "today's path" of
+ *  writeConfigOffThread. */
+function writeConfigText(key: ConfigKey, filePath: string, makeText: () => string | undefined): boolean {
   try {
     // ensureConfigDir() is INSIDE the try on purpose: mkdirSecure throws when
     // CONFIG is a planted reparse point (correct -- we must never write the
@@ -381,7 +604,13 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     // creation. A plain writeFileSync into an existing inode silently keeps that
     // inode's permissions. Post-#233 this is a thin alias over the shared
     // atomicWriteFileSync, so it carries the wx/random-staging properties too.
-    atomicWriteSecure(filePath, JSON.stringify(data, null, 2), modeFor(key))
+    const text = makeText()
+    atomicWriteSecure(filePath, text as string, modeFor(key))
+    // Settings from memory (b): the text just written replaces what is kept, here
+    // and now, and only because the write above did not throw. A save followed at
+    // once by a read (the watchdog's applySettings after the Settings page saves)
+    // sees the new value, not the one before it.
+    if (KEPT_CONFIG_KEYS.has(key) && typeof text === 'string') keepText(key, filePath, text, keptIo)
     // Re-assert for the case the file already existed at 0644 from an older
     // build; the rename above replaces the inode, so this is belt and braces.
     if (SECRET_CONFIG_KEYS.has(key)) hardenCredentialFile(filePath)
@@ -393,6 +622,39 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     logError(`[config-manager] Failed to write ${key}: ${err}`)
     return false
   }
+}
+
+/**
+ * writeConfig, with the save made on the file thread (FRZ40, 2.1.3-beta.40): for a file a TIMER
+ * writes, so the stage, the flush and the rename (and the check of the folder) do not wait for the
+ * drive on the main thread. offthread-save.ts says how: the newest text wins, one at a time, a
+ * read of the key answers the text meanwhile, a quit writes what waits, a folder that is not the
+ * one proved refuses the save and the next one takes today's path once, and the first save of the
+ * run (a folder not yet proved) is today's path itself.
+ *
+ * True when the text was written or handed to the thread; false for an unregistered key, a value
+ * that does not stringify, or a write on this thread that failed (as writeConfig answers).
+ */
+export function writeConfigOffThread(key: ConfigKey, data: unknown): boolean {
+  const fileName = CONFIG_FILES[key]
+  if (!fileName) {
+    logError(`[config-manager] Refusing to write unknown config key: ${String(key)}`)
+    return false
+  }
+  if (SECRET_CONFIG_KEYS.has(key)) return writeConfig(key, data) // a secret is never staged on another thread
+  const filePath = join(getConfigDir(), fileName)
+  let text: string | undefined
+  try { text = JSON.stringify(data, null, 2) } catch (err) {
+    logError(`[config-manager] Failed to write ${key}: ${err}`)
+    return false
+  }
+  if (typeof text !== 'string') return writeConfig(key, data)
+  return configSaves.save({
+    file: filePath,
+    text,
+    mode: modeFor(key) ?? 0o600,
+    now: () => writeConfigText(key, filePath, () => text),
+  })
 }
 
 /**
@@ -463,6 +725,18 @@ function readConfigDetailed(key: ConfigKey): { value: unknown; failed: boolean }
   return { value: read.value, failed: read.outcome === 'failed' || read.outcome === 'unparseable' }
 }
 
+/** One key read on demand, with the same say as the bulk load on a file that
+ *  could not be read. A CONFIG that cannot be reached is a failed read too. */
+export function loadLazyConfig(key: ConfigKey): { value: unknown; failed: boolean } {
+  try {
+    ensureConfigDir()
+  } catch (err) {
+    logError(`[config-manager] ensureConfigDir failed reading ${key} (${err})`)
+    return { value: null, failed: true }
+  }
+  return readConfigDetailed(key)
+}
+
 export function loadAllConfig(): LoadAllResult {
   try {
     ensureConfigDir()
@@ -485,6 +759,7 @@ export function loadAllConfig(): LoadAllResult {
   const data: Record<string, unknown> = {}
   const failedKeys: ConfigKey[] = []
   for (const key of RENDERER_CONFIG_KEYS) {
+    if (LAZY_CONFIG_KEYS.has(key)) continue
     const r = readConfigDetailed(key)
     data[key] = r.value
     if (r.failed) failedKeys.push(key)
@@ -534,6 +809,8 @@ const CLAUDE_FIELDS = ['model', 'effortLevel', 'legacyVersion', 'disableAutoMemo
  */
 export function migrateConfigToProviderShape(cfg: any): any {
   const out = { ...cfg }
+  // An assistant this version does not have: its entry is left as it was read.
+  if (unknownAssistantOf(out.provider)) return out
   if (!out.provider) out.provider = 'claude'
   if (out.provider === 'claude') {
     const claudeOptions = { ...(out.claudeOptions ?? {}) }
@@ -579,7 +856,7 @@ function migrateConfigsToProviderShape(data: Record<string, unknown>): void {
     if (!c || typeof c !== 'object') { migrated.push(c); continue }
     const out = migrateConfigToProviderShape(c)
     // Dirty if provider was absent OR any legacy top-level field was present
-    if (!c.provider || CLAUDE_FIELDS.some(f => f in c)) dirty = true
+    if (!unknownAssistantOf(c.provider) && (!c.provider || CLAUDE_FIELDS.some(f => f in c))) dirty = true
     migrated.push(out)
   }
   if (dirty) {
@@ -620,7 +897,7 @@ function stripLegacySshFields(data: Record<string, unknown>): void {
     for (const c of configs) {
       // Same reason as migrateConfigsToProviderShape: `null.sshConfig` threw
       // out of config:loadAll and cost the user their commands and settings.
-      if (!c || typeof c !== 'object') continue
+      if (!c || typeof c !== 'object' || unknownAssistantOf(c.provider)) continue
       if (cleanSshConfig(c.sshConfig as Record<string, unknown> | undefined)) dirty = true
     }
     if (dirty) { writeConfig('configs', configs); cleaned.push('configs') }
@@ -631,7 +908,7 @@ function stripLegacySshFields(data: Record<string, unknown>): void {
   if (sessionState && Array.isArray(sessionState.sessions)) {
     let dirty = false
     for (const s of sessionState.sessions) {
-      if (!s || typeof s !== 'object') continue
+      if (!s || typeof s !== 'object' || unknownAssistantOf(s.provider)) continue
       if (cleanSshConfig(s.sshConfig as Record<string, unknown> | undefined)) dirty = true
     }
     if (dirty) { writeConfig('sessionState', sessionState); cleaned.push('sessionState') }

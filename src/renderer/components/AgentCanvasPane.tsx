@@ -4,6 +4,9 @@ import '@excalidraw/excalidraw/index.css'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import CanvasEmptyState from './CanvasEmptyState'
 import CodexCanvasNotices from './CodexCanvasNotices'
+import { CanvasDecisionNotices } from './CanvasDecisionNotices'
+import { useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
+import { useCodexMarkerNoticeStore } from '../stores/codexMarkerNoticeStore'
 import { CanvasLibrary, clearCanvasReadonlyView, useCanvasReadonlyRequest } from './CanvasLibrary'
 import CanvasFiledStrip from './CanvasFiledStrip'
 import CanvasNotesPanel from './CanvasNotesPanel'
@@ -17,6 +20,7 @@ import { useCanvasStore, type CanvasSketchScene } from '../stores/canvasStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import {
   MAX_PACK_NAME_CHARS,
   MAX_RESOLVE_ANCHORS,
@@ -63,6 +67,7 @@ import {
   type CanvasXrayMode,
 } from '../canvas/xray-mode'
 import { draftAnnotationsOf, openReviewsOf, openSubmittedNotesOf, useCanvasReviewStore } from '../stores/canvasReviewStore'
+import { WaitColumn } from './ui/Waiting'
 
 /** How long a frame may sit silent before the pane stops claiming it is
  *  loading. A 404, a CSP-blocked bridge script and a crashed page otherwise
@@ -116,7 +121,7 @@ const BRIDGE_DEFAULT_REPORTING: Readonly<CanvasFrameReporting> = Object.freeze({
  * hoverReporting request. The answer is page-authored, so anything that is not
  * a boolean is no answer at all and the host is left not knowing. An answer
  * with no `clicks` is read the way the bridge reads a request with none
- * (clicks follow `enabled`): the shape from before aicc_planning#107.
+ * (clicks follow `enabled`): the shape from before the two switches.
  */
 function frameReportingFromAnswer(raw: unknown): CanvasFrameReporting | 'unknown' {
   const answer = raw as CanvasHoverReportingResult | null | undefined
@@ -350,6 +355,24 @@ export default function AgentCanvasPane({ sessionId, isActive = false }: Props) 
     void refresh(sessionId)
   }, [sessionId, refresh])
 
+  // 2.1.3-beta.31 (RC2): a decision the app's record lists as
+  // not reached (CanvasDecisionNotices, with Send again and Copy) is shown
+  // there, once: the pushed "did not get" line for the same decision (same
+  // session, canvas and line) is let go, so it is neither shown twice nor left
+  // behind once the record delivers it.
+  const decisionNotices = useCanvasDecisionNotices(sessionId)
+  const pushedLines = useCodexMarkerNoticeStore((s) => s.byCanvasId)
+  useEffect(() => {
+    if (decisionNotices.length === 0) return
+    const pushed = useCodexMarkerNoticeStore.getState()
+    for (const n of decisionNotices) {
+      if (!n.canvasId) continue
+      for (const u of pushed.byCanvasId[n.canvasId] ?? []) {
+        if (u.sessionId === sessionId && u.line === n.line) pushed.dismiss(u)
+      }
+    }
+  }, [decisionNotices, pushedLines, sessionId])
+
   // Seeing the pane IS seeing the render: the button's attention pulse ends
   // here, including for a version that arrives while the pane is already up.
   useEffect(() => {
@@ -468,11 +491,13 @@ export default function AgentCanvasPane({ sessionId, isActive = false }: Props) 
           />
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center" data-testid="canvas-readonly-unavailable">
-            <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-              {readonlyFailed
-                ? 'That canvas is not readable from this session — it may have been deleted, or it belongs to another project.'
-                : 'Opening…'}
-            </p>
+            {readonlyFailed ? (
+              <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                That canvas is not readable from this session — it may have been deleted, or it belongs to another project.
+              </p>
+            ) : (
+              <div className="w-[240px] max-w-full"><WaitColumn word="Opening" testId="canvas-readonly-wait" /></div>
+            )}
             <button
               onClick={leaveReadonly}
               className="text-[11.5px] rounded px-2 py-0.5 border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-ring"
@@ -496,6 +521,7 @@ export default function AgentCanvasPane({ sessionId, isActive = false }: Props) 
       <div className="flex-1 flex flex-col min-h-0 pane-fade-in" data-testid="canvas-pane-root">
         <CanvasFiledStrip sessionId={sessionId} />
         <CodexCanvasNotices sessionId={sessionId} canvasId={canvasState?.canvasId} />
+        {/* The front page shows the decision notices itself (CanvasEmptyState). */}
         {draftPending && (
           <div
             className="shrink-0 px-3 py-1.5 text-[11px] border-b"
@@ -522,6 +548,7 @@ export default function AgentCanvasPane({ sessionId, isActive = false }: Props) 
           the first thing read. */}
       <CanvasFiledStrip sessionId={sessionId} />
       <CodexCanvasNotices sessionId={sessionId} canvasId={canvasState.canvasId} />
+      <CanvasDecisionNotices sessionId={sessionId} />
       <CanvasSurface
         // Keyed by CANVAS (quality MED-2): a Library "open here" swaps the
         // canvas under a mounted surface, and every per-version mechanism
@@ -622,6 +649,11 @@ function CanvasSurface({
   onSelectVersion,
 }: SurfaceProps) {
   const togglePane = useExcalidrawStore((s) => s.togglePane)
+  // Whether this canvas is on screen. A canvas in a hidden
+  // session stays mounted (its tab is display:none), and its window-level key
+  // listeners are added only while it is on screen, so Escape, ArrowUp and the
+  // zoom chords pressed in the session in front never reach it.
+  const onScreen = useSurfaceOnScreen()
   /**
    * Closing the pane, from wherever the gesture came.
    *
@@ -765,7 +797,7 @@ function CanvasSurface({
   const versionIdRef = useRef(version.id)
   /**
    * What the CURRENT document says it is doing about hover and click reporting
-   * (two switches since aicc_planning#107). A bridge starts reporting both, so
+   * (two switches). A bridge starts reporting both, so
    * a freshly loaded frame is BRIDGE_DEFAULT_REPORTING and only a mode that
    * disagrees costs a round-trip. Written from the frame's ANSWER, never from
    * the send.
@@ -1512,8 +1544,8 @@ function CanvasSurface({
   const syncHoverReporting = useCallback(() => {
     // A PLAN never runs live hover resolution: it corrupted/flashed the pane on
     // every mousemove and its notes anchor on CLICK anyway (owner, 2026-08-31).
-    // So a plan asks for no pointer stream but KEEPS clicks
-    // (aicc_planning#107): with one switch for both, the bridge silenced the
+    // So a plan asks for no pointer stream but KEEPS clicks:
+    // with one switch for both, the bridge silenced the
     // very click a plan section is chosen by. Only x-ray Off asks for no clicks.
     const wanted = xrayFrameReporting(xrayModeRef.current, { isPlan: isPlanRef.current })
     // Recorded BEFORE the nothing-to-do check, so that passing through a mode
@@ -1729,8 +1761,12 @@ function CanvasSurface({
   }, [canvasId, version.id, discardEvidence])
 
   // The same two keys, host-side, for when the HOST document has keyboard
-  // focus (after touching the panel or the chrome). Never while typing.
+  // focus (after touching the panel or the chrome). Never while typing, and
+  // never while the canvas is in a hidden session (#505): an Escape pressed in
+  // the session in front used to cancel this canvas's paused note, clear its
+  // focus and disarm its marquee, unseen.
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
@@ -1763,7 +1799,7 @@ function CanvasSurface({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [sessionId, handleReportedKey, discardEvidence])
+  }, [onScreen, sessionId, handleReportedKey, discardEvidence])
 
   // ── Content zoom, host side (#368) ─────────────────────────────────────────
   // Ctrl+wheel anywhere over the pane's own chrome — the header, the glass in
@@ -1809,8 +1845,9 @@ function CanvasSurface({
   // claims it only while nothing OUTSIDE the pane holds focus: Chromium keeps
   // `:hover` on the last pointer position, so a pointer parked over the pane
   // must not eat a chord the user is typing into the terminal (independent
-  // review, C6).
+  // review, C6). Only while the canvas is on screen (#505), as its other keys.
   useEffect(() => {
+    if (!onScreen) return
     const isMac = navigator.platform.startsWith('Mac')
     const onKey = (e: KeyboardEvent) => {
       const chord = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
@@ -1845,7 +1882,7 @@ function CanvasSurface({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [applyZoom])
+  }, [onScreen, applyZoom])
 
   // The user changed the mode: bring the frame in line with it. (A frame that
   // is not ready yet is told on its `ready` instead — see the channel above.)
@@ -3070,9 +3107,7 @@ function CanvasSurface({
             aria-live="polite"
           >
             {!bridgeReady && !loadTimedOut && (
-              <span className="px-2 py-0.5 text-[11px] rounded bg-[var(--surface-panel)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
-                Loading content…
-              </span>
+              <WaitColumn word="Loading content" className="w-[200px] overflow-hidden rounded-md bg-[var(--surface-panel)] shadow-lg" testId="canvas-load-wait" />
             )}
             {!bridgeReady && loadTimedOut && (
               <div className="pointer-events-auto flex items-center gap-2 max-w-full px-2.5 py-1.5 rounded-md bg-[var(--surface-overlay)] border border-[var(--border-strong)] shadow-lg">

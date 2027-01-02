@@ -19,12 +19,16 @@ import { isConfigLaunchBlocked } from '../hooks/useLaunchConfig'
  * Something the user has to do in Accounts, as a sentence whose own words
  * are the link: `lead`, then `link` (a button where one can be drawn), then
  * `tail`. Where no link can be drawn (the terminal) it reads as one sentence
- * (`noticeText`), so "Open Accounts" never reads twice.
+ * (`noticeText`), so "Open Accounts" never reads twice. The link opens the
+ * Accounts page, where each account is; one
+ * about the provider itself (`settings`) opens Settings, Accounts, where
+ * the Providers card sets it up and checks it.
  */
 export interface AccountNotice {
   lead: string
   link: string
   tail: string
+  settings?: true
 }
 
 /** An account that cannot launch until it is looked at (inactive, archived
@@ -35,14 +39,26 @@ export const SIGNED_IN_ELSEWHERE: AccountNotice = { lead: 'This account signed i
 /** No Codex account to start a session on. */
 export const NO_ACCOUNT: AccountNotice = { lead: 'Sign in to Codex first.', link: 'Open Accounts', tail: '.' }
 /** Discovery has no answer about the CLI a launch would run. */
-export const NOT_CHECKED: AccountNotice = { lead: 'This app could not check Codex.', link: 'Open Accounts', tail: '.' }
+export const NOT_CHECKED: AccountNotice = { lead: 'This app could not check Codex.', link: 'Open Accounts', tail: '.', settings: true }
 /** The user has not said whether they use Codex (after an update, until
  *  they answer: owner decision 2026-09-26). Main refuses its launches with
  *  "Codex is not set up yet. Set it up in Settings, Accounts."; where a link
  *  can be drawn, these words are it. */
-export const NOT_SET_UP: AccountNotice = { lead: 'Codex is not set up yet.', link: 'Open Accounts', tail: ' to set it up.' }
+export const NOT_SET_UP: AccountNotice = { lead: 'Codex is not set up yet.', link: 'Open Accounts', tail: ' to set it up.', settings: true }
 
 export const noticeText = (n: AccountNotice): string => `${n.lead} ${n.link}${n.tail}`
+
+/** Where a notice's link goes: the Accounts page, or for the provider
+ *  itself Settings, Accounts. */
+export function openAccountsFor(where: 'page' | 'settings'): void {
+  if (where === 'page') window.dispatchEvent(new CustomEvent('app:openAccounts'))
+  else window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'accounts' } }))
+}
+
+/** Follow a notice's link. */
+export function openNotice(n: AccountNotice): void {
+  openAccountsFor(n.settings ? 'settings' : 'page')
+}
 export const NEEDS_ATTENTION_TEXT = noticeText(NEEDS_ATTENTION)
 export const SIGNED_IN_ELSEWHERE_TEXT = noticeText(SIGNED_IN_ELSEWHERE)
 
@@ -65,6 +81,12 @@ export function restartPicksConversation(provider: ProviderId | undefined): bool
 export function providerOffForLaunch(providerId: ProviderId, snapshot: AccountsSnapshot | null): boolean {
   return providerView(snapshot, providerId)?.enabled === false || providerUnanswered(snapshot, providerId)
     || isConfigLaunchBlocked({ provider: providerId, shellOnly: false })
+}
+
+/** Whether a tab's launch takes the launch step on this computer, so it can be asked about a sign-in here: a tab that runs a CLI here. A terminal
+ *  only tab runs none, and a tab of another machine signs in there. Its view (TerminalView) and the restore run both ask this. */
+export function launchStepRunsHere(tab: { shellOnly?: boolean; isSsh: boolean }): boolean {
+  return !tab.shellOnly && !tab.isSsh
 }
 
 /** Whether a launch on this account needs its own acknowledgement. */
@@ -109,50 +131,6 @@ export function sessionAccountOptions(snapshot: AccountsSnapshot | null, provide
   ]
 }
 
-/**
- * O5 (owner decision 2026-10-11): the accounts the confirm before a launch on
- * the sign-in already on this computer offers instead, as the picker lists
- * them (sessionAccountOptions), less that account itself and any other
- * account of the provider's own sign-in on this computer.
- */
-export function switchAccountOptions(snapshot: AccountsSnapshot | null, providerId: ProviderId, currentId: string | undefined): AccountOption[] {
-  const external = new Set((snapshot?.accounts ?? []).filter((a) => a.external).map((a) => a.id))
-  return sessionAccountOptions(snapshot, providerId).filter((o) => o.id !== currentId && !external.has(o.id))
-}
-
-/** The account a launch may move to when the confirm is answered with it:
- *  one of the provider's own accounts that a launch could use now (active,
- *  not blocked) and not the provider's own sign-in on this computer.
- *  Undefined for anything else (main checks the launch again). */
-export function switchTarget(snapshot: AccountsSnapshot | null, providerId: ProviderId, accountId: string): AccountView | undefined {
-  return snapshot?.accounts.find((a) => a.id === accountId && a.providerId === providerId && a.lifecycle === 'active' && a.operationalState !== 'blocked' && !a.external)
-}
-
-/** What moving a launch from `fromId` to `toId` writes into the saved config
- *  it came from: the new account, when the config is that provider's and
- *  used `fromId`. It used it when it named it, or when it names no account
- *  and this launch resolved from the default (`sessionBoundId`, the account
- *  the session named when the launch was planned, is undefined), so the
- *  default it follows was `fromId`. A config that names no account while the
- *  session named `fromId` itself (a Switch account onto it) followed some
- *  other default and never used it. Null when there is nothing to move: the
- *  config names another account, never used `fromId`, or is another
- *  provider's. */
-export function configRepointPatch(
-  config: { provider?: ProviderId; providerAccountId?: string } | undefined,
-  providerId: ProviderId,
-  fromId: string | undefined,
-  toId: string,
-  sessionBoundId: string | undefined,
-): { providerAccountId: string } | null {
-  if (!config || !fromId || (config.provider ?? 'claude') !== providerId) return null
-  const named = config.providerAccountId === fromId
-  const followedIt = config.providerAccountId === undefined && sessionBoundId === undefined
-  if (!named && !followedIt) return null
-  if (config.providerAccountId === toId) return null
-  return { providerAccountId: toId }
-}
-
 /** The account a picker preselects: the provider default, when there is one. */
 export function defaultAccountId(snapshot: AccountsSnapshot | null, providerId: ProviderId): string | undefined {
   return sessionAccountOptions(snapshot, providerId).find((o) => o.isDefault)?.id
@@ -195,6 +173,49 @@ export function accountFieldState(snapshot: AccountsSnapshot | null, providerId:
   return { options, unlisted, selected, needsAck: !!selected && launchNeedsAcknowledgement(selected), notice }
 }
 
+/**
+ * Plan phase 4 fix round 2: a registry account (Codex)
+ * that a tab on another machine is saved on, judged as a launch here judges
+ * it (describeLaunchFailure): NEEDS_ATTENTION while it starts no session now
+ * (made inactive or archived, or blocked until its sign-in here is
+ * confirmed), as a launch here, Switch Account and the notice's list refuse
+ * it. Null when it may start, and before the snapshot has arrived: nothing
+ * is judged then. An id the snapshot does not hold, or this computer's own
+ * sign-in, is main's to refuse: it says the account is not on this computer
+ * and offers the accounts signed in on that machine.
+ */
+export function machineAccountNotice(snapshot: AccountsSnapshot | null, providerId: ProviderId, accountId: string | undefined): AccountNotice | null {
+  if (!snapshot || !accountId) return null
+  const a = snapshot.accounts.find((x) => x.id === accountId && x.providerId === providerId)
+  if (!a || a.external) return null
+  return a.lifecycle !== 'active' || a.operationalState === 'blocked' ? NEEDS_ATTENTION : null
+}
+
+/** The line a tab on another machine starts nothing with for its saved
+ *  account (machineAccountNotice), as a launch here says it; null to spawn
+ *  (main checks again, and refuses the same). Null while the provider is off
+ *  or not set up: main's refusal says why, as for a launch here. */
+export function machineAccountLaunchRefusal(snapshot: AccountsSnapshot | null, providerId: ProviderId, accountId: string | undefined): string | null {
+  if (providerOffForLaunch(providerId, snapshot)) return null
+  const n = machineAccountNotice(snapshot, providerId, accountId)
+  return n ? `Not started: ${noticeText(n)}` : null
+}
+
+/**
+ * Plan phase 4 follow-up round: whether a tab on another
+ * machine may be a start that attaches to a session the helper keeps for it
+ * until it is ended. That is an SSH Persistent tab (`detachable` is opt-out,
+ * as main's route.ts counts it, and a restored or re-attached tab is one). An
+ * attach starts no CLI, so the tab's saved account is not judged before the
+ * spawn: main decides, attaching when a session is kept for the tab and
+ * otherwise refusing an account this computer starts no session on, and
+ * saying on the tab that it needs attention. A tab that cannot attach is
+ * judged first (machineAccountLaunchRefusal).
+ */
+export function machineTabMayAttach(sshConfig: { detachable?: boolean } | null | undefined): boolean {
+  return !!sshConfig && sshConfig.detachable !== false
+}
+
 /** "Codex 0.150.2 is too old for this app..." for a CLI discovery found and
  *  judged too old. Main keeps the CLI it proved until it checks again, so
  *  updating alone does not reach a restarted session. "Check again" in
@@ -235,6 +256,9 @@ export interface LaunchAccountPlan {
    *  acknowledgement is not known: the launch asks anyway (main still
    *  validates the account). */
   unknown?: boolean
+  /** `accountId` is the provider default, named only to carry its
+   *  acknowledgement: the session is bound to no account. */
+  fromDefault?: true
 }
 
 /**
@@ -243,8 +267,9 @@ export interface LaunchAccountPlan {
  * UNLESS that default needs an acknowledgement: an acknowledgement counts
  * only with the id it names, so the launch then names the default it is
  * asking about -- never a flag that would consent to whatever the default
- * becomes later. With no account list at all, a bound session asks rather
- * than assume its account needs nothing.
+ * becomes later -- and says it is the default's (`fromDefault`), so that
+ * start is never taken for a choice of that account. With no account list at
+ * all, a bound session asks rather than assume its account needs nothing.
  */
 export function resolveLaunchAccount(snapshot: AccountsSnapshot | null, providerId: ProviderId, boundId: string | undefined): LaunchAccountPlan {
   if (boundId) {
@@ -253,7 +278,7 @@ export function resolveLaunchAccount(snapshot: AccountsSnapshot | null, provider
     return { accountId: boundId, needsAck: !!account && launchNeedsAcknowledgement(account), account }
   }
   const def = snapshot?.accounts.find((a) => a.providerId === providerId && a.lifecycle === 'active' && a.isProviderDefault)
-  if (def && launchNeedsAcknowledgement(def)) return { accountId: def.id, needsAck: true, account: def }
+  if (def && launchNeedsAcknowledgement(def)) return { accountId: def.id, needsAck: true, account: def, fromDefault: true }
   return { needsAck: false }
 }
 
@@ -261,6 +286,11 @@ export function resolveLaunchAccount(snapshot: AccountsSnapshot | null, provider
 export interface LaunchAccountFields {
   providerAccountId?: string
   acknowledgeRealmOnly?: true
+  /** 2.1.3-beta.37 (ADR-041 decision 8): `providerAccountId` is the provider
+   *  default, named only for the acknowledgement. No choice was made, so
+   *  main's record of the config's last account leaves the start out and the
+   *  config goes on following the default. */
+  accountFromDefault?: true
 }
 
 /** What the per-launch confirm asks about. */
@@ -284,7 +314,9 @@ export type LaunchStep =
  * launch, for exactly `plan.accountId` (the caller has used the grant up).
  */
 export function launchStep(snapshot: AccountsSnapshot | null, plan: LaunchAccountPlan, granted: boolean): LaunchStep {
-  const named: LaunchAccountFields = plan.accountId ? { providerAccountId: plan.accountId } : {}
+  const named: LaunchAccountFields = plan.accountId
+    ? { providerAccountId: plan.accountId, ...(plan.fromDefault ? { accountFromDefault: true as const } : {}) }
+    : {}
   if (!plan.needsAck || !plan.accountId) return { kind: 'spawn', fields: named }
   const acknowledged: LaunchAccountFields = { ...named, acknowledgeRealmOnly: true }
   if (granted) return { kind: 'spawn', fields: acknowledged }

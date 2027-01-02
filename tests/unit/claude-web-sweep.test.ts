@@ -13,6 +13,7 @@
 //  - a store written by a newer build is never written over: a save and each
 //    setting are refused, a removal counts as done, the status says why.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { resetKeptConfig } from '../../src/main/config-kept'
 
 const F = vi.hoisted(() => ({
   files: new Map<string, string>(),
@@ -264,6 +265,9 @@ describe('[host] a record store from a newer build is never overwritten', () => 
     expect(STORE.claudeWebStoreIsNewer()).toBe(true)
     expect(STORE.viewFor(A)).toEqual({ profileId: A, status: 'none', unavailable: STORE.NEWER_WEB_STORE_REASON })
     expect(STORE.NEWER_WEB_STORE_REASON).toMatch(/written by a newer version of the app/)
+    // The file is replaced from outside (FRZ40 pull request 2: the record store answers from memory,
+    // and sees an outside change after a check, config-kept.ts (d)): nothing is kept of the one before.
+    resetKeptConfig()
     F.files.set(FILE, JSON.stringify({ schemaVersion: 4, sessions: [] }))
     expect(STORE.claudeWebStoreIsNewer()).toBe(false)
     expect(STORE.viewFor(A)).toEqual({ profileId: A, status: 'none' })
@@ -285,6 +289,9 @@ describe('[host] a record store from a newer build is never overwritten', () => 
 
   it('the status, a save, a removal and each setting read the record store once', () => {
     const once = (label: string, act: () => unknown) => {
+      // Each starts with nothing kept (the status answers from memory since FRZ40 pull request 2; a
+      // save, a removal and a setting read the DISK before they write, whatever is kept).
+      resetKeptConfig()
       F.reads.clear()
       try { act() } catch { /* a refused setting throws; the count is what is checked */ }
       expect(F.reads.get(FILE) ?? 0, label).toBe(1)
@@ -298,6 +305,20 @@ describe('[host] a record store from a newer build is never overwritten', () => 
       once('browser', () => STORE.setAuthBrowser(A, 'chrome'))
       once('mode', () => STORE.setWebSignInMode(A, 'internal-pane'))
     }
+  })
+
+  it('a status asked again answers from memory (no read), and a write after it still reads the disk', () => {
+    F.files.set(FILE, JSON.stringify({ schemaVersion: 4, sessions: [record(B)], authMethods: {}, authBrowsers: {}, webSignInModes: {} }))
+    STORE.viewFor(B)
+    F.reads.clear()
+    for (let i = 0; i < 10; i++) STORE.viewFor(B)
+    expect(F.reads.get(FILE) ?? 0).toBe(0)
+    // A newer build replaced the file meanwhile: the write reads the disk, and refuses.
+    F.files.set(FILE, NEWER)
+    F.reads.clear()
+    expect(STORE.saveWebSession(record(A))).toBe(false)
+    expect(F.reads.get(FILE) ?? 0).toBe(1)
+    expect(F.files.get(FILE)).toBe(NEWER)
   })
 
   it('a save or a removal that cannot be written reads as not done', () => {

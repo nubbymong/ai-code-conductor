@@ -4,8 +4,11 @@
 // The form of Sentinel's text-only Codex analysis (P3.9; cli-runner.ts,
 // `analysis`), as its own constant argv (`insights`): `codex exec --json`,
 // read-only, no tool that runs a command, browses or connects anything, web
-// search off, none of the account's config, rules or AGENTS.md, no `-m`
-// (Codex's default model for the account). The one change from that form:
+// search off, none of the account's config or rules, no project's AGENTS.md,
+// no `-m` (Codex's default model for the account). Codex still reads the
+// AGENTS.md of the account's own folder (it has no switch for that one), as on
+// the user's own sign-in: an added account holds the user's there, brought
+// before the run (#866). The one change from that form:
 // no `--ephemeral` (mockup D13): the run is kept, so its cost reaches
 // Tokenomics on the account. The instructions and all the material go on
 // stdin; no path rides the argv (completion plan 9.6 item 20): the caller
@@ -19,7 +22,9 @@
 // stopped then, so the page says so within a minute, not at the deadline.
 import { reviewerEnv, redactFailure as redact, redactHead, clip, WINDOW, MARGIN, MAX_MESSAGE } from '../review-support'
 import { codexCommandLine, codexShellEnv, runCodexCli } from './cli-runner'
+import { codexProvenVersionOf } from './discovery'
 import type { CodexRunDeps } from './cli-runner'
+import { codexTurnSandbox } from './rights'
 import { createCodexExecEventReader, codexWaitingForNetwork, CODEX_EXEC_EXIT_SETTLE_MS } from './review'
 import type { ReviewUsage, ProviderInsightsOperations } from '../core'
 
@@ -51,7 +56,7 @@ export async function runCodexInsightsExec(input: CodexInsightsExecInput, deps: 
   try {
     const platform = deps.platform ?? process.platform
     const env = reviewerEnv(input.env, platform)
-    const cmd = codexCommandLine(input.executable, 'insights', platform, codexShellEnv(env, platform))
+    const cmd = codexCommandLine(input.executable, 'insights', platform, codexShellEnv(env, platform), codexProvenVersionOf(input.executable))
     if ('refused' in cmd) return { ok: false, code: 'not-started', message: `Codex could not be started: ${cmd.refused}.` }
     // cmd.exe cannot use a network path as its current directory.
     if (platform === 'win32' && cmd.verbatim && /^[\\/]{2}/.test(input.cwd)) {
@@ -113,5 +118,6 @@ export async function runCodexInsightsExec(input: CodexInsightsExecInput, deps: 
 export function createCodexInsightsOperations(deps: { platform?: NodeJS.Platform; runDeps?: () => CodexRunDeps } = {}): ProviderInsightsOperations {
   return {
     run: (input) => runCodexInsightsExec({ executable: input.executable, env: input.env, cwd: input.cwd, prompt: input.prompt, ...(input.signal ? { signal: input.signal } : {}) }, deps),
+    turnSandbox: codexTurnSandbox,
   }
 }

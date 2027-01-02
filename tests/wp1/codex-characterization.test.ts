@@ -41,7 +41,10 @@ vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn
 import * as osMod from 'os'
 import { execSync } from 'child_process'
 import { CodexProvider } from '../../src/main/providers/codex'
-import { buildCodexSpawn } from '../../src/main/providers/codex/spawn'
+import { buildCodexSpawn as buildCodexParts, CODEX_SPAWN_PART } from '../../src/main/providers/codex/spawn'
+import { flatLaunch } from '../helpers/flat-launch'
+
+const buildCodexSpawn = flatLaunch(CODEX_SPAWN_PART, buildCodexParts)
 
 const codexOptions = { model: 'gpt-5.5', reasoningEffort: 'medium', permissionsPreset: 'standard' } as const
 

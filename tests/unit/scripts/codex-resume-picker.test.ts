@@ -8,7 +8,7 @@ import { makeCodexRolloutNormalizer } from '../../../src/main/logging/codex-roll
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const lib = require('../../../scripts/lib/codex-resume-picker-lib.js') as {
   parseRollout: (text: string) => null | { id: string; cwd: string; model: string; effort?: string; label: string }
-  walkRollouts: (home: string, maxDays: number, cwd: string) => Array<{ id: string; cwd: string; model: string; effort?: string; label: string; mtime: number }>
+  walkRolloutsAsync: (home: string, maxDays: number, cwd: string) => Promise<Array<{ id: string; cwd: string; model: string; effort?: string; label: string }>>
   buildResumeArgs: (uuid: string | null, flags: string[]) => string[]
   shouldFallback: (resumeUuid: string | null, exitStatus: number | null | undefined) => boolean
   shouldUseShell: (cmd: string, platform: string) => boolean
@@ -103,7 +103,7 @@ describe('codex-resume-picker parseRollout', () => {
   })
 })
 
-describe('codex-resume-picker walkRollouts', () => {
+describe('codex-resume-picker walkRolloutsAsync', () => {
   let home: string
 
   beforeEach(() => {
@@ -125,21 +125,21 @@ describe('codex-resume-picker walkRollouts', () => {
     try { rmSync(home, { recursive: true, force: true }) } catch {}
   })
 
-  it('filters to matching cwd only', () => {
-    const out = lib.walkRollouts(home, 30, 'F:\\test\\fixture-cwd')
+  it('filters to matching cwd only', async () => {
+    const out = await lib.walkRolloutsAsync(home, 30, 'F:\\test\\fixture-cwd')
     expect(out).toHaveLength(2)
     for (const r of out) expect(r.cwd).toBe('F:\\test\\fixture-cwd')
   })
 
-  it('returns empty array when no rollouts match', () => {
-    const out = lib.walkRollouts(home, 30, 'F:\\unrelated\\cwd')
+  it('returns empty array when no rollouts match', async () => {
+    const out = await lib.walkRolloutsAsync(home, 30, 'F:\\unrelated\\cwd')
     expect(out).toHaveLength(0)
   })
 
-  it('returns empty array when sessions dir does not exist', () => {
+  it('returns empty array when sessions dir does not exist', async () => {
     const empty = mkdtempSync(join(tmpdir(), 'ccc-codex-empty-'))
     try {
-      const out = lib.walkRollouts(empty, 30, 'F:\\anything')
+      const out = await lib.walkRolloutsAsync(empty, 30, 'F:\\anything')
       expect(out).toHaveLength(0)
     } finally {
       rmSync(empty, { recursive: true, force: true })
@@ -355,15 +355,18 @@ describe('codex-resume-picker parseRollout and the index: the same records, the 
     text_and_image: [uc([{ type: 'input_text', text: 'look' }, { type: 'input_image', image_url: 'x' }])],
     multiline: [um('line one\r\nline two\n\nline three')],
     fallback_only_injected: [ri('# AGENTS.md instructions for /w'), ri('<environment_context>')],
+    // LOGS40: the index files a user row by its text, so these are not the user's own words.
+    env_event_no_kind: [um('<environment_context>x</environment_context>'), um('real 4')],
+    aborted_event: [um('<turn_aborted>stopped</turn_aborted>'), um('after the stop')],
+    shell_event: [um('<user_shell_command>ls -l</user_shell_command>'), um('after the shell line')],
+    agents_item_completed: [uc([{ type: 'text', text: '# AGENTS.md instructions for /w <INSTRUCTIONS>rules</INSTRUCTIONS>' }]), uc([{ type: 'text', text: 'the second one' }])],
   }
 
-  it('the title is the index\'s first user message, record for record', () => {
-    for (const [name, ls] of Object.entries(CASES)) {
-      const lines = [meta, ...ls]
-      const index = indexFirst(lines)
-      const title = lib.parseRollout(lines.join('\n') + '\n')!.label
-      if (index !== undefined) expect(title, name).toBe(index)
-      else expect(title, name).toBe('(continued session)')
-    }
+  it.each(Object.entries(CASES))('the title is the index\'s first user message, record for record: %s', (name, ls) => {
+    const lines = [meta, ...ls]
+    const index = indexFirst(lines)
+    const title = lib.parseRollout(lines.join('\n') + '\n')!.label
+    if (index !== undefined) expect(title, name).toBe(index)
+    else expect(title, name).toBe('(continued session)')
   })
 })

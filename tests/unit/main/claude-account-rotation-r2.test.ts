@@ -1,5 +1,5 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
-// rc.15 review R2 (Codex, 2026-09-06; aicc_planning#50): the reviewer's own
+// rc.15 review R2 (Codex, 2026-09-06): the reviewer's own
 // characterization (evidence/accounts-rotation.review.test.ts, second case)
 // flipped into the desired behaviour, credit Codex rc.15 stability review; RED
 // against 7ef62a2e before this change. The positive control is labelled.
@@ -14,6 +14,7 @@
 //
 // Real account-profiles code over a temp resources root; the identity poll is
 // driven by hand (recheckAllAsync), so every call is exactly one observation.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -32,14 +33,18 @@ const credFile = (id: string) => path.join(getProfileConfigDir(id), '.claude', '
 function writeCredentials(id: string, refreshToken: string): void {
   fs.mkdirSync(path.dirname(credFile(id)), { recursive: true })
   fs.writeFileSync(credFile(id), JSON.stringify({ claudeAiOauth: { accessToken: 'synthetic-at', refreshToken } }))
+  // The .claude.json carries the same mark, so a case can tell which one was copied.
+  fs.writeFileSync(identityFile(id), JSON.stringify({ ...jsonAt(identityFile(id)), mark: refreshToken }))
   clock += 5000
   fs.utimesSync(credFile(id), new Date(clock), new Date(clock))
 }
 function writeIdentity(id: string, email: string): void {
-  fs.writeFileSync(path.join(getProfileConfigDir(id), '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: email } }))
+  fs.writeFileSync(identityFile(id), JSON.stringify({ ...jsonAt(identityFile(id)), oauthAccount: { emailAddress: email } }))
 }
-const tokenAt = (file: string) => (JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth: { refreshToken: string } }).claudeAiOauth.refreshToken
-const canonical = (id: string) => tokenAt(path.join(getAccountIdentityDir(id), '.credentials.json'))
+const identityFile = (id: string) => path.join(getProfileConfigDir(id), '.claude.json')
+const jsonAt = (file: string): Record<string, unknown> => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> } catch { return {} } }
+/** The mark of the identity copy. */
+const canonical = (id: string) => jsonAt(path.join(getAccountIdentityDir(id), '.claude.json')).mark
 const canonicalEmail = (id: string) => (JSON.parse(fs.readFileSync(path.join(getAccountIdentityDir(id), '.claude.json'), 'utf8')) as { oauthAccount: { emailAddress: string } }).oauthAccount.emailAddress
 
 beforeEach(() => {
@@ -57,7 +62,7 @@ afterEach(() => {
   fs.rmSync(base, { recursive: true, force: true })
 })
 
-/** Account A: profile, identity, credentials, and the canonical backup an
+/** Account A: profile, identity, credentials, and the identity backup an
  *  add-account (or the last exit) left behind. */
 function accountA(): string {
   const a = createProfile('Synthetic A')

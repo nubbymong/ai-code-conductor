@@ -1,0 +1,31 @@
+{"t":1796737444933,"event":"tool-schema","name":"Agent","properties":["description","prompt","subagent_type","model","effort","isolation"],"required":["description","prompt"],"namesAgent":false,"values":{"model":["sonnet","opus","haiku","fable"],"effort":["low","medium","high","xhigh","max"]}}
+{"t":1796737444933,"event":"tool-schema","name":"Workflow","properties":["script","name","description","title","args","scriptPath","resumeFromRunId"],"required":[],"namesAgent":false,"values":{}}
+{"t":1796737444933,"event":"request","id":1,"path":"/v1/messages","model":"claude-opus-5-5","effort":"medium","stream":true,"tools":13,"kind":"f15","step":0,"reply":"text","toolNames":["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","DeferredToolPlaceholder","Write"],"bodyKeys":["model","messages","system","tools","metadata","max_tokens","thinking","context_management","safeguards","output_config","stream"]}
+{"t":1796737444937,"event":"reply-done","id":1,"kind":"f15","step":0,"reply":"text"}
+{"t":1796737450963,"event":"request","id":2,"path":"/v1/messages","model":"claude-opus-5-5","effort":"medium","stream":true,"tools":13,"kind":"f15","step":0,"reply":"text","toolNames":["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","DeferredToolPlaceholder","Write"]}
+{"t":1796737450963,"event":"reply-done","id":2,"kind":"f15","step":0,"reply":"text"}
+{"t":1796737457816,"event":"request","id":3,"path":"/v1/messages","model":"claude-opus-5-5","effort":"high","stream":true,"tools":13,"kind":"main","step":0,"reply":"tool Agent","input":["description","prompt","subagent_type","effort","model"],"asked":{"effort":"low","model":"sonnet"},"toolNames":["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","DeferredToolPlaceholder","Write"],"bodyKeys":["model","messages","system","tools","metadata","max_tokens","thinking","context_management","output_config","stream"]}
+{"t":1796737457816,"event":"reply-done","id":3,"kind":"main","step":0,"reply":"tool"}
+{"t":1796737457939,"event":"request","id":4,"path":"/v1/messages","model":"claude-opus-5-5","effort":"high","stream":true,"tools":13,"kind":"main","step":1,"reply":"text"}
+{"t":1796737457940,"event":"reply-done","id":4,"kind":"main","step":1,"reply":"text"}
+{"t":1796737457941,"event":"request","id":5,"path":"/v1/messages","model":"claude-sonnet-5-5","effort":"low","stream":true,"tools":8,"kind":"sub","step":0,"reply":"tool Read","input":["file_path"],"toolNames":["Agent","Bash","Edit","Read","Skill","ToolSearch","DeferredToolPlaceholder","Write"],"bodyKeys":["model","messages","system","tools","metadata","max_tokens","thinking","context_management","output_config","stream"]}
+{"t":1796737457941,"event":"reply-done","id":5,"kind":"sub","step":0,"reply":"tool"}
+{"t":1796737458088,"event":"request","id":6,"path":"/v1/messages","model":"claude-sonnet-5-5","effort":"low","stream":true,"tools":8,"kind":"sub","step":1,"reply":"slow text"}
+{"t":1796737458088,"event":"slow-start","id":6,"kind":"sub"}
+{"t":1796737487920,"event":"request","id":7,"path":"/v1/messages","model":"claude-sonnet-5-5","effort":"low","stream":true,"tools":8,"kind":"sub","step":1,"reply":"slow text"}
+{"t":1796737487920,"event":"slow-start","id":7,"kind":"sub"}
+{"t":1796737608105,"event":"slow-done","id":6,"kind":"sub"}
+{"t":1796737608135,"event":"slow-closed","id":7,"kind":"sub"}
+{"t":1796737608259,"event":"request","id":8,"path":"/v1/messages","model":"claude-opus-5-5","effort":"high","stream":true,"tools":13,"kind":"main","step":2,"reply":"text"}
+{"t":1796737608260,"event":"reply-done","id":8,"kind":"main","step":2,"reply":"text"}
+{"t":1796737624045,"event":"request","id":9,"path":"/v1/messages","model":"claude-opus-5-5","effort":"high","stream":true,"tools":13,"kind":"workflow","step":0,"reply":"tool Workflow","input":["script"],"toolNames":["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","DeferredToolPlaceholder","Write"],"bodyKeys":["model","messages","system","tools","metadata","max_tokens","thinking","context_management","output_config","stream"]}
+{"t":1796737624045,"event":"reply-done","id":9,"kind":"workflow","step":0,"reply":"tool"}
+{"t":1796737624126,"event":"request","id":10,"path":"/v1/messages","model":"claude-opus-5-5","effort":"high","stream":true,"tools":13,"kind":"workflow","step":1,"reply":"text"}
+{"t":1796737624126,"event":"reply-done","id":10,"kind":"workflow","step":1,"reply":"text"}
+{"t":1796737624219,"event":"request","id":11,"path":"/v1/messages","model":"claude-sonnet-5-5","effort":"low","stream":true,"tools":9,"kind":"wfAgent","step":0,"reply":"tool Read","input":["file_path"],"toolNames":["Bash","Edit","ListAgents","Read","ReportFindings","Skill","ToolSearch","DeferredToolPlaceholder","Write"],"bodyKeys":["model","messages","system","tools","metadata","max_tokens","thinking","context_management","output_config","stream"]}
+{"t":1796737624219,"event":"reply-done","id":11,"kind":"wfAgent","step":0,"reply":"tool"}
+{"t":1796737624283,"event":"request","id":12,"path":"/v1/messages","model":"claude-sonnet-5-5","effort":"low","stream":true,"tools":9,"kind":"wfAgent","step":1,"reply":"slow text"}
+{"t":1796737624284,"event":"slow-start","id":12,"kind":"wfAgent"}
+{"t":1796737754290,"event":"slow-done","id":12,"kind":"wfAgent"}
+{"t":1796737754369,"event":"request","id":13,"path":"/v1/messages","model":"claude-opus-5-5","effort":"high","stream":true,"tools":13,"kind":"workflow","step":2,"reply":"text"}
+{"t":1796737754369,"event":"reply-done","id":13,"kind":"workflow","step":2,"reply":"text"}

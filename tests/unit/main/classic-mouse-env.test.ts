@@ -28,8 +28,11 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => ({
   findOnWindowsPath: (names: readonly string[]) => `C:\\Tools\\${names[0]}`,
   findOnWindowsPathAsync: async (names: readonly string[]) => `C:\\Tools\\${names[0]}`,
 }))
-import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
+import { buildClaudeLocalSpawn as buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } from '../../../src/main/providers/claude/spawn'
 import type { SpawnOptions } from '../../../src/main/providers/types'
+import { flatLaunch } from '../../helpers/flat-launch'
+
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
 
 const BASE: SpawnOptions = {
   sessionId: 'test-session',

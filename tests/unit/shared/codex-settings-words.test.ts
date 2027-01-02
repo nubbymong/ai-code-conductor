@@ -1,0 +1,112 @@
+/**
+ * 2.1.3-beta.42 (#846, #866): the words about the user's own Codex settings, and
+ * the release's sweep of the pages a user reads. Each sentence here is one the
+ * code keeps; the settings part itself is tested with the code it describes.
+ */
+import { describe, it, expect } from 'vitest'
+import * as fs from 'fs'
+import * as path from 'path'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { changelog } from '../../../src/renderer/changelog'
+import { codexDescriptor } from '../../../src/renderer/providers/codex'
+import { sandboxFor } from '../../../src/main/providers/codex/permissions'
+import type { CodexPermissionsPreset } from '../../../src/shared/types'
+
+const root = path.join(__dirname, '../../..')
+const doc = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8').replace(/\s+/g, ' ')
+const body = (id: string): string => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)?.body ?? ''
+const tip = (id: string): string => TIPS_LIBRARY.find((t) => t.id === id)?.variants.primary.body ?? ''
+
+describe('the Feature Guide on your own Codex settings', () => {
+  it('says how a key follows your file again, and that a running tab keeps what it has', () => {
+    const codex = body('codex')
+    expect(codex).toContain("To have a key follow your file again, give it in the account's file the value your file has now")
+    expect(codex).toContain('A tab that is already running keeps what it started with: Restart it to take up a change.')
+  })
+
+  it('says why hooks stay out, and that the runs that read no config.toml get none of them', () => {
+    const codex = body('codex')
+    expect(codex).toContain('hooks (programs that run by themselves), profiles')
+    expect(codex).toContain("A code review, Sentinel's analysis and an Insights report do not read config.toml, so none of these settings apply to them.")
+    expect(codex).toContain("On a machine you added, the account there uses that machine's own AGENTS.md")
+  })
+
+  it('names the switch where the Accounts page is told', () => {
+    expect(body('accounts')).toContain('the switch Use the tools from your own Codex settings')
+  })
+
+  it('says, for Claude Code only, what a conversation under another organization costs', () => {
+    expect(body('accounts')).toContain("When a Claude Code conversation goes on under an account of another organization, Claude Code says it can't use thinking from another organization; the next replies may be slower and use more tokens, and nothing is lost.")
+  })
+})
+
+describe('the rights sentence names every choice that has the workspace-write sandbox', () => {
+  // The choices and their sandbox are read from the code, so a new one of the same sandbox turns this red.
+  const names = codexDescriptor.configForm!.permissions
+    .filter((row) => row.value !== 'default' && sandboxFor(row.value as CodexPermissionsPreset) === 'workspace-write')
+    .map((row) => row.label)
+  const sentence = (text: string): string => text.replace(/\s+/g, ' ').split(/(?<=\.) /).find((s) => s.includes('sandbox_workspace_write')) ?? ''
+
+  it.each([
+    ['the Feature Guide', (): string => APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join(' ')],
+    ['the User Guide', (): string => doc('docs/USER_GUIDE.md')],
+    ['the release notes', (): string => changelog.find((e) => e.version === '2.1.3-beta.42')!.changes.map((c) => c.description).join(' ')],
+  ])('%s', (_where, text) => {
+    const rights = sentence(text())
+    expect(names.length).toBeGreaterThan(1)
+    for (const name of names) expect(rights, name).toMatch(new RegExp(`\\b${name}\\b`))
+  })
+})
+
+describe('the known issues of this release', () => {
+  const issues = body('known-issues')
+
+  it('a dropped link without Persistent is waited for about 95 seconds, as the release notes say', () => {
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/(connection|link) (returns|comes back|drops).{0,20}within two minutes/)
+  })
+})
+
+describe('the pages a user reads are true of this release', () => {
+  it('a Mac takes pictures: no page says it does not', () => {
+    for (const text of [body('remote-sessions'), tip('tip.remote-add-mac'), doc('README.md'), doc('docs/features.md'), ...TIPS_LIBRARY.map((t) => t.variants.primary.body ?? '')]) {
+      expect(text).not.toMatch(/image paste and code reviews are not available/i)
+    }
+  })
+
+  it('a Codex session on another machine shows its credits', () => {
+    expect(tip('tip.codex-credits')).not.toContain('shows none yet')
+  })
+
+  it('the tip names what reaches an added account, and its switch', () => {
+    const t = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-own-settings')
+    expect(t?.provider).toBe('codex')
+    expect(t?.variants.primary.body).toContain('Use the tools from your own Codex settings')
+    expect(t?.variants.primary.body).toContain('a token written in your settings is copied with it')
+    expect(t?.variants.primary.body).toContain('from its next start, except a tool you changed there')
+  })
+
+  it('the privacy page does not say every file stays on this computer, and lists claude.ai and your machines', () => {
+    const privacy = doc('PRIVACY.md')
+    expect(privacy).not.toContain('Every file the app creates stays on your computer')
+    expect(privacy).not.toContain('a session, an agent, a code review')
+    expect(privacy).toContain('| `claude.ai`, and the sign-in pages it sends you to |')
+    expect(privacy).toContain('| The machines you add, over SSH, and one ping')
+    expect(privacy).toContain("On a machine you added, the app writes in its own folders there")
+    expect(body('privacy')).not.toContain('Everything stays on your machine')
+    // On another machine the override file is not used. The folders are the app's defaults unless chosen at setup, and
+    // nothing in Settings changes them.
+    expect(privacy).toContain('not an `AGENTS.override.md` there')
+    expect(privacy).toContain('default folders unless you chose others when you set it up')
+    expect(privacy).not.toContain('can change later in')
+  })
+
+  it('the features page and the User Guide say the same of your own settings', () => {
+    expect(doc('docs/features.md')).toContain('Your own Codex settings (`config.toml`) and your `AGENTS.md` reach each account you add')
+    expect(doc('docs/features.md')).toContain('is not offered the review')
+    const guide = doc('docs/USER_GUIDE.md')
+    expect(guide).toContain('### Your own Codex settings and instructions')
+    expect(guide).toContain('**Hooks in your own Codex settings do not run in an account you added.**')
+    expect(guide).not.toContain('or the newest one in the folder when none was named yet')
+  })
+})

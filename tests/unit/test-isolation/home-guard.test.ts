@@ -86,6 +86,8 @@ const SCRATCH = mkdtempSync(path.join(os.tmpdir(), 'ccc-iso-guard-'))
 const NOSRC = path.join(SCRATCH, 'no-such-source')
 const NOPARENT = path.join(SCRATCH, 'no-such-folder')
 const MIN_ENV = { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '' }
+/** This Node offers process.execve (22.15 and later; on Windows it is offered but not available). */
+const HAS_EXECVE = typeof (process as unknown as { execve?: unknown }).execve === 'function'
 const noop = (): void => {}
 
 afterAll(() => {
@@ -348,6 +350,16 @@ describe('reads with a write flag, and the other entry points, aimed at a real h
     expect(drainViolations()).toEqual([])
   })
 
+  it("one of the app's own worker texts starts guarded as eval code; the same text with one character more is refused", async () => {
+    const source = readFileSync(path.join(PROJECT_ROOT, 'src', 'main', 'first-start-worker.cjs'), 'utf8')
+    expectRefused(() => new Worker(source + ' ', { eval: true }), 'worker_threads.Worker')
+    // With no request it starts nothing and says so.
+    const w = new Worker(source, { eval: true, env: {}, workerData: {} })
+    const said = await new Promise((res, rej) => { w.once('message', res); w.once('error', rej) })
+    expect(said).toMatchObject({ spawnError: 'invalid-request' })
+    expect(drainViolations()).toEqual([])
+  })
+
   it('a worker script outside node_modules is refused, however it is named', () => {
     const file = path.join(SCRATCH, 'own-worker.cjs')
     writeFileSync(file, '')
@@ -375,8 +387,57 @@ describe('reads with a write flag, and the other entry points, aimed at a real h
     expectRefused(() => new Ctor('0', { eval: true }), 'worker_threads.Worker')
   })
 
-  it.runIf(typeof (process as unknown as { execve?: unknown }).execve === 'function')('process.execve is refused (it would replace the process)', () => {
+  it.runIf(HAS_EXECVE)('process.execve is refused in a test worker (it would replace the worker)', () => {
     expectRefused(() => (process as unknown as { execve: (f: string, a: string[], e: object) => void }).execve(process.execPath, [process.execPath, '-e', '0'], {}), 'process.execve')
+  })
+
+  // Codex 0.170.0's npm launcher (bin/codex.js) replaces
+  // itself with the native program through process.execve when Node offers it
+  // (on macOS and Linux). In a probe the guard checks that call as it checks a
+  // spawn of the same program, then hands it to Node. On Windows Node offers
+  // the function but answers that it is not available there, which is what
+  // the first case sees on a Windows machine. Its POSIX branch (the
+  // replacement itself) runs only on a POSIX Node 22.15 or later: CI's macOS
+  // and Linux test jobs, on Node 24 from 2.1.3-beta.18
+  // (first run CI run 45577050374, green; on Node 20 it was skipped, as Node 20
+  // has no process.execve). The conformance job's macOS rc leg runs the real
+  // launcher through the guard. The probe gets homes and a temp folder of its
+  // own, in a folder named like a temp folder: a child trusts its parent's
+  // temp folder only when it is named like one, and this case does not depend
+  // on what a test runner calls it.
+  it.runIf(HAS_EXECVE)('in a probe, process.execve of a program whose folder, arguments and environment name no real home is handed to Node', () => {
+    const tmp = path.join(mkdtempSync(path.join(SCRATCH, 'execve-own-')), 'tmp')
+    const home = path.join(tmp, 'home')
+    mkdirSync(home, { recursive: true })
+    const env: Record<string, string> = { ...MIN_ENV, TEMP: tmp, TMP: tmp, TMPDIR: tmp }
+    for (const name of [...HOME_VARS, ...XDG_VARS]) env[name] = home
+    if (WIN) Object.assign(env, { HOMEDRIVE: home.slice(0, 2), HOMEPATH: home.slice(2) })
+    const replacement = 'process.stdout.write(JSON.stringify({ execve: "replaced", guarded: !!process[Symbol.for("ccc.test-home-guard.state")] }))'
+    const body = [ATTEMPT, 'await attempt("execve", () => process.execve(process.execPath, [process.execPath, "-e", t.replacement], { ...process.env }))', 'process.stdout.write(JSON.stringify(out))'].join('\n')
+    const r = runChild(childScript('execve-clean', body, { replacement }), { preload: false, env })
+    expect(r.out, r.stderr).toEqual(WIN ? { execve: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' } : { execve: 'replaced', guarded: true })
+    expect(r.status, r.stderr).toBe(0)
+  })
+
+  it.runIf(HAS_EXECVE)('in a probe, process.execve is refused when its environment or arguments name a real home, and the probe exits non-zero', () => {
+    for (const [name, call] of [
+      ['env', 'process.execve(process.execPath, [process.execPath, "-e", "0"], { ...process.env, CODEX_HOME: t.home })'],
+      ['argv', 'process.execve(process.execPath, [process.execPath, "-e", "0", t.home], { ...process.env })'],
+    ]) {
+      const body = [ATTEMPT, `await attempt("execve", () => ${call})`, 'process.stdout.write(JSON.stringify(out))'].join('\n')
+      const r = runChild(childScript(`execve-${name}`, body, { home: missing() }), { preload: false })
+      expect(r.out, r.stderr).toEqual({ execve: VIOLATION_CODE })
+      expect(r.stderr).toContain(`process.execve ${name}`)
+      expect(r.status).toBe(1)
+    }
+  })
+
+  it.runIf(HAS_EXECVE)('a probe holding a refusal it swallowed is not replaced (the replaced process could not exit non-zero for it)', () => {
+    const body = [ATTEMPT, 'await attempt("rmSync", () => fs.rmSync(t.del))', 'await attempt("execve", () => process.execve(process.execPath, [process.execPath, "-e", "0"], { ...process.env }))', 'process.stdout.write(JSON.stringify(out))'].join('\n')
+    const r = runChild(childScript('execve-pending', body, { del: missing() }), { preload: false })
+    expect(r.out, r.stderr).toEqual({ rmSync: VIOLATION_CODE, execve: VIOLATION_CODE })
+    expect(r.stderr).toContain('would replace this probe before its refused operations are reported')
+    expect(r.status).toBe(1)
   })
 })
 
@@ -440,8 +501,11 @@ describe('every import form sees the guard', () => {
 })
 
 describe('path spellings that reach a real home are refused', () => {
+  // '..' leads to a real home only from its own drive: from the allowed folder where that is on it, else from Windows' own.
+  const onHomesDrive = path.parse(SCRATCH).root.toUpperCase() === path.parse(REAL).root.toUpperCase()
+  const from = onHomesDrive ? SCRATCH : process.env.SystemRoot!
   const variants: [string, boolean, () => unknown][] = [
-    ['.. from an allowed folder', true, () => SCRATCH + path.sep + path.relative(SCRATCH, inMissing())],
+    [`.. from ${onHomesDrive ? 'an allowed folder' : "another folder on the home's drive"}`, true, () => from + path.sep + path.relative(from, inMissing())],
     ['forward slashes', true, () => inMissing().split(path.sep).join('/')],
     ['mixed separators', WIN, () => inMissing().split('\\').map((c, i) => (i ? (i % 2 ? '/' : '\\') + c : c)).join('')],
     ['a Buffer', true, () => Buffer.from(inMissing())],
@@ -1396,6 +1460,9 @@ describe('the pure checker (simulated roots, any host)', () => {
       'pushd C:\\Users\\alice\\.claude',
       'Set-Location C:\\Users; rm -r alice',
       'Set-Location -Path C:\\Users\\alice',
+      // Named with its module, as the app's own Windows launch line names it.
+      "Microsoft.PowerShell.Management\\Set-Location -LiteralPath 'C:\\Users\\alice'; & 'claude'; exit",
+      'Microsoft.PowerShell.Management\\Push-Location C:\\Users',
       'Push-Location C:\\Users',
       'cd /c/Users/alice && rm x',
       'cd/d "C:\\Users" && rmdir /s alice',

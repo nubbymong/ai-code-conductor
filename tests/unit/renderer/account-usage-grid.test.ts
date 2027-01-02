@@ -1,0 +1,303 @@
+// The approved mockup v1: regrouped by #510,
+// read as used: the Account usage page's grid rules, pure. Each
+// card's state from the verdicts the app already has; every figure the share
+// USED, a window past its reset not known (null, "No reading since reset",
+// never 0%: F2, owner 12 Dec 2026); the sort by
+// room (the 5h window, else the weekly one for an account with no 5h window;
+// ties keep the list's order); the groups In use, Available (2.1.3-beta.31,
+// #534: "Not in use" before) and Not usable now; settle-then-sort; and the
+// rate limit countdown's text. The Accounts dashboard has no Sort or Provider control
+// (#534: contexts and the overview take their place), so the room order is
+// the one order, and no saved sort or filter is read back.
+import { describe, it, expect } from 'vitest'
+import {
+  windowUsed, usedNow, usedUpWindow, usageRowState, usageRowInUse, accountViewState, accountViewInUse, usageRowEntry, accountViewEntry,
+  sortEntries, bandEntries, bandOf, bandNote, arrangeCards, roomUsed, countdownText, soonestResetWindow,
+  type UsageGridEntry, type UsageCardState,
+} from '../../../src/renderer/utils/accountUsageGrid'
+import { USAGE_DETAIL_RENEWING, type AccountUsage, type UsageBucket } from '../../../src/shared/usage-types'
+import type { ProviderAccountUsageView, ProviderId } from '../../../src/shared/providers'
+
+const NOW = Date.UTC(2026, 10, 27, 12, 0, 0)
+const HOUR = 3_600_000
+const at = (hours: number) => new Date(NOW + hours * HOUR).toISOString()
+const bucket = (key: string, label: string, group: string, percent: number, resetsAt = at(2)): UsageBucket =>
+  ({ key, label, group, percent, resetsAt, severity: 'normal' })
+const five = (used: number, resetsAt = at(2)) => bucket('session:', '5h', 'session', used, resetsAt)
+const week = (used: number, resetsAt = at(48)) => bucket('weekly_all:', 'Weekly', 'weekly', used, resetsAt)
+const fable = (used: number) => bucket('weekly:Fable', 'Fable', 'weekly', used, at(48))
+
+const row = (over: Partial<AccountUsage> = {}): AccountUsage => ({
+  profileId: 'p1', email: 'a@example.com', name: 'A', isPrimary: false, active: true,
+  status: 'ok', buckets: [five(20), week(40)], fetchedAt: NOW - 60_000, ...over,
+})
+const view = (over: Partial<ProviderAccountUsageView> = {}): ProviderAccountUsageView => ({
+  accountId: 'acct-1', providerId: 'codex', status: 'ok', source: 'read', readingAt: NOW - 60_000,
+  buckets: [five(20), week(40)], ...over,
+})
+const rowOpts = (over: { active?: boolean; loading?: boolean } = {}) =>
+  ({ active: true, now: NOW, loading: false, ...over })
+
+/** An entry: `h` and `w` are the share USED of 5h and the week (null: not
+ *  reported); `nextReset`, when its soonest reset still to come is (ms). */
+const e = (name: string, state: UsageCardState, h: number | null, w: number | null, opts: { providerId?: ProviderId; backAt?: string | null; inUse?: boolean; nextReset?: number | null } = {}): UsageGridEntry =>
+  ({ key: `${opts.providerId ?? 'claude'}:${name}`, providerId: opts.providerId ?? 'claude', name, state, inUse: opts.inUse ?? state === 'in-use', fiveHourUsed: h, weeklyUsed: w, backAt: opts.backAt ?? null, nextReset: opts.nextReset ?? null })
+const names = (list: readonly UsageGridEntry[]) => list.map((x) => x.name)
+
+describe('the figures: what is USED of each window, projected past a reset (#507, #509)', () => {
+  it('5h and the week used, from the account-wide windows; a per-model bucket is not one', () => {
+    const list = [five(9), fable(70), week(36)]
+    expect(windowUsed(list, 'session', NOW)).toBe(9)
+    expect(windowUsed(list, 'weekly', NOW)).toBe(36)
+  })
+
+  it('a window whose reset has passed is not known (null, never 0%); a missing one has no figure', () => {
+    expect(windowUsed([five(80, at(-1)), week(30)], 'session', NOW)).toBeNull()
+    expect(usedNow(five(80, at(-1)), NOW)).toBeNull()
+    expect(usedNow(five(80, at(1)), NOW)).toBe(80)
+    expect(windowUsed([week(10)], 'session', NOW)).toBeNull()
+    expect(windowUsed([five(130)], 'session', NOW)).toBe(100)
+  })
+
+  it('a used-up 5h or week is out until its reset; a used-up model bucket, or one past its reset, is not', () => {
+    expect(usedUpWindow([five(100), week(10)], NOW)?.key).toBe('session:')
+    expect(usedUpWindow([five(10), week(100)], NOW)?.key).toBe('weekly_all:')
+    expect(usedUpWindow([week(100)], NOW)?.key).toBe('weekly_all:') // a weekly-only account
+    expect(usedUpWindow([five(10), week(10), fable(100)], NOW)).toBeNull()
+    expect(usedUpWindow([five(100, at(-1))], NOW)).toBeNull()
+  })
+
+  it('room is the 5h window when reported, else the weekly one', () => {
+    expect(roomUsed(e('a', 'ready', 20, 70))).toBe(20)
+    expect(roomUsed(e('a', 'ready', null, 70))).toBe(70)
+  })
+})
+
+describe('a Claude Code card\'s state', () => {
+  it('Parked: the profile is inactive, or the reading says so', () => {
+    expect(usageRowState(row(), rowOpts({ active: false }))).toBe('parked')
+    expect(usageRowState(row({ status: 'inactive' }), rowOpts())).toBe('parked')
+    expect(usageRowState(undefined, rowOpts({ active: false, loading: true }))).toBe('parked')
+  })
+
+  it('no reading: pending on the first load, else unread', () => {
+    expect(usageRowState(undefined, rowOpts({ loading: true }))).toBe('pending')
+    expect(usageRowState(undefined, rowOpts())).toBe('unread')
+  })
+
+  it('Sign in again is the reading\'s own needs-login verdict', () => {
+    expect(usageRowState(row({ status: 'needs-login', buckets: [] }), rowOpts())).toBe('sign-in')
+    expect(usageRowState(row({ status: 'needs-login', inSession: true, buckets: [] }), rowOpts())).toBe('sign-in')
+  })
+
+  it('Out until a reset, even with an open session (which still counts as in use)', () => {
+    const r = row({ buckets: [five(100), week(30)], inSession: true })
+    expect(usageRowState(r, rowOpts())).toBe('out')
+    expect(usageRowInUse(r, true)).toBe(true)
+  })
+
+  it('In use: live from its open session, with or without a figure yet; never when parked', () => {
+    expect(usageRowState(row({ inSession: true }), rowOpts())).toBe('in-use')
+    expect(usageRowState(row({ status: 'waiting', inSession: true, buckets: [] }), rowOpts())).toBe('in-use')
+    expect(usageRowInUse(row({ inSession: true }), false)).toBe(false)
+    expect(usageRowInUse(row(), true)).toBe(false)
+  })
+
+  it('no Refreshing state: an idle account\'s kept figure is ready, and a renewing detail with none is unread', () => {
+    expect(usageRowState(row({ stale: true }), rowOpts())).toBe('ready')
+    expect(usageRowState(row({ status: 'error', detail: USAGE_DETAIL_RENEWING, buckets: [] }), rowOpts())).toBe('unread')
+  })
+
+  it('Ready with figures; unread with none; Off for a provider switched off', () => {
+    expect(usageRowState(row(), rowOpts())).toBe('ready')
+    expect(usageRowState(row({ buckets: [] }), rowOpts())).toBe('unread')
+    expect(usageRowState(row({ status: 'error', detail: 'no reading yet', buckets: [] }), rowOpts())).toBe('unread')
+    expect(usageRowState(row({ status: 'off', buckets: [] }), rowOpts())).toBe('off')
+  })
+
+  it('an entry carries the used figures of an ok reading, projected, and whether it is in use', () => {
+    const ok = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(9), week(36)] }), rowOpts())
+    expect(ok).toEqual({ key: 'claude:p1', providerId: 'claude', name: 'A', state: 'ready', inUse: false, fiveHourUsed: 9, weeklyUsed: 36, backAt: null, nextReset: Date.parse(at(2)) })
+    const past5h = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(95, at(-1)), week(36)], stale: true }), rowOpts())
+    expect(past5h).toMatchObject({ state: 'ready', fiveHourUsed: null, weeklyUsed: 36 })
+    expect(past5h.weeklyPastReset).toBeUndefined()
+    // The week past its reset: not known, and marked so (never "no weekly
+    // window", which would judge it by its 5h window).
+    const pastWeek = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(7, at(3)), week(100, at(-1))], stale: true }), rowOpts())
+    expect(pastWeek).toMatchObject({ state: 'ready', fiveHourUsed: 7, weeklyUsed: null, weeklyPastReset: true })
+    const out = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(100, at(3)), week(36)], inSession: true }), rowOpts())
+    expect(out).toMatchObject({ state: 'out', inUse: true, backAt: at(3) })
+    const weeklyOnly = usageRowEntry('claude', 'p1', 'A', row({ buckets: [week(30)] }), rowOpts())
+    expect(weeklyOnly).toMatchObject({ state: 'ready', fiveHourUsed: null, weeklyUsed: 30 })
+  })
+})
+
+describe('a registry account\'s card state (Codex: its own in-use signal is a live view)', () => {
+  const acct = (lifecycle: 'active' | 'inactive' = 'active') => ({ id: 'acct-1', providerId: 'codex' as ProviderId, lifecycle })
+  const o = (loading = false) => ({ now: NOW, loading })
+
+  it('every state', () => {
+    expect(accountViewState(acct('inactive'), view(), o())).toBe('parked')
+    expect(accountViewState(acct(), undefined, o(true))).toBe('pending')
+    expect(accountViewState(acct(), view({ status: 'not-signed-in', source: 'last-seen' }), o())).toBe('sign-in')
+    expect(accountViewState(acct(), view({ buckets: [five(100), week(20)] }), o())).toBe('out')
+    expect(accountViewState(acct(), view({ source: 'live' }), o())).toBe('in-use')
+    expect(accountViewState(acct(), view({ source: 'last-seen' }), o())).toBe('ready')
+  })
+
+  it('in use is a live view; used up and live is still in use', () => {
+    expect(accountViewInUse(acct(), view({ source: 'live' }))).toBe(true)
+    expect(accountViewInUse(acct(), view({ source: 'live', buckets: [five(100), week(20)] }))).toBe(true)
+    expect(accountViewInUse(acct(), view({ source: 'read' }))).toBe(false)
+    expect(accountViewInUse(acct('inactive'), view({ source: 'live' }))).toBe(false)
+    const entry = accountViewEntry(acct(), 'Work', view({ source: 'live', buckets: [five(100), week(30)] }), o())
+    expect(entry).toMatchObject({ key: 'codex:acct-1', state: 'out', inUse: true, fiveHourUsed: 100, weeklyUsed: 30 })
+  })
+})
+
+describe('the sort (least used first: most room)', () => {
+  it('by room: usable first, then out, to sign in and parked; least 5h used first, then least of the week', () => {
+    const list = [
+      e('parked', 'parked', null, null),
+      e('busy', 'ready', 78, 88),
+      e('signin', 'sign-in', null, null),
+      e('out', 'out', 100, 70),
+      e('light', 'ready', 9, 36),
+      e('tieBusyWeek', 'ready', 33, 90),
+      e('tieLightWeek', 'in-use', 33, 30),
+    ]
+    expect(names(sortEntries(list))).toEqual(['light', 'tieLightWeek', 'tieBusyWeek', 'busy', 'out', 'signin', 'parked'])
+  })
+
+  it('a weekly-only account is measured by its week, never pushed below the others for lacking a 5h window', () => {
+    const list = [e('five50', 'ready', 50, 10), e('weeklyOnly20', 'ready', null, 20), e('five10', 'ready', 10, 90)]
+    expect(names(sortEntries(list))).toEqual(['five10', 'weeklyOnly20', 'five50'])
+  })
+
+  it('a card with no figure goes after every card with one, in its rank; ties keep the list\'s order', () => {
+    expect(names(sortEntries([e('none', 'unread', null, null), e('some', 'ready', 95, 95)]))).toEqual(['some', 'none'])
+    const tied = [e('x', 'ready', 50, 50), e('y', 'ready', 50, 50), e('z', 'ready', 50, 50)]
+    expect(names(sortEntries(tied))).toEqual(['x', 'y', 'z'])
+    expect(names(sortEntries([...tied].reverse()))).toEqual(['z', 'y', 'x'])
+  })
+})
+
+// Each entry keeps the soonest reset still to come (nextReset).
+// The Resets soonest sort went with the Sort control (2.1.3-beta.31, #534).
+describe('the soonest reset', () => {
+  const T = (hours: number) => NOW + hours * HOUR
+
+  it('the soonest reset still to come of the account-wide windows: a used-up one by when it is back; per-model and past windows count for nothing', () => {
+    expect(soonestResetWindow([five(20, at(2)), week(40, at(48))], NOW)!.key).toBe('session:')
+    expect(soonestResetWindow([five(20, at(50)), week(40, at(48))], NOW)!.key).toBe('weekly_all:')
+    // The 5h window past its reset: the week's is the next.
+    expect(soonestResetWindow([five(20, at(-1)), week(40, at(48))], NOW)!.key).toBe('weekly_all:')
+    // A per-model window resetting sooner is not the account's.
+    expect(soonestResetWindow([bucket('weekly:Fable', 'Fable', 'weekly', 95, at(1)), week(40, at(48))], NOW)!.key).toBe('weekly_all:')
+    // A used-up window counts by when it is back (its reset).
+    expect(soonestResetWindow([five(100, at(3)), week(40, at(48))], NOW)!.key).toBe('session:')
+    // A tie goes to the 5h window.
+    expect(soonestResetWindow([week(40, at(2)), five(20, at(2))], NOW)!.key).toBe('session:')
+    // None ahead, none readable, none at all; at its reset time exactly it has reset.
+    expect(soonestResetWindow([five(20, at(-1)), week(40, at(-2))], NOW)).toBeNull()
+    expect(soonestResetWindow([five(20, 'not a time'), week(40, '')], NOW)).toBeNull()
+    expect(soonestResetWindow([], NOW)).toBeNull()
+    expect(soonestResetWindow([five(20, at(0))], NOW)).toBeNull()
+  })
+
+  it('an entry carries that time; none for a line that shows no meters (to sign in, parked, nothing read)', () => {
+    expect(usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(9, at(2)), week(36, at(48))] }), rowOpts()).nextReset).toBe(T(2))
+    expect(usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(100, at(3)), week(36, at(48))] }), rowOpts())).toMatchObject({ state: 'out', nextReset: T(3) })
+    expect(usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(9, at(-1)), week(36, at(48))] }), rowOpts()).nextReset).toBe(T(48))
+    expect(usageRowEntry('claude', 'p1', 'A', row({ status: 'needs-login' }), rowOpts()).nextReset).toBeNull()
+    expect(usageRowEntry('claude', 'p1', 'A', row(), rowOpts({ active: false })).nextReset).toBeNull()
+    expect(usageRowEntry('claude', 'p1', 'A', undefined, rowOpts()).nextReset).toBeNull()
+    const acct = { id: 'acct-1', providerId: 'codex' as ProviderId, lifecycle: 'active' as const }
+    expect(accountViewEntry(acct, 'W', view(), { now: NOW, loading: false }).nextReset).toBe(T(2))
+    // A signed-out Codex account keeps its last-seen bars for the room sort, but its line shows none.
+    expect(accountViewEntry(acct, 'W', view({ status: 'not-signed-in', source: 'last-seen' }), { now: NOW, loading: false }).nextReset).toBeNull()
+  })
+
+})
+
+describe('the groups (#510): In use, Available, Not usable now', () => {
+  it('In use first (the same signal as its badge), Available most room first, Not usable now last', () => {
+    const list = sortEntries([
+      e('freeBusy', 'ready', 80, 50),
+      e('live', 'in-use', 40, 40),
+      e('freeLight', 'ready', 10, 20),
+      e('out', 'out', 100, 90, { backAt: at(1) }),
+      e('parked', 'parked', null, null),
+      e('signin', 'sign-in', null, null),
+      e('noReading', 'unread', null, null),
+    ])
+    const bands = bandEntries(list)
+    expect(bands.map((b) => [b.id, b.title, names(b.entries)])).toEqual([
+      ['in-use', 'In use', ['live']],
+      ['free', 'Available', ['freeLight', 'freeBusy', 'noReading']],
+      ['not', 'Not usable now', ['out', 'signin', 'parked']],
+    ])
+  })
+
+  it('each note is one short line in used words, never naming a window', () => {
+    expect(bandNote('in-use')).toBe('a session is running on it now')
+    expect(bandNote('free')).toBe('free to start on, most room first')
+    expect(bandNote('not')).toBe('out until a reset, signed out or inactive')
+    for (const id of ['in-use', 'free', 'not'] as const) expect(bandNote(id)).not.toMatch(/5h|left|week/i)
+  })
+
+  it('an account in use that is used up stays in In use; a parked or signed-out one never is', () => {
+    expect(bandOf(e('a', 'out', 100, 50, { inUse: true }))).toBe('in-use')
+    expect(bandOf(e('a', 'out', 100, 50))).toBe('not')
+    expect(bandOf(e('a', 'parked', null, null, { inUse: true }))).toBe('not')
+    expect(bandOf(e('a', 'sign-in', null, null, { inUse: true }))).toBe('not')
+  })
+
+  it('a weekly-only account sits in each group by the same rule', () => {
+    expect(bandOf(e('w', 'in-use', null, 30))).toBe('in-use')
+    expect(bandOf(e('w', 'ready', null, 30))).toBe('free')
+    expect(bandOf(e('w', 'out', null, 100))).toBe('not')
+  })
+
+  it('the groups keep the order they are given inside each; an empty group is left out', () => {
+    const list = [e('b', 'ready', 10, 10), e('a', 'in-use', 90, 90), e('c', 'ready', 5, 5)]
+    expect(bandEntries(list).map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['a']], ['free', ['b', 'c']]])
+    expect(bandEntries([])).toEqual([])
+  })
+})
+
+describe('settle, then sort', () => {
+  const basis = [e('a', 'ready', 80, 80), e('b', 'ready', 50, 50), e('c', 'in-use', 10, 10)]
+
+  it('before the first settle, every card is drawn at once in the list\'s own order, in no group', () => {
+    const r = arrangeCards(basis, null)
+    expect(r.bands).toEqual([])
+    expect(names(r.unplaced)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('once settled, the cards are sorted and grouped by the settled figures', () => {
+    const r = arrangeCards(basis, basis)
+    expect(r.bands.map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['c']], ['free', ['b', 'a']]])
+  })
+
+  it('while a load runs, a reading that would reorder the cards moves nothing', () => {
+    const live = [e('a', 'ready', 0, 0), e('b', 'ready', 50, 50), e('c', 'ready', 90, 90)]
+    expect(arrangeCards(live, basis).bands.map((b) => [b.id, names(b.entries)])).toEqual([['in-use', ['c']], ['free', ['b', 'a']]])
+    expect(arrangeCards(live, live).bands.map((b) => [b.id, names(b.entries)])).toEqual([['free', ['a', 'b', 'c']]])
+  })
+
+  it('a card that appears during a load waits after the groups', () => {
+    const live = [...basis, e('new', 'pending', null, null)]
+    expect(names(arrangeCards(live, basis).unplaced)).toEqual(['new'])
+  })
+})
+
+describe('the rate limit countdown\'s text (#509)', () => {
+  it('minutes and seconds, hours past an hour, and 0:00 once it has come', () => {
+    expect(countdownText(NOW + 4 * 60_000 + 32_000, NOW)).toBe('4:32')
+    expect(countdownText(NOW + 9_000, NOW)).toBe('0:09')
+    expect(countdownText(NOW + 500, NOW)).toBe('0:01')
+    expect(countdownText(NOW + HOUR + 4 * 60_000 + 5_000, NOW)).toBe('1:04:05')
+    expect(countdownText(NOW - 1_000, NOW)).toBe('0:00')
+  })
+})

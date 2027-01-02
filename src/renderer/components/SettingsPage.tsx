@@ -1,15 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react'
-import WhatsNewModal from './WhatsNewModal'
-import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
-import TrainingWalkthrough from './TrainingWalkthrough'
-import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_CONDUCTOR_TOOLS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
+import { FullListDialog, fullListFor } from '../setup/FullListDialog'
+import { useSettingsStore, writePinsChoice, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
 import { useSessionStore } from '../stores/sessionStore'
+import { useOnChange } from '../stores/paneOcclusionStore'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { eventToShortcutString, DEFAULT_SHORTCUTS, SHORTCUT_LABELS } from '../utils/shortcuts'
-import { formatInstalledVersion } from '../utils/versionLabel'
+import { formatInstalledVersion, formatUpdateOffer } from '../utils/versionLabel'
+import { RELEASES_PAGE_URL, UPDATE_CHECK_FAILURE_LABEL, updateCheckResultFrom, type UpdateCheckFailure } from '../../shared/update-check'
 import GitHubConfigTab from './github/config/GitHubConfigTab'
 import CopilotMeterSettings from './settings/CopilotMeterSettings'
 import { isSentinelEnabled } from '../../shared/sentinel-enabled'
@@ -20,27 +20,57 @@ import { SectionLabel } from './ui/SectionLabel'
 import { resolveDefaultPanelTab, type PanelTab } from './sidebar/sessionsPanelState'
 import { resolveResumeAccountMode } from '../utils/sessionLaunch'
 import { Kbd } from './ui/Kbd'
+import { choiceOfPins, pinsAreChoice, statusGroupIdsOn, type PinsChoice } from '../lib/titleStatus'
 import { trackUsage } from '../stores/tipsStore'
-import { useAddAccount } from '../hooks/useAddAccount'
 import { AccountsSurface } from './settings/accounts/AccountsSurface'
-import { CodeReviewTools } from './settings/CodeReviewTools'
 import { AccountLogFoldersPanel } from './settings/AccountLogFoldersPanel'
+import { TokenomicsSettings } from './settings/TokenomicsSettings'
+import { LogsSettings } from './settings/LogsSettings'
 import { BuildIdentityLine } from './BuildIdentityLine'
 import { shortSha } from '../../shared/build-identity'
-import { usesClaude, usesCodex } from '../onboarding/provider-choice'
+import { usesClaude, usesCodex, harnessesInUse } from '../onboarding/provider-choice'
 import { ProviderMark } from './sidebar/Badges'
-import { sentinelAnalysisProvider, askConductorProviderChoice } from '../../shared/ask-conductor-provider'
+import { askConductorProviderChoice } from '../../shared/ask-conductor-provider'
 import { askConductorChoiceShown } from '../lib/askConductorGate'
-import { sentinelSettingsText } from './sentinel/sentinel-report-text'
+import { useSentinelInUse } from './sentinel/SentinelDot'
+import { SENTINEL_ACCOUNT_SETTING, SENTINEL_HARNESS_NAME, type SentinelProvider } from '../../shared/sentinel-types'
 import { useProviderAccountsStore, sentinelCodexAccountChoices, accountDisplayName } from '../stores/providerAccountsStore'
 import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/usage-labels'
 import type { ProviderId } from '../../shared/providers'
+import { resolveModelInfo } from '../../shared/model-registry'
+import { useRegistryStore } from '../stores/registryStore'
+import { SettingsRange } from './SettingsRange'
+import { WaitColumn } from './ui/Waiting'
+import { listRendererProviders, terminalSettingReach, type AssistantTerminalSetting } from '../providers/core'
+import { PROVIDER_NAMES } from '../provider-names'
 declare const __BUILD_TIME__: string
 declare const __BUILD_SHA__: string
 declare const __APP_VERSION__: string
 
 export const SETTINGS_TAB_IDS = ['general', 'accounts', 'statusline', 'uifont', 'shortcuts', 'github', 'commands', 'hooks', 'about'] as const
 export type SettingsTab = typeof SETTINGS_TAB_IDS[number]
+
+/** A group inside a tab that a link can scroll to (LOGS40 PR 4: the Logs group, in General), and the tab it lives in. */
+export const SETTINGS_SECTION_TAB = { logs: 'general' } as const satisfies Record<string, SettingsTab>
+export type SettingsSection = keyof typeof SETTINGS_SECTION_TAB
+
+/**
+ * A link that names a Settings tab, as App hands it down. A link is a REQUEST,
+ * not a value: `n` is a counter App bumps for every ask, so the same tab asked
+ * for again is a new request and opens the tab again, whether Settings is on
+ * screen on another tab or was left and comes back. A show with no ask (the
+ * rail's button) carries none and changes nothing. The tab's name cannot tell
+ * the two apart: App takes the ask back when the view leaves Settings, and a
+ * hidden page runs no effect, so a name that goes and comes back while hidden
+ * is no change to useOnChange.
+ */
+export interface SettingsTabRequest {
+  tab: SettingsTab
+  /** A group of that tab to scroll into view (the link's own ask, as the tab is). */
+  section?: SettingsSection
+  /** Counts every ask, App-wide, and never repeats. */
+  n: number
+}
 
 /** Tab ids that no longer exist, and the tab that replaced each. The Codex
  *  tab (WP2 commit 6g) became the Codex row of Settings, Accounts: its on/off
@@ -55,14 +85,22 @@ export function resolveSettingsTab(tab: unknown): SettingsTab | null {
   return Object.prototype.hasOwnProperty.call(RETIRED_SETTINGS_TABS, tab) ? RETIRED_SETTINGS_TABS[tab] : null
 }
 
+/** The group a deep link names: a known one as it is, anything else none. */
+export function resolveSettingsSection(section: unknown): SettingsSection | null {
+  return typeof section === 'string' && Object.prototype.hasOwnProperty.call(SETTINGS_SECTION_TAB, section) ? (section as SettingsSection) : null
+}
+
 /** The app:openSettings listener App registers: Settings opens, on the tab
  *  the event names as resolveSettingsTab reads it (a retired tab opens the
- *  one that replaced it; a malformed detail opens none). */
-export function openSettingsHandler(deps: { openTab: (tab: SettingsTab) => void; showSettings: () => void }): (e: Event) => void {
+ *  one that replaced it; a malformed detail opens none). A known section
+ *  opens the tab it lives in and is handed on to scroll to; one that is not
+ *  known is ignored. */
+export function openSettingsHandler(deps: { openTab: (tab: SettingsTab, section?: SettingsSection) => void; showSettings: () => void }): (e: Event) => void {
   return (e: Event) => {
-    const detail = (e as CustomEvent).detail as { tab?: unknown } | null | undefined
-    const tab = resolveSettingsTab(detail?.tab)
-    if (tab) deps.openTab(tab)
+    const detail = (e as CustomEvent).detail as { tab?: unknown; section?: unknown } | null | undefined
+    const section = resolveSettingsSection(detail?.section)
+    const tab = section ? SETTINGS_SECTION_TAB[section] : resolveSettingsTab(detail?.tab)
+    if (tab) { if (section) deps.openTab(tab, section); else deps.openTab(tab) }
     deps.showSettings()
   }
 }
@@ -79,6 +117,18 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'about', label: 'About' }
 ]
 
+/** #875: under a Terminal switch, which assistants it reaches, from their
+ *  packages' own answers. Shown only where an assistant in use is not reached
+ *  (harnessesInUse, by the settings' own rule). */
+function TerminalReach({ setting }: { setting: AssistantTerminalSetting }) {
+  // One string, so the store hands back the same value until the choice changes.
+  const inUse = useSettingsStore((s) => harnessesInUse(s.settings).join(' ')).split(' ')
+  const assistants = listRendererProviders()
+  if (!assistants.some((d) => inUse.includes(d.id) && d.terminalSettings[setting] !== true)) return null
+  const line = terminalSettingReach(assistants.map((d) => ({ name: PROVIDER_NAMES[d.id] ?? d.shortName, answer: d.terminalSettings[setting] })))
+  return <span className="block text-[10px] text-[var(--text-muted)]" data-testid={`terminal-reach-${setting}`}>{line}</span>
+}
+
 /** With Codex in use, or a Codex session in front: these settings apply to it
  *  too (one status strip for every session). Usage track MP6: a Codex
  *  session's account now shows (the footer names it through the registry),
@@ -87,9 +137,10 @@ const TABS: { id: SettingsTab; label: string }[] = [
  *  conversation's running time), so it names no item a Codex session cannot
  *  fill. */
 function StatuslineCodexBanner() {
-  const activeSession = useSessionStore((s) => s.sessions.find((sess) => sess.id === s.activeSessionId))
+  // The provider alone, as that is all this note reads: a tick of figures draws nothing here.
+  const activeProvider = useSessionStore((s) => s.sessions.find((sess) => sess.id === s.activeSessionId)?.provider)
   const codexOn = useSettingsStore((s) => usesCodex(s.settings))
-  const isCodex = (activeSession?.provider ?? 'claude') === 'codex'
+  const isCodex = (activeProvider ?? 'claude') === 'codex'
   if (!isCodex && !codexOn) return null
   return (
     <div className="rounded-md bg-blue/10 border border-blue/30 p-3 mb-3 text-sm text-blue" data-testid="statusline-codex-note">
@@ -113,6 +164,12 @@ interface SettingsPageProps {
   // modal "Set up now" + auto-detect banner Accept/Edit) to deep-link into
   // the GitHub tab instead of landing on the default General view.
   initialTab?: SettingsTab
+  // A group of that tab to scroll into view, asked with it (same counter).
+  initialSection?: SettingsSection
+  // The counter of the ask `initialTab` came with (SettingsTabRequest.n). A
+  // new number is a new ask: the tab is opened again, even when it is the one
+  // already asked for.
+  tabRequest?: number
   // Called after the user triggers "Add another account" so the parent can
   // switch the view to Sessions (where the login shell opens).
   onNavigateToSessions?: () => void
@@ -121,71 +178,49 @@ interface SettingsPageProps {
   // 'update' close dialog when sessions are open, instead of restarting on top
   // of them (#142). Omitted => the field falls back to a direct install.
   onUpdateRequested?: () => void
+  // True while App is busy with an update: its update dialog is showing, or an
+  // install is running. When it goes back to false with the app still here, the
+  // update was cancelled or failed, so Install now can be pressed again.
+  updateBusy?: boolean
 }
 
-export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdateRequested }: SettingsPageProps = {}) {
+export default function SettingsPage({ initialTab, initialSection, tabRequest, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
   const settings = useSettingsStore((s) => s.settings)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
-  const updateAppMeta = useAppMetaStore((s) => s.update)
   const sentinelAccountProfiles = useAccountProfilesStore((s) => s.profiles)
-  // P3.9: Sentinel watches the assistants in use, and its analysis runs on
-  // the one that is on (both on: the one Ask Conductor runs on); its account
-  // select lists that assistant's accounts.
+  // 2.1.3-beta.36 (lane SVS): Sentinel checks each assistant in use on its
+  // own account, so it has an Account select for each: Auto first (stored as
+  // unset), then that assistant's accounts.
   const providerSnapshot = useProviderAccountsStore((s) => s.snapshot)
-  const sentinelScope = { claudeOn: usesClaude(settings), codexOn: usesCodex(settings) }
-  const sentinelRunsOn = sentinelAnalysisProvider(sentinelScope.claudeOn, sentinelScope.codexOn, settings)
-  const sentinelCodexAccounts = sentinelCodexAccountChoices(providerSnapshot)
+  const sentinelInUse = useSentinelInUse()
+  const sentinelAccountChoices: Record<SentinelProvider, { id: string; name: string }[]> = {
+    claude: sentinelAccountProfiles.map((p) => ({ id: p.id, name: `${p.name || p.accountEmail || p.id}${p.accountEmail && p.name ? ` (${p.accountEmail})` : ''}` })),
+    codex: sentinelCodexAccountChoices(providerSnapshot).map((a) => ({ id: a.id, name: accountDisplayName(providerSnapshot, a) })),
+  }
   const [showWhatsNew, setShowWhatsNew] = useState(false)
-  const [showTraining, setShowTraining] = useState(false)
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? 'general')
 
   // useState's initializer only reads initialTab once on mount. If a parent
-  // updates the deep-link prop while SettingsPage is already mounted (e.g.
-  // user is on Settings, a post-update trigger fires the onboarding modal,
-  // they click Set up now), the new tab wouldn't apply without this sync.
-  useEffect(() => {
+  // asks for a tab while SettingsPage is already mounted (e.g. the user is on
+  // Settings, a post-update trigger fires the onboarding modal, they click Set
+  // up now), the new tab wouldn't apply without this sync.
+  // Keyed on the ASK, not on the tab's name (SettingsTabRequest): the same tab
+  // asked for again opens it again, and a page shown again with no ask keeps the
+  // tab the reader was on (useOnChange, so not at a show of a hidden page).
+  // The ask's group, if it names one, is scrolled to once the tab has it (LogsSettings takes the ask back).
+  const [revealLogs, setRevealLogs] = useState(0)
+  useOnChange(() => {
     if (initialTab) setActiveTab(initialTab)
-  }, [initialTab])
-  useEffect(() => {
-    window.electronAPI.debug.isEnabled().then(debugEnabled => {
-      if (debugEnabled !== settings.debugMode) {
-        updateSettings({ debugMode: debugEnabled })
-      }
-    })
-  }, [])
-
+    setRevealLogs(initialSection === 'logs' && tabRequest ? tabRequest : 0)
+  }, [tabRequest])
   const save = async (updates: Partial<typeof settings>) => {
     // Await the IPC write so any read-after-write (e.g. the main process
     // re-reading settings for an update check) sees the new value.
     await updateSettings(updates)
-    if ('debugMode' in updates) {
-      if (updates.debugMode) {
-        await window.electronAPI.debug.enable()
-      } else {
-        await window.electronAPI.debug.disable()
-      }
-    }
   }
 
   const openDebugFolder = async () => {
     await window.electronAPI.debug.openFolder()
-  }
-
-  // Add account: create a profile + open a login shell, then navigate to Sessions.
-  const addAccount = useAddAccount()
-  const handleAddAccount = async () => {
-    await addAccount()
-    onNavigateToSessions?.()
-  }
-
-  const handleClearAllLogs = async () => {
-    if (!window.confirm('Permanently delete the app\'s conversation index? This cannot be undone. Active sessions are kept. Your conversations remain in Claude Code\'s and Codex\'s own files (~/.claude/projects, and each Codex account\'s sessions folder).')) return
-    try {
-      const res = await window.electronAPI.logs2.clearAll()
-      window.alert(`Index cleared: ${res.deletedRuns} run(s), ${res.deletedMessages} message(s) removed. Active sessions are kept. Your conversations remain in Claude Code's and Codex's own files.`)
-    } catch {
-      window.alert('Could not clear the index — the logging service may be unavailable.')
-    }
   }
 
   const sl = settings.statusLine || DEFAULT_STATUS_LINE
@@ -238,11 +273,11 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-full focus-ring-strong focus:border-blue/50 placeholder:text-[var(--text-muted)] transition-colors"
                   />
                 </Field>
-                <Field label="Update Channel">
+                <Field label="Update Channel" testId="settings-update-channel">
                   <select
                     value={settings.updateChannel}
-                    // updateChannelChosen records that this is a real choice, so the
-                    // onboarding recap never pre-selects over the top of it.
+                    // updateChannelChosen records a real choice, kept either way:
+                    // the build's own channel never replaces it (effectiveUpdateChannel).
                     onChange={(e) => save({ updateChannel: e.target.value as UpdateChannel, updateChannelChosen: true })}
                     className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-full focus-ring-strong focus:border-blue/50 transition-colors"
                   >
@@ -250,7 +285,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <option value="beta">Beta -- stable + pre-release builds</option>
                   </select>
                 </Field>
-                <Field label="Theme">
+                <Field label="Theme" testId="settings-theme">
                   <select
                     value={settings.theme}
                     onChange={(e) => save({ theme: e.target.value as ThemeMode })}
@@ -261,7 +296,8 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <option value="system">System -- follow OS preference</option>
                   </select>
                 </Field>
-                <CheckForUpdatesField onUpdateRequested={onUpdateRequested} />
+                <TitleBarStatusesField />
+                <CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />
                 {/* Both of these are also switchable from the sidebar dock's own
                     right-click menu, which is how most people will turn them off.
                     This is the only way back, so the hide dialog names it. */}
@@ -288,9 +324,9 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                 {/* P4.3 (OD27 M4, option B): which assistant Ask Conductor runs
                     on. Shown only while both are on (askConductorChoiceShown);
                     Claude Code by default; turning a provider off never rewrites
-                    the saved choice. Sentinel's analysis follows it. */}
+                    the saved choice. Only Ask Conductor reads it. */}
                 {askConductorChoiceShown(settings) && (
-                  <div data-ux-id="settings-ask-conductor-runs-on" className="mt-2">
+                  <div data-ux-id="settings-ask-conductor-runs-on" data-testid="settings-ask-conductor-runs-on" className="mt-2">
                     <Field label="Ask Conductor runs on">
                       <select
                         value={askConductorProviderChoice(settings)}
@@ -321,6 +357,17 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <option value="saved">Saved -- the config launcher</option>
                   </select>
                 </Field>
+                {/* 2.1.3-beta.33 lane SB (mockup v8): the sidebar's compact view,
+                    the same one setting as the sidebar menu's "Compact view". */}
+                <Field label="Compact sidebar">
+                  <Toggle
+                    on={settings.sidebarCompact === true}
+                    onClick={() => save({ sidebarCompact: settings.sidebarCompact !== true })}
+                    label="Compact sidebar"
+                    asSwitch
+                    testId="settings-compact-sidebar"
+                  />
+                </Field>
               </Section>
 
               <Section title="Security" icon={<path d="M8 2L3 5v4c0 3.5 2.1 6.4 5 7.5 2.9-1.1 5-4 5-7.5V5L8 2z" stroke="currentColor" strokeWidth="1.2" fill="none" />}>
@@ -334,104 +381,46 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                   Disable Claude Code dynamic workflows
                   <span className="text-[10px] text-[var(--text-muted)]">(applies to new sessions; CC fans out up to 1000 subagents per workflow)</span>
                 </label>
-                <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.loggingEnabled !== false}
-                    onChange={(e) => save({ loggingEnabled: e.target.checked })}
-                    className="mt-0.5 rounded border-surface1"
-                  />
-                  <span>
-                    Index conversation logs
-                    <span className="block text-[10px] text-[var(--text-muted)]">The Conductor indexes Claude Code's and Codex's own transcripts (~/.claude/projects, and each Codex account's sessions folder) for browsing here. Turning this off stops indexing at once, sessions already running too; turning it on applies to sessions started after it. Either way your conversations remain in their own files and are not affected.</span>
-                  </span>
-                </label>
-                <div className="flex items-center gap-2 mt-1">
-                  <button
-                    onClick={handleClearAllLogs}
-                    className="px-2.5 py-1 text-xs rounded border border-surface1 bg-surface0 text-overlay1 hover:bg-red/10 hover:text-red hover:border-red/40 transition-colors"
-                  >
-                    Clear index
-                  </button>
-                  <span className="text-[10px] text-[var(--text-muted)]">(removes the app's index only; conversations remain in Claude Code's and Codex's own files)</span>
-                </div>
               </Section>
 
-              {/* Built-in Tools (conductor MCP) -- the recovery surface for the
-                  onboarding p6 master ("switch them on anytime in Settings"). */}
-              <BuiltinToolsSection settings={settings} save={save} onOpenAccounts={() => setActiveTab('accounts')} />
-
-              <Section title="Sentinel" icon={<path d="M8 2L3 5v4c0 3.5 2.1 6.4 5 7.5 2.9-1.1 5-4 5-7.5V5L8 2z" stroke="currentColor" strokeWidth="1.2" fill="none" />}>
-                <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
+              <Section title="Sentinel" testId="settings-sentinel" icon={<path d="M8 2L3 5v4c0 3.5 2.1 6.4 5 7.5 2.9-1.1 5-4 5-7.5V5L8 2z" stroke="currentColor" strokeWidth="1.2" fill="none" />}>
+                <label className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={isSentinelEnabled(settings.sentinelEnabled)}
                     onChange={(e) => save({ sentinelEnabled: e.target.checked })}
-                    className="mt-0.5 rounded border-surface1"
-                  />
-                  <span>
-                    Enable Sentinel
-                    <span className="block text-[10px] text-[var(--text-muted)]">{sentinelSettingsText(sentinelScope, sentinelRunsOn)}</span>
-                  </span>
-                </label>
-                <label className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.sentinelAutoOpen !== false}
-                    onChange={(e) => save({ sentinelAutoOpen: e.target.checked })}
                     className="rounded border-surface1"
                   />
-                  Auto-open findings panel
-                  <span className="text-[10px] text-[var(--text-muted)]">(When an analysis completes with open findings)</span>
+                  Enable Sentinel
                 </label>
-                {sentinelRunsOn === 'codex' ? (
-                <Field label="Analysis account">
-                  <select
-                    // A stored id that is no longer offered shows the default,
-                    // as the Claude select does (main falls back the same way).
-                    value={sentinelCodexAccounts.some((a) => a.id === settings.sentinelCodexAccountId)
-                      ? settings.sentinelCodexAccountId ?? ''
-                      : ''}
-                    onChange={(e) => save({ sentinelCodexAccountId: e.target.value || null })}
-                    aria-label="Codex account for Sentinel's analysis"
-                    className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-64 focus-ring-strong focus:border-blue/50 transition-colors"
-                  >
-                    <option value="">Codex review account (default)</option>
-                    {sentinelCodexAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {accountDisplayName(providerSnapshot, a)}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="block text-[10px] text-[var(--text-muted)] mt-1">
-                    The Codex account Sentinel's background analysis runs under. Switch it if that account hits its usage limit. Applies to the next analysis or Re-run.
-                  </span>
-                </Field>
-                ) : (
-                <Field label="Analysis account">
-                  <select
-                    // A stored id whose profile was deleted would render the
-                    // select blank; show the default instead (runtime already
-                    // falls back to primary via resolveHeadlessProfileHome).
-                    value={sentinelAccountProfiles.some((p) => p.id === settings.sentinelAccountProfileId)
-                      ? settings.sentinelAccountProfileId ?? ''
-                      : ''}
-                    onChange={(e) => save({ sentinelAccountProfileId: e.target.value || null })}
-                    className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-64 focus-ring-strong focus:border-blue/50 transition-colors"
-                  >
-                    <option value="">Primary account (default)</option>
-                    {sentinelAccountProfiles.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name || p.accountEmail || p.id}{p.accountEmail && p.name ? ` (${p.accountEmail})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="block text-[10px] text-[var(--text-muted)] mt-1">
-                    The account Sentinel's background analysis runs under. Switch it if that account hits its usage limit. Applies to the next analysis or Re-run.
-                  </span>
-                </Field>
-                )}
+                {sentinelInUse.map((h) => {
+                  const choices = sentinelAccountChoices[h]
+                  const stored = settings[SENTINEL_ACCOUNT_SETTING[h]]
+                  return (
+                    <div key={h} className="flex items-center justify-between gap-4" data-testid={`sentinel-account-${h}`}>
+                      <span className="text-sm text-text shrink-0 inline-flex items-center gap-2">
+                        <ProviderMark providerId={h} size={14} />
+                        {`${SENTINEL_HARNESS_NAME[h]} account`}
+                      </span>
+                      <div className="flex-1 max-w-xs">
+                        <select
+                          // A stored id no longer listed shows Auto, as main
+                          // then runs Auto.
+                          value={choices.some((a) => a.id === stored) ? stored ?? '' : ''}
+                          onChange={(e) => save({ [SENTINEL_ACCOUNT_SETTING[h]]: e.target.value || null })}
+                          aria-label={`${SENTINEL_HARNESS_NAME[h]} account for Sentinel`}
+                          className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-64 focus-ring-strong focus:border-blue/50 transition-colors"
+                        >
+                          <option value="">Auto</option>
+                          {choices.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                  )
+                })}
               </Section>
+
+              <LogsSettings settings={settings} inUse={sentinelInUse} save={save} reveal={revealLogs} onRevealed={() => setRevealLogs(0)} />
 
               <Section title="Session Watchdog" icon={<path d="M8 2v4M8 2a6 6 0 1 0 3.5 1.1M11 2l1.5 1.5" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />}>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
@@ -443,7 +432,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                   />
                   <span>
                     Session Watchdog (auto-retry on rate limit / overload)
-                    <span className="block text-[10px] text-[var(--text-muted)]">Auto-types a retry message into a session's terminal after a rate-limit reset, an overload/server-error backoff, or a flagged-safeguard clears. Off by default. Applies to newly launched sessions.</span>
+                    <span className="block text-[10px] text-[var(--text-muted)]">Auto-types a retry message into a session's terminal after a rate-limit reset, an overload/server-error backoff, or a flagged-safeguard clears. Off by default. Turning it on applies to newly launched sessions.</span>
                   </span>
                 </label>
                 {settings.watchdog?.enabled === true && (
@@ -493,6 +482,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                         onChange={(e) => save({ watchdog: { ...DEFAULT_WATCHDOG_SETTINGS, ...(settings.watchdog || {}), retryMessage: e.target.value } })}
                         className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-64 focus-ring-strong focus:border-blue/50 transition-colors"
                       />
+                      <span className="block text-[10px] text-[var(--text-muted)]">A change reaches running sessions at their next retry.</span>
                     </Field>
                     <Field label="Max retries">
                       <input
@@ -524,6 +514,10 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                   </>
                 )}
               </Section>
+
+              {/* Tokenomics as an optional service (2.1.3-beta.4): its
+                  switch, and the accounts its figures leave out. */}
+              <TokenomicsSettings />
 
               <Section title="Terminal" icon={<><rect x="2" y="3" width="12" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.2" fill="none" /><path d="M5 7l2 2-2 2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" /><line x1="9" y1="11" x2="11" y2="11" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></>}>
                 <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
@@ -573,8 +567,9 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     className="mt-0.5 rounded border-surface1"
                   />
                   <span>
-                    Classic terminal copy/paste
-                    <span className="block text-[10px] text-[var(--text-muted)]">Disables Claude&apos;s mouse mode so selection + right-click copy/paste work the classic way: select text then right-click to copy; right-click with nothing selected to paste. Trade-off: you lose Claude&apos;s click-to-expand and scroll-inside-Claude; xterm scrollback + native selection take over. Changes apply to newly-launched sessions.</span>
+                    Select and right-click to copy, instead of the assistant taking the mouse
+                    <span className="block text-[10px] text-[var(--text-muted)]">With nothing selected, a right-click pastes on the input line and opens the menu anywhere else.</span>
+                    <TerminalReach setting="classicTerminalCopyPaste" />
                   </span>
                 </label>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2">
@@ -585,8 +580,9 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     className="mt-0.5 rounded border-surface1"
                   />
                   <span>
-                    Clickable question options (Claude Code)
-                    <span className="block text-[10px] text-[var(--text-muted)]">Claude Code 2.1.195+ renders its multiple-choice questions as clickable targets. Off by default: stray clicks in the terminal could select an answer, so answers stay keyboard-only (type the option number or arrow + Enter); wheel scroll is unaffected. Applies to newly-launched sessions.</span>
+                    Clickable question options
+                    <span className="block text-[10px] text-[var(--text-muted)]">Off by default, so a stray click never picks an answer: type its number, or use the arrows and Enter.</span>
+                    <TerminalReach setting="clickableQuestions" />
                   </span>
                 </label>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2">
@@ -598,56 +594,48 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                   />
                   <span>
                     Disable background tasks
-                    <span className="block text-[10px] text-[var(--text-muted)]">Stops a stray Ctrl+B (or /bg) from detaching a session into a background agent and stranding your conversation. On by default. Turn off only if you deliberately use Claude Code background agents. Applies to newly-launched sessions.</span>
+                    <span className="block text-[10px] text-[var(--text-muted)]">Stops a stray Ctrl+B or /bg from moving a session into the background and stranding its conversation.</span>
+                    <TerminalReach setting="disableBackgroundTasks" />
                   </span>
                 </label>
+                {/* 2.1.3-beta.32 (D28): a local Claude Code tab starts inside Windows PowerShell, as before. Off by default. */}
+                {window.electronPlatform === 'win32' && (
+                  <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2" data-testid="setting-start-in-powershell">
+                    <input
+                      type="checkbox"
+                      checked={settings.startClaudeInPowerShell === true}
+                      onChange={(e) => save({ startClaudeInPowerShell: e.target.checked })}
+                      className="mt-0.5 rounded border-surface1"
+                    />
+                    <span>
+                      Start in PowerShell
+                      <TerminalReach setting="startClaudeInPowerShell" />
+                    </span>
+                  </label>
+                )}
+                {/* 2.1.3-beta.38 (the remote cutover, ADR-046): the remote sessions switch that stood here is gone; every remote tab runs through the session helper. */}
                 <p className="text-[11px] text-[var(--text-muted)] mt-2 leading-relaxed">
                   Terminal settings apply to new terminals. Restart sessions for changes to take effect.
                 </p>
               </Section>
 
-              <Section title="Debug Logging" icon={<path d="M4 4l8 8M4 12l8-8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
-                <Field label="Verbose Logging">
-                  <div className="flex items-center gap-3">
-                    <Toggle
-                      on={settings.debugMode}
-                      onClick={() => save({ debugMode: !settings.debugMode })}
-                      label="Verbose Logging"
-                    />
-                    <span className={`text-xs font-medium ${settings.debugMode ? 'text-blue' : 'text-[var(--text-muted)]'}`}>
-                      {settings.debugMode ? 'ON' : 'OFF'}
-                    </span>
-                  </div>
-                </Field>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
-                  Logs PTY input/output, session events, and IPC calls to app.log. Persists across updates.
-                </p>
+              <Section title="App log" icon={<path d="M4 4l8 8M4 12l8-8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
                 <button
+                  data-testid="settings-open-logs"
                   onClick={openDebugFolder}
-                  className="mt-2 text-[11px] text-blue hover:text-blue/80 transition-colors"
+                  className="text-[11px] text-blue hover:text-blue/80 transition-colors"
                 >
-                  Open log folder
+                  Open logs folder
                 </button>
                 {/* WP2 PR 4, P4.4 (row 56): each Codex account's own log folders */}
                 <AccountLogFoldersPanel />
               </Section>
 
-              <Section title="Advanced" icon={<path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M4 12l2-2M10 6l2-2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
-                <p className="text-[11px] text-[var(--text-muted)] mb-2 leading-relaxed">
-                  Re-display the account attribution banner on the Tokenomics page if you previously dismissed it.
-                </p>
-                <button
-                  onClick={() => updateAppMeta({ accountWizardDismissed: false })}
-                  className="px-3 py-1.5 text-sm bg-surface1 hover:bg-surface2 rounded transition-colors"
-                >
-                  Re-run account attribution wizard
-                </button>
-              </Section>
             </>
           )}
 
           {activeTab === 'accounts' && (
-            <AccountsSurface onAddClaudeAccount={handleAddAccount}>
+            <AccountsSurface>
               {/* #446: which account a RESUMED session (app-relaunch restore)
                   runs under. Only meaningful with 2+ accounts; default keeps
                   today's silent continue-under-last behaviour. */}
@@ -664,7 +652,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                   </select>
                 </Field>
                 <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  Only matters with two or more Claude accounts. Applies when the app restarts and reopens your sessions. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.
+                  Only matters with two or more Claude accounts. Applies when you open the app again and resume your sessions. After an app update you are not asked: each session keeps the account it was on. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.
                 </p>
               </Section>
             </AccountsSurface>
@@ -705,6 +693,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                 <ShortcutRow keys="Ctrl+1-9" action="Jump to session" />
               </div>
               <button
+                data-testid="settings-shortcuts-reset"
                 onClick={() => save({ keyboardShortcuts: { ...DEFAULT_SHORTCUTS } })}
                 className="mt-3 text-[11px] text-blue hover:text-blue/80 transition-colors"
               >
@@ -739,17 +728,11 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                 <BuildIdentityLine className="pt-0.5" />
                 <div className="pt-1 flex items-center gap-1.5">
                   <button
+                    data-testid="settings-view-changelog"
                     onClick={() => setShowWhatsNew(true)}
                     className="text-[11px] text-blue hover:text-blue/80 transition-colors"
                   >
                     View full changelog
-                  </button>
-                  <span className="text-[11px] text-[var(--text-muted)]">|</span>
-                  <button
-                    onClick={() => setShowTraining(true)}
-                    className="text-[11px] text-blue hover:text-blue/80 transition-colors"
-                  >
-                    Replay Training
                   </button>
                 </div>
               </div>
@@ -759,20 +742,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
       </PageFrame>
 
       {showWhatsNew && (
-        <WhatsNewModal
-          onClose={() => {
-            markWhatsNewSeen()
-            setShowWhatsNew(false)
-          }}
-          showAllVersions
-        />
-      )}
-      {showTraining && (
-        <TrainingWalkthrough
-          onClose={() => setShowTraining(false)}
-          showAll
-          mode="help"
-        />
+        <FullListDialog list={fullListFor({ road: 'stable', current: __APP_VERSION__, all: true })} onClose={() => setShowWhatsNew(false)} />
       )}
     </>
   )
@@ -787,8 +757,7 @@ type BooleanStatusLineKey = {
   [K in keyof StatusLineSettings]: StatusLineSettings[K] extends boolean ? K : never
 }[keyof StatusLineSettings]
 
-// Labels shared verbatim with onboarding p4's element switches (StatusLineStep
-// ELEMS) so the same element carries the same name on both surfaces.
+// The status line's element switches, by the names the line's elements carry.
 const STATUS_LINE_TOGGLES: { key: BooleanStatusLineKey; label: string; description: string }[] = [
   { key: 'showModel', label: 'Model', description: 'Shows the active model' },
   { key: 'showEffort', label: 'Effort level', description: 'Active reasoning effort next to the model' },
@@ -1020,15 +989,15 @@ function UsageBucketToggles(): React.ReactElement | null {
 
   if (labels === null) {
     return (
-      <div className="settings-card px-4 py-3 text-[11px] text-[var(--text-muted)]">
-        Loading your current usage limits…
+      <div className="settings-card px-4 py-3">
+        <WaitColumn word="Loading your current usage limits" testId="settings-limits-wait" />
       </div>
     )
   }
   if (labels.length === 0) {
     return (
       <div className="settings-card px-4 py-3 text-[11px] text-[var(--text-muted)]">
-        Per-limit toggles appear here once your usage limits load (start a session or open the account usage view once).
+        Per-limit toggles appear here once your usage limits load (start a session once).
       </div>
     )
   }
@@ -1086,8 +1055,7 @@ function FooterDisplayCard(): React.ReactElement {
         <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
           Minimal replaces each account&apos;s bars with traffic-light dots -- one for usage (the worse of your
           time windows) and one per model -- and shows the account&apos;s name instead of its email where you
-          have set one. Green under 70%, amber to 89%, red at 90% and above: the same points the bars change
-          colour. Exact figures move to the tooltip.
+          have set one. Green under 50%, amber from 50%, red from 90%. Exact figures move to the tooltip.
         </p>
       </div>
       <div className="p-4 flex items-center gap-3">
@@ -1107,6 +1075,12 @@ function FooterDisplayCard(): React.ReactElement {
 /* ── Status Line Preview (mock data) ─────────────────── */
 
 export function StatusLinePreview({ sl }: { sl: StatusLineSettings }) {
+  // The model the preview names is one a new session starts with, by the name the app's model list gives it: read,
+  // never typed in, so it cannot go old. The assistants are asked in their own order, the first with one answers.
+  const registry = useRegistryStore((s) => s.registry)
+  const startsWith = listRendererProviders().map((d) => d.configForm?.read(undefined, registry).model).find((m) => !!m) ?? ''
+  const modelName = startsWith ? resolveModelInfo(registry, startsWith).label : ''
+
   // Elements that are toggled off render at 30% opacity with strikethrough
   const vis = (on: boolean) =>
     on ? '' : 'opacity-30 line-through'
@@ -1120,7 +1094,7 @@ export function StatusLinePreview({ sl }: { sl: StatusLineSettings }) {
           preview (max-w-3xl, less its padding), and the box around it clips,
           so a single non-wrapping row cut off its last value. */}
       <div data-testid="status-line-preview-row" className="flex flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap px-2 py-1">
-        <span className={`text-text font-medium ${vis(sl.showModel)}`}>Claude 4 Sonnet</span>
+        <span className={`text-text font-medium ${vis(sl.showModel)}`}>{modelName}</span>
         <span className={`text-overlay1 ${vis(sl.showEffort)}`}>xhigh</span>
         <span className={`flex items-center gap-1 ${vis(sl.showAccount)}`}>
           <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--color-mauve)' }} />
@@ -1186,17 +1160,41 @@ function MockRateDots({ label, pct }: { label: string; pct: number }) {
 
 /* ── Check for Updates field ─────────────────────────── */
 
-type UpdateCheckStatus = 'idle' | 'checking' | 'up-to-date' | 'available'
+type UpdateCheckStatus = 'idle' | 'checking' | 'up-to-date' | 'available' | 'failed'
 
-export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?: () => void }) {
+export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpdateRequested?: () => void; updateBusy?: boolean }) {
   const [status, setStatus] = useState<UpdateCheckStatus>('idle')
   const [foundVersion, setFoundVersion] = useState<string | null>(null)
+  // 2.1.3-beta.36: why the last check could not ask GitHub (status 'failed').
+  const [failure, setFailure] = useState<UpdateCheckFailure>('error')
   const [installing, setInstalling] = useState(false)
   // #250: surface the running build (full tag) + release channel in the
   // up-to-date and update-available states. Channel comes from the store so it
   // stays in sync with the channel selector and the BottomBar Beta pill; version
   // is the build-time define already shown in the footer.
   const channel = useSettingsStore((s) => s.settings.updateChannel)
+
+  // A change of update channel starts the field over, so it never keeps
+  // offering what the earlier channel found: main installs
+  // only what a fresh check on the new channel finds, so Install now would end
+  // at Installer not found. A check still out on the earlier channel is
+  // ignored when it answers (`channelNow` no longer matches what it was asked on).
+  const channelNow = useRef(channel)
+  useOnChange(() => {
+    channelNow.current = channel
+    setStatus('idle')
+    setInstalling(false)
+  }, [channel])
+
+  // App's update ended with the app still running: the update dialog was
+  // cancelled, or the install failed (Installer not found, a download or
+  // integrity error). Install now can be pressed again. Without this the
+  // button stayed on Installing... until Settings was opened again. After the
+  // first render this runs only when updateBusy changes, so a false here means
+  // it was just true; on the first render nothing is installing yet.
+  useEffect(() => {
+    if (!updateBusy) setInstalling(false)
+  }, [updateBusy])
 
   // Route through App's handler so an install with sessions open goes via the
   // 'update' close dialog (session state saved first). The direct call is only
@@ -1213,33 +1211,45 @@ export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?
 
   const handleCheck = async () => {
     if (status === 'checking') return
+    const askedOn = channelNow.current
+    const stale = () => channelNow.current !== askedOn
     setStatus('checking')
     setFoundVersion(null)
     try {
-      const available = await window.electronAPI.update.check()
-      if (available) {
+      // Up to date only when GitHub answered (2.1.3-beta.36): a check that
+      // could not ask, or an answer of any other shape, is Couldn't check.
+      const result = updateCheckResultFrom(await window.electronAPI.update.check())
+      if (stale()) return
+      if (result.state === 'available') {
         setStatus('available')
         try {
           const ver = await window.electronAPI.update.getVersion()
-          if (ver) setFoundVersion(ver)
+          if (ver && !stale()) setFoundVersion(ver)
         } catch { /* version label is optional */ }
-      } else {
+      } else if (result.state === 'none') {
         setStatus('up-to-date')
+      } else {
+        setFailure(result.reason)
+        setStatus('failed')
       }
     } catch {
-      setStatus('idle')
+      if (stale()) return
+      setFailure('error')
+      setStatus('failed')
     }
   }
 
+  // While a check runs the button itself says so (Checking...), and no status is shown beside it.
   const statusText =
-    status === 'checking' ? 'Checking...' :
     status === 'up-to-date' ? 'Up to date' :
-    status === 'available' ? (foundVersion ? `Update available -- v${foundVersion}` : 'Update available') :
+    status === 'available' ? formatUpdateOffer(foundVersion) :
+    status === 'failed' ? "Couldn't check" :
     null
 
   const statusColor =
     status === 'up-to-date' ? 'text-green' :
     status === 'available' ? 'text-yellow' :
+    status === 'failed' ? 'text-peach' :
     'text-[var(--text-muted)]'
 
   // Once a check finds an update, the primary button BECOMES the install action
@@ -1269,8 +1279,20 @@ export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?
             {status === 'checking' ? 'Checking...' : 'Check now'}
           </button>
         )}
-        {statusText && status !== 'checking' && (
+        {statusText && (
           <span className={`text-xs ${statusColor}`}>{statusText}</span>
+        )}
+        {status === 'failed' && (
+          <>
+            <span className="text-[10px] text-[var(--text-muted)]">{UPDATE_CHECK_FAILURE_LABEL[failure]}</span>
+            <button
+              onClick={() => { void window.electronAPI.shell.openExternal(RELEASES_PAGE_URL) }}
+              title="Open the Releases page on GitHub"
+              className="text-[10px] text-blue hover:underline"
+            >
+              Releases
+            </button>
+          </>
         )}
         {(status === 'up-to-date' || status === 'available') && (
           <span className="text-[10px] text-[var(--text-muted)]" title="Installed version and release channel">
@@ -1290,7 +1312,6 @@ export function CheckForUpdatesField({ onUpdateRequested }: { onUpdateRequested?
 const UI_FAMILIES: { key: UiFontFamily; label: string }[] = [
   { key: 'system', label: 'System' },
   { key: 'inter', label: 'Inter' },
-  { key: 'serif', label: 'Serif' },
   { key: 'mono', label: 'Mono' },
 ]
 
@@ -1298,7 +1319,7 @@ const TYPOGRAPHY_REGIONS: { key: TypographyRegionKey; label: string; hint: strin
   { key: 'status', label: 'Status bars', hint: 'Per-session strip and the bottom footer' },
   { key: 'sidebar', label: 'Sidebar', hint: 'Session list and the collapsed nav rail' },
   { key: 'header', label: 'Session header + tabs', hint: 'Tab strip and the header above the terminal' },
-  { key: 'panels', label: 'Panels', hint: 'Settings, Tokenomics, Memory, Insights, Vision, Cloud Agents, Logs' },
+  { key: 'panels', label: 'Panels', hint: 'Settings, Tokenomics, Memory, Insights, Agent tools, Transcripts, Machines' },
 ]
 
 function asPercent(scale: number): string {
@@ -1355,6 +1376,10 @@ function FontSizeTab({ settings, save }: {
   const resetRegion = (key: TypographyRegionKey) => {
     save({ typography: { ...typography, regions: { ...typography.regions, [key]: {} } } })
   }
+  // 2.1.3-beta.37 (UXS1): the global Size's draft while its slider is
+  // dragged, previewed by the sample line alone (SettingsRange.tsx).
+  const [globalDraft, setGlobalDraft] = useState<number | null>(null)
+  const sampleScale = globalDraft ?? typography.globalScale
 
   return (
     <>
@@ -1362,23 +1387,26 @@ function FontSizeTab({ settings, save }: {
         <Field label="Font">
           <FamilyPicker value={typography.globalFontFamily} onPick={(f) => setGlobal({ globalFontFamily: f ?? 'inter' })} />
         </Field>
-        <Field label="Size">
+        <Field label="Size" testId="settings-typography-size-row">
           <div className="flex items-center gap-3">
-            <input
-              type="range"
+            <SettingsRange
               min={0.8}
               max={1.3}
               step={0.05}
               value={typography.globalScale}
-              onChange={(e) => setGlobal({ globalScale: parseFloat(e.target.value) })}
+              onCommit={(v) => setGlobal({ globalScale: v })}
+              ariaLabel="Size"
+              testId="settings-typography-size"
+              onDraft={setGlobalDraft}
+              format={asPercent}
               className="w-32"
+              labelClassName="text-sm text-subtext0 tabular-nums w-10"
             />
-            <span className="text-sm text-subtext0 tabular-nums w-10">{asPercent(typography.globalScale)}</span>
           </div>
         </Field>
         <div
           className="rounded-lg border border-surface0/70 bg-surface0/20 px-3 py-2 text-text"
-          style={{ fontFamily: familyCss(typography.globalFontFamily), fontSize: 13 * typography.globalScale }}
+          style={{ fontFamily: familyCss(typography.globalFontFamily), fontSize: 13 * sampleScale }}
         >
           The quick brown fox jumps over the lazy dog
         </div>
@@ -1396,7 +1424,7 @@ function FontSizeTab({ settings, save }: {
           const scale = region.scale ?? 1
           const overridden = region.scale !== undefined || region.fontFamily !== undefined
           return (
-            <div key={r.key} className="rounded-lg border border-surface0/60 bg-surface0/15 px-3 py-2.5 space-y-2">
+            <div key={r.key} data-testid={`settings-typography-region-${r.key}`} className="rounded-lg border border-surface0/60 bg-surface0/15 px-3 py-2.5 space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-sm text-text leading-tight">{r.label}</div>
@@ -1410,16 +1438,18 @@ function FontSizeTab({ settings, save }: {
               </div>
               <div className="flex items-center gap-3">
                 <span className="text-[11px] text-overlay1 w-9 shrink-0">Size</span>
-                <input
-                  type="range"
+                <SettingsRange
                   min={0.7}
                   max={1.2}
                   step={0.05}
                   value={scale}
-                  onChange={(e) => setRegion(r.key, { scale: parseFloat(e.target.value) })}
+                  onCommit={(v) => setRegion(r.key, { scale: v })}
+                  ariaLabel={`${r.label} size`}
+                  testId={`settings-typography-${r.key}-size`}
+                  format={asPercent}
                   className="w-28"
+                  labelClassName="text-sm text-subtext0 tabular-nums w-10"
                 />
-                <span className="text-sm text-subtext0 tabular-nums w-10">{asPercent(scale)}</span>
               </div>
               <div className="flex items-center gap-3">
                 <span className="text-[11px] text-overlay1 w-9 shrink-0">Font</span>
@@ -1447,31 +1477,33 @@ function FontSizeTab({ settings, save }: {
         </Field>
         <Field label="Font Size">
           <div className="flex items-center gap-3">
-            <input
-              type="range"
+            <SettingsRange
               min={11}
+              ariaLabel="Font Size"
               max={20}
               value={terminal.fontSize}
-              onChange={(e) => {
-                const sz = parseInt(e.target.value)
+              onCommit={(v) => {
+                const sz = Math.round(v)
                 save({ terminal: { ...terminal, fontSize: sz }, terminalFontSize: sz })
               }}
+              format={(v) => `${Math.round(v)}px`}
               className="w-32"
+              labelClassName="text-sm text-subtext0 tabular-nums w-8"
             />
-            <span className="text-sm text-subtext0 tabular-nums w-8">{terminal.fontSize}px</span>
           </div>
         </Field>
         <Field label="Line Height">
           <div className="flex items-center gap-3">
-            <input
-              type="range"
+            <SettingsRange
               min={10}
+              ariaLabel="Line Height"
               max={16}
               value={Math.round(terminal.lineHeight * 10)}
-              onChange={(e) => save({ terminal: { ...terminal, lineHeight: parseInt(e.target.value) / 10 } })}
+              onCommit={(v) => save({ terminal: { ...terminal, lineHeight: Math.round(v) / 10 } })}
+              format={(v) => (Math.round(v) / 10).toFixed(1)}
               className="w-32"
+              labelClassName="text-sm text-subtext0 tabular-nums w-8"
             />
-            <span className="text-sm text-subtext0 tabular-nums w-8">{terminal.lineHeight.toFixed(1)}</span>
           </div>
         </Field>
       </Section>
@@ -1480,71 +1512,59 @@ function FontSizeTab({ settings, save }: {
 }
 
 /**
- * Settings, General, Built-in Tools: the conductor MCP master, the simple
- * per-tool switches, and the Code review group (one switch per review
- * direction, each live only while that review could run). The master off
- * makes everything below it inert.
+ * Title bar statuses (2.1.3-beta.40, STAT40 PR 3): the setup page's choice, changed here: Hidden (every group folded into the
+ * Statuses button) or Always shown (every group on the bar). A press writes what the page writes (writePinsChoice), the one
+ * default over any pin of a group. It reads the pins as the page does: with a user's own mix of pins (a group pinned in the
+ * fly-out) neither choice is pressed, and a press still writes, which is how a mix is given up. The choice is read over the
+ * groups that are on, so the row can show Always shown while the saved default is still Hidden (every group pinned in the
+ * fly-out): a press of the choice it shows then writes too, unless the pins already are that default alone, so a group added
+ * later (Codex turned on) follows the row, as the page's Continue does in the same state. It follows the settings, so a pin
+ * pressed in the fly-out moves it. The two choices are drawn as Settings draws its other pick-one choices (Cursor Style):
+ * two buttons that take the room their words need, the pressed one filled and tinted in the accent, neither for a mix.
  */
-export function BuiltinToolsSection({ settings, save, onOpenAccounts }: {
-  settings: AppSettings
-  save: (updates: Partial<AppSettings>) => void | Promise<void>
-  onOpenAccounts: () => void
-}) {
+const STATUS_CHOICES: ReadonlyArray<{ value: PinsChoice; label: string }> = [
+  { value: 'hidden', label: 'Hidden' },
+  { value: 'shown', label: 'Always shown' },
+]
+
+function TitleBarStatusesField() {
+  const pins = useSettingsStore((s) => s.settings.statusPins)
+  // The groups that are on, as one string so the store compares it by value; no assistant's setting is named here.
+  const groupIds = useSettingsStore((s) => statusGroupIdsOn(s.settings).join(','))
+  const choice = choiceOfPins(pins, groupIds.split(','))
   return (
-    <Section title="Built-in Tools" icon={<path d="M8 2v4M8 10v4M2 8h4M10 8h4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
-      <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={settings.conductorToolsEnabled !== false}
-          onChange={(e) => save({ conductorToolsEnabled: e.target.checked })}
-          className="mt-0.5 rounded border-surface1"
-          data-testid="builtin-tools-master"
-        />
-        <span>
-          Give sessions the built-in tools (conductor MCP)
-          <span className="block text-[10px] text-[var(--text-muted)]">A local helper registered per session (Claude, Codex, local and SSH). Applies to new sessions.</span>
-        </span>
-      </label>
-      <div
-        inert={settings.conductorToolsEnabled === false}
-        className={settings.conductorToolsEnabled !== false ? 'pl-6 space-y-1.5' : 'pl-6 space-y-1.5 opacity-40'}
-        data-testid="builtin-tools-list"
-      >
-        {([
-          ['vision', 'Vision: see & drive a browser'],
-          ['hostTransfer', 'Host screenshots (incl. over SSH)'],
-          ['canvas', 'Agent Canvas: read the rendered page'],
-        ] as const).map(([key, label]) => (
-          <label key={key} className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={(settings.conductorTools ?? DEFAULT_CONDUCTOR_TOOLS)[key] !== false}
-              onChange={(e) =>
-                save({
-                  conductorTools: {
-                    ...DEFAULT_CONDUCTOR_TOOLS,
-                    ...(settings.conductorTools || {}),
-                    [key]: e.target.checked,
-                  },
-                })
-              }
-              className="rounded border-surface1"
-            />
-            {label}
-          </label>
-        ))}
-        <div className="pt-2">
-          <CodeReviewTools onOpenAccounts={onOpenAccounts} />
-        </div>
+    <Field label="Title bar statuses">
+      <div role="group" aria-label="Title bar statuses" className="flex gap-1" data-testid="settings-statuses">
+        {STATUS_CHOICES.map((o) => {
+          const on = choice === o.value
+          return (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={on}
+              onClick={() => { if (!(on && pinsAreChoice(pins, o.value))) void writePinsChoice(o.value) }}
+              className={`px-3 py-1.5 rounded-md text-xs whitespace-nowrap transition-colors focus-ring-strong ${
+                on ? 'bg-blue/20 text-blue border border-blue/30' : 'bg-surface0/60 text-overlay1 border border-surface0/80 hover:text-text'
+              }`}
+              data-testid={`settings-statuses-${o.value}`}
+            >
+              {o.label}
+            </button>
+          )
+        })}
       </div>
-    </Section>
+    </Field>
   )
 }
 
 /* ── Shared section/field helpers ─────────────────────── */
 
-export function Section({ title, icon, mark, testId, children }: {
+export function Section({ title, hover, icon, mark, testId, ref, children }: {
   title: string
+  /** A hover on the heading, for a group whose name changed (it says the old one). Nothing is drawn for it. */
+  hover?: string
+  /** The card's element, for a part that scrolls to it. */
+  ref?: React.Ref<HTMLDivElement>
   icon?: React.ReactNode
   /** Drawn instead of `icon`: an element of its own (a provider's mark). */
   mark?: React.ReactNode
@@ -1553,25 +1573,26 @@ export function Section({ title, icon, mark, testId, children }: {
 }) {
   return (
     <div
+      ref={ref}
       className="settings-card overflow-hidden"
       data-testid={testId}
     >
-      <div className="px-4 py-2.5 flex items-center gap-2 border-b settings-divider">
+      <div className="px-4 py-2.5 flex items-center gap-2 border-b settings-divider" title={hover} data-testid={hover ? 'settings-section-hover' : undefined}>
         {mark ?? (icon && (
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" className="shrink-0" style={{ color: 'var(--text-secondary)' }}>
             {icon}
           </svg>
         ))}
-        <SectionLabel>{title}</SectionLabel>
+        <SectionLabel flush>{title}</SectionLabel>
       </div>
       <div className="p-4 space-y-3">{children}</div>
     </div>
   )
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+export function Field({ label, testId, children }: { label: string; testId?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div className="flex items-center justify-between gap-4" data-testid={testId}>
       <label className="text-sm text-text shrink-0">{label}</label>
       <div className="flex-1 max-w-xs">{children}</div>
     </div>
@@ -1591,12 +1612,15 @@ export function ShortcutRow({ keys, action }: { keys: string; action: string }) 
 // control renders identically regardless of utility emission or cascade order
 // -- a prior build showed the knob detached from a collapsed track. Track is
 // 44x24, the 16px knob is inset 4px and slides 20px between off and on.
-export function Toggle({ on, onClick, label }: { on: boolean; onClick: () => void; label?: string }) {
+export function Toggle({ on, onClick, label, asSwitch, testId }: { on: boolean; onClick: () => void; label?: string; asSwitch?: boolean; testId?: string }) {
   return (
     <button
       onClick={onClick}
-      aria-pressed={on}
+      role={asSwitch ? 'switch' : undefined}
+      aria-checked={asSwitch ? on : undefined}
+      aria-pressed={asSwitch ? undefined : on}
       aria-label={label}
+      data-testid={testId}
       className="relative shrink-0 rounded-full transition-colors duration-200"
       style={{ width: 44, height: 24, background: on ? 'var(--color-blue)' : 'var(--surface-overlay)' }}
     >
@@ -1616,6 +1640,7 @@ export function TabsRail({ activeTab, onChange }: { activeTab: SettingsTab; onCh
         return (
           <button
             key={tab.id}
+            data-testid={`settings-tab-${tab.id}`}
             onClick={() => onChange(tab.id)}
             className="w-full text-left px-3 py-1.5 text-xs transition-colors focus-ring-strong-inset"
             style={{
@@ -1716,6 +1741,7 @@ function ShortcutEditor({ action, label, shortcut, allShortcuts, onSave }: {
         ) : (
           <>
             <button
+              data-testid={`shortcut-keys-${action}`}
               onClick={() => setEditing(true)}
               className={`px-1 py-1 rounded-md transition-colors border ${
                 conflict ? 'bg-red/10 border-red/30' : 'border-transparent hover:bg-surface0'
@@ -1725,6 +1751,7 @@ function ShortcutEditor({ action, label, shortcut, allShortcuts, onSave }: {
               <Kbd>{shortcut}</Kbd>
             </button>
             <button
+              data-testid={`shortcut-test-${action}`}
               onClick={() => setTesting(true)}
               className="px-1.5 py-1 rounded-md text-[10px] bg-surface0/40 text-[var(--text-muted)] hover:text-text transition-colors border border-transparent hover:border-surface0/60"
               title="Test this shortcut"

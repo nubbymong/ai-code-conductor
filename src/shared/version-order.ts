@@ -1,12 +1,11 @@
 /**
  * Version ordering, to the precision this app's release model actually needs.
  *
- * Two comparators already existed and neither can do this job. The Sentinel one
+ * The other comparator in the app cannot do this job. The Sentinel one
  * (`src/main/sentinel/sentinel-version.ts`) deliberately IGNORES prerelease
  * suffixes, which is right for a "minimum Claude Code version" floor and wrong
- * here — `2.1.0-beta.13` and `2.1.0-beta.14` would compare equal. The one in
- * `training-steps.ts` splits on '.' and maps Number, so `2.1.0-beta.14` parses
- * as `[2, 1, NaN]`. Both also sit where the other process cannot reach them.
+ * here — `2.1.0-beta.13` and `2.1.0-beta.14` would compare equal. It also sits
+ * where the renderer cannot reach it.
  *
  * The ordering rules come from docs/versioning.md: `-beta.N` and `-rc.N` both
  * ride the beta channel, rc outranks beta, and a final release outranks both.
@@ -89,7 +88,7 @@ export function releaseLine(version: string): string | null {
  *
  * What's New keys its content to the final release (owner rule 2026-10-11):
  * every prerelease of 2.1.1 shows the 2.1.1 story, and none of them counts as
- * having seen it. See `whatsNewAnchorFor` in renderer/onboarding/upgrade-flow.ts.
+ * having seen it. See `seenVersionFor` in renderer/setup/update-due.ts.
  */
 export function finalRelease(version: string): string | null {
   const p = parse(version)
@@ -109,10 +108,10 @@ export function isPrerelease(version: string): boolean {
 /**
  * Did the user cross into a different release line?
  *
- * This is the question the first-run tour turns on: 2.0.x → 2.1.0 is a new line
+ * This is the question running setup again turns on: 2.0.x → 2.1.0 is a new line
  * and worth walking someone through again; 2.1.0-beta.13 → 2.1.0-beta.14 is
  * not. An unparseable "from" counts as a crossing, because we cannot show that
- * it was not one and the tour is the safer thing to get wrong.
+ * it was not one and setup is the safer thing to get wrong.
  */
 export function crossedReleaseLine(from: string, to: string): boolean {
   const a = releaseLine(from)

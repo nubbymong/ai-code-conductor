@@ -1,10 +1,16 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { getConductorMcpPort, issueMcpSessionToken } from '../conductor-mcp-server'
 import { getProvider } from '../providers'
-import { atomicWriteSecure, mkdirSecure, hardenCredentialDir } from '../account-profiles'
+import type { HeldToolRelay } from '../providers/types'
 import { logWarn } from '../debug-logger'
+import { SID_RE } from '../session-helper/protocol'
+import { localSessionFilesDir } from './local-session-files-dir'
+import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
+import { isAskConductorSession } from '../ask-conductor/ask-sessions'
+import { ASK_TOOL_PERMISSIONS, CANVAS_TOOL_PERMISSIONS, accountUserSettings, sessionSettings } from './session-settings'
+import { readUserSettingsText } from '../account-settings'
+import type { ProviderSettingsPart } from '../providers/core'
 
 /**
  * Path to the local-session settings file. Mirrors the SSH remote layout
@@ -13,7 +19,7 @@ import { logWarn } from '../debug-logger'
  */
 export function getLocalSessionSettingsPath(sessionId: string): string {
   const safeSid = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  return path.join(os.homedir(), '.claude', `settings-${safeSid}.json`)
+  return path.join(localSessionFilesDir(), `settings-${safeSid}.json`)
 }
 
 /**
@@ -23,7 +29,7 @@ export function getLocalSessionSettingsPath(sessionId: string): string {
  */
 export function getLocalSessionMcpConfigPath(sessionId: string): string {
   const safeSid = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  return path.join(os.homedir(), '.claude', `mcp-${safeSid}.json`)
+  return path.join(localSessionFilesDir(), `mcp-${safeSid}.json`)
 }
 
 /**
@@ -40,12 +46,13 @@ export function getLocalSessionMcpConfigPath(sessionId: string): string {
  */
 export function getLocalSessionStatusUrlPath(sessionId: string): string {
   const safeSid = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  return path.join(os.homedir(), '.claude', `ccc-status-${safeSid}.url`)
+  return path.join(localSessionFilesDir(), `ccc-status-${safeSid}.url`)
 }
 
 /**
  * Seed a local-session settings file as a full clone of the user's
- * ~/.claude/settings.json. Used for hooks/statusLine overrides only --
+ * ~/.claude/settings.json, or, for a session on an added account, of what that
+ * account's copy takes of it. Used for hooks/statusLine overrides only --
  * NOT for mcpServers (claude.exe ignores mcpServers in --settings files).
  *
  * Claude Code's `--settings` flag may either REPLACE user settings entirely
@@ -74,64 +81,99 @@ export interface WriteSessionSettingsOptions {
    *  prompts. Additive only — the user's deny/ask lists are never touched and
    *  a deny still wins under Claude's permission semantics. */
   allowCanvasTools?: boolean
+  /** Set for a session on an added account: the provider's settings part, which the account's copy is written with. The
+   *  user's part is then what that part composes from the user's file, as on another machine (session-settings.ts
+   *  accountUserSettings); without it, the file whole, as this computer's own account and a session on no account have it. */
+  accountSettings?: Pick<ProviderSettingsPart, 'compose'>
 }
 
 /**
- * Canvas tools that may skip the approval prompt.
- *
- * ONLY the two READS, and only because they read CCC's own state: the snapshot
- * of a page this app rendered, and the notes the user wrote in this app's own
- * UI. Neither takes a path or any other argument that widens what it can touch.
- *
- * `canvas_render` is deliberately NOT here. It accepts `htmlPath`, an absolute
- * path the MODEL supplies, read with the app's privileges. Pre-allowing it
- * removed the last human gate on that read — adversarial review (2026-08-14)
- * drove it to a private key with no prompt and nothing on screen. The read is
- * now confined to the session's project directory (resolveInsideCanvasRoot),
- * but confinement and prompt-suppression should not land in the same change:
- * the prompt costs one keypress per render and it is the thing that would have
- * caught that. The UX problem it was added for — a 37 KB document flooding the
- * approval prompt — is already fixed by `htmlPath` being one line.
+ * The sessions whose latest launch got no status line from the app: the
+ * Status line switch was off (no resourcesDir), the command could not be set
+ * up, the deployed script failed its launch check, the settings file was not
+ * written, or it turns every hook off (disableAllHooks: Claude Code then runs
+ * no status line). Such a session reports no usage figure, so the Usage page
+ * fetches its account as it does an account no session uses (account-usage.ts,
+ * setLiveUsageSessionReports). Set at each launch's settings
+ * write, or read back when a tab takes over a session an update kept running
+ * (noteKeptLaunchStatusLine), and cleared when the session's settings are
+ * removed at its end.
  */
-const CANVAS_TOOL_PERMISSIONS = ['mcp__conductor__canvas_snapshot', 'mcp__conductor__canvas_review']
+const launchedWithoutAppStatusLine = new Set<string>()
+
+/** The session's settings file as it is now; null where there is none that reads. */
+function readSessionSettings(sessionId: string): { statusLine?: { command?: unknown }; disableAllHooks?: unknown } | null {
+  try {
+    const v = JSON.parse(fs.readFileSync(getLocalSessionSettingsPath(sessionId), 'utf-8')) as unknown
+    return v && typeof v === 'object' ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** Whether the session's settings file turns every hook off (disableAllHooks):
+ *  Claude Code then runs no hook and no status line, so neither can report a
+ *  move. Read from the file, which is what the run was given; false where there
+ *  is none to read. */
+export function sessionHooksDisabled(sessionId: string): boolean {
+  return readSessionSettings(sessionId)?.disableAllHooks === true
+}
+
+/** Whether the session's latest launch got no status line from the app. False
+ *  for a session neither launched nor taken over in this run. */
+export function sessionLaunchedWithoutAppStatusLine(sessionId: string): boolean {
+  return launchedWithoutAppStatusLine.has(sessionId)
+}
+
+/**
+ * 2.1.3-beta.17 (S16 step 5): a session an app update kept
+ * running, taken over by its restored tab with no launch, so this run wrote no
+ * settings file for it: whether its launch got the app's status line is read
+ * back from the settings file that launch wrote and the update kept. The
+ * app's statusLine runs the app's script with this session's id
+ * (statusline-command.ts); a statusLine of the user's own, none, a file that
+ * turns every hook off, or one that does not read counts as without it.
+ */
+export function noteKeptLaunchStatusLine(sessionId: string): void {
+  const v = readSessionSettings(sessionId)
+  const command = v?.statusLine?.command
+  const app = v?.disableAllHooks !== true && typeof command === 'string' && command.includes('claude-multi-statusline.js') && command.includes(` ${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
+  if (app) launchedWithoutAppStatusLine.delete(sessionId)
+  else launchedWithoutAppStatusLine.add(sessionId)
+}
 
 export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionSettingsOptions = {}): string {
-  const claudeDir = path.join(os.homedir(), '.claude')
-  // ~/.claude is created securely inside atomicJsonWrite (mkdirSecure + 0700) at
+  // Without the app's status line until this launch's file is written with it
+  // (below), so a throw on the way leaves the session counted as reporting nothing.
+  launchedWithoutAppStatusLine.add(sessionId)
+  let appStatusLine = false
+  const claudeDir = localSessionFilesDir()
+  // ~/.claude is created securely inside writeJsonSecurely (mkdirSecure) at
   // write time -- no plain mkdir here, which would silently accept a pre-planted
   // junction. The settings.json read below fails closed if the dir is absent.
 
   let shared: Record<string, unknown> = {}
-  try {
-    const sharedPath = path.join(claudeDir, 'settings.json')
-    const raw = fs.readFileSync(sharedPath, 'utf-8')
-    const parsed = JSON.parse(raw) as unknown
-    if (parsed && typeof parsed === 'object') {
-      shared = parsed as Record<string, unknown>
+  const sharedPath = path.join(claudeDir, 'settings.json')
+  if (opts.accountSettings) {
+    shared = accountUserSettings(opts.accountSettings, readUserSettingsText(sharedPath))
+  } else {
+    try {
+      const raw = fs.readFileSync(sharedPath, 'utf-8')
+      const parsed = JSON.parse(raw) as unknown
+      if (parsed && typeof parsed === 'object') {
+        shared = parsed as Record<string, unknown>
+      }
+    } catch {
+      /* shared settings may not exist yet (fresh install) -- start empty */
     }
-  } catch {
-    /* shared settings may not exist yet (fresh install) -- start empty */
   }
 
-  // Clone every top-level key from shared so injectHooks can overlay the
-  // `hooks` key without dropping the user's outputStyle, permissions, etc.
-  const sesCfg: Record<string, unknown> = { ...shared }
-
-  // v1.5.12: opt-in disable of CC's dynamic workflows feature. Overrides any
-  // existing value in the shared settings.json -- the CCC toggle is the
-  // authoritative source for newly spawned sessions. Set to undefined would
-  // leave the shared value alone, which is what we want for the off path.
-  if (opts.disableWorkflows) {
-    sesCfg.disableWorkflows = true
-  }
-
-  // U2: deliver the statusLine PER-SESSION rather than via a global
-  // ~/.claude/settings.json write. Overrides any statusLine inherited from the
-  // shared clone so external `claude` runs outside CCC keep their native line.
+  // The app's status line, delivered PER-SESSION rather than via a global ~/.claude/settings.json write
+  // (sessionSettings overrides any statusLine inherited from the shared clone, so external `claude` runs outside CCC keep their
+  // native line).
   //
-  // Local unification (harmonise-remote): deliver over the SAME channel as the
-  // SSH shims — a loopback POST to the conductor MCP server, per-session HMAC in
-  // the query. No tunnel locally, so the only gate is the server having bound
+  // Local unification (harmonise-remote): deliver by a loopback POST to the conductor MCP server, per-session HMAC in
+  // the query. The only gate is the server having bound
   // (port > 0); statusPostUrl returns '' otherwise and the bridge falls back to
   // the watched status file. try/catch because the charset guard in
   // statusPostUrl throws rather than emitting a malformed URL — a failure here
@@ -142,13 +184,14 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // getLocalSessionStatusUrlPath. A write failure leaves `urlFile` empty, so the
   // command carries no argv[3] at all and the bridge degrades to the status-file
   // delivery — never a fallback that would put the URL back on the command line.
+  let statusLine: Record<string, unknown> | undefined
   if (opts.resourcesDir) {
     // The Claude package's statusline helpers, through the registered
     // provider (WP2 PR 4: no deep import into the package).
     const claude = getProvider('claude')
     let statusUrl = ''
     try {
-      statusUrl = claude.statusPostUrl?.(sessionId, undefined, getConductorMcpPort(), true) ?? ''
+      statusUrl = claude.statusPostUrl?.(sessionId, getConductorMcpPort(), true) ?? ''
     } catch {
       statusUrl = ''
     }
@@ -158,10 +201,11 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
     } else {
       removeLocalSessionStatusUrl(sessionId)
     }
-    const statusLine = claude.statuslineSetting?.(opts.resourcesDir, sessionId, urlFile || undefined)
-    if (statusLine) {
-      sesCfg.statusLine = statusLine
-    } else if (statusLine === null) {
+    const setting = claude.statuslineSetting?.(opts.resourcesDir, sessionId, urlFile || undefined)
+    if (setting) {
+      statusLine = setting as Record<string, unknown>
+      appStatusLine = true
+    } else if (setting === null) {
       // The command would carry a folder path the shell reads as more than a
       // path: the app's status line is not set up (statusline-command.ts).
       // The user's own statusLine from the shared clone stays, as it does
@@ -170,27 +214,23 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
     }
   }
 
-  // Union the canvas tools into permissions.allow, preserving everything the
-  // user already has there. Shape-defensive: a malformed permissions value in
-  // the shared file is left exactly as it was (never "repaired" into shape).
-  if (opts.allowCanvasTools) {
-    const permissions = sesCfg.permissions
-    if (permissions === undefined) {
-      sesCfg.permissions = { allow: [...CANVAS_TOOL_PERMISSIONS] }
-    } else if (permissions && typeof permissions === 'object' && !Array.isArray(permissions)) {
-      const perm = { ...(permissions as Record<string, unknown>) }
-      const allow = Array.isArray(perm.allow) ? perm.allow : perm.allow === undefined ? [] : null
-      if (allow !== null) {
-        const merged = [...allow]
-        for (const tool of CANVAS_TOOL_PERMISSIONS) if (!merged.includes(tool)) merged.push(tool)
-        perm.allow = merged
-        sesCfg.permissions = perm
-      }
-    }
-  }
+  // The canvas tools unioned into permissions.allow (an Ask Conductor session's own read-only tool beside them): the same
+  // function a session on another machine is given its settings by (session-settings.ts), so a setting added there reaches both.
+  const allowTools = opts.allowCanvasTools ? (isAskConductorSession(sessionId) ? [...CANVAS_TOOL_PERMISSIONS, ...ASK_TOOL_PERMISSIONS] : CANVAS_TOOL_PERMISSIONS) : []
+  const sesCfg = sessionSettings(shared, { workflowsOff: !!opts.disableWorkflows, statusLine, allowTools })
+  const hooksOff = sesCfg.disableAllHooks === true
 
   const sesPath = getLocalSessionSettingsPath(sessionId)
-  return atomicJsonWrite(sesPath, sesCfg)
+  // The launch reports usage only when the app's status line is set AND the
+  // file that carries it was written: a failed write launches without
+  // --settings (pty-manager), so without the status line.
+  // It carries no secret until injectHooks writes the hooks into it (the
+  // status line's command names the address file, never the address), so it
+  // is written straight to its path (session-token-files.ts).
+  if (writeJsonSecurely(sesPath, sesCfg, false, sessionId) === 'written' && appStatusLine && !hooksOff) {
+    launchedWithoutAppStatusLine.delete(sessionId)
+  }
+  return sesPath
 }
 
 /**
@@ -235,27 +275,148 @@ export function writeLocalSessionMcpConfig(sessionId: string, includeConductor =
   }
   const cfg = { mcpServers }
   const cfgPath = getLocalSessionMcpConfigPath(sessionId)
-  return atomicJsonWrite(cfgPath, cfg)
+  // The conductor entry carries the session's token; an empty mcpServers
+  // carries none (a secret is written only into a file the
+  // app proved owner-only, session-token-files.ts).
+  return atomicJsonWrite(cfgPath, cfg, 'conductor' in mcpServers, sessionId)
+}
+
+/** What switchMcpConfigToHelper did (2.1.3-beta.11, plan section B2). */
+export type HelperMcpConfigResult =
+  /** The file's `conductor` entry now starts the helper's relay. */
+  | 'switched'
+  /** The file holds no `conductor` entry in the loopback form
+   *  writeLocalSessionMcpConfig writes for this session (the built-in tools
+   *  are off, the server was not started at the spawn, or the file was not
+   *  written): nothing to switch. */
+  | 'no-conductor'
+  /** A path the relay needs cannot be written into the file exactly. */
+  | 'unsafe-path'
+  /** The file could not be written; it was left as it was. */
+  | 'not-written'
+
+/** Whether `entry` is the `conductor` entry writeLocalSessionMcpConfig writes
+ *  for `sessionId`: its two fields alone, the SSE type, and a loopback URL
+ *  naming this session and carrying a token. */
+function isLoopbackConductorEntry(entry: unknown, sessionId: string): boolean {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+  const e = entry as Record<string, unknown>
+  const keys = Object.keys(e)
+  if (keys.length !== 2 || !keys.includes('type') || !keys.includes('url') || e.type !== 'sse' || typeof e.url !== 'string') return false
+  const head = 'http://localhost:'
+  let mid: string
+  try { mid = `/sse?cccSessionId=${encodeURIComponent(sessionId)}&token=` } catch { return false }
+  if (!e.url.startsWith(head)) return false
+  const at = e.url.indexOf(mid, head.length)
+  if (at < 0) return false
+  const token = e.url.slice(at + mid.length)
+  return /^[0-9]{1,5}$/.test(e.url.slice(head.length, at)) && token.length > 0 && !/[&\s]/.test(token)
+}
+
+/** A control character anywhere (C0, DEL, C1). */
+const RELAY_CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/
+/** Half of a surrogate pair on its own: not Unicode, so no program reads it back as written. */
+const RELAY_LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+
+/** Whether `p` can be the helper's path or its store's in a session's MCP
+ *  config exactly: absolute (on Windows from a drive's root, never a network
+ *  or device path), with no control character and no lone surrogate. */
+function relayPathWritable(p: unknown, win32: boolean): p is string {
+  if (typeof p !== 'string' || p.length === 0 || RELAY_CONTROL_RE.test(p) || RELAY_LONE_SURROGATE_RE.test(p)) return false
+  return win32 ? /^[A-Za-z]:\\/.test(p) : p.startsWith('/')
+}
+
+/** The `conductor` entry that starts the helper's relay mode as the
+ *  session's tool server. The name stays, so the tools a session is allowed
+ *  (CANVAS_TOOL_PERMISSIONS above) apply unchanged. */
+function relayConductorEntry(relay: HeldToolRelay): Record<string, unknown> {
+  return { type: 'stdio', command: relay.helperPath, args: ['mcp', '--store', relay.store, '--session', relay.sid] }
 }
 
 /**
- * Write the per-session status-URL file, 0600, through the same
- * mkdirSecure + hardenCredentialDir + atomic-rename writer the token-bearing
- * `mcp-<sid>.json` uses. Returns the path, or '' when the write failed — the
- * caller then omits argv[3] entirely rather than falling back to putting the URL
- * on the command line.
+ * Point a Claude Code session's per-session MCP config at the session
+ * helper's relay, in place (2.1.3-beta.11, plan section B2). The file was
+ * written for the loopback server by writeLocalSessionMcpConfig in the same
+ * synchronous run as the spawn call (pty-manager.ts: spawnAgentPty, then
+ * writeLocalSessionMcpConfig), so always before the holder answers
+ * term.launched. Once the session's holder has launched it and before the
+ * launch line reaches it (Claude Code reads the file when it starts), this
+ * replaces the `conductor` entry's loopback address and credential with the
+ * relay (`<helper> mcp --store <store> --session <sid>`); every other key and
+ * entry stays as it was. Only a file that holds the app's own loopback entry
+ * for this session is switched (the tools are on). Written through the same
+ * owner-only writer. FAIL-SAFE: on anything but 'switched' the file is as it
+ * was, and the session keeps its loopback route. The paths go into this
+ * session's own file and nowhere else.
+ *
+ * 2.1.3-beta.34: the session helper switches the file just before its holder
+ * launches the session (a direct start's CLI reads it at once), so a launch
+ * the holder then refuses needs the switch taken back before the usual start
+ * reads the file. `onSwitched` is handed that way back once the file is
+ * switched: while the `conductor` entry is still the relay this switch wrote,
+ * it is the loopback entry the file held before again (every other key as
+ * the file holds it then), true once written. The credential stays in its
+ * closure, never in a log line.
+ */
+export function switchMcpConfigToHelper(a: { configPath: string; sessionId: string; relay: HeldToolRelay; platform?: NodeJS.Platform; onSwitched?: (back: () => boolean) => void }): HelperMcpConfigResult {
+  const cfgPath = a.configPath
+  let cfg: unknown
+  try {
+    cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'))
+  } catch {
+    return 'no-conductor'
+  }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return 'no-conductor'
+  const servers = (cfg as Record<string, unknown>).mcpServers
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return 'no-conductor'
+  if (!Object.prototype.hasOwnProperty.call(servers, 'conductor') || !isLoopbackConductorEntry((servers as Record<string, unknown>).conductor, a.sessionId)) return 'no-conductor'
+  const win32 = (a.platform ?? process.platform) === 'win32'
+  if (!relayPathWritable(a.relay.helperPath, win32) || !relayPathWritable(a.relay.store, win32) || !SID_RE.test(a.relay.sid)) return 'unsafe-path'
+  // Each key keeps its place: an existing key set again in a literal stays
+  // where it was, so only the `conductor` entry's own text changes.
+  const relay = relayConductorEntry(a.relay)
+  const next = { ...(cfg as Record<string, unknown>), mcpServers: { ...(servers as Record<string, unknown>), conductor: relay } }
+  if (writeJsonSecurely(cfgPath, next, true, a.sessionId) !== 'written') return 'not-written'
+  const loopback = (servers as Record<string, unknown>).conductor
+  a.onSwitched?.(() => {
+    let now: unknown
+    try {
+      now = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'))
+    } catch {
+      return false
+    }
+    if (!now || typeof now !== 'object' || Array.isArray(now)) return false
+    const nowServers = (now as Record<string, unknown>).mcpServers
+    if (!nowServers || typeof nowServers !== 'object' || Array.isArray(nowServers)) return false
+    // Only the relay this switch wrote is taken back.
+    if (JSON.stringify((nowServers as Record<string, unknown>).conductor) !== JSON.stringify(relay)) return false
+    return writeJsonSecurely(cfgPath, { ...(now as Record<string, unknown>), mcpServers: { ...(nowServers as Record<string, unknown>), conductor: loopback } }, true, a.sessionId) === 'written'
+  })
+  return 'switched'
+}
+
+/**
+ * Write the per-session status-URL file through the same token-file writer
+ * the token-bearing `mcp-<sid>.json` uses (session-token-files.ts: owner-only
+ * from its first byte, ~/.claude's own access list left alone, and no program
+ * started: this runs on the spawn path and, at a start, for each session an
+ * update kept). An address carries the session's status
+ * token, so on Windows it is written only into a file the app proved
+ * owner-only (refused, with the reason logged, when none is to hand); the
+ * empty file a kept session's hold writes carries none and goes straight to
+ * its path. Returns the path, or '' when the write failed or was refused —
+ * the caller then omits argv[3] entirely rather than falling back to
+ * putting the URL on the command line.
  *
  * Unlink-first so the rename lands on a fresh inode rather than through a
- * pre-existing symlink at the target (atomicWriteSecure stages and renames, but
+ * pre-existing symlink at the target (the writer stages and renames, but
  * a stale entry here is ours to clear either way).
  */
 export function writeLocalSessionStatusUrl(sessionId: string, statusUrl: string): string {
   const filePath = getLocalSessionStatusUrlPath(sessionId)
   try {
-    mkdirSecure(path.dirname(filePath))
-    hardenCredentialDir(path.dirname(filePath))
     try { fs.unlinkSync(filePath) } catch { /* absent is the normal case */ }
-    atomicWriteSecure(filePath, statusUrl, 0o600)
+    writeSessionTokenFile(filePath, statusUrl, { sessionId })
     return filePath
   } catch (err) {
     logWarn(`[per-session] secure write of ${path.basename(filePath)} failed (${String(err)}); statusline will use file delivery`)
@@ -272,6 +433,13 @@ export function removeLocalSessionStatusUrl(sessionId: string): void {
 }
 
 export function removeLocalSessionSettings(sessionId: string): void {
+  // The session has ended (or its spawn failed): forget how it was launched.
+  launchedWithoutAppStatusLine.delete(sessionId)
+  // The token files set aside for its start are NOT given back here: this
+  // also removes a kept session's files, and that session shares its id with
+  // its tab's start, which may be going on as a fresh launch.
+  // launch-bindings.ts gives the set back at the session's
+  // own end and at a failed launch's unwinding.
   try {
     fs.unlinkSync(getLocalSessionSettingsPath(sessionId))
   } catch {
@@ -294,21 +462,40 @@ export function removeLocalSessionMcpConfig(sessionId: string): void {
  * the sole gate on the loopback MCP server, and thus on `vision_eval` (arbitrary
  * JS in the embedded browser). Written with no file mode it landed 0644 on
  * POSIX: any other local user could read the token and drive the server. So
- * create ~/.claude through mkdirSecure (refuse a pre-planted reparse point) +
- * hardenCredentialDir (0700), stage-and-rename via atomicWriteSecure with an
- * explicit 0600, and do NOT fall back to a plain writeFileSync -- the old
- * fallback followed a planted symlink at the target and dropped the mode. Fail
- * closed: leave the previous file, log, and never throw (this runs on the spawn
- * path).
+ * it goes through the token-file writer (session-token-files.ts: ~/.claude
+ * made through mkdirSecure, refusing a pre-planted reparse point; the file
+ * owner-only from its first byte, staged and renamed; ~/.claude's own access
+ * list left alone, and no program started), and does NOT fall
+ * back to a plain writeFileSync -- the old fallback followed a planted symlink
+ * at the target and dropped the mode. Fail closed: leave the previous file,
+ * log, and never throw (this runs on the spawn path). A write of the token
+ * refused because no owner-only file was ready for it also
+ * removes the previous file, so the spawn launches without --mcp-config (it
+ * passes the flag only for a file that is there) and says so: the session
+ * starts without the app's MCP server rather than on a file the app could not
+ * vouch for.
  */
-function atomicJsonWrite(filePath: string, data: unknown): string {
-  const dir = path.dirname(filePath)
-  try {
-    mkdirSecure(dir)
-    hardenCredentialDir(dir)
-    atomicWriteSecure(filePath, JSON.stringify(data, null, 2), 0o600)
-  } catch (err) {
-    logWarn(`[per-session] secure write of ${path.basename(filePath)} failed (${String(err)}); left the previous file`)
+function atomicJsonWrite(filePath: string, data: unknown, holdsSecret: boolean, sessionId: string): string {
+  if (writeJsonSecurely(filePath, data, holdsSecret, sessionId) === 'refused') {
+    try { fs.unlinkSync(filePath) } catch { /* not there */ }
   }
   return filePath
+}
+
+/** atomicJsonWrite's write: 'written', 'refused' (a token with no owner-only
+ *  file ready for it, isTokenFileNotReady) or 'failed'. Logs either of the
+ *  last two with the file's name and the reason. A token goes into a file
+ *  set aside for the start of `sessionId` first (session-token-files.ts). */
+function writeJsonSecurely(filePath: string, data: unknown, holdsSecret: boolean, sessionId: string): 'written' | 'refused' | 'failed' {
+  try {
+    writeSessionTokenFile(filePath, JSON.stringify(data, null, 2), { holdsSecret, sessionId })
+    return 'written'
+  } catch (err) {
+    if (isTokenFileNotReady(err)) {
+      logWarn(`[per-session] ${path.basename(filePath)} was not written: ${TOKEN_FILE_NOT_READY}`)
+      return 'refused'
+    }
+    logWarn(`[per-session] secure write of ${path.basename(filePath)} failed (${String(err)}); left the previous file`)
+    return 'failed'
+  }
 }

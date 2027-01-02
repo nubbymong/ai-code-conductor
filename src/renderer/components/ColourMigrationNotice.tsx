@@ -11,6 +11,8 @@ interface Props {
    * dismisses and warns rather than dead-ending.
    */
   onOpenConfigEditor?: (configId: string) => void
+  /** True for the whole of a start that shows the pages after an update: the notice then comes at the next start. */
+  held?: boolean
 }
 
 /**
@@ -21,11 +23,11 @@ interface Props {
  * is informational, not a warning. Uses per-field Zustand selectors to avoid
  * re-render cascades (codebase convention).
  */
-export default function ColourMigrationNotice({ onOpenConfigEditor }: Props) {
+export default function ColourMigrationNotice({ onOpenConfigEditor, held }: Props) {
   const pending = useSettingsStore((s) => s.settings.colourMigrationNoticePending)
   const dismissed = useSettingsStore((s) => s.settings.colourMigrationNoticeDismissed)
 
-  if (pending !== true || dismissed === true) return null
+  if (held || pending !== true || dismissed === true) return null
 
   const dismiss = () => {
     // getState() (not the hook value) so this never depends on a fresh render.

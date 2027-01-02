@@ -161,7 +161,7 @@ describe('the answer (ADR-022 bounds 3, 5, 8)', () => {
   it('reads a line split across chunks, with CRLF, and ignores notifications', () => {
     const { c } = client()
     c.begin()
-    const text = line({ method: 'account/updated', params: {} }) + initAnswer().replace('\n', '\r\n') + readAnswer()
+    const text = line({ method: 'account/updated', params: {} }) + initAnswer().replace(/\n/g, '\r\n') + readAnswer()
     for (let i = 0; i < text.length; i += 7) c.receive(text.slice(i, i + 7))
     expect(c.verdict?.ok).toBe(true)
   })
@@ -244,6 +244,29 @@ describe('the answer (ADR-022 bounds 3, 5, 8)', () => {
     expect(c.verdict).toEqual({ ok: false, kind: 'transient', reason: 'error-response' })
   })
 
+  // Codex's own words for a refused read, codex-rs/backend-client/src/client.rs
+  // (exec_request) under app-server's account processor, 0.153.4 and 0.180.0.
+  it('an answer to the read that names HTTP 429 is a rate limit; no other status, and no 429 further on in it', () => {
+    const say = (rest: string) => `failed to fetch codex rate limits: ${rest}`
+    const tail = '; content-type=application/json; body={"detail":"x"}'
+    const cases: Array<[string, string]> = [
+      [say(`GET https://chatgpt.com/backend-api/wham/usage failed: 429 Too Many Requests${tail}`), 'rate-limited'],
+      [say('GET https://chatgpt.com/api/codex/usage failed: 429'), 'rate-limited'],
+      [say(`GET https://chatgpt.com/backend-api/wham/usage failed: 503 Service Unavailable; content-type=text/plain; body=GET x failed: 429`), 'error-response'],
+      [say('GET https://chatgpt.com/backend-api/wham/usage failed: 4290'), 'error-response'],
+      [say('no snapshots returned'), 'error-response'],
+      ['GET https://chatgpt.com/backend-api/wham/usage failed: 429 Too Many Requests', 'error-response'],
+    ]
+    for (const [message, reason] of cases) {
+      const { c } = client()
+      c.begin(); c.receive(initAnswer()); c.receive(line({ id: 2, error: { code: -32603, message } }))
+      expect(c.verdict, message).toEqual({ ok: false, kind: 'transient', reason })
+    }
+    const early = client()
+    early.c.begin(); early.c.receive(line({ id: 1, error: { code: -32603, message: cases[0][0] } }))
+    expect(early.c.verdict).toEqual({ ok: false, kind: 'transient', reason: 'error-response' })
+  })
+
   it('error answers to initialize: method not found and invalid requests are unsupported; any other is transient', () => {
     const cases: Array<[number, string, string]> = [[-32601, 'unsupported', 'method-not-found'], [-32600, 'unsupported', 'invalid-request'], [-32602, 'unsupported', 'invalid-request'], [-32000, 'transient', 'error-response']]
     for (const [code, kind, reason] of cases) {
@@ -314,6 +337,22 @@ describe('the answer (ADR-022 bounds 3, 5, 8)', () => {
     const { c } = client()
     c.begin(); c.receive(initAnswer()); c.receive(line({ id: 2, result: { rateLimits: { limitId: 'codex', primary: null, secondary: null, planType: 'plus' } } }))
     expect(c.verdict).toEqual({ ok: false, kind: 'transient', reason: 'no-reading' })
+  })
+
+  // CXF38 part 2 (2.1.3-beta.38): an account whose answer is only its
+  // credits figure has a reading (the Accounts page shows the credits);
+  // credits of none, with no window, are still nothing to show.
+  it('an answer with only the credits figure is a reading; credits of none alone are still no reading', () => {
+    const { c } = client()
+    c.begin(); c.receive(initAnswer()); c.receive(line({ id: 2, result: { rateLimits: { limitId: 'codex', primary: null, secondary: null, credits: { hasCredits: true, unlimited: false, balance: '1250.0000000000' }, planType: 'plus' } } }))
+    expect(c.verdict?.ok).toBe(true)
+    const v = c.verdict as { ok: true; reading: { limits: unknown[]; credits?: unknown; planType: string | null } }
+    expect(v.reading.limits).toEqual([])
+    expect(v.reading.credits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    expect(v.reading.planType).toBe('plus')
+    const none = client()
+    none.c.begin(); none.c.receive(initAnswer()); none.c.receive(line({ id: 2, result: { rateLimits: { limitId: 'codex', primary: null, secondary: null, credits: { hasCredits: false, unlimited: false, balance: null }, planType: 'plus' } } }))
+    expect(none.c.verdict).toEqual({ ok: false, kind: 'transient', reason: 'no-reading' })
   })
 
   it('an end before a verdict is transient; after a verdict nothing changes and nothing more is sent', () => {

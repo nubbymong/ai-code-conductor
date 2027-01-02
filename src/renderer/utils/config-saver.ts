@@ -18,6 +18,14 @@ const pendingData = new Map<string, unknown>()
 const lastFailedData = new Map<string, unknown>()
 /** Keys already reported as refused, so a debounced storm logs once each. */
 const refusedOnce = new Set<string>()
+/** Writes that wait their turn (configStore, the first write of the mapped groups): the close paths wait for them. */
+const waiting = new Set<Promise<unknown>>()
+
+/** Have flushPendingConfigSaves wait until `writes` have been made. */
+export function waitOnFlush(writes: Promise<unknown>): void {
+  waiting.add(writes)
+  void writes.finally(() => waiting.delete(writes))
+}
 
 async function tryOnce(key: string, data: unknown): Promise<boolean> {
   try {
@@ -95,6 +103,7 @@ export function saveConfigNow(key: string, data: unknown): Promise<unknown> {
  * edits made inside the debounce window are not silently dropped.
  */
 export async function flushPendingConfigSaves(): Promise<void> {
+  while (waiting.size > 0) await Promise.allSettled([...waiting])
   const entries = [...pendingData.entries()]
   for (const [key] of entries) cancelPending(key)
   await Promise.all(entries.map(([key, data]) => dispatchSave(key, data)))

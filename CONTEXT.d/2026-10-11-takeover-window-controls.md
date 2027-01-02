@@ -1,4 +1,4 @@
-## 2026-10-11 -- the first setup screens and the Multi Spawn page get the window controls too (aicc_planning #211 follow-up, 2.1.1-beta.3)
+## 2026-10-11 -- the first setup screens and the Multi Spawn page get the window controls too (2.1.1-beta.3)
 
 - **Problem:** two more pages cover the whole window outside the onboarding
   shell, so the onboarding-window-controls change did not reach them. The

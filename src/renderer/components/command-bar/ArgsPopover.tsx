@@ -1,4 +1,5 @@
 import React from 'react'
+import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import type { CustomCommand } from '../../stores/commandStore'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { ON_BRAND } from '../ui/Dialog'
@@ -28,6 +29,7 @@ export default function ArgsPopover({ cmd, rect, onRun, onSetDefault, onClose }:
   }, [cmd.lastCustomArgs, cmd.defaultArgs])
 
   const [checked, setChecked] = React.useState<Set<string>>(initialChecked)
+  useMenuOccludesNativePanes()
   const [customArgs, setCustomArgs] = React.useState<string[]>([])
   const [inputVal, setInputVal] = React.useState('')
   const popoverRef = React.useRef<HTMLDivElement>(null)
@@ -59,11 +61,17 @@ export default function ArgsPopover({ cmd, rect, onRun, onSetDefault, onClose }:
   // what is under the pointer (the terminal's right-click would paste). Inside
   // the panel a right-click is swallowed too and keeps the popover (typed
   // input survives).
+  //
+  // Behind a page tab the command bar stays mounted, unseen: the popover then
+  // hears no Escape, so a page's field keeps the key and the args typed here
+  // are not thrown away (TabOnScreen).
+  const onScreen = useSurfaceOnScreen()
   React.useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [onClose, onScreen])
 
   const toggleArg = (arg: string) => {
     setChecked((prev) => {

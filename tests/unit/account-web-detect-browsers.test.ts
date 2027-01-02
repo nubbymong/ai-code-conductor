@@ -1,4 +1,4 @@
-// aicc_planning#43 — the SSO "Sign-in browser" picker vanished on a managed
+// The SSO "Sign-in browser" picker vanished on a managed
 // machine that has BOTH browsers installed.
 //
 // Mechanism: Chrome was a per-user install (%LOCALAPPDATA%, the no-admin
@@ -52,7 +52,7 @@ beforeEach(() => {
   for (const p of REPORTER_MACHINE) PRESENT.add(p)
 })
 
-describe('detectAuthBrowsers — a per-user Chrome beside a system Edge (aicc_planning#43)', () => {
+describe('detectAuthBrowsers — a per-user Chrome beside a system Edge', () => {
   it('REGRESSION: with only the Program Files candidates, Chrome is invisible and the picker gate closes', () => {
     // No %LOCALAPPDATA% = the pre-fix list. This is the bug: one browser
     // detected on a machine that has two.
@@ -74,6 +74,21 @@ describe('detectAuthBrowsers — a per-user Chrome beside a system Edge (aicc_pl
   it('Edge still resolves first to its system-wide install', () => {
     fakeEnv.LOCALAPPDATA = LOCAL
     expect(resolveBrowserBinary('edge')).toEqual({ browser: 'edge', path: SYSTEM_EDGE })
+  })
+
+  // A LOCALAPPDATA that is not a full path gives no per-user
+  // candidate at all, never one under the folder the app started in.
+  it('a LOCALAPPDATA that is not a full path lists no per-user Chrome or Edge', async () => {
+    fakeEnv.LOCALAPPDATA = 'rel\\local'
+    PRESENT.add('rel\\local\\Google\\Chrome\\Application\\chrome.exe')
+    PRESENT.add('rel\\local\\Microsoft\\Edge\\Application\\msedge.exe')
+    const { getBrowserPaths } = await import('../../src/main/browser-paths')
+    for (const b of ['chrome', 'edge'] as const) {
+      expect(getBrowserPaths(b).filter((p) => p.startsWith('rel\\')), b).toEqual([])
+    }
+    // So asking for Chrome is answered by the system Edge, as with no LOCALAPPDATA.
+    expect(resolveBrowserBinary('chrome')).toEqual({ browser: 'edge', path: SYSTEM_EDGE })
+    expect(detectAuthBrowsers()).toEqual(['edge'])
   })
 })
 

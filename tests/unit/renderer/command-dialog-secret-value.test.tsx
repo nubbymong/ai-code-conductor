@@ -12,7 +12,6 @@ import { act } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ COLOR_SWATCHES: ['#00FFFF', '#FF00FF', '#00FF7F'], default: () => null }))
 vi.mock('../../../src/renderer/stores/commandStore', () => ({ useCommandStore: () => ({ sections: [], addSection: vi.fn() }) }))
 vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }))
 
@@ -35,7 +34,7 @@ function renderShellWithSecret(platform: string) {
   const onConfirm = vi.fn()
   act(() => { root.render(React.createElement(CommandDialog, { onConfirm, onCancel: vi.fn() } as never)) })
   act(() => { byTest('command-kind-shell')!.click() })
-  act(() => { type(q<HTMLInputElement>('input[placeholder^="e.g."]')!, 'Deploy') })
+  act(() => { type(byTest<HTMLInputElement>('command-label')!, 'Deploy') })
   act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, 'deploy.ps1 -Token {secret}') })
   act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
   return { onConfirm }

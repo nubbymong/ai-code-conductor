@@ -13,6 +13,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => 'C:\\Tools\\claude.cmd',
+  // Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
 }))
 // On Windows, programs are found in PATH's folders (windows-programs.ts); stubbed here,
 // so no real PATH is read: the first name asked for, in one fully qualified folder
@@ -99,6 +101,8 @@ const PROFILE = 'profile-a1b2-ff'
 // getProfileConfigDir in tests/unit/main/profile-id.test.ts.
 const HOME = path.join(os.tmpdir(), 'account-profiles', PROFILE)
 const tick = async (n = 3) => { for (let i = 0; i < n; i++) await Promise.resolve() }
+/** Waits for the `n`th start: on Windows it is made in the call itself, off Windows after the lookup of Claude Code. */
+const started = (n = 1) => vi.waitFor(() => expect(spawnCalls).toHaveLength(n))
 
 beforeEach(async () => {
   spawnCalls.length = 0
@@ -117,10 +121,8 @@ beforeEach(async () => {
 describe('spawnClaudeHeadless — the run is a profile consumer (#48)', () => {
   it('holds the profile from spawn until the child closes', async () => {
     const p = spawnClaudeHeadless(['-p'], 10_000, 'prompt', HOME)
-    // Still synchronous: nothing is rotating and the gate verdict for this
-    // directory is cached (see beforeEach).
-    expect(spawnCalls).toHaveLength(1)
-    expect(hasTransientProfileConsumer(PROFILE)).toBe(true)
+    expect(hasTransientProfileConsumer(PROFILE)).toBe(true) // held before anything is waited for
+    await started()
     children[0].handlers.close(0)
     await p
     expect(hasTransientProfileConsumer(PROFILE)).toBe(false)
@@ -129,6 +131,7 @@ describe('spawnClaudeHeadless — the run is a profile consumer (#48)', () => {
   it('releases on the error path', async () => {
     const p = spawnClaudeHeadless(['-p'], 10_000, undefined, HOME)
     expect(hasTransientProfileConsumer(PROFILE)).toBe(true)
+    await started()
     children[0].handlers.error(new Error('spawn ENOENT'))
     await p
     expect(hasTransientProfileConsumer(PROFILE)).toBe(false)
@@ -159,7 +162,7 @@ describe('spawnClaudeHeadless — the run is a profile consumer (#48)', () => {
   it('registers nothing for the default home or a non-profile path', async () => {
     const p1 = spawnClaudeHeadless(['--version'], 10_000)
     const p2 = spawnClaudeHeadless(['--version'], 10_000, undefined, '/home')
-    expect(spawnCalls).toHaveLength(2)
+    await started(2)
     expect(profileConsumerCount('home')).toBe(0)
     children[0].handlers.close(0)
     children[1].handlers.close(0)
@@ -170,6 +173,32 @@ describe('spawnClaudeHeadless — the run is a profile consumer (#48)', () => {
     expect(() => spawnClaudeHeadless(['-p', 'x;echo PWNED'], 10_000, undefined, HOME)).toThrow(/unsafe argv element/)
     expect(spawnCalls).toHaveLength(0)
     expect(hasTransientProfileConsumer(PROFILE)).toBe(false) // nothing acquired before the throw
+  })
+})
+
+// 2.1.3-beta.45 (#904): a headless run that used an account says so as it ends.
+describe('spawnClaudeHeadless — a run that used the account is told when it ends', () => {
+  it('a prompted run says its profile, however it ends; a version check says nothing', async () => {
+    const { setRunEndedListener } = await import('../../src/main/usage/run-ended')
+    const heard: unknown[] = []
+    setRunEndedListener((a) => { heard.push(a) })
+    try {
+      const p = spawnClaudeHeadless(['-p'], 10_000, 'prompt', HOME)
+      await started()
+      expect(heard).toEqual([])
+      children[0].handlers.close(1)
+      await p
+      await tick()
+      expect(heard).toEqual([{ profileId: PROFILE }])
+      const v = spawnClaudeHeadless(['--version'], 10_000, undefined, HOME)
+      await started(2)
+      children[1].handlers.close(0)
+      await v
+      await tick()
+      expect(heard).toEqual([{ profileId: PROFILE }])
+    } finally {
+      setRunEndedListener(null)
+    }
   })
 })
 
@@ -197,7 +226,7 @@ describe('spawnClaudeHeadless — starting mid-rotation waits for the refresh (#
   it('a refresh of ANOTHER profile does not delay this run', async () => {
     noteProfileRefreshInFlight('profile-other-00', new Promise(() => { /* never settles */ }))
     const p = spawnClaudeHeadless(['-p'], 10_000, undefined, HOME)
-    expect(spawnCalls).toHaveLength(1)
+    await started()
     children[0].handlers.close(0)
     await p
   })
@@ -252,7 +281,9 @@ describe('spawnClaudeHeadless -- a REFUSED managed launch settles like every oth
     gate.refuse = true
     const res = await spawnClaudeHeadless(['-p'], 10_000, 'prompt', HOME)
     expect(res.code).toBe(1)
-    expect(res.stderr).toContain('refusing a managed Claude launch')
+    // The sentence a user reads: the log marker in front of it is dropped.
+    expect(res.stderr).toContain("The project's own settings could redirect this account")
+    expect(res.stderr).not.toContain('refusing a managed Claude launch')
     expect(res.stderr).toContain('settings.json: apiKeyHelper')
     expect(spawnCalls, 'a refused launch still spawned the CLI').toHaveLength(0)
     expect(hasTransientProfileConsumer(PROFILE), 'the profile hold leaked past the refusal').toBe(false)
@@ -263,7 +294,7 @@ describe('spawnClaudeHeadless -- a REFUSED managed launch settles like every oth
     _resetProjectScanStateForTest()   // the MISS: the gate is awaited, then spawnNow refuses
     const res = await spawnClaudeHeadless(['-p'], 10_000, 'prompt', HOME)
     expect(res.code).toBe(1)
-    expect(res.stderr).toContain('refusing a managed Claude launch')
+    expect(res.stderr).toContain("The project's own settings could redirect this account")
     expect(spawnCalls).toHaveLength(0)
     expect(hasTransientProfileConsumer(PROFILE)).toBe(false)
   })

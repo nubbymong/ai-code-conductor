@@ -20,6 +20,7 @@ import { createClaudeReviewOperations } from './review'
 import type { ClaudeCliPorts } from './review'
 import { CLAUDE_MIN_MANAGED_CLI_VERSION } from './managed-launch'
 import { claudeInstallRecipes } from './install-recipes'
+import { CLAUDE_VERSION_CHECK } from './version-check'
 import fs from 'node:fs'
 
 /** What the composition root hands the Claude package for reviews. */
@@ -38,6 +39,9 @@ export interface ClaudeReviewPorts extends ClaudeCliPorts {
   holdProfile(profileId: string, maxAgeMs: number, signal?: AbortSignal): Promise<(() => void) | null>
   /** See ClaudeReviewDeps.recordPreflight. */
   recordPreflight(profileId: string, env: Readonly<Record<string, string>>): void
+  /** See ClaudeReviewDeps.transportEnv. Absent: a text-only run carries no
+   *  network settings of the account's settings file. */
+  transportEnv?(profileId: string): Promise<Readonly<Record<string, string>>>
   /** The executable the version probe would run (absolute), or null. */
   resolveExecutable(): Promise<string | null>
   /** ADR-025: the first start of `executable` this app run, off the main
@@ -154,7 +158,9 @@ export function createClaudeReviewLaunch(ports: ClaudeReviewPorts): {
   return {
     executable: currentExecutable,
     // Anthropic's own install commands (ADR-024): the native installer, then npm.
-    setup: { discover, installRecipes: claudeInstallRecipes },
+    // The oldest version its managed flows are proven on, and no newest tested one (the app has never stated one for it).
+    // Sentinel's deterministic backstop for the installed version: the manifest's floors (version-check.ts).
+    setup: { discover, installRecipes: claudeInstallRecipes, supportedVersions: Object.freeze({ minimum: CLAUDE_MIN_MANAGED_CLI_VERSION }), versionCheck: CLAUDE_VERSION_CHECK },
     launch: {
       kinds: ['review'],
       async prepare(realm: RealmRef): Promise<LaunchPreparation | Refusal> {
@@ -165,7 +171,8 @@ export function createClaudeReviewLaunch(ports: ClaudeReviewPorts): {
           if (!exe.ok) return exe
           const l = ports.profileRealmLaunch(profileId)
           if ('refused' in l) return refuse('realm-unavailable', l.refused)
-          return { ok: true, home: l.home, executable: exe.executable, baseEnv: l.baseEnv, realmEnv: l.realmEnv, sessionsDir: l.sessionsDir }
+          // A review takes none of the user's settings, so no home of theirs is named.
+          return { ok: true, home: l.home, executable: exe.executable, baseEnv: l.baseEnv, realmEnv: l.realmEnv, sessionsDir: l.sessionsDir, userHome: null }
         } catch {
           return refuse('not-started')
         }
@@ -192,6 +199,7 @@ export function createClaudeReviewLaunch(ports: ClaudeReviewPorts): {
       profileOf,
       holdProfile: (profileId, maxAgeMs, signal) => ports.holdProfile(profileId, maxAgeMs, signal),
       recordPreflight: (profileId, env) => { try { ports.recordPreflight(profileId, env) } catch { /* diagnostic only */ } },
+      transportEnv: async (profileId) => (await ports.transportEnv?.(profileId)) ?? {},
       commandLine: (e, a, p, s) => ports.commandLine(e, a, p, s),
       shellEnv: (e, p) => ports.shellEnv(e, p),
       run: (c, o) => ports.run(c, o),

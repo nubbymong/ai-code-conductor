@@ -2,12 +2,15 @@
 /**
  * UAT R2 Task B: when the GitHub panel is minimised (either because the
  * session has no integration configured, or the user has collapsed it via
- * Ctrl+/), it must NOT render a thin vertical rail. Instead it renders a
- * single floating logo button (FAB) that:
- *   - is absolutely positioned (overlays the terminal's top-right corner),
- *   - shows the octocat SVG (no literal "GH" text),
- *   - opens the setup modal when integration is not configured,
- *   - toggles the panel when integration IS configured but collapsed.
+ * Ctrl+/), it must NOT render a thin vertical rail. It drew a floating logo
+ * button (FAB) over the terminal's top-right corner instead.
+ *
+ * 2.1.3-beta.33 (lane V3; the Fable review of beta.32, finding 24, and the
+ * approved mockup v8): GitHub is never a round button over the terminal's
+ * corner. The tab header's GitHub group shows and hides the panel, and opens
+ * Configure for a session that is not connected (session-header.test.tsx);
+ * the panel itself draws nothing until it is connected and shown, and Ctrl+/
+ * still toggles it.
  *
  * Uses React.createElement (not JSX) so the file stays a *.test.ts under the
  * vitest include glob.
@@ -53,8 +56,8 @@ vi.mock('../../../src/renderer/hooks/useFocusTrap', () => ({
 }))
 
 // Section components + the setup config form pull in heavy deps; stub them so
-// the panel renders in isolation. The FAB states never mount the sections, but
-// the expanded branch (and the setup modal's config form) reference them.
+// the panel renders in isolation. The collapsed states never mount the
+// sections, but the expanded branch references them.
 vi.mock('../../../src/renderer/components/session/SessionGitHubConfig', () => ({
   default: () => React.createElement('div', { 'data-testid': 'gh-config' }),
 }))
@@ -98,56 +101,35 @@ function fabButton(): HTMLButtonElement | null {
   return container.querySelector('button[data-testid="gh-fab"]') as HTMLButtonElement | null
 }
 
-describe('GitHubPanel collapsed states render a floating FAB (no rail)', () => {
-  it('integration NOT configured: shows the octocat FAB, no rail, no literal "GH"', () => {
+describe('GitHubPanel: no floating button, no rail (lane V3)', () => {
+  it('integration NOT configured: draws nothing at all, no FAB and no rail', () => {
     sessionState = { sessions: [{ id: SESSION_ID, githubIntegration: { enabled: false } }] }
     githubState = { ...githubState, panelVisible: true }
     render()
 
-    // No thin rail <aside>.
     expect(container.querySelector('aside')).toBeNull()
-    // The FAB exists, is absolutely positioned, and carries the octocat SVG.
-    const fab = fabButton()
-    expect(fab).not.toBeNull()
-    expect(fab!.className).toContain('absolute')
-    expect(fab!.querySelector('svg')).not.toBeNull()
-    // No literal "GH" text anywhere.
-    expect(container.textContent).not.toContain('GH')
+    expect(fabButton()).toBeNull()
+    expect(container.querySelector('button')).toBeNull()
+    expect(container.innerHTML).toBe('')
   })
 
-  it('integration NOT configured: clicking the FAB opens the setup modal', () => {
-    sessionState = { sessions: [{ id: SESSION_ID, githubIntegration: { enabled: false } }] }
-    githubState = { ...githubState, panelVisible: true }
-    render()
-
-    expect(container.querySelector('[role="dialog"]')).toBeNull()
-    act(() => { fabButton()!.click() })
-    const dialog = container.querySelector('[role="dialog"][aria-modal="true"]')
-    expect(dialog).not.toBeNull()
-    // The FAB opens setup, it does NOT toggle the panel.
-    expect(togglePanel).not.toHaveBeenCalled()
-  })
-
-  it('integration configured but collapsed: shows the octocat FAB, no rail', () => {
+  it('integration configured but collapsed: draws nothing at all', () => {
     sessionState = { sessions: [{ id: SESSION_ID, githubIntegration: { enabled: true, repoSlug: 'o/r' } }] }
     githubState = { ...githubState, panelVisible: false }
     render()
 
     expect(container.querySelector('aside')).toBeNull()
-    const fab = fabButton()
-    expect(fab).not.toBeNull()
-    expect(fab!.className).toContain('absolute')
-    expect(fab!.querySelector('svg')).not.toBeNull()
+    expect(fabButton()).toBeNull()
+    expect(container.innerHTML).toBe('')
   })
 
-  it('integration configured but collapsed: clicking the FAB toggles the panel', () => {
+  it('Ctrl+/ still toggles the panel, from anywhere, connected or not', () => {
     sessionState = { sessions: [{ id: SESSION_ID, githubIntegration: { enabled: true, repoSlug: 'o/r' } }] }
     githubState = { ...githubState, panelVisible: false }
     render()
 
-    act(() => { fabButton()!.click() })
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', ctrlKey: true })) })
     expect(togglePanel).toHaveBeenCalledTimes(1)
-    // It must NOT pop the setup modal.
     expect(container.querySelector('[role="dialog"]')).toBeNull()
   })
 

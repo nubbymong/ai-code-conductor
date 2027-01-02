@@ -21,7 +21,13 @@ interface Props {
 
 const CLOSE_ANIMATION_MS = 200
 
-export default function NewAccountPrompt({ email, onAdd, onDismiss }: Props) {
+/** One prompt per account (#979): a second account found while this is open
+ *  gets a prompt of its own, with nothing typed for the first one in it. */
+export default function NewAccountPrompt(props: Props) {
+  return <Prompt key={props.email} {...props} />
+}
+
+function Prompt({ email, onAdd, onDismiss }: Props) {
   const [entering, setEntering] = useState(false)
   const [closing, setClosing] = useState(false)
   const [name, setName] = useState('')
@@ -103,7 +109,7 @@ export default function NewAccountPrompt({ email, onAdd, onDismiss }: Props) {
           <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
             You signed in to{' '}
             <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{email}</span>
-            {', '}an account AI Code Conductor has not seen before. Add it so you can switch back to it later.
+            {', '}an account the app has not seen before. Add it so you can switch back to it later.
           </p>
 
           <div>

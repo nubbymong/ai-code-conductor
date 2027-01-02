@@ -15,7 +15,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as os from 'os'
 import * as path from 'path'
 
-interface Spawned { cmd: string; args: unknown; opts: Record<string, unknown>; exit: Array<(e: { exitCode: number }) => void>; emitData: (d: string) => void; inSocket: import('events').EventEmitter; outSocket: import('events').EventEmitter; kill: ReturnType<typeof vi.fn> }
+interface Spawned { cmd: string; args: unknown; opts: Record<string, unknown>; exit: Array<(e: { exitCode: number }) => void>; emitData: (d: string) => void; inSocket: import('events').EventEmitter; outSocket: import('events').EventEmitter; kill: ReturnType<typeof vi.fn>; failStart?: (error: Error, code?: number) => void }
 interface Attempt { cmd: string; args: unknown; opts: Record<string, unknown> }
 const h = vi.hoisted(() => ({
   spawned: [] as Spawned[],
@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   failAll: false,
   /** Round 5 (R1): node-pty's PTY as unixTerminal.js builds it (macOS, Linux). */
   unixHandler: false,
+  /** #870: node-pty's Windows agent with the event it tells a start that did not connect to. */
+  libraryAgent: false,
 }))
 
 vi.mock('node-pty', () => ({
@@ -54,6 +56,19 @@ vi.mock('node-pty', () => ({
       if (p.outSocket.listeners('error').length < 2) throw err
     })
     h.spawned.push(p)
+    // #870: the library's own shape (windowsPtyAgent.js, windowsTerminal.js). The agent tells a start that did not
+    // connect to an event of its own, and WindowsTerminal, the first to hear it, drops the error and emits 'exit'
+    // with the agent's code.
+    let agent: Record<string, unknown> | null = unix ? null : { inSocket: p.inSocket }
+    if (h.libraryAgent && agent) {
+      const { createRequire } = require('module') as typeof import('module')
+      const { EventEmitter2 } = createRequire(process.cwd() + '/package.json')('node-pty/lib/eventEmitter2') as { EventEmitter2: new () => { event: (l: (e: unknown) => void) => void; fire: (e: unknown) => void } }
+      const errors = new EventEmitter2()
+      const own = agent
+      own._onError = errors
+      errors.event(() => { for (const cb of [...p.exit]) cb({ exitCode: own.exitCode as number }) })
+      p.failStart = (error, code = -1) => { own.exitCode = code; (own._onError as { fire: (e: unknown) => void }).fire(error) }
+    }
     return {
       pid: 7000 + h.spawned.length,
       process: cmd,
@@ -63,7 +78,7 @@ vi.mock('node-pty', () => ({
       resize: () => {},
       kill: p.kill,
       // A unix PTY has no input socket (node-pty writes its input itself).
-      ...(unix ? {} : { _agent: { inSocket: p.inSocket } }),
+      ...(agent ? { _agent: agent } : {}),
       // Terminal.prototype.on: every event but 'close' goes to the output socket.
       on: (ev: string, l: (...a: unknown[]) => void) => { p.outSocket.on(ev, l) },
     }
@@ -86,7 +101,7 @@ vi.mock('../../../src/main/debug-logger', async (importOriginal) => ({
 // [host] The real logger kept above keeps its log inside the test's own folder, never
 // the installed app's (tests/helpers/test-data-dir.ts).
 const TEST_DATA = await vi.hoisted(async () => (await import('../../helpers/test-data-dir')).useTestDataDirectory())
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {} }))
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), on: () => {}, quit: () => {} },
   ipcMain: { handle: () => {}, on: () => {} },
@@ -105,7 +120,8 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
   releaseMcpSessionProvider: () => {},
   disposeCodexReviewUsage: () => {},
 }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({
     resolveBinary: () => ({ cmd: 'claude', source: 'system' }), // WP2 PR 4: the local launch resolves Claude through the provider
     buildSpawnCommand: (opts: Record<string, any>) => {
@@ -115,7 +131,8 @@ vi.mock('../../../src/main/providers', () => ({
     },
     ingestSessionTelemetry: () => ({ stop: () => {}, noteExactRollout: () => null, refuteInferredClaim: () => false, recheckShared: () => true }),
   }),
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
@@ -208,6 +225,7 @@ beforeEach(() => {
   h.failDll = false
   h.failAll = false
   h.unixHandler = false
+  h.libraryAgent = false
   lastLaunch = null
   bundledThere()
 })
@@ -610,6 +628,46 @@ describe('an EAGAIN on a PTY\'s output (round 5, R1)', () => {
       expect(sent.some(([ch, d]) => ch === `pty:data:${id}` && String(d).includes('stopped taking input')), name).toBe(true)
       for (const cb of [...p.exit]) cb({ exitCode: 1 })
       bundledThere()
+    }
+  })
+})
+
+describe('a terminal that does not start says why (#870)', () => {
+  const kinds: Array<[name: string, id: string, start: () => void, inLog: string]> = [
+    ['a terminal tab', SH, () => { spawnPty(fakeWin, SH, { cwd: os.tmpdir(), shellOnly: true } as never) }, 'start=shell'],
+    ['a local Claude session', CL, () => { spawnPty(fakeWin, CL, { cwd: os.tmpdir() } as never) }, 'start=agent'],
+    ['a local Codex session', CX, () => { startCodex() }, 'start=agent'],
+  ]
+  const shown = (id: string): string => sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
+  const reason = 'Timed out waiting for ConPTY output worker'
+
+  it.each(kinds)('%s: the terminal says how long it took and the library\'s own reason, before the exit; the log its kind and none of its words', (_name, id, start, inLog) => {
+    h.libraryAgent = true
+    start()
+    sent.length = 0
+    h.warns = []
+    last().failStart!(new Error(reason))
+    expect(shown(id)).toMatch(new RegExp(`After \\d+\\.\\d s the terminal did not start: ${reason}\\. Restart the tab to try again\\.`))
+    const at = (channel: string): number => sent.findIndex(([ch]) => ch === channel)
+    expect(at(`pty:data:${id}`)).toBeLessThan(at(`pty:exit:${id}`))
+    const lines = h.warns.filter((w) => w.startsWith('[pty] A terminal did not start:'))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain(inLog)
+    expect(lines[0]).toContain('kind=output-worker-timeout')
+    expect(lines[0]).toContain('code=-1')
+    expect(lines[0]).toMatch(/ended=\d+ms/)
+    expect(lines[0]).not.toContain('Timed out')
+  })
+
+  it('a program that ran and ended, with whatever code, is not told as a failed start', () => {
+    h.libraryAgent = true
+    for (const code of [0, 1, -1]) {
+      spawnPty(fakeWin, SH, { cwd: os.tmpdir(), shellOnly: true } as never)
+      sent.length = 0
+      h.warns = []
+      for (const cb of [...last().exit]) cb({ exitCode: code })
+      expect(shown(SH), String(code)).not.toContain('did not start')
+      expect(h.warns.join('\n'), String(code)).not.toContain('did not start')
     }
   })
 })

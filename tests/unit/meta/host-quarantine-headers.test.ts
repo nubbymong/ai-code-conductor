@@ -1,12 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
+import { GATE_LINE, HEAD_CHARS, MARKER, hasHeader, quarantinedFiles } from '../../../scripts/host-quarantine.mjs'
 
 /**
  * Suites that plant links, change ACLs or start real processes run in CI and on
- * the test VM only, never on the owner's machine. Host runs pick explicit files
- * and drop every file that carries the quarantine marker, so a suite of that
- * kind without the header is one a host run will happily start. This test finds
+ * the test VM only, never on the owner's machine. Both vitest configs leave every
+ * file that carries the header out of a run that is not on GitHub Actions or a
+ * test-VM run, and the gate line after each header throws there before the file
+ * runs anything (scripts/host-quarantine.mjs, #830), so a suite of that kind
+ * without the header is one a host run will happily start. This test finds
  * those suites by reading their source, and fails when one lacks the header in
  * its first 4,000 characters:
  *
@@ -38,9 +41,8 @@ import { join, relative, resolve, sep } from 'node:path'
 const ROOT = resolve(__dirname, '..', '..', '..')
 const SCOPES = ['tests/unit', 'tests/integration', 'tests/wp1']
 const SELF = 'tests/unit/meta/host-quarantine-headers.test.ts'
-const HEAD_CHARS = 4000
-const MARKER = ['HOST', 'QUARANTINE'].join(' ')
-const HEADER = new RegExp(`^// ${MARKER}: \\S`, 'm')
+// The header rule (HEADER, HEAD_CHARS, hasHeader) and GATE_LINE live in
+// scripts/host-quarantine.mjs, which the vitest configs read too (#830): one rule.
 const CODE_FILE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/
 
 type Entry = { path: string; reason: string }
@@ -56,7 +58,6 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-const hasHeader = (src: string): boolean => HEADER.test(src.slice(0, HEAD_CHARS))
 
 /** The source without comments, so prose about a call is not taken for the call. */
 function stripComments(src: string): string {
@@ -163,6 +164,84 @@ describe('every suite that plants links, changes acls or starts processes is mar
     expect(unmarked).toEqual([])
   })
 
+  it('every file with the header has the gate straight after it, so it cannot start outside CI or a test VM (#830)', () => {
+    const headerLine = new RegExp(`^\\uFEFF?// ${MARKER}: \\S`)
+    const ungated = files.filter((p) => hasHeader(sources.get(p)!)).filter((p) => {
+      const lines = sources.get(p)!.split(/\r?\n/)
+      let i = lines.findIndex((l) => headerLine.test(l))
+      while (i >= 0 && i + 1 < lines.length && /^\/\/(?: |$)/.test(lines[i + 1])) i++
+      return i < 0 || lines[i + 1] !== GATE_LINE
+    })
+    expect(ungated, `put this line straight after the header (and its continuation comment lines) of each:\n${GATE_LINE}\n${ungated.join('\n')}`).toEqual([])
+  })
+
+  it('nothing vitest hoists comes before the gate, so the gate runs first (#830)', () => {
+    const early = files.filter((p) => hasHeader(sources.get(p)!)).filter((p) => {
+      const src = sources.get(p)!
+      const at = src.indexOf(GATE_LINE)
+      return at >= 0 && /\b(?:vi|vitest)\s*\.\s*(?:hoisted|mock|unmock|doMock|doUnmock)\s*\(/.test(stripComments(src.slice(0, at)))
+    })
+    expect(early).toEqual([])
+  })
+
+  // vitest adds `import { vi }` only to a file with no import from 'vitest' at all,
+  // and a config without globals (the b32 capture config) has no global vi. So the
+  // gate's `vi` must be the plain name: an alias (`vi as v`), a namespace or a default
+  // import leaves it unbound, and the file dies on CI with a ReferenceError.
+  function viBindingProblem(src: string): string | null {
+    const other = /^import\s+(?!type\s)(?!\{)[^'";]*?\s+from\s+['"]vitest['"]/gm
+    if (other.test(src)) return 'namespace or default import from vitest: import { vi } by name'
+    const imports = [...src.matchAll(/^import\s+\{([^}]*)\}\s+from\s+['"]vitest['"]/gm)]
+    if (imports.length === 0) return null
+    const specs = imports.flatMap((m) => m[1].split(',').map((s) => s.trim()))
+      .filter((s) => s !== '' && !/^type\s/.test(s))
+      .map((s) => /^(\w+)(?:\s+as\s+(\w+))?$/.exec(s))
+      .map((m) => (m ? { imported: m[1], local: m[2] ?? m[1] } : { imported: '?', local: '?' }))
+    if (specs.some((s) => (s.imported === 'vi') !== (s.local === 'vi'))) return 'vi renamed: import it as vi'
+    const count = specs.filter((s) => s.imported === 'vi').length
+    return count === 1 ? null : `vi bound ${count} times`
+  }
+
+  it.each([
+    ["import { describe, vi } from 'vitest'", null],
+    ["import { describe, vi as vi } from 'vitest'", null],
+    ["import type { Mock } from 'vitest'\nimport { vi } from 'vitest'", null],
+    ["const x = 1", null],
+    ["import { describe } from 'vitest'", 'vi bound 0 times'],
+    ["import { vi } from 'vitest'\nimport { describe, vi } from 'vitest'", 'vi bound 2 times'],
+    ["import { describe, vi as v } from 'vitest'", 'vi renamed: import it as vi'],
+    ["import { describe as vi } from 'vitest'", 'vi renamed: import it as vi'],
+    ["import * as t from 'vitest'", 'namespace or default import from vitest: import { vi } by name'],
+    ["import t, { vi } from 'vitest'", 'namespace or default import from vitest: import { vi } by name'],
+  ])('the vi rule reads %j as %j (#830)', (src, problem) => {
+    expect(viBindingProblem(src)).toBe(problem)
+  })
+
+  it('every file with the header that imports from vitest binds vi exactly once there, by that name, so the gate needs no globals (#830)', () => {
+    const wrong = files.filter((p) => hasHeader(sources.get(p)!)).flatMap((p) => {
+      const problem = viBindingProblem(sources.get(p)!)
+      return problem ? [`${p}: ${problem}`] : []
+    })
+    expect(wrong, `import vi once, by name, from vitest, in each:\n${wrong.join('\n')}`).toEqual([])
+  })
+
+  it('every file with the header still compiles: a workstation never loads them, so only this would say so before CI (#830)', async () => {
+    // Compile only (the transform vitest uses, then a parse). Nothing in the files is run.
+    const { transformWithOxc, parseAst } = await import('vite')
+    const broken: string[] = []
+    for (const p of files.filter((f) => hasHeader(sources.get(f)!))) {
+      try { parseAst((await transformWithOxc(sources.get(p)!, join(ROOT, p))).code) }
+      catch (e) { broken.push(`${p}: ${String((e as Error).message).split('\n')[0]}`) }
+    }
+    expect(broken).toEqual([])
+  }, 60_000)
+
+  it('the vitest configs leave out exactly the files this test finds with the header, and none outside its scopes (#830)', () => {
+    const headed = files.filter((p) => hasHeader(sources.get(p)!))
+    expect(quarantinedFiles(ROOT)).toEqual(headed)
+    expect(headed.length).toBeGreaterThan(150)
+  })
+
   it('the allowlist is current: every entry gives a reason and names exactly one file that still needs the exception', () => {
     const problems: string[] = []
     for (const e of [...allowlist.hostSafe, ...allowlist.headerRequired]) {
@@ -246,6 +325,8 @@ describe('the host quarantine rules (verify the verifier)', () => {
     expect(hasHeader(line.toLowerCase())).toBe(false)
     expect(hasHeader(`const s = '${line}'`)).toBe(false)
     expect(hasHeader(`// ${MARKER}:\n`)).toBe(false)
+    // A byte-order mark before the first line does not hide it.
+    expect(hasHeader(`\uFEFF${line}\n`)).toBe(true)
   })
 
   it('matches an allowlist pattern within one path segment only', () => {

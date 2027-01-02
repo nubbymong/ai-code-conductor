@@ -1,7 +1,8 @@
 /**
  * tmuxWheelScroll.ts — #85, the renderer half of mouse-wheel scrollback for
  * SSH sessions wrapped in tmux. The main half (the tmux key bindings) is
- * buildTmuxWheelBindings in src/main/ssh-tmux.ts; the bytes both sides agree
+ * buildTmuxWheelBindings in the old src/main/ssh-tmux.ts (deleted in
+ * 2.1.3-beta.40; its frozen copy is remote-helper/tmux-reattach.ts); the bytes both sides agree
  * on, and the whole rationale, live in src/shared/tmux-wheel.ts.
  *
  * Three jobs:
@@ -43,6 +44,7 @@ import {
   TMUX_WHEEL_EXIT_KEY,
   TMUX_WHEEL_LINES_PER_NOTCH,
 } from '../../../shared/tmux-wheel'
+import { noteUserInput } from '../../stores/activeStore'
 
 /**
  * Pixels of `deltaY` per wheel notch. Chrome reports 100 per notch on Windows
@@ -126,9 +128,20 @@ export function tmuxCopyModeExitPrefix(sessionId: string): string {
  * scrollback viewer. Identical to `pty.write` for every other session.
  */
 export function writeSessionInput(sessionId: string, data: string): void {
+  noteUserInput(sessionId)
   const prefix = tmuxCopyModeExitPrefix(sessionId)
   if (prefix) window.electronAPI.pty.write(sessionId, prefix)
   window.electronAPI.pty.write(sessionId, data)
+}
+
+/**
+ * #333: forget that the wheel opened tmux's scrollback view, and any wheel
+ * keys still queued, for input that main types itself and leaves copy-mode
+ * for (a command bar prompt button: main sends the leave key first for an SSH
+ * Persistent session). Safe to call for any session.
+ */
+export function dropTmuxCopyModeBelief(sessionId: string): void {
+  controllers.get(sessionId)?.reset()
 }
 
 export function createTmuxWheelScroll(write: (data: string) => void): TmuxWheelScroll {

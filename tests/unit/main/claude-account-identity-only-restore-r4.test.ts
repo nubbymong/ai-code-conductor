@@ -1,20 +1,20 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
-// rc.15 review R4 (Codex, 2026-09-06; aicc_planning#50): the reviewer's own
+// rc.15 review R4 (Codex, 2026-09-06): the reviewer's own
 // characterization (evidence/accounts-rotation.review.test.ts, first case)
 // flipped into the desired behaviour, credit Codex rc.15 stability review; RED
 // against 7ef62a2e before this change. The positive controls are labelled.
 //
-// A rotates after the canonical backup, and /login replaces the shared home
+// A rotates after the identity backup, and /login replaces the shared home
 // with B before the rotation was observed settled. The email guard refuses B as
-// A, but A's canonical token is a generation A may already have spent, and the
-// capture path reinstalled it -- a restore that strands A silently. The capture
-// path now restores IDENTITY ONLY and sanitises both token-bearing files, so A
+// A, so the identity copy is the one from before the rotation. The capture path
+// restores IDENTITY ONLY (the app keeps no copy of a sign-in to put back), so A
 // reads as Sign in (owner decision, plan Q1 = (a)). A rotation and a login
 // inside one unobserved poll cannot be told apart from outside, so the same
 // holds with no intervening observation at all.
 //
 // Real account-profiles + identity code over a temp resources root; the capture
 // is driven through the real IPC handler (electron's ipcMain mocked to a map).
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -35,8 +35,12 @@ vi.mock('../../../src/main/account-web/account-pane', () => ({ closeAccountPanes
 import * as profiles from '../../../src/main/account-profiles'
 import * as identity from '../../../src/main/claude-account-identity'
 import { registerAccountProfilesHandlers } from '../../../src/main/ipc/account-profiles-handlers'
-import { fetchAccountUsage, _resetLiveUsageForTest, _resetSnapshotsForTest } from '../../../src/main/usage/account-usage'
+import { fetchAccountUsage, _resetLiveUsageForTest, _resetSnapshotsForTest, setClaudeUsageRead } from '../../../src/main/usage/account-usage'
+import { claudeUsageRead } from '../../../src/main/providers/claude/usage-read'
 import { IPC } from '../../../src/shared/ipc-channels'
+
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+setClaudeUsageRead(claudeUsageRead)
 
 const {
   _setRootsForTest, createProfile, upsertProfile, getProfileConfigDir, getAccountIdentityDir,
@@ -50,20 +54,32 @@ const identityFile = (id: string) => path.join(getProfileConfigDir(id), '.claude
 function writeCredentials(id: string, refreshToken: string): void {
   fs.mkdirSync(path.dirname(credFile(id)), { recursive: true })
   fs.writeFileSync(credFile(id), JSON.stringify({ claudeAiOauth: { accessToken: 'synthetic-at', refreshToken } }))
+  // The .claude.json carries the same mark, so a case can tell which one was copied.
+  writeIdentityFile(id, { mark: refreshToken })
   clock += 5000
   fs.utimesSync(credFile(id), new Date(clock), new Date(clock))
+}
+/** A write of the account's .claude.json, with a file time of its own: the app
+ *  reads it again only when that time has moved, and two quick writes can carry
+ *  the same one. */
+function writeIdentityFile(id: string, add: Record<string, unknown>): void {
+  fs.writeFileSync(identityFile(id), JSON.stringify({ ...jsonAt(identityFile(id)), ...add }))
+  clock += 5000
+  fs.utimesSync(identityFile(id), new Date(clock), new Date(clock))
 }
 /** The identity file, carrying token-shaped keys as some CLI versions have, so the
  *  identity-only restore has something to strip. */
 function writeIdentity(id: string, email: string): void {
-  fs.writeFileSync(identityFile(id), JSON.stringify({
+  writeIdentityFile(id, {
     oauthAccount: { emailAddress: email, accountUuid: 'uuid-' + email, accessToken: 'synthetic-identity-token-' + email },
     primaryApiKey: 'synthetic-apikey-' + email,
     projects: { '/work': { allowedTools: [] } },
-  }))
+  })
 }
 const tokenAt = (file: string) => (JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth: { refreshToken: string } }).claudeAiOauth.refreshToken
-const canonical = (id: string) => tokenAt(path.join(getAccountIdentityDir(id), '.credentials.json'))
+const jsonAt = (file: string): Record<string, unknown> => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> } catch { return {} } }
+/** The mark of the identity copy. */
+const canonical = (id: string) => jsonAt(path.join(getAccountIdentityDir(id), '.claude.json')).mark
 const home = (id: string) => tokenAt(credFile(id))
 
 beforeEach(() => {
@@ -84,7 +100,7 @@ afterEach(() => {
   fs.rmSync(base, { recursive: true, force: true })
 })
 
-/** Account A: profile, identity, credentials, and the canonical backup an
+/** Account A: profile, identity, credentials, and the identity backup an
  *  add-account (or the last exit) left behind. */
 function accountA(): string {
   const a = createProfile('Synthetic A')
@@ -95,9 +111,9 @@ function accountA(): string {
   return a.id
 }
 
-/** A rotates after the canonical backup; before the rotation is observed
+/** A rotates after the identity backup; before the rotation is observed
  *  settled, B completes /login in the shared home. The email guard refuses B as
- *  A, so canonical still holds A's OLD token -- a generation A may have spent. */
+ *  A, so the identity copy is still the one from before the rotation. */
 async function rotateThenLoginBeforeSettle(sessionId: string): Promise<string> {
   const id = accountA()
   identity.startWatchingAccountIdentity(sessionId, id)
@@ -116,7 +132,7 @@ async function rotateThenLoginBeforeSettle(sessionId: string): Promise<string> {
 function expectIdentityOnly(id: string): void {
   // 7ef62a2e reinstalled 'synthetic-a-old' here.
   expect(fs.existsSync(credFile(id))).toBe(false)
-  expect(readProfileCredentialStamp(id)).toEqual({ stamp: null, signedIn: false })
+  expect(readProfileCredentialStamp(id)).toEqual({ stamp: null, signedIn: false, expiresAt: null })
   const restored = JSON.parse(fs.readFileSync(identityFile(id), 'utf8')) as Record<string, unknown>
   expect((restored.oauthAccount as { emailAddress: string }).emailAddress).toBe('a@example.test')
   expect((restored.oauthAccount as { accountUuid: string }).accountUuid).toBe('uuid-a@example.test')
@@ -180,13 +196,6 @@ describe('R4: rotation, then /login before the settled observation (Codex, flipp
     writeCredentials(a.id, 'synthetic-n')
     expect(profiles.restoreProfileIdentityFromCanonical(a.id)).toBe(false)
     expect(home(a.id)).toBe('synthetic-n')
-  })
-
-  it('positive control: restoreProfileHomeFromCanonical (no production caller) still reinstalls credentials, so the follower tests keep their meaning', () => {
-    const id = accountA()
-    fs.rmSync(credFile(id))
-    expect(profiles.restoreProfileHomeFromCanonical(id)).toBe(true)
-    expect(home(id)).toBe('synthetic-a-old')
   })
 
   it('stripIdentityTokens: token-bearing keys go, at the top level and inside oauthAccount; the email and state stay; garbage yields {}', () => {

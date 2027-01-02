@@ -41,6 +41,12 @@ describe('resolveTransportBadge — the three-way truth table', () => {
     { name: 'no runtime + persistent', ssh: ssh(), persistent: true, expect: 'persistent' },
     { name: 'no runtime + not persistent', ssh: ssh(), persistent: false, expect: 'ssh' },
     { name: 'empty dockerContainer is not a container', ssh: ssh({ dockerContainer: '   ' }), persistent: false, expect: 'ssh' },
+    // 2.1.3-beta.39 (containers under machines): a config that names a container under its machine.
+    { name: 'containerRef + persistent', ssh: ssh({ containerRef: 'maps-dev' }), persistent: true, expect: 'container' },
+    { name: 'containerRef + not persistent', ssh: ssh({ containerRef: 'maps-dev' }), persistent: false, expect: 'container' },
+    { name: 'empty containerRef is not a container', ssh: ssh({ containerRef: '  ' }), persistent: false, expect: 'ssh' },
+    { name: 'a padded containerRef does not read, as the route reads it: not a container', ssh: ssh({ containerRef: ' maps-dev ' }), persistent: false, expect: 'ssh' },
+    { name: 'a containerRef that is not text is not a container', ssh: ssh({ containerRef: 5 as unknown as string }), persistent: true, expect: 'persistent' },
     { name: 'non-container postCommand is not a container', ssh: ssh({ postCommand: 'cd /srv && ls' }), persistent: true, expect: 'persistent' },
   ]
   for (const row of rows) {
@@ -48,6 +54,14 @@ describe('resolveTransportBadge — the three-way truth table', () => {
       expect(resolveTransportBadge({ isSsh: true, ssh: row.ssh, persistent: row.persistent })).toBe(row.expect)
     })
   }
+
+  it('a containerRef names the container for the tooltip as the route reads it (one reader, nothing trimmed), and the runtime\'s name wins where both are set', () => {
+    expect(containerNameOf(ssh({ containerRef: 'maps-dev' }))).toBe('maps-dev')
+    expect(containerNameOf(ssh({ containerRef: ' maps-dev ' }))).toBeUndefined()
+    expect(containerNameOf(ssh({ containerRef: 'a'.repeat(256) }))).toBeUndefined()
+    expect(containerNameOf(ssh({ containerRef: 'maps-dev', runtime: { type: 'container', container: 'other' } }))).toBe('other')
+    expect(containerNameOf(ssh({ containerRef: '' }))).toBeUndefined()
+  })
 
   it('a NON-SSH row gets no transport chip at all, whatever else is set', () => {
     expect(resolveTransportBadge({ isSsh: false, ssh: undefined, persistent: true })).toBe('none')

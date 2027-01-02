@@ -13,7 +13,7 @@
 // controlled reference ("managed:<realmId>", "external-default", a legacy id)
 // that only the owning provider package resolves, in the main process.
 import type { ProviderId } from '../types'
-import { isOpaqueId, isProviderId } from './ids'
+import { isOpaqueId, isProviderId, unknownAssistantName, unknownAssistantOf } from './ids'
 import type { OpaqueIdKind } from './ids'
 import { IDENTITY_COLOR_KEYS } from '../identity-colors'
 import { stripSpoofableText } from '../safe-text'
@@ -26,12 +26,17 @@ import type {
 /** Bump on ANY new field, record or list. The parser drops what it does not
  *  know and the next write persists that loss, so an older build must see a
  *  newer document as `newer-schema` (recovery), never as its own. */
-export const REGISTRY_SCHEMA_VERSION = 4 as const
+export const REGISTRY_SCHEMA_VERSION = 5 as const
 /** Older builds: schema 1 had no `migrations` (it reads as none recorded
  *  yet), schema 2 no reviewer default (none chosen yet), schema 3 no staged
- *  sign in again (none in progress, and no realm being retired). All are
- *  written back as the current schema. */
-const UPGRADABLE_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3]
+ *  sign in again (none in progress, and no realm being retired), schema 4 no
+ *  settings left out of an account (none turned off). All are written back as
+ *  the current schema. */
+const UPGRADABLE_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4]
+
+/** A group of settings an account may leave out: the id its program's settings part gives it (ADR-068). */
+export const SETTINGS_CHOICE_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
+const MAX_SETTINGS_LEFT_OUT = 8
 
 /** The last values Conductor and a legacy store agreed on, per field. A
  *  reconcile compares the legacy store and the registry against it to tell
@@ -121,6 +126,31 @@ export interface ProviderRegistryDoc {
   legacyLinks: LegacyLink[]
   conflicts: IdentityConflict[]
   migrations: ProviderMigrationMarker[]
+  /** Records of an assistant this version does not have, as they were read (2.1.3-beta.43): nothing here reads or checks them, and a write
+   *  puts them back (registryFileOf). Absent when there are none. */
+  aside?: RegistryAside
+}
+
+/** The lists whose records name an assistant. */
+const ASIDE_LISTS = ['accounts', 'realms', 'journals', 'legacyLinks', 'conflicts', 'migrations'] as const
+export type RegistryAside = Readonly<Partial<Record<typeof ASIDE_LISTS[number], ReadonlyArray<Readonly<Record<string, unknown>>>>>>
+
+/** What is written to the file: the document, the records set aside back in their lists. */
+export function registryFileOf(doc: ProviderRegistryDoc): unknown {
+  const { aside, ...file } = doc
+  if (!aside) return file
+  const out: Record<string, unknown> = { ...file }
+  for (const key of ASIDE_LISTS) if (aside[key]) out[key] = [...file[key], ...aside[key]!]
+  return out
+}
+
+/** The accounts set aside, by the name their person gave them (or the one the provider did), for the Accounts page. */
+export function asideAccountsOf(doc: ProviderRegistryDoc): Array<{ name: string; assistant: string }> {
+  return (doc.aside?.accounts ?? []).map((a) => {
+    const person = doc.identities.find((i) => i.id === a.identityId)?.friendlyName
+    const label = typeof a.providerLabel === 'string' ? a.providerLabel : ''
+    return { name: stripSpoofableText(person || label || 'Account', 80), assistant: unknownAssistantName(String(a.providerId)) }
+  })
 }
 
 export type RegistryErrorCode =
@@ -149,6 +179,11 @@ export const GROUP_NAME_MAX = 40
 const LABEL_MAX = 120
 const PLAN_MAX = 60
 const SUBJECT_MAX = 256
+/** The longest provider label the registry keeps whole, and the longest
+ *  subject or authority it takes: a provider bounds what it reads by these,
+ *  never by a copy of them (review round, 2.1.3-beta.37). */
+export const REGISTRY_LABEL_MAX = LABEL_MAX
+export const REGISTRY_SUBJECT_MAX = SUBJECT_MAX
 const PATH_REF_MAX = 512
 const GROUP_ORDER_MAX = 1_000_000
 /** Date.now() in milliseconds; the largest value a Date can hold. */
@@ -976,6 +1011,20 @@ function subjectTaken(doc: ProviderRegistryDoc, providerId: ProviderId, authorit
     && a.providerAuthorityId === authority && a.providerSubject === subject)
 }
 
+/** Whether a status reading names someone another live account here already
+ *  is: the same test recordAuthCheck makes before it adopts a first reading,
+ *  without recording anything. A reading that is not reliable (no subject, or
+ *  no authority) is nobody's, so never taken. */
+export function readingHeldByAnotherAccount(
+  doc: ProviderRegistryDoc, accountId: string, reading: { providerSubject?: string; providerAuthorityId?: string },
+): boolean {
+  const account = findAccount(doc, accountId)
+  if (!account) return false
+  const subject = safeToken(reading.providerSubject, SUBJECT_MAX)
+  const authority = safeToken(reading.providerAuthorityId, SUBJECT_MAX)
+  return subject !== undefined && authority !== undefined && subjectTaken(doc, account.providerId, authority, subject, accountId)
+}
+
 export interface AuthCheckInput {
   state: KnownAuthState
   authMethod?: AuthMethod
@@ -1010,7 +1059,13 @@ export interface AuthCheckInput {
  *  rewritten. A record with no known method compares nothing.
  *
  *  Blocked is sticky; clearing it is an explicit user action
- *  (`reconcileAccountSignIn`), never a side effect of a later check. */
+ *  (`reconcileAccountSignIn`), never a side effect of a later check.
+ *
+ *  The label (the provider's name for the sign-in: an email) is part of who
+ *  is signed in: it is written only by a check that blocks nothing
+ *  (CODEXID, 2.1.3-beta.37), so a held account keeps the name it had, and
+ *  the first reliable reading of an account that had none (one an earlier
+ *  build set up) records it with its pair. */
 export function recordAuthCheck(doc: ProviderRegistryDoc, accountId: string, input: AuthCheckInput, now: number): RegistryResult {
   const account = findAccount(doc, accountId)
   if (!account) return fail('not-found', `account ${accountId} does not exist`)
@@ -1023,7 +1078,6 @@ export function recordAuthCheck(doc: ProviderRegistryDoc, accountId: string, inp
   if (input.state === 'signed-in') next.lastAuthenticatedAt = now
   if (input.authMethod !== undefined && !methodDrift) next.authMethod = input.authMethod
   const label = normaliseLabel(input.providerLabel, LABEL_MAX)
-  if (label !== undefined) next.providerLabel = label
   const plan = normaliseLabel(input.planLabel, PLAN_MAX)
   if (plan !== undefined) next.planLabel = plan
 
@@ -1040,6 +1094,7 @@ export function recordAuthCheck(doc: ProviderRegistryDoc, accountId: string, inp
       next.providerAuthorityId = authority
     }
   }
+  if (label !== undefined && !drift) next.providerLabel = label
   // An old sign-in still to be removed (a sign in again's old realm) keeps
   // the account needing attention whatever this check says.
   next.operationalState = drift ? 'blocked' : unsettledSupersededRealms(doc, accountId).length > 0 ? 'attention' : operationalFor(input.state)
@@ -1090,6 +1145,9 @@ export function reconcileAccountSignIn(doc: ProviderRegistryDoc, accountId: stri
     next.providerSubject = subject
     next.providerAuthorityId = authority
   }
+  // The user vouched for what the realm holds: its label too (CODEXID).
+  const label = normaliseLabel(input.providerLabel, LABEL_MAX)
+  if (label !== undefined) next.providerLabel = label
   if (input.observedCredential !== undefined && input.observedCredential !== credentialClassOf(account.authMethod)) {
     // The CLI names the kind, not the flow: a provider account signed in
     // outside Conductor is recorded as the external home's own method or,
@@ -1121,6 +1179,22 @@ export function setReviewerDefault(doc: ProviderRegistryDoc, providerId: Provide
   if (isRealmOnly(account, findRealm(doc, account.authRealmId))) return fail('realm-only', 'an unverified sign-in needs your confirmation each time, so it cannot review unattended')
   if (account.isReviewerDefault === true) return done(doc)
   return done({ ...doc, accounts: doc.accounts.map((a) => (a.id === accountId ? { ...a, isReviewerDefault: true as const, updatedAt: now } : clear(a))) })
+}
+
+/** Turn one group of the user's own program settings on or off for an account (ADR-068). The account's next start
+ *  takes the new answer: nothing is written to its folder here. */
+export function setAccountSettingsChoice(doc: ProviderRegistryDoc, accountId: string, choice: string, on: boolean, now: number): RegistryResult {
+  if (!SETTINGS_CHOICE_ID_RE.test(choice)) return fail('invalid-value', 'unknown settings choice')
+  const account = findAccount(doc, accountId)
+  if (!account) return fail('not-found', `account ${accountId} does not exist`)
+  if (account.lifecycle === 'archived') return fail('lifecycle', 'a closed account takes no settings')
+  const before = account.settingsLeftOut ?? []
+  if (on !== before.includes(choice)) return done(doc)
+  if (!on && before.length >= MAX_SETTINGS_LEFT_OUT) return fail('invalid-value', 'too many settings are left out of this account')
+  const left = on ? before.filter((c) => c !== choice) : [...before, choice]
+  const { settingsLeftOut: _old, ...rest } = account
+  const next: ProviderAccount = { ...rest, ...(left.length ? { settingsLeftOut: left } : {}), updatedAt: now }
+  return done({ ...doc, accounts: doc.accounts.map((a) => (a.id === accountId ? next : a)) })
 }
 
 /** The account a new session runs under (design 5.7): the one the request
@@ -1400,6 +1474,10 @@ function parseAccount(o: unknown): Parsed<ProviderAccount> {
   if (typeof o.isProviderDefault !== 'boolean') return X(`${where}: isProviderDefault is not a boolean`)
   // Stored only when set: absent is "not the reviewer default".
   if (o.isReviewerDefault !== undefined && o.isReviewerDefault !== true) return X(`${where}: isReviewerDefault is not true`)
+  const leftOut = o.settingsLeftOut
+  // Stored only when a group is off: absent is "nothing left out".
+  if (leftOut !== undefined && !(Array.isArray(leftOut) && leftOut.length > 0 && leftOut.length <= MAX_SETTINGS_LEFT_OUT
+    && leftOut.every((c) => typeof c === 'string' && SETTINGS_CHOICE_ID_RE.test(c)) && new Set(leftOut).size === leftOut.length)) return X(`${where}: settingsLeftOut is not a list of choice ids`)
   if (!isTime(o.createdAt) || !isTime(o.updatedAt)) return X(`${where}: timestamps are invalid`)
   if (!oneOf(AUTH_STATES, o.lastKnownAuthState)) return X(`${where}: unknown auth state`)
   if (!oneOf(OP_STATES, o.operationalState)) return X(`${where}: unknown operational state`)
@@ -1418,6 +1496,7 @@ function parseAccount(o: unknown): Parsed<ProviderAccount> {
     lifecycle: o.lifecycle,
     isProviderDefault: o.isProviderDefault,
     isReviewerDefault: o.isReviewerDefault === true ? true : undefined,
+    settingsLeftOut: leftOut === undefined ? undefined : [...(leftOut as string[])],
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
     lastAuthenticatedAt: lastAuth.ok ? lastAuth.value : undefined,
@@ -1522,6 +1601,7 @@ export function parseRegistryDoc(raw: unknown): RegistryParseResult {
   if (v !== REGISTRY_SCHEMA_VERSION && !UPGRADABLE_SCHEMA_VERSIONS.includes(v)) return { ok: false, reason: 'invalid', problems: [`unknown schema ${v}`] }
   const problems: string[] = []
   const src: Record<string, unknown> = raw
+  const aside: Record<string, Array<Record<string, unknown>>> = {}
   function list<T>(key: string, parse: (o: unknown) => Parsed<T>): T[] {
     // Every list is required: a missing or misspelled key would otherwise read
     // as "no records", and the next write would persist that loss.
@@ -1529,6 +1609,11 @@ export function parseRegistryDoc(raw: unknown): RegistryParseResult {
     if (!Array.isArray(arr)) { problems.push(`${key} is not a list`); return [] }
     const out: T[] = []
     for (const item of arr) {
+      // A record that names an assistant this version does not have is set aside as read, never failing the file.
+      if ((ASIDE_LISTS as readonly string[]).includes(key) && isObj(item) && typeof item.providerId === 'string' && unknownAssistantOf(item.providerId) !== undefined) {
+        ;(aside[key] ??= []).push(item)
+        continue
+      }
       const p = parse(item)
       if (p.ok) out.push(p.value)
       else problems.push(p.problem)
@@ -1547,6 +1632,7 @@ export function parseRegistryDoc(raw: unknown): RegistryParseResult {
     // Required from schema 2, like every other list; schema 1 predates it.
     migrations: v === 1 ? [] : list('migrations', parseMigration),
   }
+  if (Object.keys(aside).length > 0) doc.aside = aside
   if (problems.length) return { ok: false, reason: 'invalid', problems }
   const broken = checkRegistryInvariants(doc)
   if (broken.length) return { ok: false, reason: 'invalid', problems: broken }

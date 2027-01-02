@@ -35,8 +35,12 @@ describe('provider-off start-up wiring', () => {
   // while it is off. The rule is handed to the usage module before the usage
   // handlers are registered, so no request can be served on the default.
   it('the Claude usage gate is handed the launch rule, before the usage handlers register', () => {
-    // P3.2: with the folder rule the recorder checks a figure against.
-    expect(code).toMatch(/import \{ recordLiveUsageForSession, setClaudeAccountDataAllowed, setLiveUsageTranscriptProfile \} from '\.\/usage\/account-usage'/)
+    // P3.2: with the folder rule the recorder checks a figure against, and
+    // the rule that says whether a session reports a figure,
+    // and the sign-in check (#509: no renewal route),
+    // and the sign-in check for a whole pass and
+    // the background checker's start and stop.
+    expect(code).toMatch(/import \{ recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker \} from '\.\/usage\/account-usage'/)
     const wired = code.indexOf("setClaudeAccountDataAllowed(() => providerProbeRefusal('claude') === null)")
     const registered = code.indexOf('registerAccountProfilesHandlers(getWindow)')
     expect(wired).toBeGreaterThan(-1)
@@ -47,7 +51,8 @@ describe('provider-off start-up wiring', () => {
 
   it('the version probe is handed the launch rule, before the probe at start', () => {
     const wired = code.indexOf("setClaudeCliProbeAllowed(() => providerProbeRefusal('claude') === null)")
-    const probed = code.indexOf('void probeClaudeCliVersion()')
+    // The probe at start, handed to the start's steps (claude-start-lookup.ts).
+    const probed = code.indexOf('versionProbe: () => probeClaudeCliVersion()')
     expect(wired).toBeGreaterThan(-1)
     expect(probed).toBeGreaterThan(-1)
     expect(wired).toBeLessThan(probed)

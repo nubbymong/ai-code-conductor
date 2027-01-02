@@ -1,20 +1,22 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening); starts real processes (read-only git). [CI] [VM] only -- never run on the owner's machine.
 // WP1.54 Gate 0 characterization of CURRENT Claude account/setup behaviour
 // that WP1 touches and that had no behavioural test on the base (gaps C1, C5,
-// C6, C7, C8 in docs/wp1/baseline-2026-09-19.md). Observable inputs, outputs,
+// C6, C8 in docs/wp1/baseline-2026-09-19.md). Observable inputs, outputs,
 // persisted state and child-process environment only; no private layout.
 //
 // The load-bearing fact for the whole work package is C1: a local Claude
 // session is isolated by USERPROFILE (and HOME on Linux) pointing at the
 // profile home, never by CLAUDE_CONFIG_DIR. WP1's provider-neutral launch
-// handoff (WP1.38) must keep exactly this env shape for Claude. One C7
-// assertion is scheduled to be inverted by WP1 (marked below): the setup PTY
-// inherits the raw parent environment, which the design's allowlist rule for
-// install/login processes replaces (design 12, decision D3).
+// handoff (WP1.38) must keep exactly this env shape for Claude. C7 (the CLI
+// setup terminal and its readiness check) went with that terminal in
+// 2.1.3-beta.45, when the one short setup took the old setup window's place,
+// and C6 (the stamps of the release notes' own run) with the old update pages:
+// what a start after an update stamps is held by tests/unit/renderer/update-due.test.ts.
 //
 // WP1.4: these characterizations are the ordinary Claude operation an existing
 // Claude-only install keeps across the upgrade (C1 profile isolation, C5 the
-// account handlers, C6 the onboarding stamps).
+// account handlers).
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -61,6 +63,14 @@ vi.mock('../../src/main/claude-cli-version', async (importOriginal) => ({
 vi.mock('../../src/main/usage/usage-snapshots', () => ({ loadSnapshots: () => new Map(), saveSnapshots() {} }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logVerbose: vi.fn() }))
 
+// Main's launch rule says the provider may start: a launch that was held
+// asks it again when its wait ends, which has its own suite
+// (pty-held-launch-provider-off.test.ts). A probe keeps the real rule.
+vi.mock('../../src/main/provider-launch-gate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/provider-launch-gate')>()),
+  providerLaunchRefusal: () => null,
+}))
+
 const profiles = await import('../../src/main/account-profiles')
 const { spawnPty, killPty, REMOVED_ACCOUNT_REFUSAL } = await import('../../src/main/pty-manager')
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../src/main/providers/core')
@@ -73,19 +83,32 @@ const canvasLink = await import('../../src/main/canvas/canvas-session-link')
 // The fake provider's env is what pty-manager extends; mutable so a case can
 // pre-seed it (PATH dedupe, inherited CCC_SESSION_WORKTREE).
 let providerEnv: Record<string, string> = {}
+// 2.1.3-beta.25: registration backs the real
+// package's `session.ssh` by its session's remoteLaunch.launch, so the fake
+// carries the real Claude session's remote launch. Only that: the rest of the
+// real session's declarations (its lifecycle, exit keys, sign-in tab) act on
+// a local spawn and its kill, which these cases fake; the remote launch is
+// read on the SSH path only, which no case here takes.
+const realClaude = createClaudePackage().session
 const fakeClaude = {
   // The local launch resolves Claude through the provider (WP2 PR 4).
   id: 'claude', displayName: 'Claude', resolveBinary: () => ({ cmd: 'claude', args: [] }),
   buildSpawnCommand: () => ({ cmd: 'fake-shell', args: [], env: { ...providerEnv } }),
   detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
   resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
-  getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+  remoteLaunch: realClaude.remoteLaunch,
+  // The launch part of a local session (SessionProvider.spawnPart): pty-manager folds the launch's fields by it.
+  spawnPart: realClaude.spawnPart,
+  // The local start of a Claude Code session (SessionProvider.localLaunch): the PTY manager starts it through the package.
+  localLaunch: realClaude.localLaunch,
 } as never
 const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
 
 let sandbox = ''
 let primaryId = ''
 let workId = ''
+// The account the cases below ask for. On macOS only the primary account can run a session (a Mac has one Claude sign-in), so there it is the primary one; elsewhere the second account. The Mac refusal itself is covered in account-launch-refusals.test.ts.
+let requestedId = ''
 const sids: string[] = []
 // A MANAGED spawn -- one that resolves a profile -- is DEFERRED once behind the
 // project-settings gate (src/main/managed-launch-diagnostics.ts) and re-enters
@@ -119,6 +142,7 @@ describe('C1: local Claude spawn resolves a profile and isolates it through USER
     const p2 = profiles.createProfile('Work')
     profiles.upsertProfile({ ...p2, accountEmail: 'work@example.test', active: true })
     workId = p2.id
+    requestedId = process.platform === 'darwin' ? primaryId : workId
     providerEnv = { PATH: '/usr/bin', FROM_PROVIDER: '1', CCC_SESSION_WORKTREE: 'inherited-from-parent' }
     // WP1 slice 2: the launch path now takes the ambient-strip list and the
     // host control from the REGISTERED PACKAGE, so a bare session provider is
@@ -144,15 +168,17 @@ describe('C1: local Claude spawn resolves a profile and isolates it through USER
   })
 
   it('a requested valid profile becomes the child USERPROFILE; CLAUDE_CONFIG_DIR is never set; git/npm stay on the real home', async () => {
-    await launch('wp1-c1-requested', { shellOnly: false, profileId: workId })
+    await launch('wp1-c1-requested', { shellOnly: false, profileId: requestedId })
     const env = lastEnv()
-    expect(env.USERPROFILE).toBe(profiles.getProfileConfigDir(workId))
+    expect(env.USERPROFILE).toBe(profiles.getProfileConfigDir(requestedId))
     expect(env.CLAUDE_CONFIG_DIR).toBeUndefined()
     expect(env.FROM_PROVIDER).toBe('1') // the provider env is extended, not replaced
     expect(env.CCC_CONFIG_DIR).toBe(getConfigDir())
-    expect(env.GIT_CONFIG_GLOBAL).toBe(path.join(os.homedir(), '.gitconfig'))
-    expect(env.npm_config_userconfig).toBe(path.join(os.homedir(), '.npmrc'))
-    if (process.platform === 'linux') expect(env.HOME).toBe(profiles.getProfileConfigDir(workId))
+    // The real home's git and npm config, pinned only where that hides nothing (sharedConfigPins).
+    const pins = profiles.sharedConfigPins(os.homedir(), { PATH: providerEnv.PATH })
+    expect(env.GIT_CONFIG_GLOBAL).toBe(pins.GIT_CONFIG_GLOBAL)
+    expect(env.npm_config_userconfig).toBe(pins.npm_config_userconfig)
+    if (process.platform === 'linux') expect(env.HOME).toBe(profiles.getProfileConfigDir(requestedId))
     else expect(env.HOME).toBeUndefined()
   })
 
@@ -180,19 +206,19 @@ describe('C1: local Claude spawn resolves a profile and isolates it through USER
   it('an inherited CCC_SESSION_WORKTREE is deleted for a session that does not designate its own worktree (ADR-016)', async () => {
     await launch('wp1-c1-wt-shell', { shellOnly: true })
     expect(lastEnv().CCC_SESSION_WORKTREE).toBeUndefined()
-    await launch('wp1-c1-wt-interactive', { shellOnly: false, profileId: workId }) // sandbox cwd is not a git checkout
+    await launch('wp1-c1-wt-interactive', { shellOnly: false, profileId: requestedId }) // sandbox cwd is not a git checkout
     expect(lastEnv().CCC_SESSION_WORKTREE).toBeUndefined()
   })
 
   it('the redirected profile .local/bin is appended to PATH exactly once (case-insensitive) and the real entry stays first', async () => {
-    await launch('wp1-c1-path', { shellOnly: false, profileId: workId })
-    const localBin = path.join(profiles.getProfileConfigDir(workId), '.local', 'bin')
+    await launch('wp1-c1-path', { shellOnly: false, profileId: requestedId })
+    const localBin = path.join(profiles.getProfileConfigDir(requestedId), '.local', 'bin')
     const parts = lastEnv().PATH.split(path.delimiter)
     expect(parts[0]).toBe('/usr/bin')
     expect(parts.filter((p) => p.toLowerCase() === localBin.toLowerCase())).toHaveLength(1)
     // Already present in a different case: not appended again.
     providerEnv = { ...providerEnv, PATH: `/usr/bin${path.delimiter}${localBin.toUpperCase()}` }
-    await launch('wp1-c1-path-dedupe', { shellOnly: false, profileId: workId })
+    await launch('wp1-c1-path-dedupe', { shellOnly: false, profileId: requestedId })
     const parts2 = lastEnv().PATH.split(path.delimiter)
     expect(parts2.filter((p) => p.toLowerCase() === localBin.toLowerCase())).toHaveLength(1)
     expect(parts2).toHaveLength(2)
@@ -286,44 +312,6 @@ describe('C8: AccountProfile.colourKey is never written by the main process on t
 })
 
 // ---------------------------------------------------------------------------
-// C6: onboarding settle stamps.
-// ---------------------------------------------------------------------------
-describe('C6: settleOnboardingFinish / settleWhatsNewOnly stamped shapes', () => {
-  const updates: Array<Record<string, unknown>> = []
-  const ghUpdates: Array<Record<string, unknown>> = []
-  const state = { seen: 0, ghRejects: false }
-  beforeEach(() => { updates.length = 0; ghUpdates.length = 0; state.seen = 0; state.ghRejects = false })
-  it('full finish stamps every step, the onboarding version, the app version and the training version; what\'s-new-only never touches completedSteps', async () => {
-    vi.doMock('../../src/renderer/stores/appMetaStore', () => ({ useAppMetaStore: { getState: () => ({ update: (u: Record<string, unknown>) => updates.push(u) }) } }))
-    vi.doMock('../../src/renderer/stores/githubStore', () => ({ useGitHubStore: { getState: () => ({ updateConfig: async (u: Record<string, unknown>) => { ghUpdates.push(u); if (state.ghRejects) throw new Error('gh config unavailable') } }) } }))
-    vi.doMock('../../src/renderer/onboarding/whats-new-gate', () => ({ markWhatsNewSeen: () => { state.seen++ } }))
-    vi.doMock('../../src/renderer/training-steps', () => ({ currentTrainingVersion: () => 'T-test' }))
-    ;(globalThis as any).__APP_VERSION__ = '9.9.9-wp1'
-    const { settleOnboardingFinish, settleWhatsNewOnly } = await import('../../src/renderer/onboarding/settle')
-    const { STEPS, ONBOARDING_VERSION } = await import('../../src/renderer/onboarding/steps')
-    settleOnboardingFinish()
-    expect(updates).toHaveLength(1)
-    const full = updates[0]
-    expect(Object.keys(full.completedSteps as object).sort()).toEqual(STEPS.map((s) => s.id).sort())
-    expect(Object.values(full.completedSteps as object).every((v) => v === '9.9.9-wp1')).toBe(true)
-    expect(full.onboardingCompletedVersion).toBe(ONBOARDING_VERSION)
-    expect(full.onboardingAppVersion).toBe('9.9.9-wp1')
-    expect(full.lastTrainingVersion).toBe('T-test')
-    expect(state.seen).toBe(1)
-    expect(ghUpdates).toEqual([{ seenOnboardingVersion: '9.9.9-wp1' }])
-    settleWhatsNewOnly()
-    expect(updates).toHaveLength(2)
-    expect(updates[1]).toEqual({ onboardingAppVersion: '9.9.9-wp1', lastTrainingVersion: 'T-test' })
-    expect(state.seen).toBe(2)
-    // A failing GitHub-config write is swallowed: the finish still completes.
-    state.ghRejects = true
-    expect(() => settleOnboardingFinish()).not.toThrow()
-    await new Promise((r) => setTimeout(r, 0))
-    expect(updates).toHaveLength(3)
-  })
-})
-
-// ---------------------------------------------------------------------------
 // C5: ACCOUNT_PROFILES_* handler sequencing (the handler, not its parts).
 // ---------------------------------------------------------------------------
 describe('C5: accountProfiles handlers sequencing on the base', () => {
@@ -348,20 +336,29 @@ describe('C5: accountProfiles handlers sequencing on the base', () => {
   beforeEach(async () => {
     order.length = 0; state.inUse = []; state.clearThrows = false; state.teardownThrows = false
     store = [{ id: 'primary', name: '', createdAt: 0, isPrimary: true }, { id: 'work', name: 'Work', createdAt: 0 }]
-    vi.doMock('../../src/main/account-profiles', () => ({
-      listProfiles: () => store.map((p) => ({ ...p })),
-      upsertProfile: (p: Record<string, unknown>) => { const i = store.findIndex((x) => x.id === p.id); if (i >= 0) store[i] = p; else store.push(p) },
-      isValidProfileId: (id: unknown) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(id),
-      safeTeardownProfile: (id: string) => { order.push(`teardown:${id}`); if (state.teardownThrows) throw new Error('file locked') },
-      readProfileAccountEmail: vi.fn(), getProfileConfigDir: vi.fn(), createProfile: vi.fn(), captureDetectedAccount: vi.fn(),
-      backupProfileHomeToCanonical: vi.fn(), restoreProfileIdentityFromCanonical: vi.fn(), readProfileCredentialStamp: vi.fn(),
-    }))
+    vi.doMock('../../src/main/account-profiles', async () => {
+      // The real error class and sentence: the handlers tell a list that did
+      // not read from any other failure by them.
+      const real = await vi.importActual<typeof import('../../src/main/account-profiles')>('../../src/main/account-profiles')
+      return {
+        ProfilesUnreadableError: real.ProfilesUnreadableError,
+        PROFILES_UNREADABLE: real.PROFILES_UNREADABLE,
+        listProfiles: () => store.map((p) => ({ ...p })),
+        // The read the edits and the removal use: the same list, read strictly.
+        readProfilesStrict: () => store.map((p) => ({ ...p })),
+        upsertProfile: (p: Record<string, unknown>) => { const i = store.findIndex((x) => x.id === p.id); if (i >= 0) store[i] = p; else store.push(p) },
+        isValidProfileId: (id: unknown) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(id),
+        safeTeardownProfile: (id: string) => { order.push(`teardown:${id}`); if (state.teardownThrows) throw new Error('file locked') },
+        readProfileAccountEmail: vi.fn(), getProfileConfigDir: vi.fn(), createProfile: vi.fn(), captureDetectedAccount: vi.fn(),
+        backupProfileHomeToCanonical: vi.fn(), restoreProfileIdentityFromCanonical: vi.fn(), readProfileCredentialStamp: vi.fn(),
+      }
+    })
     vi.doMock('../../src/main/claude-account-identity', () => ({
       getAccountIdentity: vi.fn(), getDefaultAccountEmail: vi.fn(), getWatchedProfileId: vi.fn(), detectedNewAccountEmail: vi.fn(),
       isProfileInUseByLiveSession: () => { const v = state.inUse.shift() ?? false; order.push(`inUse:${v}`); return v },
       sessionsOnProfile: () => [],
     }))
-    vi.doMock('../../src/main/usage/account-usage', () => ({ fetchAllAccountsUsage: vi.fn(), fetchAllAccountsUsageStreaming: vi.fn(), fetchAccountUsage: vi.fn() }))
+    vi.doMock('../../src/main/usage/account-usage', () => ({ allAccountsUsageNow: vi.fn(), streamAccountsUsageNow: vi.fn(), accountUsageNow: vi.fn() }))
     vi.doMock('../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: () => [] }))
     vi.doMock('../../src/main/account-web/sign-in', () => ({ clearWebSession: async (id: string) => { order.push(`clear:${id}`); if (state.clearThrows) throw new Error('partition busy') } }))
     vi.doMock('../../src/main/account-web/session-store', () => ({ removeWebSession: (id: string) => { order.push(`removeWeb:${id}`) } }))
@@ -420,112 +417,5 @@ describe('C5: accountProfiles handlers sequencing on the base', () => {
     const r = await invoke(IPC.ACCOUNT_PROFILES_DELETE, { id: 'work' })
     expect(r).toEqual({ ok: false, error: 'file locked' })
     expect(order[order.length - 1]).toBe('teardown:work')
-  })
-})
-
-// ---------------------------------------------------------------------------
-// C7: setup handlers: isCliReady folder matching and the CLI-setup PTY shape.
-// ---------------------------------------------------------------------------
-describe('C7: setup:isCliReady and setup:spawnCliSetup on the base', () => {
-  let home = ''
-  let installPath = ''
-  const ptyCalls: Array<{ cmd: string; args: string[]; opts: any; pty: FakePty }> = []
-  beforeEach(async () => {
-    home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-vitest-wp1-c7-'))
-    installPath = path.join(home, 'proj')
-    fs.mkdirSync(installPath)
-    ptyCalls.length = 0
-    sends.length = 0
-    vi.doMock('os', async (importOriginal) => { const a = await importOriginal<typeof import('os')>(); return { ...a, homedir: () => home } })
-    vi.doMock('node-pty', () => ({ spawn: (cmd: string, args: string[], opts: any) => { const p = new FakePty(); ptyCalls.push({ cmd, args, opts, pty: p }); return p } }))
-    vi.doMock('../../src/main/update-watcher', () => ({ getInstallPath: () => installPath }))
-    vi.doMock('../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude-resolved', args: [] }) }))
-    vi.doMock('../../src/main/claude-cli-probe', () => ({ probeClaudeCli: async () => ({ installed: true, probe: 'x' }) }))
-    vi.doMock('../../src/main/data-paths', () => ({ getDataDirectory: () => home, getResourcesDirectory: () => home, setDataDirectory() {}, setResourcesDirectory() {}, isDataDirFromRegistry: () => true }))
-    // WP2: Claude Code is on here. The setup terminal asks main's launch rule
-    // first (provider-launch-gate.ts), which its own suites cover; this pins
-    // the PTY shape the base had.
-    vi.doMock('../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
-    vi.resetModules()
-  })
-  afterEach(() => {
-    // Restore the file-level factories rather than unmocking (a later describe
-    // must never see the real os/node-pty).
-    vi.doMock('node-pty', () => ptySpawnFactory())
-    vi.doUnmock('os')
-    fs.rmSync(home, { recursive: true, force: true })
-  })
-
-  it('isCliReady is true only when ~/.claude/projects holds the mangled install folder', async () => {
-    const { isCliReady } = await vi.importActual<typeof import('../../src/main/ipc/setup-handlers')>('../../src/main/ipc/setup-handlers')
-    const { pathToClaudeProjectFolder } = await import('../../src/main/utils/claude-project-path')
-    expect(isCliReady()).toBe(false)
-    fs.mkdirSync(path.join(home, '.claude', 'projects', 'some-other-folder'), { recursive: true })
-    expect(isCliReady()).toBe(false)
-    fs.mkdirSync(path.join(home, '.claude', 'projects', pathToClaudeProjectFolder(installPath)), { recursive: true })
-    expect(isCliReady()).toBe(true)
-  })
-
-  it('spawnCliSetup runs claude directly on win32 and a login shell + typed command elsewhere; data/exit are relayed on the __cli_setup__ channels; kill only while live', async () => {
-    vi.useFakeTimers()
-    const saved = Object.getOwnPropertyDescriptor(process, 'platform')!
-    const savedShell = process.env.SHELL
-    const savedPath = process.env.PATH
-    const restorePath = () => { if (savedPath === undefined) delete process.env.PATH; else process.env.PATH = savedPath }
-    try {
-      const { registerSetupHandlers } = await vi.importActual<typeof import('../../src/main/ipc/setup-handlers')>('../../src/main/ipc/setup-handlers')
-      ipcHandlers.clear()
-      registerSetupHandlers()
-      const invoke = (ch: string, ...args: any[]) => ipcHandlers.get(ch)!({ sender: {} } as any, ...args)
-
-      Object.defineProperty(process, 'platform', { value: 'win32' })
-      // A Windows PATH on every runner: fully qualified folders (a drive, a
-      // share) among a relative one, the current folder and a POSIX one.
-      process.env.PATH = ['C:\\wp1\\bin', 'wp1\\relative', '.', '/usr/wp1/bin', '\\\\wp1-host\\share\\tools', 'D:\\wp1 tools'].join(';')
-      process.env.WP1_C7_PARENT_VALUE = 'from-the-parent'
-      expect(await invoke('setup:spawnCliSetup', 100, 20)).toBe('__cli_setup__')
-      const w = ptyCalls[0]
-      expect(w.cmd).toBe('claude-resolved')
-      expect(w.args).toEqual([])
-      expect(w.opts.cwd).toBe(installPath)
-      // [to be inverted by decision D3 / design 12] the setup PTY inherits the raw parent environment
-      expect(w.opts.env.WP1_C7_PARENT_VALUE).toBe('from-the-parent')
-      // ...apart from PATH, kept to its fully qualified folders (the program
-      // lookup rule every Windows start of Claude Code has): the relative, the
-      // current-folder and the POSIX entries are dropped.
-      expect(w.opts.env.PATH ?? w.opts.env.Path).toBe(['C:\\wp1\\bin', '\\\\wp1-host\\share\\tools', 'D:\\wp1 tools'].join(';'))
-      restorePath()
-      delete process.env.WP1_C7_PARENT_VALUE
-      w.pty.dataCb?.('hello from claude')
-      w.pty.exitCb?.({ exitCode: 3 })
-      expect(sends).toEqual([['pty:data:__cli_setup__', 'hello from claude'], ['pty:exit:__cli_setup__', 3]])
-      await invoke('setup:killCliSetup')
-      expect(w.pty.kill).not.toHaveBeenCalled() // already exited: nothing to kill
-
-      Object.defineProperty(process, 'platform', { value: 'linux' })
-      process.env.SHELL = '/bin/wp1sh'
-      await invoke('setup:spawnCliSetup', 0, 0)
-      const call = ptyCalls[1]
-      expect(call.cmd).toBe('/bin/wp1sh')
-      expect(call.args).toEqual(['-l'])
-      expect(call.opts.cols).toBe(100)
-      expect(call.opts.rows).toBe(20)
-      expect(call.opts.cwd).toBe(installPath)
-      // Changed with the sh-family session launcher: `claude` is typed into the
-      // user's own login shell after 500 ms, which finds Claude Code by name, as
-      // the CLI check asks it (Windows starts the resolved command directly).
-      vi.advanceTimersByTime(499)
-      expect(call.pty.write).not.toHaveBeenCalled()
-      vi.advanceTimersByTime(1)
-      expect(call.pty.write).toHaveBeenCalledWith('claude\r')
-      await invoke('setup:killCliSetup')
-      expect(call.pty.kill).toHaveBeenCalledTimes(1) // live: killed
-    } finally {
-      if (savedShell === undefined) delete process.env.SHELL; else process.env.SHELL = savedShell
-      restorePath()
-      delete process.env.WP1_C7_PARENT_VALUE
-      Object.defineProperty(process, 'platform', saved)
-      vi.useRealTimers()
-    }
   })
 })

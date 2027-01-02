@@ -55,6 +55,7 @@ describe('S0 channel names', () => {
     const ipc = IPC as unknown as Record<string, string>
     expect(ipc.ASK_CONDUCTOR_HAND_OFF).toBe('askConductor:handOff')
     expect(ipc.ASK_CONDUCTOR_NOTICE).toBe('askConductor:notice')
+    expect(ipc.ASK_CONDUCTOR_CANCEL).toBe('askConductor:cancel')
     expect(ipc.CANVAS_AGENT_MARKER_UNDELIVERED).toBe('canvas:agentMarkerUndelivered')
     expect(ipc.CANVAS_SESSION_GUIDANCE).toBe('canvas:sessionGuidance')
     expect(ipc.DEBUG_ACCOUNT_LOG_FOLDERS).toBe('debug:accountLogFolders')
@@ -74,6 +75,7 @@ describe('S0 preload bridges map to their own channel constants', () => {
       [() => api.askConductor.handOff({ sessionId: 's1', question: 'why?' }), ipc.ASK_CONDUCTOR_HAND_OFF, [{ sessionId: 's1', question: 'why?' }]],
       [() => api.canvas.sessionGuidance({ sessionId: 's1' }), ipc.CANVAS_SESSION_GUIDANCE, [{ sessionId: 's1' }]],
       [() => api.debug.accountLogFolders(), ipc.DEBUG_ACCOUNT_LOG_FOLDERS, []],
+      [() => api.askConductor.cancel({ sessionId: 's1', question: 'q' }), ipc.ASK_CONDUCTOR_CANCEL, [{ sessionId: 's1', question: 'q' }]],
       [() => api.debug.openAccountLogFolder({ accountId: 'acct-0123456789abcdef', folder: 'log' }), ipc.DEBUG_OPEN_ACCOUNT_LOG_FOLDER, [{ accountId: 'acct-0123456789abcdef', folder: 'log' }]],
     ]
     for (const [call, channel, args] of cases) {

@@ -41,7 +41,8 @@ function dayOf(sessions: string, d: Date): string {
 }
 const iso = (t: number) => new Date(t).toISOString()
 const metaLine = (id: string, cwd: string, t: number) => JSON.stringify({ timestamp: iso(t), type: 'session_meta', payload: { id, timestamp: iso(t), cwd, cli_version: '0.155.1' } })
-const tokenLine = (t: number, input: number) => JSON.stringify({ timestamp: iso(t), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0, total_tokens: input + 1 } }, rate_limits: null } })
+// A token_count's total is `input` (no output), so the tokens in the window the status line reports (inputTokens) are `input`, the marker the assertions read.
+const tokenLine = (t: number, input: number) => JSON.stringify({ timestamp: iso(t), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: input } }, rate_limits: null } })
 /** A turn Codex completed at `t` after `ms` of work (the shape both versions record). */
 const doneLine = (t: number, ms: number) => JSON.stringify({ timestamp: iso(t), type: 'event_msg', payload: { type: 'task_complete', turn_id: 't', last_agent_message: 'ok', started_at: Math.floor((t - ms) / 1000), completed_at: Math.floor(t / 1000), duration_ms: ms } })
 const filler = (bytes: number) => {
@@ -528,5 +529,48 @@ describe('fixtures', () => {
     const text = readFileSync(join(__dirname, '../../../fixtures/codex/cli/0.155.1/rollout-exec-then-resume.jsonl'), 'utf-8')
     const ms = text.split('\n').filter((l) => l.includes('"task_complete"')).map((l) => JSON.parse(l).payload.duration_ms)
     expect(ms).toEqual([7_345, 6_364])
+  })
+})
+
+// 2.1.3-beta.42 (#852): the list's mark of a pick of a conversation that may
+// have had full access reaches the tab, also when the run ends before the mark
+// was read.
+describe('the resume list\'s word that the conversation picked may have had full access', () => {
+  const launched = (mark: object) => {
+    vi.useFakeTimers()
+    const sessions = realm()
+    const pickFile = join(sessions, '..', 'pick.json')
+    const w = watch(sessions, '/p/demo', { pickFile, pickFolder: codexFolderIdentity(dirname(pickFile)) ?? undefined })
+    writeFileSync(pickFile, JSON.stringify(mark))
+    return { ...w, pickFile }
+  }
+  const told = (updates: StatuslineData[]) => updates.filter((u) => u.fullAccessGiven !== undefined)
+
+  it('is told to the tab once, for a resumed conversation and for the new one after a failed resume', async () => {
+    for (const mark of [{ id: ID, full: true }, { fresh: true, full: true }]) {
+      const { updates, src } = launched(mark)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(told(updates), JSON.stringify(mark)).toEqual([{ sessionId: 'sess-duration', fullAccessGiven: true }])
+      src.stop()
+      expect(told(updates)).toHaveLength(1)
+    }
+  })
+
+  it('is told when the run ends before the mark was read, and not while an update keeps the list running', () => {
+    const ended = launched({ id: ID, full: true })
+    ended.src.stop()
+    expect(told(ended.updates)).toEqual([{ sessionId: 'sess-duration', fullAccessGiven: true }])
+    const kept = launched({ id: ID, full: true })
+    kept.src.stop({ keepPickFolder: true })
+    expect(told(kept.updates)).toEqual([])
+  })
+
+  it('is not told for a mark that does not say it', async () => {
+    for (const mark of [{ id: ID }, { fresh: true }, { id: ID, full: 'yes' }]) {
+      const { updates, src } = launched(mark)
+      await vi.advanceTimersByTimeAsync(1_000)
+      src.stop()
+      expect(told(updates), JSON.stringify(mark)).toEqual([])
+    }
   })
 })

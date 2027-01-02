@@ -11,7 +11,7 @@
  *     that rewrote a saved config's `sshConfig.host` (or username/port) while
  *     leaving its id unchanged would leave the stored password bound, BY ID, to
  *     a destination the user never approved; the next connect for that id
- *     (`pty:spawn`, `ssh:endRemote`, `ssh:checkDetachedLive`) would then dial
+ *     (`pty:spawn`, `ssh:endRemote`) would then dial
  *     the new host and offer the password. `sshCredentialKeysToInvalidate` names
  *     the connection-bound credential slots of every config whose SSH identity
  *     changed, so the save path can drop them in the SAME transaction. A

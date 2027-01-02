@@ -34,3 +34,7 @@ build/**/*.bmp binary
 # would rewrite the line endings inside a binary file (a PNG header holds \r\n),
 # so screenshots and other binary evidence go under docs/screenshots, never here.
 docs/wp1/evidence/** text eol=lf
+
+# Probe shell scripts are copied from a checkout to Linux and macOS hosts and run
+# there by sh or zsh, which read a CRLF line end as part of the command.
+helper/probes/*.sh text eol=lf

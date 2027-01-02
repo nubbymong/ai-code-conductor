@@ -500,3 +500,31 @@ export function posixCanonicalLocalSettingsRoot(cwd: string, homeDir?: string): 
 export function posixCanonicalLocalSettingsRootSync(cwd: string, homeDir?: string): string | null {
   return runSync(posixCanonicalLocalSettingsRootIo(cwd, homeDir))
 }
+
+/** The folders the CLI may file a working directory's entry of its settings
+ *  file under (`projects`): the directory as given and by its real path, and
+ *  the canonical git root of the checkout it is in (the main checkout for a
+ *  linked worktree). */
+export function projectEntryFoldersSync(cwd: string): string[] {
+  return runSync(projectEntryFoldersIo(cwd))
+}
+
+function* projectEntryFoldersIo(cwd: string): Io<string[]> {
+  const given = path.resolve(cwd)
+  let real = given
+  try {
+    real = yield* realpathIo(given)
+  } catch { /* keep the path as given */ }
+  const out = [...new Set([given, real])]
+  try {
+    for (let dir = real; ; dir = path.dirname(dir)) {
+      if (yield* isGitRootEntryIo(path.join(dir, '.git'), dir)) {
+        const root = yield* canonicalGitRootOfIo(dir)
+        return out.includes(root) ? out : [...out, root]
+      }
+      if (path.dirname(dir) === dir) return out
+    }
+  } catch {
+    return out // a pointer that changed while it was read: the folder itself
+  }
+}

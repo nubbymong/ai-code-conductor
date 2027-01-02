@@ -109,9 +109,28 @@
 // every program it starts, and Windows PowerShell then cannot load the
 // cmdlets the read uses (Get-Acl: "found in the module
 // 'Microsoft.PowerShell.Security', but the module could not be loaded").
+//
+// The one script names each cmdlet it runs with its module
+// (Microsoft.PowerShell.Utility\New-Object, ...\ConvertTo-Json), so Windows
+// PowerShell loads that module by name. A cmdlet named bare makes Windows
+// PowerShell 5.1 first look through every module on its module path for it,
+// and it puts Program Files\WindowsPowerShell\Modules on that path ahead of
+// its own folder whatever it is given. With no module analysis cache yet (a
+// new user profile; the GitHub Windows runner, whose Program Files holds the
+// AWS, Microsoft Graph and SQL Server modules) that first look took 21.6 to
+// 27.4 s in Snap e2e run 46040073797, so each start-up call ran to its time
+// limit and was asked again; named with its module, the first cmdlet returned
+// in 210 to 270 ms there, and the call took 2.6 s inside Windows PowerShell
+// (3.3 s as the app saw it). Later apps on a runner read 1.0 to 1.8 s; its
+// first app took longer, by an amount that varied: 13.6 s in 46049854244
+// (with thousands of generated modules on the path), 8.8 s in 46084512071
+// and 1.9 s in 46059519266, as the app saw the call.
+// The module look is gone; CONTEXT.d/2026-11-27-b20-snap-d1.md records what
+// was measured of the first app's wait.
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { startProgramOnFileThread } from './run-on-file-thread'
 
 export interface OwnerOnlyFolderResult {
   dir: string
@@ -121,6 +140,13 @@ export interface OwnerOnlyFolderResult {
    *  or its answer could not be read or does not match what was asked), as
    *  against a folder read and refused. Never set on a pass. */
   unread?: true
+  /** With `unread`: the call was ended by its time limit (a Windows
+   *  PowerShell start can take that long on a busy machine: 30 s and more on
+   *  a CI runner, run 48822382732), as against one that failed at once or
+   *  gave an answer that could not be read. No read of the folder either way,
+   *  so never a verdict on its rights: a caller may ask once more. Never set
+   *  on a pass. */
+  timedOut?: true
   /** On a pass of a folder whose inside was read: how many entries directly
    *  inside it, none of them a sign-in file, another account owned that were
    *  made this user's and put right; absent when none. */
@@ -248,7 +274,7 @@ export function runWindowsPowerShell(script: string, extraEnv: Record<string, st
 export const OWNER_ONLY_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   '$user = [Security.Principal.WindowsIdentity]::GetCurrent().User',
-  "$system = New-Object Security.Principal.SecurityIdentifier '" + OWNER_ONLY_SYSTEM_SID + "'",
+  "$system = Microsoft.PowerShell.Utility\\New-Object Security.Principal.SecurityIdentifier '" + OWNER_ONLY_SYSTEM_SID + "'",
   "$inherit = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'",
   "$none = [Security.AccessControl.PropagationFlags]'None'",
   "$allow = [Security.AccessControl.AccessControlType]'Allow'",
@@ -319,14 +345,14 @@ export const OWNER_ONLY_SCRIPT = [
   // root) lacks it, even for the folder's own owner; the rights write below
   // needs only WRITE_DAC, which an owner always has.
   '    if ($was -ne $user.Value) {',
-  '      $o = New-Object Security.AccessControl.DirectorySecurity',
+  '      $o = Microsoft.PowerShell.Utility\\New-Object Security.AccessControl.DirectorySecurity',
   '      $o.SetOwner($user)',
   '      [IO.Directory]::SetAccessControl($d, $o)',
   '    }',
-  '    $s = New-Object Security.AccessControl.DirectorySecurity',
+  '    $s = Microsoft.PowerShell.Utility\\New-Object Security.AccessControl.DirectorySecurity',
   '    $s.SetAccessRuleProtection($true, $false)',
-  '    $s.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($user, $full, $inherit, $none, $allow)))',
-  '    $s.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($system, $full, $inherit, $none, $allow)))',
+  '    $s.AddAccessRule((Microsoft.PowerShell.Utility\\New-Object Security.AccessControl.FileSystemAccessRule($user, $full, $inherit, $none, $allow)))',
+  '    $s.AddAccessRule((Microsoft.PowerShell.Utility\\New-Object Security.AccessControl.FileSystemAccessRule($system, $full, $inherit, $none, $allow)))',
   '    [IO.Directory]::SetAccessControl($d, $s)',
   "    $a = [IO.Directory]::GetAccessControl($d, [Security.AccessControl.AccessControlSections]'Owner, Access')",
   '    $r.owner = $a.GetOwner([Security.Principal.SecurityIdentifier]).Value',
@@ -342,7 +368,7 @@ export const OWNER_ONLY_SCRIPT = [
   // where it may be. Every entry read comes back; a failure here refuses
   // this folder, not the folders below it.
   '    if ($walk) {',
-  '    $inside = New-Object Collections.Generic.List[object]',
+  '    $inside = Microsoft.PowerShell.Utility\\New-Object Collections.Generic.List[object]',
   '    $r.inside = $inside',
   '    try {',
   '      $refused = 0',
@@ -380,7 +406,7 @@ export const OWNER_ONLY_SCRIPT = [
   '        $taken = $false',
   '        if (-not $okOwner.ContainsKey($own) -and -not $cred -and ($isDir -or (OneName $p))) {',
   '          try {',
-  '            $w = if ($isDir) { New-Object Security.AccessControl.DirectorySecurity } else { New-Object Security.AccessControl.FileSecurity }',
+  '            $w = if ($isDir) { Microsoft.PowerShell.Utility\\New-Object Security.AccessControl.DirectorySecurity } else { Microsoft.PowerShell.Utility\\New-Object Security.AccessControl.FileSecurity }',
   '            $w.SetOwner($user)',
   '            if ($isDir) { [IO.Directory]::SetAccessControl($p, $w) } else { [IO.File]::SetAccessControl($p, $w) }',
   '            $a = if ($isDir) { [IO.Directory]::GetAccessControl($p, $both) } else { [IO.File]::GetAccessControl($p, $both) }',
@@ -417,10 +443,10 @@ export const OWNER_ONLY_SCRIPT = [
   '  }',
   '  $out += [pscustomobject]$r',
   '}',
-  '$json = [pscustomobject]@{ user = $user.Value; folders = @($out) } | ConvertTo-Json -Compress -Depth 10',
+  '$json = [pscustomobject]@{ user = $user.Value; folders = @($out) } | Microsoft.PowerShell.Utility\\ConvertTo-Json -Compress -Depth 10',
   // Round 5 (G1): the answer in ASCII only, every other character written as
   // a JSON escape, so no console encoding can change it on the way back.
-  '$sb = New-Object Text.StringBuilder',
+  '$sb = Microsoft.PowerShell.Utility\\New-Object Text.StringBuilder',
   "foreach ($c in $json.ToCharArray()) { $n = [int]$c; if ($n -gt 126) { [void]$sb.Append('\\u').Append($n.ToString('x4')) } else { [void]$sb.Append($c) } }",
   '$sb.ToString()',
 ].join('\n')
@@ -582,7 +608,8 @@ function sharedEntries(shared: readonly string[] | undefined): string[] {
  *  call, and read back. Each answer is matched to its folder by its place in
  *  the call (round 5, G1), never by the text that comes back. Never throws: a
  *  folder that cannot be named, an answer that does not match what was asked,
- *  or any failure of the call, is refused; the last two say `unread`.
+ *  or any failure of the call, is refused; the last two say `unread`, and a
+ *  call ended by its time limit says `timedOut` too (beta.35).
  *
  *  With `opts.inside` (the sign-in and scripts folders only), what is directly
  *  inside each folder is read and put right too, and a folder passes only
@@ -637,7 +664,7 @@ export async function secureFoldersWindows(
     const why = unnameable(dir)
     if (why) return { dir, ok: false, detail: why }
     const read = reads[place++]
-    if (!parsed) return { dir, ok: false, detail: failure, unread: true }
+    if (!parsed) return timedOut ? { dir, ok: false, detail: failure, unread: true, timedOut: true } : { dir, ok: false, detail: failure, unread: true }
     if (reads.length !== sent.length) return { dir, ok: false, detail: 'the answer does not match what was asked', unread: true }
     return { dir, ...(inside ? ownerOnlyFolderVerdict(read, user) : ownerOnlyVerdict(read, user)) }
   })
@@ -684,14 +711,24 @@ const NATIVE_BUDGET_MS = 60_000
 const NATIVE_LATE = 'it was not reached in time'
 
 export const nativeOwnerOnlyTools: NativeOwnerOnlyTools = {
-  run: (program, args) => new Promise((resolve) => {
-    execFile(path.win32.join(systemFolder(), `${program}.exe`), [...args], {
-      encoding: 'utf8', windowsHide: true, timeout: NATIVE_TIMEOUT_MS, maxBuffer: 1024 * 1024,
-    }, (err, stdout) => {
-      const code = !err ? 0 : typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null
-      resolve({ code, stdout: String(stdout ?? '') })
+  // The program is started on the file thread (2.1.3-beta.40: the start is not made on the main thread; the
+  // thread of the drive of the first absolute path the run names, else of the system folder), and by execFile
+  // here when the thread cannot take the run, as it always was.
+  run: async (program, args) => {
+    const exe = path.win32.join(systemFolder(), `${program}.exe`)
+    const named = args.find((a) => path.win32.isAbsolute(a))
+    const taken = startProgramOnFileThread({ program: exe, args, at: named ?? exe, timeoutMs: NATIVE_TIMEOUT_MS, capture: 'utf8' })
+    const ran = taken ? await taken : null
+    if (ran) return { code: ran.code, stdout: ran.stdout }
+    return new Promise((resolve) => {
+      execFile(exe, [...args], {
+        encoding: 'utf8', windowsHide: true, timeout: NATIVE_TIMEOUT_MS, maxBuffer: 1024 * 1024,
+      }, (err, stdout) => {
+        const code = !err ? 0 : typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null
+        resolve({ code, stdout: String(stdout ?? '') })
+      })
     })
-  }),
+  },
   lstat: (p) => {
     let st: fs.BigIntStats
     try { st = fs.lstatSync(p, { bigint: true }) } catch (e) {
@@ -704,12 +741,19 @@ export const nativeOwnerOnlyTools: NativeOwnerOnlyTools = {
   mkdir: (p) => { fs.mkdirSync(p) },
 }
 
+/** Set for a read that wants each owner's name beside the SDDL. */
+export const OWNER_ONLY_NAMES_ENV = 'CCC_OWNER_ONLY_NAMES'
+
 /** The read the native rule makes, before and after: per folder whether it
  *  is there, its attributes, and its owner and rights as SDDL. Only what
  *  Constrained Language Mode allows: cmdlets (Test-Path, Get-Item, Get-Acl),
  *  plain hashtables and ConvertTo-Json. Every value it prints is ASCII (an
  *  SDDL string, a number or a flag), so no console encoding can change it.
  *  The folders come through the environment, one a line, never the text.
+ *  Asked for by name (OWNER_ONLY_NAMES_ENV), each owner's name comes back too,
+ *  as its characters' codes, so a name in any language comes back as ASCII. A
+ *  read that failed says whether Windows refused it (the error's id, which is
+ *  the same in every language).
  *  The cmdlets' modules are loaded first, outside every folder's own try: a
  *  module that cannot be loaded stops the whole read, which is then no read
  *  at all (its folders unread), never a read of each folder that failed (its
@@ -726,8 +770,9 @@ export const OWNER_ONLY_READ_SCRIPT = [
   '    else {',
   '      $r.attributes = [int](Get-Item -LiteralPath $d -Force).Attributes',
   '      $r.sddl = [string](Get-Acl -LiteralPath $d).Sddl',
+  "      if ($env:" + OWNER_ONLY_NAMES_ENV + ") { $r.name = [int[]][char[]][string](Get-Acl -LiteralPath $d).Owner }",
   '    }',
-  '  } catch { $r.error = $true }',
+  '  } catch { $r.error = $true; $r.refused = [string]$_.FullyQualifiedErrorId -like "*Unauthorized*" }',
   '  $out += $r',
   '}',
   'ConvertTo-Json -Compress -Depth 3 -InputObject @($out)',
@@ -791,14 +836,20 @@ export const OWNER_ONLY_INSIDE_SCRIPT = [
 const FILE_ATTRIBUTE_DIRECTORY = 0x10
 const FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
-interface NativeRead { missing: boolean; attributes: number | null; sddl: string | null; error: boolean }
+interface NativeRead { missing: boolean; attributes: number | null; sddl: string | null; error: boolean; refused: boolean; name?: string }
+
+/** A name handed back as its characters' codes; '' when it is not that. */
+function nameFromCodes(x: unknown): string {
+  const codes = Array.isArray(x) ? x : typeof x === 'number' ? [x] : []
+  return codes.every((c) => Number.isInteger(c) && (c as number) >= 0 && (c as number) <= 0xffff) ? String.fromCharCode(...(codes as number[])) : ''
+}
 
 /** One read of `dirs`, matched by place; null when the call gave no answer
  *  that matches what was asked. */
-async function readNative(dirs: readonly string[], read: PowerShellRunner): Promise<NativeRead[] | null> {
+async function readNative(dirs: readonly string[], read: PowerShellRunner, names = false): Promise<NativeRead[] | null> {
   if (dirs.length === 0) return []
   let v: unknown
-  try { v = JSON.parse(String(await read(OWNER_ONLY_READ_SCRIPT, { [OWNER_ONLY_DIRS_ENV]: dirs.join('\n') })).trim()) } catch { return null }
+  try { v = JSON.parse(String(await read(OWNER_ONLY_READ_SCRIPT, { [OWNER_ONLY_DIRS_ENV]: dirs.join('\n'), ...(names ? { [OWNER_ONLY_NAMES_ENV]: '1' } : {}) })).trim()) } catch { return null }
   const list = Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : null
   if (!list || list.length !== dirs.length) return null
   return list.map((x) => {
@@ -809,6 +860,8 @@ async function readNative(dirs: readonly string[], read: PowerShellRunner): Prom
       sddl: typeof r.sddl === 'string' ? r.sddl : null,
       // Anything but a plain "no error" counts as one.
       error: r.error !== false,
+      refused: r.refused === true,
+      ...(names ? { name: nameFromCodes(r.name) } : {}),
     }
   })
 }
@@ -831,8 +884,7 @@ async function readInsideNative(dir: string, user: string, skip: readonly string
   const raw = r.inside == null ? [] : Array.isArray(r.inside) ? r.inside : [r.inside]
   const inside = raw.map((x): InsideEntryRead & { name: string } => {
     const e = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
-    const codes = Array.isArray(e.name) ? e.name : typeof e.name === 'number' ? [e.name] : []
-    const name = codes.every((c) => Number.isInteger(c) && (c as number) >= 0 && (c as number) <= 0xffff) ? String.fromCharCode(...(codes as number[])) : ''
+    const name = nameFromCodes(e.name)
     const attributes = typeof e.attributes === 'number' && Number.isInteger(e.attributes) ? e.attributes : null
     if (!name || attributes === null) return { name, error: 'it could not be read' }
     const folder = (attributes & FILE_ATTRIBUTE_DIRECTORY) !== 0
@@ -935,17 +987,27 @@ const SDDL_FILE_RIGHTS: Readonly<Record<string, number>> = {
   SD: 0x10000, RC: 0x20000, WD: 0x40000, WO: 0x80000,
 }
 
+/** Whether SDDL may write the user's own account as LA rather than by SID:
+ *  it does for the computer's built-in Administrator, the account with the
+ *  relative id 500. One rule for every reader of a saved list: sddlAccount
+ *  here, and the folder-rights step (account-profiles.ts). A domain's own
+ *  built-in Administrator has that relative id too, while LA is still this
+ *  computer's; both are administrators, who can take any folder anyway. */
+export function sddlMayNameUserLA(userSid: string): boolean {
+  return /^S-1-5-21-\d+-\d+-\d+-500$/.test(userSid)
+}
+
 /** The SID an SDDL account stands for: a SID as written; SYSTEM's and the
  *  Administrators group's fixed abbreviations as their SIDs; LA (the
  *  computer's built-in Administrator, which SDDL writes for that account) as
- *  the user only when the user is the account with that relative id (500);
- *  any other abbreviation as itself, another account, which the verdict
- *  refuses. */
+ *  the user only when the user is the account with that relative id (500;
+ *  sddlMayNameUserLA); any other abbreviation as itself, another account,
+ *  which the verdict refuses. */
 function sddlAccount(token: string, userSid: string): string {
   if (token.startsWith('S-1-')) return token
   if (token === 'SY') return OWNER_ONLY_SYSTEM_SID
   if (token === 'BA') return OWNER_ONLY_ADMINISTRATORS_SID
-  if (token === 'LA' && /^S-1-5-21-\d+-\d+-\d+-500$/.test(userSid)) return userSid
+  if (token === 'LA' && sddlMayNameUserLA(userSid)) return userSid
   return token
 }
 
@@ -996,9 +1058,13 @@ export function folderReadFromSddl(sddl: string, userSid: string): FolderAclRead
 class NoNativeAnswer extends Error {}
 
 /** The SIDs of the accounts SDDL writes as a fixed abbreviation, which icacls
- *  is handed by SID (`*S-1-...`). One not here (LA, LG: this computer's own
- *  accounts) cannot be named to it. */
-const SDDL_WELL_KNOWN: Readonly<Record<string, string>> = {
+ *  is handed by SID (`*S-1-...`). LA and LG (this computer's own built-in
+ *  Administrator and Guest) are not here because their SIDs are relative to
+ *  this computer; icacls does take them back starred (`*LA`, measured
+ *  2026-12-01), and the folder-rights step names them that way. Also how the
+ *  folder-rights read-back (account-profiles.ts, aclEntriesFromSddl) names
+ *  these accounts. */
+export const SDDL_WELL_KNOWN: Readonly<Record<string, string>> = {
   AN: 'S-1-5-7', AO: 'S-1-5-32-548', AU: 'S-1-5-11', BA: OWNER_ONLY_ADMINISTRATORS_SID, BG: 'S-1-5-32-546', BO: 'S-1-5-32-551',
   BU: 'S-1-5-32-545', CG: 'S-1-3-1', CO: 'S-1-3-0', ED: 'S-1-5-9', IU: 'S-1-5-4', LS: 'S-1-5-19', NO: 'S-1-5-32-556',
   NS: 'S-1-5-20', NU: 'S-1-5-2', OW: 'S-1-3-4', PO: 'S-1-5-32-550', PS: 'S-1-5-10', PU: 'S-1-5-32-547', RC: 'S-1-5-12',
@@ -1274,4 +1340,41 @@ export function secureOwnerOnlyFolders(dirs: readonly string[]): Promise<OwnerOn
 export function secureScriptFoldersRule(dirs: readonly string[], run: PowerShellRunner = runWindowsPowerShell, platform: NodeJS.Platform = process.platform): Promise<OwnerOnlyFolderResult[]> {
   if (platform !== 'win32') return secureFoldersPosix(dirs)
   return secureFoldersWindows(dirs, run, run === runWindowsPowerShell ? nativeOwnerOnlyTools : null, { inside: true })
+}
+
+/** Who owns one folder, as one read gives it: the owner as the verdict names accounts ('' when the SDDL names
+ *  none) and the name Windows gives it ('' when none came back). `refused`: an error, and the one Windows gives where
+ *  this user may not read it. */
+export interface FolderOwnerRead { missing: boolean; error: boolean; refused: boolean; owner: string; name: string }
+
+/**
+ * Who owns each of these folders, read only: whoami.exe for the user's SID, then ONE read of every folder's owner
+ * (the read the rule above makes, with the names asked for). Nothing is made or changed. Null when no answer came
+ * for the whole call. A folder that cannot be named comes back as one that could not be read. Windows only.
+ */
+export async function readFolderOwnersWindows(
+  dirs: readonly string[],
+  tools: Pick<NativeOwnerOnlyTools, 'run'> = nativeOwnerOnlyTools,
+  read: PowerShellRunner = runWindowsPowerShell,
+): Promise<{ user: string; folders: FolderOwnerRead[] } | null> {
+  const unread: FolderOwnerRead = { missing: false, error: true, refused: false, owner: '', name: '' }
+  const sent = dirs.filter((d) => unnameable(d) === null)
+  try {
+    const who = await tools.run('whoami', ['/user', '/fo', 'csv', '/nh'])
+    const user = who && who.code === 0 ? sidFromWhoami(who.stdout) : ''
+    if (!user) return null
+    const reads = await readNative(sent, read, true)
+    if (!reads) return null
+    let at = 0
+    return {
+      user,
+      folders: dirs.map((dir) => {
+        if (unnameable(dir) !== null) return unread
+        const r = reads[at++]
+        return { missing: r.missing, error: r.error, refused: r.error && r.refused, owner: r.sddl === null ? '' : ownerFromSddl(r.sddl, user), name: r.name ?? '' }
+      }),
+    }
+  } catch {
+    return null
+  }
 }

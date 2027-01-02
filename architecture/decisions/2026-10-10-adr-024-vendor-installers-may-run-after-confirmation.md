@@ -96,8 +96,13 @@ Three mechanisms come with it:
   UTF-16 text in base64), expands them against its own environment, and
   appends to its own PATH each fully qualified folder it does not have. It
   never drops, reorders or rewrites an entry already there. A failed read
-  adds nothing and is logged. Sessions started afterwards inherit it. On
-  macOS and Linux the checks already read the login shell's PATH each time.
+  adds nothing and is logged. The same read also runs once at start, when
+  Claude Code is switched on and is in no folder PATH names, and the version
+  probe at start then runs the Claude Code found on the PATH it leaves (or,
+  when the start-up deadline passes first, on the PATH there is then); the
+  append-only and fully qualified rules are unchanged. Sessions started
+  afterwards inherit it. On macOS and Linux the checks already read the
+  login shell's PATH each time.
 - **A tool its publisher's installer left off PATH is said as such, and on
   Windows the app may add that one folder** (the PATH finding of the
   first-run test, 2026-10-10). Anthropic's native installer puts claude.exe
@@ -121,6 +126,44 @@ Three mechanisms come with it:
   and the outcome. The advice to quit and start the app again is given only
   when that would help: the tool is in a folder the registry's PATH names
   that the running app could not take in.
+
+## Amendment, 2026-12-26: the one short setup (2.2.0-beta.1)
+
+Points 3 and 4 above describe Settings and the first-run screen, where the
+window types the line into a terminal. The pages of the one short setup run an
+installer another way, through main, and these rules hold for it:
+
+- **The press beside the line is the confirmation.** A page that offers a run
+  shows the exact line, and for an installer the host it downloads from, in the
+  row that has the press. No second dialog is asked.
+- **The window sends names, never text.** `firstSetup:run` takes the assistant,
+  the recipe's id and its method. Main finds that recipe in the assistant's
+  package and builds the line itself (`src/main/assistant-run.ts`). An update
+  runs only where the accounts service lists it for the install it found.
+- **The channel list is whole.** The setup's channels are the `FIRST_SETUP_*`
+  entries of `src/shared/ipc-channels.ts`. Each asked channel has a strict
+  schema and answers only the main frame of the app's own window
+  (`src/main/ipc/first-setup-handlers.ts`). None takes a command, a program to
+  run or terminal input.
+- **A terminal the app owns.** The line runs in a terminal main opens, and the
+  page shows its output as plain lines. It is a shell only, never elevated by
+  the app, with the app's own environment, which holds none of the
+  command-button secrets. One runs at a time, and it is stopped when the window
+  goes away or the app quits.
+- **A start that cannot go on says so.** Where a chosen data folder waits and
+  that start cannot read the note of the chosen folder or the saved folder
+  settings, cannot put a half saved record back, or finds the recorded folder
+  away or with nothing in it, the person sees a short error and the app closes,
+  with both folders as they are for the next start.
+- **The session helper's own folder is not moved.** It lies in the default data
+  folder on Windows and macOS, and stays where the app looks for it: it is
+  neither copied nor taken away.
+- **On macOS and Linux no line has to be added for an installed tool to be
+  found.** When the login shell and `which` name no Claude Code, the app looks
+  in the installer's folder itself and runs the program it finds there by its
+  full path. The line for a shell file is shown only where the program is there
+  and still cannot be used. This replaces what the first point under
+  Consequences says about macOS and Linux.
 
 ## Consequences
 

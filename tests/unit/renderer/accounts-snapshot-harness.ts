@@ -57,3 +57,15 @@ export function snapshot(over: Partial<AccountsSnapshot> = {}): AccountsSnapshot
     ...over,
   }
 }
+
+/** A Codex tab's own chatgpt.com sign-in, as the sidebar hands it to the
+ *  session menu (sidebar/SessionContextMenu.tsx): for the menu pins
+ *  (menu-pins.test.tsx, menu 1). `newer`: its records were written by a
+ *  newer version of the app. */
+export function chatgptSignIn(state: 'none' | 'active' | 'newer', onSignIn: () => void = () => {}) {
+  return {
+    onCodexWebSignIn: onSignIn,
+    codexWebSignedIn: state === 'active',
+    codexWebUnavailable: state === 'newer' ? "This account's chatgpt.com records were written by a newer version of the app." : null,
+  }
+}

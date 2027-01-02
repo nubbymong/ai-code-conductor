@@ -38,15 +38,21 @@ export function formatBilledUsd(n: number): string {
 }
 
 // U+00B7 MIDDLE DOT. Separates the demoted billed-overage suffix from the credit
-// count in the no-cap idiom ("Copilot 500 · +$11.69"). Built via String.fromCodePoint
+// count in the no-cap idiom ("GitHub Copilot 500 · +$11.69"). Built via String.fromCodePoint
 // (never a \u{...} escape) so it survives esbuild when the label reaches JSX.
 const MIDDLE_DOT = String.fromCodePoint(0xb7)
+
+/** The meter's name, before its figure, in the words the status strip draws it in: it leaves them out first, where it is short of room, each whole. */
+export const AI_USAGE_NAME_WORDS = ['GitHub', 'Copilot'] as const
+export const AI_USAGE_NAME = AI_USAGE_NAME_WORDS.join(' ')
 
 export type AiChipTone = 'normal' | 'warning'
 
 export interface AiChipModel {
-  /** Short label, e.g. "Copilot 8.1k/20k" or "Copilot +$11.69" or "Copilot 8.1k". */
+  /** Short label, e.g. "GitHub Copilot 8.1k/20k" or "GitHub Copilot 8.1k credits". */
   label: string
+  /** The label after the name, e.g. "8.1k/20k". */
+  figure: string
   /** Full a11y/title-less aria label, same text expanded for screen readers. */
   ariaLabel: string
   /** 'warning' once GitHub is billing past the included allowance. */
@@ -62,10 +68,10 @@ export interface AiChipModel {
  *
  * Idiom (mirrors github.com's AI-usage card in a condensed strip form). The
  * credit COUNT is always the headline; the cap is the warning threshold:
- *   - cap set:   "Copilot 891/20k", warning tone ONLY when used > cap
- *                (the over-allowance signal, e.g. "Copilot 21k/20k")
- *   - no cap, no overage:  "Copilot 8.1k"
- *   - no cap, billed > 0:  "Copilot 8.1k · +$11.69" (billed demoted to a small
+ *   - cap set:   "GitHub Copilot 891/20k", warning tone ONLY when used > cap
+ *                (the over-allowance signal, e.g. "GitHub Copilot 21k/20k")
+ *   - no cap, no overage:  "GitHub Copilot 8.1k"
+ *   - no cap, billed > 0:  "GitHub Copilot 8.1k · +$11.69" (billed demoted to a small
  *                trailing annotation; tone stays normal -- without a cap there is
  *                no allowance to exceed, so the chip does not cry wolf)
  *
@@ -97,10 +103,11 @@ export function selectAiChip(
     const capLabel = formatCredits(cap)
     const over = creditsUsed > cap
     return {
-      label: `Copilot ${used}/${capLabel}`,
+      label: `${AI_USAGE_NAME} ${used}/${capLabel}`,
+      figure: `${used}/${capLabel}`,
       ariaLabel: over
-        ? `Copilot credits used: ${used} of ${capLabel} (over your included allowance)`
-        : `Copilot credits used: ${used} of ${capLabel}`,
+        ? `GitHub Copilot credits used: ${used} of ${capLabel} (over your included allowance)`
+        : `GitHub Copilot credits used: ${used} of ${capLabel}`,
       tone: over ? 'warning' : 'normal',
       creditsUsed,
       billedAmount,
@@ -110,8 +117,9 @@ export function selectAiChip(
   if (billedAmount > 0) {
     const usd = formatBilledUsd(billedAmount)
     return {
-      label: `Copilot ${used} credits ${MIDDLE_DOT} ${usd}`,
-      ariaLabel: `Copilot credits used: ${used}, billed ${usd}`,
+      label: `${AI_USAGE_NAME} ${used} credits ${MIDDLE_DOT} ${usd}`,
+      figure: `${used} credits ${MIDDLE_DOT} ${usd}`,
+      ariaLabel: `GitHub Copilot credits used: ${used}, billed ${usd}`,
       tone: 'normal',
       creditsUsed,
       billedAmount,
@@ -119,8 +127,9 @@ export function selectAiChip(
   }
 
   return {
-    label: `Copilot ${used} credits`,
-    ariaLabel: `Copilot credits used: ${used}`,
+    label: `${AI_USAGE_NAME} ${used} credits`,
+    figure: `${used} credits`,
+    ariaLabel: `GitHub Copilot credits used: ${used}`,
     tone: 'normal',
     creditsUsed,
     billedAmount,

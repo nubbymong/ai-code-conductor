@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { makeNormalizer, PARSER_VERSION, type MessageKind } from '../../../src/main/logging/transcript-normalizer'
+import { makeNormalizer, recordTypeName, classifyUserText, PARSER_VERSION, type MessageKind } from '../../../src/main/logging/transcript-normalizer'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -43,9 +43,9 @@ function assistantEntry(content: unknown, extra?: object): object {
 // ---------------------------------------------------------------------------
 
 describe('PARSER_VERSION', () => {
-  it('is exported as a number (currently 1)', () => {
+  it('is exported as a number (currently 3: a user row has a kind of its own, the titles come out as facts)', () => {
     expect(typeof PARSER_VERSION).toBe('number')
-    expect(PARSER_VERSION).toBe(1)
+    expect(PARSER_VERSION).toBe(3)
   })
 })
 
@@ -57,7 +57,7 @@ describe('makeNormalizer', () => {
   it('returns an object with push() and stats', () => {
     const n = makeNormalizer()
     expect(typeof n.push).toBe('function')
-    expect(n.stats).toEqual({ malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0 })
+    expect(n.stats).toEqual({ malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0, unknownTypes: [] })
   })
 
   it('starts idx at 0 by default', () => {
@@ -412,6 +412,40 @@ describe('isSidechain entries', () => {
 })
 
 // ---------------------------------------------------------------------------
+// LOGS40 PR 4: Index subagents off. A run started with the switch off stores no
+// row of a subagent (an entry flagged isSidechain: its text and its tool calls).
+// A normalizer with no say keeps them as before (a run started before the
+// change). The reader's own rows are never touched.
+// ---------------------------------------------------------------------------
+
+describe('Index subagents off (subagents: false)', () => {
+  it('stores no row for a subagent\'s text, and none for its tool calls', () => {
+    const n = makeNormalizer({ subagents: false })
+    expect(n.push(line(assistantEntry('Sub-agent output.', { isSidechain: true })))).toEqual([])
+    expect(n.push(line(assistantEntry([{ type: 'text', text: 'More from the sub-agent.' }], { isSidechain: true })))).toEqual([])
+    expect(n.push(line(assistantEntry([{ type: 'tool_use', name: 'BashTool', input: { command: 'pwd' } }], { isSidechain: true })))).toEqual([])
+  })
+
+  it('the reader\'s words, the main reply and its tool calls are stored with the indexes in a row (a subagent entry between them leaves no gap)', () => {
+    const n = makeNormalizer({ subagents: false })
+    const a = n.push(line(userEntry('Please check the retry test.')))
+    const skipped = n.push(line(assistantEntry('Sub-agent output.', { isSidechain: true })))
+    const b = n.push(line(assistantEntry([{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }])))
+    const c = n.push(line(assistantEntry('Done.')))
+    expect(skipped).toEqual([])
+    expect([...a, ...b, ...c].map((m) => [m.idx, m.kind])).toEqual([[0, 'message'], [1, 'tool_call'], [2, 'message']])
+  })
+
+  it('control: with subagents unsaid or true the subagent\'s rows are kept as they were', () => {
+    for (const opts of [undefined, {}, { subagents: true }]) {
+      const n = makeNormalizer(opts)
+      const msgs = n.push(line(assistantEntry('Sub-agent output.', { isSidechain: true })))
+      expect(msgs.map((m) => m.kind)).toEqual(['sidechain'])
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
 // Skip-list — known metadata types
 // ---------------------------------------------------------------------------
 
@@ -432,6 +466,16 @@ const SKIP_TYPES = [
   'worktree-state',
   'file-history-snapshot',
   'summary',
+  // LOG1: Claude Code's internal records, written since about October, which
+  // the app never shows (its copies of API requests and their blobs, data-flow
+  // records, file-history deltas, the latch, the session owner, the bridge).
+  'api-request',
+  'api-request-blob',
+  'data-flow-records',
+  'file-history-delta',
+  'atis-latch',
+  'session-owner',
+  'bridge-session',
 ] as const
 
 describe('skip-list metadata types', () => {
@@ -462,68 +506,117 @@ describe('skip-list metadata types', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Unknown types → unknown row
+// Unknown types: counted and named, never stored (LOG1)
 // ---------------------------------------------------------------------------
 
 describe('unknown types', () => {
-  it('produces one unknown row for a user/assistant entry with message field absent', () => {
+  it('a user/assistant entry with the message field absent gives no row and is counted', () => {
     const n = makeNormalizer()
     const entry = { type: 'user', timestamp: '2024-01-01T00:00:00.000Z', data: { foo: 'bar' } }
-    const msgs = n.push(line(entry))
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].role).toBe('system')
-    expect(msgs[0].kind).toBe('unknown')
-    expect(msgs[0].content).toBe('')
+    expect(n.push(line(entry))).toEqual([])
     expect(n.stats.unknown).toBe(1)
   })
 
-  it('produces one unknown row for a user/assistant entry with message: null', () => {
+  it('a user/assistant entry with message: null gives no row and is counted', () => {
     const n = makeNormalizer()
     const entry = { type: 'assistant', timestamp: '2024-01-01T00:00:00.000Z', message: null }
-    const msgs = n.push(line(entry))
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].role).toBe('system')
-    expect(msgs[0].kind).toBe('unknown')
+    expect(n.push(line(entry))).toEqual([])
     expect(n.stats.unknown).toBe(1)
   })
 
-  it('produces one unknown row for a genuinely novel type', () => {
+  it('a user/assistant entry whose content shape cannot be read gives no row and is counted', () => {
     const n = makeNormalizer()
-    const entry = { type: 'hologram', timestamp: '2024-01-01T00:00:00.000Z', data: { foo: 'bar' } }
-    const msgs = n.push(line(entry))
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].role).toBe('system')
-    expect(msgs[0].kind).toBe('unknown')
-    expect(msgs[0].content).toBe('')
-    expect(n.stats.unknown).toBe(1)
+    expect(n.push(line({ type: 'assistant', message: { role: 'assistant', content: 42 } }))).toEqual([])
+    expect(n.push(line({ type: 'user', message: { role: 'user', content: null } }))).toEqual([])
+    expect(n.stats.unknown).toBe(2)
   })
 
-  it('stores the verbatim JSONL line in raw', () => {
+  it('a novel record type gives no row; stats.unknown counts it and stats.unknownTypes keeps its name once', () => {
     const n = makeNormalizer()
-    const rawLine = line({ type: 'hologram', id: 'abc123' })
-    const msgs = n.push(rawLine)
-    expect(msgs[0].raw).toBe(rawLine)
+    const entry = { type: 'future-record', timestamp: '2024-01-01T00:00:00.000Z', data: { foo: 'bar' } }
+    expect(n.push(line(entry))).toEqual([])
+    expect(n.push(line(entry))).toEqual([])
+    expect(n.stats.unknown).toBe(2)
+    expect(n.stats.unknownTypes).toEqual(['future-record'])
+    expect(n.stats.skippedMeta).toBe(0)
   })
 
-  it('caps raw at 32*1024 chars and appends truncation suffix', () => {
+  it('a novel type takes no idx', () => {
     const n = makeNormalizer()
-    // Build a JSONL line > 32KB by putting a huge field inside a novel-type entry
-    const big = 'X'.repeat(40_000)
-    const hugeEntry = { type: 'hologram', payload: big }
-    const rawLine = line(hugeEntry)
-    expect(rawLine.length).toBeGreaterThan(32 * 1024)
-
-    const msgs = n.push(rawLine)
-    expect(msgs[0].raw!.length).toBeLessThanOrEqual(32 * 1024 + 50) // cap + short suffix
-    expect(msgs[0].raw).toContain('…[truncated]')
+    n.push(line({ type: 'future-record' }))
+    expect(n.push(line(assistantEntry('After.')))[0].idx).toBe(0)
   })
 
-  it('counts unknown entries in stats.unknown', () => {
+  it('counts unknown entries in stats.unknown, each name once', () => {
     const n = makeNormalizer()
     n.push(line({ type: 'hologram' }))
     n.push(line({ type: 'wormhole' }))
-    expect(n.stats.unknown).toBe(2)
+    n.push(line({ type: 'hologram' }))
+    expect(n.stats.unknown).toBe(3)
+    expect(n.stats.unknownTypes).toEqual(['hologram', 'wormhole'])
     expect(n.stats.skippedMeta).toBe(0)
+  })
+
+  it('a record with no type, or a type that is not a string, is counted under (other)', () => {
+    const n = makeNormalizer()
+    expect(n.push(line({ data: 1 }))).toEqual([])
+    expect(n.push(line({ type: 7 }))).toEqual([])
+    expect(n.stats.unknown).toBe(2)
+    expect(n.stats.unknownTypes).toEqual(['(other)'])
+  })
+
+  it('a user/assistant entry that cannot be read is named by its type', () => {
+    const n = makeNormalizer()
+    n.push(line({ type: 'user', message: null }))
+    expect(n.stats.unknownTypes).toEqual(['user'])
+  })
+})
+
+describe('recordTypeName', () => {
+  it('keeps a name of 1 to 64 characters of letters, digits, underscore, dot and dash as it is', () => {
+    for (const ok of ['a', 'api-request', 'File.History_2', 'A'.repeat(64)]) expect(recordTypeName(ok)).toBe(ok)
+  })
+
+  it('anything else is (other): too long, empty, a space or a control character, not a string', () => {
+    for (const bad of ['A'.repeat(65), '', 'has space', 'tab\there', 'new\nline', 'bell\u0007', 'esc\u001b[31m', 'caf\u00e9', 'a/b', 7, null, undefined, {}]) {
+      expect(recordTypeName(bad), String(bad)).toBe('(other)')
+    }
+  })
+
+  it('a 65-character type is stored as (other), never as given', () => {
+    const n = makeNormalizer()
+    n.push(line({ type: 'B'.repeat(65) }))
+    n.push(line({ type: 'has space' }))
+    expect(n.stats.unknownTypes).toEqual(['(other)'])
+  })
+
+  it('keeps at most 32 names a normalizer', () => {
+    const n = makeNormalizer()
+    for (let i = 0; i < 40; i++) n.push(line({ type: `novel-${i}` }))
+    expect(n.stats.unknown).toBe(40)
+    expect(n.stats.unknownTypes).toHaveLength(32)
+    expect(n.stats.unknownTypes[0]).toBe('novel-0')
+    expect(n.stats.unknownTypes[31]).toBe('novel-31')
+  })
+})
+
+describe('Claude Code internal records (LOG1)', () => {
+  const internals: Array<Record<string, unknown>> = [
+    { type: 'api-request', timestamp: '2026-10-01T10:00:00.000Z', params: {} },
+    { type: 'api-request-blob', message: {} },
+    { type: 'data-flow-records', records: [] },
+    { type: 'file-history-delta', timestamp: '2026-10-01T10:00:00.000Z' },
+    { type: 'atis-latch' },
+    { type: 'session-owner' },
+    { type: 'bridge-session' },
+  ]
+
+  it('none of them is stored; each is metadata (skippedMeta), not unknown, and none is named', () => {
+    const n = makeNormalizer()
+    for (const rec of internals) expect(n.push(line(rec))).toEqual([])
+    expect(n.stats.skippedMeta).toBe(internals.length)
+    expect(n.stats.unknown).toBe(0)
+    expect(n.stats.unknownTypes).toEqual([])
   })
 })
 
@@ -730,7 +823,7 @@ describe('stats consistency', () => {
     n.push('bad json')                                        // malformed
     n.push(line({ type: 'attachment' }))                     // skippedMeta
     n.push(line({ type: 'hologram', id: 1 }))                // unknown
-    expect(n.stats).toEqual({ malformed: 1, skippedMeta: 1, unknown: 1, unknownParts: 0 })
+    expect(n.stats).toEqual({ malformed: 1, skippedMeta: 1, unknown: 1, unknownParts: 0, unknownTypes: ['hologram'] })
   })
 })
 
@@ -876,36 +969,6 @@ describe('interleaved text + tool_use + text → ordered rows', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Conversation-entry unknown paths: verbatim raw (task 5)
-// ---------------------------------------------------------------------------
-
-describe('conversation-entry unknown: verbatim raw', () => {
-  it('stores verbatim input line in raw when message field is absent', () => {
-    const n = makeNormalizer()
-    const rawLine = line({ type: 'user', timestamp: '2024-01-01T00:00:00.000Z', data: { x: 1 } })
-    const msgs = n.push(rawLine)
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].raw).toBe(rawLine)
-  })
-
-  it('stores verbatim input line in raw when message is null', () => {
-    const n = makeNormalizer()
-    const rawLine = line({ type: 'assistant', timestamp: '2024-01-01T00:00:00.000Z', message: null })
-    const msgs = n.push(rawLine)
-    expect(msgs[0].raw).toBe(rawLine)
-  })
-
-  it('stores verbatim input line in raw when content shape is unrecognizable', () => {
-    const n = makeNormalizer()
-    const rawLine = line({ type: 'assistant', message: { role: 'assistant', content: 42 } })
-    const msgs = n.push(rawLine)
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].kind as MessageKind).toBe('unknown')
-    expect(msgs[0].raw).toBe(rawLine)
-  })
-})
-
-// ---------------------------------------------------------------------------
 // Blank/whitespace-only lines → [] without counting malformed (task 6)
 // ---------------------------------------------------------------------------
 
@@ -940,27 +1003,6 @@ describe('blank / whitespace-only lines', () => {
 // ---------------------------------------------------------------------------
 
 describe('surrogate-pair guard', () => {
-  it('capRaw: no lone high surrogate at the cut boundary (emoji at the edge)', () => {
-    // Build a string where a 4-byte emoji straddles the RAW_CAP boundary.
-    // An emoji like 🎉 = U+1F389 = two UTF-16 code units: 0xD83C 0xDF89 (high+low surrogate pair).
-    // Place the high surrogate exactly AT index RAW_CAP-1.
-    const RAW_CAP = 32 * 1024
-    const emoji = '🎉' // 🎉, 2 code units
-    // Pad to RAW_CAP-1 chars, then append emoji (puts high surrogate at index RAW_CAP-1)
-    const padded = 'A'.repeat(RAW_CAP - 1) + emoji + 'trailing'
-    // Push as a novel-type entry so capRaw is invoked
-    const rawLine = JSON.stringify({ type: 'hologram', payload: padded })
-    // rawLine length > RAW_CAP, so capRaw fires
-    const n = makeNormalizer()
-    const msgs = n.push(rawLine)
-    expect(msgs).toHaveLength(1)
-    const raw = msgs[0].raw!
-    // The truncated raw must NOT end with a lone high surrogate before the suffix
-    const suffix = '…[truncated]' // '…[truncated]'
-    const body = raw.endsWith(suffix) ? raw.slice(0, raw.length - suffix.length) : raw
-    expect(/[\uD800-\uDBFF]$/.test(body)).toBe(false)
-  })
-
   it('capMetaValue: no lone high surrogate in toolMeta value at 200-char boundary', () => {
     // Craft a tool input where file_path has an emoji high surrogate right at char 199
     const emoji = '🎉' // 🎉
@@ -987,7 +1029,7 @@ describe('surrogate-pair guard', () => {
 
 describe('MessageKind type export', () => {
   it('the normalizer produces known MessageKind values', () => {
-    const validKinds = new Set<MessageKind>(['message', 'tool_call', 'sidechain', 'unknown'])
+    const validKinds = new Set<MessageKind>(['message', 'tool_call', 'sidechain'])
     const n = makeNormalizer()
     // message
     n.push(line(assistantEntry('hi'))).forEach(m => expect(validKinds.has(m.kind as MessageKind)).toBe(true))
@@ -997,9 +1039,9 @@ describe('MessageKind type export', () => {
     // sidechain
     n.push(line(assistantEntry('sub', { isSidechain: true })))
       .forEach(m => expect(validKinds.has(m.kind as MessageKind)).toBe(true))
-    // unknown
-    n.push(line({ type: 'novel', data: 'x' }))
-      .forEach(m => expect(validKinds.has(m.kind as MessageKind)).toBe(true))
+    // a novel type makes no row, so there is no unknown kind
+    expect(n.push(line({ type: 'novel', data: 'x' }))).toEqual([])
+    expect(validKinds.has('unknown' as MessageKind)).toBe(false)
   })
 })
 
@@ -1075,5 +1117,304 @@ describe('makeNormalizer with skip (P3.16, M1)', () => {
     const n = makeNormalizer({ skip: () => true, skippedLabel: 'off' })
     expect(n.push('{not json')).toEqual([])
     expect(n.stats.malformed).toBe(1)
+  })
+
+  // LOG1: a stretch made only of records that give no rows leaves no divider.
+  const internal = (s: number) => JSON.stringify({ type: 'api-request', timestamp: at(s), params: {} })
+  const future = (s: number) => JSON.stringify({ type: 'future-record', timestamp: at(s) })
+
+  it('a not-indexed stretch of only internal and unread records leaves no divider before the next kept row', () => {
+    const n = makeNormalizer({ startIdx: 5, skip: inWindow, skippedLabel: 'off' })
+    const rows = [user('before', 1), internal(11), future(12), internal(13), user('after', 21)].flatMap((l) => n.push(l))
+    expect(rows.map((r) => [r.idx, r.kind, r.content])).toEqual([
+      [5, 'message', 'before'],
+      [6, 'message', 'after'],
+    ])
+  })
+
+  it('an unreadable user entry (no message) in the stretch leaves no divider either', () => {
+    const n = makeNormalizer({ skip: inWindow, skippedLabel: 'off' })
+    const bad = JSON.stringify({ type: 'user', timestamp: at(14), message: null })
+    const rows = [bad, user('after', 21)].flatMap((l) => n.push(l))
+    expect(rows.map((r) => [r.idx, r.kind])).toEqual([[0, 'message']])
+  })
+
+  it('control: a stretch holding a user message still leaves its divider', () => {
+    const n = makeNormalizer({ startIdx: 5, skip: inWindow, skippedLabel: 'off' })
+    const rows = [internal(11), user('in', 12), future(13), user('after', 21)].flatMap((l) => n.push(l))
+    expect(rows.map((r) => [r.idx, r.kind, r.content])).toEqual([
+      [5, 'clear', 'off'],
+      [6, 'message', 'after'],
+    ])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// LOGS40: the kind of a user row, and the facts a title record gives
+// ---------------------------------------------------------------------------
+
+describe('the kind of a user row (LOGS40)', () => {
+  // Every text here is made up in the shapes the harness writes; a stored row is read by its text alone.
+  const CASES: Array<[string, string, string]> = [
+    ['command', 'a slash command', '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>'],
+    ['command', 'the output of a local command', '<local-command-stdout>Compacted</local-command-stdout>'],
+    ['command', 'a shell line the user ran', '<bash-input>ls -la</bash-input>'],
+    ['background', 'a finished background task', '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>'],
+    ['background', 'a message from another agent', '<agent-message from="helper">the build is green</agent-message>'],
+    ['background', 'a message from another agent with no attributes', '<agent-message>the build is green</agent-message>'],
+    ['background', 'a message from another session', '<cross-session-message from="peer" from-session="s2">the build is green</cross-session-message>'],
+    ['background', 'a message from a teammate', '<teammate-message teammate_id="t1">the build is green</teammate-message>'],
+    ['background', 'a message from another agent with a backslash after the <', '<\\agent-message from="helper">the build is green</agent-message>'],
+    ['background', 'a message from another session with a backslash after the <', '<\\cross-session-message from="peer">the build is green</cross-session-message>'],
+    ['interrupt', 'an interrupt', '[Request interrupted by user]'],
+    ['interrupt', 'an interrupt for a tool use', '[Request interrupted by user for tool use]'],
+    ['compaction', 'the compaction summary', 'This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier part.'],
+    ['context', 'a reminder the harness added', '<system-reminder>A hook said something.</system-reminder>'],
+    ['context', 'several reminders and nothing else', '<system-reminder>one</system-reminder>\n\n<system-reminder>two</system-reminder>'],
+    ['context', 'the caveat before a local command', '<local-command-caveat>Caveat: the messages below were generated by the user while running local commands.</local-command-caveat>'],
+    ['message', 'the user\'s own words', 'Please fix the failing test in the settings page'],
+    ['message', 'a pasted block that holds a tag in the middle', 'Here is the log I got:\n<command-name>/clear</command-name>\nwhat does it mean?'],
+    ['message', 'a prompt that follows a reminder', '<system-reminder>some context</system-reminder>\n\nplease fix the build now'],
+    ['message', 'an interrupt notice quoted in the middle', 'I saw [Request interrupted by user] in the log, why?'],
+    ['message', 'a pasted block that holds an agent tag in the middle', 'See this:\n<agent-message from="x">y</agent-message>\nwhy?'],
+    ['message', 'a tag whose name only begins the same way', '<agent-messages-list>one two</agent-messages-list>'],
+    ['message', 'a session tag whose name only begins the same way', '<cross-session-messages>one two</cross-session-messages>'],
+    ['message', 'a pasted block that holds a teammate tag in the middle', 'See this:\n<teammate-message teammate_id="t1">y</teammate-message>\nwhy?'],
+  ]
+
+  it.each(CASES)('reads %s as the kind it is: %s', (kind, _what, text) => {
+    expect(classifyUserText(text)).toBe(kind)
+  })
+
+  it('the normalizer makes the same kind from a record as the classifier says of its text, for a string and for parts', () => {
+    for (const [kind, , text] of CASES) {
+      const asString = makeNormalizer().push(line(userEntry(text)))
+      expect(asString.map((r) => r.kind)).toEqual([kind])
+      const asParts = makeNormalizer().push(line(userEntry([{ type: 'text', text }])))
+      expect(asParts.map((r) => r.kind)).toEqual([kind])
+    }
+  })
+
+  it('a reminder part and a prompt part in one entry are one row, and it is the user\'s message', () => {
+    const rows = makeNormalizer().push(line(userEntry([{ type: 'text', text: '<system-reminder>ctx</system-reminder>' }, { type: 'text', text: 'please fix the build now' }])))
+    expect(rows).toHaveLength(1)
+    expect(rows[0].kind).toBe('message')
+  })
+
+  it('only the user\'s rows are read: an assistant row with the same text, a sidechain row and a tool call keep their kinds', () => {
+    const n = makeNormalizer()
+    expect(n.push(line(assistantEntry('<command-name>/x</command-name>'))).map((r) => r.kind)).toEqual(['message'])
+    expect(n.push(line(userEntry('<task-notification>x</task-notification>', { isSidechain: true }))).map((r) => r.kind)).toEqual(['sidechain'])
+    const tool = n.push(line(assistantEntry([{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }])))
+    expect(tool.map((r) => r.kind)).toEqual(['tool_call'])
+  })
+
+  it('the kinds are part of MessageKind', () => {
+    const kinds: MessageKind[] = ['message', 'tool_call', 'sidechain', 'command', 'background', 'interrupt', 'compaction', 'context']
+    expect(kinds).toHaveLength(8)
+  })
+})
+
+describe('the title facts (LOGS40)', () => {
+  const custom = (t: unknown) => line({ type: 'custom-title', customTitle: t, sessionId: 's' })
+  const ai = (t: unknown) => line({ type: 'ai-title', aiTitle: t, sessionId: 's' })
+  const summary = (t: unknown) => line({ type: 'summary', summary: t, leafUuid: 'u' })
+
+  it('a custom title is a fact, not a row, and is counted as metadata as before', () => {
+    const n = makeNormalizer()
+    expect(n.push(custom('Login form work'))).toEqual([])
+    expect(n.stats.skippedMeta).toBe(1)
+    expect(n.takeFacts()).toEqual({ harnessTitle: 'Login form work', titleIsCustom: true })
+  })
+
+  it('an automatic title is a fact that says it is not custom', () => {
+    const n = makeNormalizer()
+    n.push(ai('Add a login form'))
+    expect(n.takeFacts()).toEqual({ harnessTitle: 'Add a login form', titleIsCustom: false })
+  })
+
+  it('facts are taken once: a second take is empty until a record brings another', () => {
+    const n = makeNormalizer()
+    n.push(ai('First'))
+    expect(n.takeFacts()).toEqual({ harnessTitle: 'First', titleIsCustom: false })
+    expect(n.takeFacts()).toEqual({})
+    n.push(ai('Second'))
+    expect(n.takeFacts()).toEqual({ harnessTitle: 'Second', titleIsCustom: false })
+  })
+
+  it('the latest of the same kind wins, and a custom title beats an automatic one in either order', () => {
+    const a = makeNormalizer()
+    a.push(ai('Auto one')); a.push(custom('Mine')); a.push(ai('Auto two'))
+    expect(a.takeFacts()).toEqual({ harnessTitle: 'Mine', titleIsCustom: true })
+    const b = makeNormalizer()
+    b.push(custom('Mine')); b.push(ai('Auto later'))
+    expect(b.takeFacts()).toEqual({ harnessTitle: 'Mine', titleIsCustom: true })
+    // and a later take does not bring an automatic title back over it
+    b.push(ai('Auto much later'))
+    expect(b.takeFacts()).toEqual({})
+    const c = makeNormalizer()
+    c.push(custom('Mine one')); c.push(custom('Mine two'))
+    expect(c.takeFacts()).toEqual({ harnessTitle: 'Mine two', titleIsCustom: true })
+  })
+
+  it('a summary record is the harness summary, a fact and not a row', () => {
+    const n = makeNormalizer()
+    expect(n.push(summary('Worked on the settings page'))).toEqual([])
+    expect(n.takeFacts()).toEqual({ harnessSummary: 'Worked on the settings page' })
+  })
+
+  it('a title is cut at 200 characters and a summary at 2000, white space collapsed', () => {
+    const n = makeNormalizer()
+    n.push(custom('x'.repeat(500))); n.push(summary('y '.repeat(3000)))
+    const f = n.takeFacts()
+    expect(f.harnessTitle).toHaveLength(200)
+    expect(f.harnessSummary!.length).toBeLessThanOrEqual(2000)
+    n.push(custom('  spaced \n  out  '))
+    expect(n.takeFacts().harnessTitle).toBe('spaced out')
+  })
+
+  it('an empty or odd title gives no fact', () => {
+    const n = makeNormalizer()
+    for (const t of ['', '   ', 5, null, { a: 1 }]) { n.push(custom(t)); n.push(ai(t)); n.push(summary(t)) }
+    expect(n.takeFacts()).toEqual({})
+  })
+
+  it('a title record in a stretch left out (logging was off) gives no fact', () => {
+    const n = makeNormalizer({ skip: () => true, skippedLabel: 'off' })
+    n.push(JSON.stringify({ type: 'custom-title', customTitle: 'Hidden', timestamp: '2024-01-15T10:00:00.000Z' }))
+    expect(n.takeFacts()).toEqual({})
+  })
+
+  // A prompt typed while a reply is still running: Claude Code writes a queue record, and then
+  // either a 'dequeue' record followed at once by the user entry (the prompt is sent after the
+  // reply), or a 'remove' record that carries the words (the prompt was absorbed into the reply
+  // that was running, and no user entry is ever written). The prompt is the reader's, counted
+  // once. (Made-up fixtures of the public record format.)
+  describe('a prompt typed while a reply runs (made-up fixture of the public record format)', () => {
+    const at = (s: number) => new Date(Date.parse('2024-01-15T10:00:00.000Z') + s * 1000).toISOString()
+    const enqueue = (content: unknown, sec = 0) =>
+      line({ type: 'queue-operation', operation: 'enqueue', timestamp: at(sec), sessionId: 's1', content })
+    const dequeue = (sec: number) => line({ type: 'queue-operation', operation: 'dequeue', timestamp: at(sec), sessionId: 's1' })
+    const remove = (sec: number, content?: string) =>
+      line({ type: 'queue-operation', operation: 'remove', timestamp: at(sec), sessionId: 's1', reason: 'absorbed_mid_turn', ...(content === undefined ? {} : { content }) })
+    const popAll = (sec: number) => line({ type: 'queue-operation', operation: 'popAll', timestamp: at(sec), sessionId: 's1' })
+    const user = (text: string, sec: number) => line(userEntry(text, { timestamp: at(sec) }))
+    const reply = (text: string, sec: number) => line(assistantEntry(text, { timestamp: at(sec) }))
+    /** The prompts of the reader the rows hold, in order. */
+    const prompts = (rows: Array<{ role: string; kind: string; content: string }>) =>
+      rows.filter((r) => r.role === 'user' && r.kind === 'message').map((r) => r.content)
+    const feed = (n: ReturnType<typeof makeNormalizer>, lines: string[]) => lines.flatMap((l) => n.push(l))
+
+    it('a queue record with no user entry after it is one prompt of the reader', () => {
+      const n = makeNormalizer()
+      const rows = n.push(enqueue('also add a test please'))
+      expect(rows.map((r) => [r.role, r.kind, r.content])).toEqual([['user', 'message', 'also add a test please']])
+      expect(rows[0].ts).toBe(Date.parse('2024-01-15T10:00:00.000Z'))
+      // the later records of the queue are metadata
+      expect(n.push(dequeue(5))).toEqual([])
+      expect(n.push(remove(6))).toEqual([])
+      expect(n.push(popAll(7))).toEqual([])
+    })
+
+    it('a queued prompt followed by its own user entry (a dequeue between) is still counted once', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('also add a test please'), reply('working', 3), dequeue(6), user('also add a test please', 7)])
+      expect(prompts(rows)).toEqual(['also add a test please'])
+      expect(n.takeFacts()).toEqual({})
+    })
+
+    it('a prompt absorbed into the running reply (remove with its words, no user entry) is one prompt, and a later prompt with the same words is another', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [
+        user('start the work', 0), reply('on it', 1),
+        enqueue('continue', 2), remove(3, 'continue'), reply('done', 4),
+        user('continue', 7200), reply('again', 7201),
+      ])
+      expect(prompts(rows)).toEqual(['start the work', 'continue', 'continue'])
+    })
+
+    it('a dequeue with no user entry after it (a reply comes first) ends the wait: the same words later are a new prompt', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('yes', 0), dequeue(1), reply('ok', 2), user('yes', 600)])
+      expect(prompts(rows)).toEqual(['yes', 'yes'])
+    })
+
+    it('two queued prompts with the same words, each followed by its own user entry, are two prompts; one typed later is a third', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [
+        enqueue('yes', 0), enqueue('yes', 1), reply('ok', 2),
+        dequeue(3), user('yes', 4), dequeue(5), user('yes', 6), reply('fine', 7),
+        user('yes', 900),
+      ])
+      expect(prompts(rows)).toEqual(['yes', 'yes', 'yes'])
+    })
+
+    it('a remove that carries words takes out that queued prompt, not the oldest', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('alpha', 0), enqueue('beta', 1), remove(2, 'beta'), reply('ok', 3), dequeue(4), user('alpha', 5)])
+      // alpha is met once by its own entry; beta was absorbed
+      expect(prompts(rows)).toEqual(['alpha', 'beta'])
+    })
+
+    it('a remove with no words takes out the oldest queued prompt', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('alpha', 0), enqueue('beta', 1), remove(2), reply('ok', 3), dequeue(4), user('beta', 5), reply('fine', 6), user('alpha', 90)])
+      // alpha was taken out, so its later entry is a new prompt; beta is met by its own entry
+      expect(prompts(rows)).toEqual(['alpha', 'beta', 'alpha'])
+    })
+
+    it('prompts that were absorbed leave the queue, so many of them do not push a waiting prompt out of it', () => {
+      const n = makeNormalizer()
+      const lines = [enqueue('keep waiting', 0)]
+      for (let i = 0; i < 40; i++) lines.push(enqueue(`absorbed ${i}`, 1 + 2 * i), remove(2 + 2 * i, `absorbed ${i}`))
+      lines.push(reply('done', 100), dequeue(101), user('keep waiting', 102))
+      const rows = feed(n, lines)
+      // the 40 absorbed ones and the waiting one: its own entry is met, not a 42nd prompt
+      expect(prompts(rows)).toHaveLength(41)
+    })
+
+    it('popAll empties the queue: words put back and sent again are a new prompt', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('a plan', 0), enqueue('another', 1), dequeue(2), popAll(3), user('a plan', 4)])
+      expect(prompts(rows)).toEqual(['a plan', 'another', 'a plan'])
+    })
+
+    it('a message from another agent that waits in the queue is a background row, not a prompt of the reader', () => {
+      const n = makeNormalizer()
+      const rows = n.push(enqueue('<agent-message from="peer">the build is green</agent-message>'))
+      expect(rows.map((r) => [r.role, r.kind])).toEqual([['user', 'background']])
+      expect(prompts(rows)).toEqual([])
+    })
+
+    it('a user entry that repeats queued words with no dequeue before it is a prompt of its own', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('continue', 0), user('continue', 1)])
+      expect(prompts(rows)).toEqual(['continue', 'continue'])
+    })
+
+    it('rows keep rising indexes whatever the mix', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [
+        user('first', 0), reply('working', 1), enqueue('second', 2), reply('done', 3),
+        dequeue(4), user('second', 5), reply('ok', 6), user('third', 120),
+      ])
+      expect(rows.map((r) => r.idx)).toEqual([0, 1, 2, 3, 4, 5])
+      expect(rows.map((r) => r.content)).toEqual(['first', 'working', 'second', 'done', 'ok', 'third'])
+    })
+
+    it('an empty or odd queue record gives no row, and a slash command typed meanwhile is a command', () => {
+      const n = makeNormalizer()
+      expect(n.push(enqueue(''))).toEqual([])
+      expect(n.push(enqueue(5))).toEqual([])
+      expect(n.push(line({ type: 'queue-operation', operation: 'remove', timestamp: '2024-01-15T10:00:00.000Z' }))).toEqual([])
+      expect(n.push(enqueue('<command-name>/compact</command-name>'))[0].kind).toBe('command')
+    })
+
+    it('a queue record in a stretch left out gives no row but leaves its divider', () => {
+      const n = makeNormalizer({ skip: (t) => t !== null && t < Date.parse('2024-01-15T10:30:00.000Z'), skippedLabel: 'off' })
+      expect(n.push(enqueue('typed while logging was off'))).toEqual([])
+      const kept = n.push(line(userEntry('after', { timestamp: '2024-01-15T11:00:00.000Z' })))
+      expect(kept.map((r) => [r.role, r.kind])).toEqual([['system', 'clear'], ['user', 'message']])
+    })
   })
 })

@@ -3,6 +3,7 @@
 // so it can register as a consumer without importing the account-profiles graph.
 // The inverse is structural (`<...>/account-profiles/<id>`), never a guess: the
 // real user home has a basename that passes the id charset and must map to null.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -65,7 +66,7 @@ describe('profileIdFromHome', () => {
     expect(profileIdFromHome('')).toBeNull()
     expect(profileIdFromHome('/home')).toBeNull()
     // The real user home: the basename passes the charset, the parent is not the profiles root.
-    expect(profileIdFromHome('C:\\Users\\nicho')).toBeNull()
+    expect(profileIdFromHome('C:\\Users\\dev')).toBeNull()
     expect(profileIdFromHome('/home/pi')).toBeNull()
     // A profile-shaped basename outside the profiles root is not a profile.
     expect(profileIdFromHome('/res/other/profile-a1b2-ff')).toBeNull()
@@ -132,8 +133,8 @@ describe('profileIdFromHome compares the parent segment the way the filesystem d
         { encoding: 'utf8', windowsHide: true },
       ).trim()
       // 8.3 name generation can be disabled for a volume; then the "short" path IS
-      // the long one and there is nothing to exercise here.
-      if (path.basename(short).toLowerCase() === PROFILES_ROOT_DIRNAME) return
+      // the long one and there is nothing to exercise here. CI's volume makes them.
+      if (path.basename(short).toLowerCase() === PROFILES_ROOT_DIRNAME && process.env.GITHUB_ACTIONS !== 'true') return
       expect(path.basename(short)).toContain('~')
       expect(profileIdFromHome(path.join(short, 'profile-a1b2-ff'))).toBe('profile-a1b2-ff')
     } finally {

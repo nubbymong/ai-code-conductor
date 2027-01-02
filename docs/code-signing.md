@@ -7,17 +7,19 @@ How installers are signed for release, and how to sign local builds.
 **A signing certificate's private key is a top-tier secret.** Never commit it
 (the repo gitignores `*.pfx`/`*.p12`/`*.key`/… as a backstop), never paste it
 into chat/issues/PRs, never bake it into a script that gets committed. If a key
-is ever exposed, it must be revoked. Keys live in exactly two places: **on your
-own machine** (for local builds) or **GitHub Actions encrypted secrets** (for
-CI). Nowhere else.
+is ever exposed, it must be revoked. The Windows release key stays in SSL.com's
+cloud HSM and is never a file. A key that is a file lives in one of two places:
+**on your own machine** (for local builds) or in **GitHub Actions encrypted
+secrets** (for CI). Nowhere else.
 
 ## What's signed today
 
 | Platform | Status | Mechanism |
 |---|---|---|
-| macOS (.dmg/app) | **Signed + notarized** in CI | `release.yml` imports `APPLE_CERTIFICATE` (base64 `.p12`) into a temp keychain, then `electron-builder --mac` signs with `hardenedRuntime` + `notarize: true` (package.json). |
+| macOS (the app in the .dmg) | **Signed + notarized** in CI; the .dmg file itself is not signed | `release.yml` imports `APPLE_CERTIFICATE` (base64 `.p12`) into a temp keychain, then `electron-builder --mac` signs with `hardenedRuntime` + `notarize: true` (package.json). |
 | Windows (.exe/NSIS) | **Signed** in CI | SSL.com eSigner CKA (cloud HSM) inside electron-builder — see "CI: Windows" below. |
 | Linux (AppImage) | Intentionally unsigned | No signing convention; verified via `CHECKSUMS.txt`. |
+| Microsoft Store (.appx) | Not signed by us | Built beside the installer and kept as an artifact of the run, never on the release page; Microsoft signs it when it is submitted. |
 
 ## Local builds
 
@@ -29,21 +31,24 @@ change needed**. Point the env at a cert file that lives **outside the repo**.
 The release certificate is cloud-held (see "CI: Windows" below) — there is no
 `.pfx` to point at. Local Windows builds are normally left **unsigned** (fine
 for dev). To produce a locally signed build, install eSigner CKA on your own
-machine, load the certificate into your user store, then:
+machine, load the certificate into your user store, put the helper files in
+place (CONTRIBUTING.md, "Native modules and local packaging"), then:
 
 ```powershell
-npx electron-builder --win "-c.win.signtoolOptions.certificateSha1=<thumbprint>"
+npm run build
+node scripts/write-helper-manifest.mjs --package win
+node scripts/with-7z-filter.mjs electron-builder --win --config.npmRebuild=false "-c.win.signtoolOptions.certificateSha1=<thumbprint>"
 ```
 
 (For a hypothetical file-based cert, electron-builder's standard
 `CSC_LINK`/`CSC_KEY_PASSWORD` — or the Windows-scoped `WIN_CSC_*` variants —
 still work with no code change.) Output installer:
-`dist/ClaudeCommandCenter-<version>.exe`.
+`dist/AI-Code-Conductor-<version>.exe`.
 
 Verify the signature:
 
 ```powershell
-Get-AuthenticodeSignature "dist\ClaudeCommandCenter-<version>.exe" | Format-List Status, SignerCertificate
+Get-AuthenticodeSignature "dist\AI-Code-Conductor-<version>.exe" | Format-List Status, SignerCertificate
 ```
 
 > The key never leaves your machine and is never seen by tooling beyond
@@ -54,8 +59,9 @@ Get-AuthenticodeSignature "dist\ClaudeCommandCenter-<version>.exe" | Format-List
 
 Same idea with `CSC_LINK`/`CSC_KEY_PASSWORD` pointing at your Developer ID `.p12`
 + `APPLE_ID`/`APPLE_APP_SPECIFIC_PASSWORD`/`APPLE_TEAM_ID` for notarization, then
-`npm run package:mac`. (CI already does this — local signing is only for testing
-the signed artifact.)
+`npm run package:mac`. It needs every host helper file in place first, and names
+each one that is missing. (CI already does this — local signing is only for
+testing the signed artifact.)
 
 ## CI: Windows (implemented — SSL.com eSigner CKA)
 
@@ -101,6 +107,18 @@ The pieces:
   the signer identity. A stable/beta run without signing secrets fails outright;
   we never silently ship unsigned again. Only `channel=dev` may build unsigned,
   and only when the secrets are absent.
+- **Remote host helpers (2.1.3-beta.30):** every package also carries the
+  helpers the app pushes to a remote machine. The two Windows ones (x64 and
+  Windows on Arm) are single-file entries, which electron-builder copies
+  without signing, so the step "Sign the Windows host helpers" signs them with
+  the loaded certificate (`signtool`, by thumbprint, the same hash and timestamp
+  server) before the manifest is written, and the verification gate re-checks
+  them (same leaf, a timestamp). Their four console files are Microsoft's and
+  must already carry Microsoft's valid, timestamped signature; one that does
+  not stops the release rather than being signed with our certificate.
+  build-macos signs the two Mac host helpers with the Developer ID identity
+  (hardened runtime, secure timestamp) and `mac.signIgnore` keeps the packager
+  off them.
 
 **Secrets (Actions):** `ES_USERNAME` (SSL.com account username), `ES_PASSWORD`,
 `ES_TOTP_SECRET` (the eSigner TOTP *secret* from the enrollment QR — not a
@@ -109,6 +127,10 @@ The pieces:
 if the account ever holds more than one. To rotate the TOTP secret,
 use "reset eSigner PIN or get new QR Code" in the SSL.com portal — the old
 secret dies instantly everywhere it was copied.
+
+**Secrets (Actions), macOS:** `APPLE_CERTIFICATE`,
+`APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, and `ELECTRON`,
+which holds the app-specific password used for notarization.
 
 **eSigner account requirement:** the eSigner **Malware Blocker** must be
 *disabled* (eSigner portal → Settings). When it is on, the cloud refuses any
@@ -122,8 +144,12 @@ SSL.com's documented configuration for CKA-based CI signing.
 gh workflow run release.yml --ref <branch> -f channel=dev -f skip_vt=true -f dry_run=true
 ```
 
-`dry_run` builds, signs and verifies the Windows installer only — no macOS or
-Linux jobs, no tag, no release; the artifact hangs off the workflow run.
+`dry_run` builds, signs and verifies all three packages: the Windows installer,
+the macOS package (signed **and notarized**, so a dry run needs the Apple
+secrets too) and the Linux package. No tag, no release; the artifacts hang off
+the workflow run. (Since 2.1.3-beta.30 every package carries the remote host
+helpers of every system, so the macOS and Linux jobs wait for the Windows one
+and a dry run proves all three.)
 
 **SmartScreen expectations:** signatures are valid immediately, but SmartScreen
 reputation accrues to the certificate over time — early installs may still see

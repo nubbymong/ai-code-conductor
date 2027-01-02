@@ -6,6 +6,7 @@
 // PURE.
 import { describe, it, expect, afterEach } from 'vitest'
 import { codexCliEnv, codexCliEnvAllowlist } from '../../src/main/providers/codex'
+import { codexLoginBrowserEnv, codexLoginBrowserValue, CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 
 const poisoned: Record<string, string> = {
   PATH: '/usr/bin', HOME: '/home/u', LANG: 'en_GB.UTF-8', HTTPS_PROXY: 'http://proxy:8080',
@@ -105,5 +106,45 @@ describe('shape', () => {
   it('undefined values and non-string values are dropped and a missing realm home is refused', () => {
     expect({ ...codexCliEnv({ PATH: undefined, HOME: '/h', TZ: 5 as unknown as string }, '/r', 'linux') }).toEqual({ HOME: '/h', CODEX_HOME: '/r' })
     expect(() => codexCliEnv({}, '')).toThrow(/realm home/)
+  })
+})
+
+// The sign-in guard (owner, 12 Dec 2026): the browser sign-in on this
+// computer may carry the APP'S OWN BROWSER (the default browser's program and
+// its private-window switch), on a system where CI proved the CLI runs
+// BROWSER as one program with the link appended. The inherited BROWSER is
+// still never kept, on every system and for every operation.
+describe('the browser sign-in environment (the sign-in guard)', () => {
+  const FIREFOX = { program: '/usr/bin/firefox', flag: '-private-window' }
+
+  it('on a proven system: the inherited BROWSER dropped, the app\'s own value added, the realm still last', () => {
+    const env = codexLoginBrowserEnv(codexCliEnv(poisoned, '/r', 'linux'), FIREFOX, 'linux')
+    expect({ ...env }).toEqual({ PATH: '/usr/bin', HOME: '/home/u', LANG: 'en_GB.UTF-8', HTTPS_PROXY: 'http://proxy:8080', BROWSER: '/usr/bin/firefox -private-window', CODEX_HOME: '/r' })
+    expect(Object.keys(env).at(-1)).toBe('CODEX_HOME')
+  })
+
+  it('the proven table is what CI asserts, and nothing else carries a value', () => {
+    expect({ ...CODEX_LOGIN_BROWSER_PROVEN }).toEqual({ linux: true })
+    for (const p of ['win32', 'darwin', 'freebsd'] as NodeJS.Platform[]) {
+      expect(codexLoginBrowserValue(FIREFOX, p), p).toBeNull()
+      const env = codexLoginBrowserEnv({ PATH: '/usr/bin', BROWSER: '/tmp/evil.sh', CODEX_HOME: '/r' }, FIREFOX, p)
+      expect({ ...env }, p).toEqual({ PATH: '/usr/bin', CODEX_HOME: '/r' })
+    }
+  })
+
+  it('no private window known: no BROWSER at all, never the inherited one', () => {
+    expect({ ...codexLoginBrowserEnv({ PATH: '/usr/bin', BROWSER: '/tmp/evil.sh', CODEX_HOME: '/r' }, null, 'linux') }).toEqual({ PATH: '/usr/bin', CODEX_HOME: '/r' })
+  })
+
+  it('a program the CLI would split, expand or misread, or a switch not on the list: refused', () => {
+    for (const program of ['firefox', '/opt/my browser/firefox', '/usr/bin/fire:fox', '/usr/bin/firefox%s', '/usr/bin/../../tmp/x', '/usr/bin/firefox;rm', '/usr/bin/firefox\n', 'C:\\x\\chrome.exe']) {
+      expect(codexLoginBrowserValue({ program, flag: '--incognito' }, 'linux'), program).toBeNull()
+    }
+    for (const flag of ['--remote-debugging-port=9222', '--incognito --x', '', '-private-window %s']) {
+      expect(codexLoginBrowserValue({ program: '/usr/bin/chromium', flag }, 'linux'), flag).toBeNull()
+    }
+    for (const flag of ['--incognito', '--inprivate', '-private-window']) {
+      expect(codexLoginBrowserValue({ program: '/usr/bin/chromium', flag }, 'linux')).toBe(`/usr/bin/chromium ${flag}`)
+    }
   })
 })

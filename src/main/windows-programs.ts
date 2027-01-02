@@ -122,8 +122,10 @@ function candidates(dirs: string[], names: readonly string[], order: WindowsPath
 }
 
 /** A regular file? `false` for an answer that says it is not there (or is not
- *  a file); THROWS for anything else (a share that did not answer, a denied
- *  folder), which the walk reads as "this folder cannot be reached". */
+ *  a file); THROWS for anything else (a share that did not answer, a file
+ *  that cannot be read). The walk reads the error: one of the few reasons
+ *  known to be about that one file (oneFileCannotBeRead) passes the file;
+ *  any other passes the folder. */
 function isRegularFileSync(p: string): boolean {
   try {
     return fs.statSync(p).isFile()
@@ -146,10 +148,398 @@ export async function isRegularFileAsync(p: string): Promise<boolean> {
   }
 }
 
+/** How long anything waits for one walk of PATH made off the event loop (a
+ *  launch waits for the walk for Claude Code, and for the look for node.exe
+ *  when it opens the resume list). Counted from the walk's own start, for the
+ *  walk as a whole, never for one file test: a test that waits its turn for
+ *  a free thread is not a folder that is down. That time is counted all the
+ *  same: a walk whose tests wait a long time for a thread, behind other
+ *  file work of the app, can pass its deadline with no folder down.
+ *
+ *  Twenty seconds: a folder on this computer answers in well under a
+ *  millisecond and a share that is up in a fraction of a second, so a walk
+ *  still unanswered by then is waiting on a folder that is down, not a slow
+ *  one; and a launch held for the start's own wait first
+ *  (claude-start-lookup.ts, 15 s) is still let go in about half a minute. It
+ *  bounds the wait only. The walk itself runs on to its own end and keeps
+ *  its answer then. From the deadline until that end, every launch that has
+ *  no answer to read is refused at once, saying a PATH folder did not
+ *  answer; the first launch after the walk has ended reads its answer. So a
+ *  value too short costs refused launches for as long as the walk still
+ *  runs, never a wrong program. Not timed against a real share that is
+ *  down. */
+export const WINDOWS_PATH_WALK_WAIT_MS = 20_000
+
+/** The deadline of the wait for one walk of PATH: one timer, begun when the
+ *  walk begins (pathWalkDeadline). The walk's file tests read it
+ *  (folderFileTest), and so does whoever waits for the walk
+ *  (withPathWalkDeadline). */
+export interface PathWalkDeadline {
+  /** The deadline has passed. */
+  readonly passed: boolean
+  /** Run `then` once, when the deadline passes (not at all when it is
+   *  cleared first, or has passed already). Returns how to withdraw it. */
+  onPassed(then: () => void): () => void
+  /** The walk has ended, or is forgotten: drop the timer. Nothing asked for
+   *  with onPassed runs after this. */
+  clear(): void
+}
+
+/** A deadline `waitMs` from now, for a walk of PATH that begins now. */
+export function pathWalkDeadline(waitMs: number = WINDOWS_PATH_WALK_WAIT_MS): PathWalkDeadline {
+  let passed = false
+  const waiting = new Set<() => void>()
+  const timer = setTimeout(() => {
+    passed = true
+    const all = [...waiting]
+    waiting.clear()
+    for (const then of all) then()
+  }, waitMs)
+  ;(timer as { unref?: () => void }).unref?.()
+  return {
+    get passed() { return passed },
+    onPassed: (then) => {
+      if (passed) return () => {}
+      waiting.add(then)
+      return () => { waiting.delete(then) }
+    },
+    clear: () => {
+      clearTimeout(timer)
+      waiting.clear()
+    },
+  }
+}
+
+/** A file test outstanding in a folder, and the file it is for (both as
+ *  Windows compares them: lower case). */
+interface FolderTest { file: string; test: Promise<boolean> }
+
+/** A folder with a file test outstanding: the one begun last while it is
+ *  still outstanding (`held`: what a new test there waits behind), and how
+ *  many are outstanding in all. */
+interface FolderState { held: FolderTest | null; outstanding: number }
+
+/** The folders with a file test of folderFileTest outstanding, for each
+ *  underlying file test (the real one, or a stand-in). */
+let folderTests = new WeakMap<(p: string) => Promise<boolean>, Map<string, FolderState>>()
+
+/** The most file tests outstanding in one folder at a time: the one begun
+ *  first, and one more that a walk makes for itself once it has waited its
+ *  whole deadline behind another walk's test (folderFileTest). */
+const FOLDER_TESTS_AT_ONCE = 2
+
+/** The reasons a file test fails with that say the FOLDER cannot be reached,
+ *  whatever file was asked for: the network, the host or the connection to
+ *  it is down, or it did not answer in time. Only these are passed on to a
+ *  test that waited for ANOTHER file in the same folder (folderFileTest).
+ *
+ *  Every other reason may be about the one file that was asked for: access
+ *  denied on it or a file being deleted (EPERM, EACCES), a file in use
+ *  (EBUSY), a broken link (ELOOP, EINVAL), a read error (EIO), and an error
+ *  Windows names that Node.js has no code for (UNKNOWN: a file its cloud
+ *  provider cannot fetch is one such, and so are some reasons a share is
+ *  down). An error with no code at all is not in the set either. For those
+ *  the test that waited is made itself, which is what a walk in place does;
+ *  the cost, when the folder was down after all, is one more wait there for
+ *  that test, one at a time, never another folder's program.
+ *
+ *  This set is for that hand-on only. What a walk makes of the failure of
+ *  its OWN test is another, shorter list (ONE_FILE_UNREADABLE_CODES): a walk
+ *  passes the folder for every reason that is not on that one, UNKNOWN among
+ *  them. */
+const FOLDER_UNREACHABLE_CODES: ReadonlySet<string> = new Set([
+  'ETIMEDOUT', 'ENETDOWN', 'ENETUNREACH', 'ENONET', 'EHOSTDOWN', 'EHOSTUNREACH',
+  'ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED', 'ENOTCONN',
+])
+
+/** Whether a failed file test says its folder cannot be reached
+ *  (FOLDER_UNREACHABLE_CODES), not something about the one file. */
+function folderCannotBeReached(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null | undefined)?.code
+  return typeof code === 'string' && FOLDER_UNREACHABLE_CODES.has(code)
+}
+
+/** The reasons a file test fails with that are known to be about the ONE
+ *  file that was asked for, in a folder that did answer. A walk of PATH
+ *  passes that file and still asks the folder for the next name
+ *  (oneFileCannotBeRead), so a program file that cannot be read does not
+ *  hide the one beside it: claude.cmd beside a claude.exe that an update is
+ *  replacing.
+ *
+ *  - EPERM: Windows says access is denied. That is the file's own
+ *    permissions, or a file being deleted while another program still holds
+ *    it open (an update replacing it).
+ *  - EACCES: permission denied. On Windows, a file the system will not open
+ *    for the caller (an app alias has answered so); elsewhere, the usual
+ *    word for a file the user may not read or run.
+ *  - EBUSY: the file is in use. Another program holds it open and shares
+ *    nothing, or has it locked (an installer writing it).
+ *
+ *  Each is an answer the folder's own file system gave about the file: the
+ *  folder was reached, and it answered. So asking it for the next name costs
+ *  no further wait, even when the reason turns out to be the folder's after
+ *  all (a folder whose every file is denied).
+ *
+ *  A short list on purpose. Every reason that is NOT on it passes the folder
+ *  for the rest of the walk, as every failure did before there was a list:
+ *  the ones that say the folder cannot be reached (FOLDER_UNREACHABLE_CODES,
+ *  a timeout among them); a reason Windows names that Node.js has no code
+ *  for (UNKNOWN: some reasons a share is down arrive so); a read error
+ *  (EIO); a broken link (ELOOP, EINVAL); and an error with no code at all. A
+ *  share that is down is so waited for once in a walk, whatever reason its
+ *  file test ends with, and never once for each name. That matters most for
+ *  a walk made in place (findOnWindowsPath, and the other provider's program
+ *  lookup): each such wait is tens of seconds of the main process's, with no
+ *  time limit.
+ *
+ *  Two codes are left off because here they are not about one file. ENOTDIR
+ *  says a step of the path, the folder itself, is not a folder; the file
+ *  tests of this module answer "not there" for it, as for ENOENT, and never
+ *  throw it. EISDIR is what Node.js has reported on Windows for a drive that
+ *  cannot do what was asked (some virtual drives), which is the whole
+ *  folder; a file test of something that IS a folder does not fail, it
+ *  answers "not a file".
+ *
+ *  The cost of a short list: a program file that cannot be read for a reason
+ *  that is not on it (a broken link, a read error) still hides the file
+ *  beside it, as it always did.
+ *
+ *  scripts/resume-picker.js keeps a copy (it cannot import this module), and
+ *  a test holds the two lists equal. */
+export const ONE_FILE_UNREADABLE_CODES: readonly string[] = Object.freeze(['EPERM', 'EACCES', 'EBUSY'])
+
+/** Whether a failed file test is known to be about the one file that was
+ *  asked for (ONE_FILE_UNREADABLE_CODES): a walk then passes that file only.
+ *  False for every other failure, one with no code included: a walk then
+ *  passes the folder. The one rule of every walk of PATH for a program:
+ *  findOnWindowsPath and findOnWindowsPathAsync here, and the walks that
+ *  keep a loop of their own (the Claude Code version probe in
+ *  claude-cli-version.ts, the other provider's program lookup, and the
+ *  resume list's copy in scripts/resume-picker.js). */
+export function oneFileCannotBeRead(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null | undefined)?.code
+  return typeof code === 'string' && ONE_FILE_UNREADABLE_CODES.includes(code)
+}
+
+/** A file test for ONE walk of PATH (findOnWindowsPathAsync) that keeps to
+ *  one test at a time in each folder, across every walk that asks through
+ *  it (the walk for Claude Code, the look for node.exe, a walk of another
+ *  PATH value that names the same folder). `stat` answers
+ *  (isRegularFileAsync by default). `deadline` is that walk's own
+ *  (pathWalkDeadline).
+ *
+ *  A file test on a share that is down holds one of the few threads file
+ *  tests share until it ends, tens of seconds later. So while a folder has a
+ *  test outstanding, no other is started there:
+ *
+ *  - A walk that asks for the SAME file gets that test's own answer,
+ *    whatever it is: it is the answer its own test would have had.
+ *  - A walk that asks for ANOTHER file waits for that test to end, and then
+ *    makes its own. The one exception: when the test ended by failing with a
+ *    reason that says the folder itself cannot be reached
+ *    (FOLDER_UNREACHABLE_CODES), that is the answer for the test that waited
+ *    too, and it is not made, for one more such wait. A failure that may be
+ *    about the one file (access denied, in use, a broken link) says nothing
+ *    about another file: handed on, it would make a walk pass a folder that
+ *    holds its program and name a later folder's.
+ *
+ *  A walk waits behind ANOTHER walk's test until its own deadline, and no
+ *  longer. A test begun while a share was down can stay outstanding long
+ *  after the share is back, and would hold every later walk of that folder
+ *  for as long. So once the walk's deadline has passed (whoever waits for
+ *  the walk has by then been told it has no answer), the walk makes its own
+ *  test of the folder, beside the one outstanding: the folder is asked, not
+ *  passed over. At most FOLDER_TESTS_AT_ONCE tests are outstanding in a
+ *  folder; with that many, the walk waits for the one begun last. A share
+ *  that is down then holds one thread however many walks name it, and a
+ *  second only once a walk has waited its whole deadline behind the first.
+ *
+ *  No file test has a timer of its own, and a folder is never given up: a
+ *  folder that has not answered is not a folder without the program. How
+ *  long a caller waits for the walk as a whole is its own to bound
+ *  (withPathWalkDeadline). With no `deadline`, a test waits behind another
+ *  for as long as that one takes. */
+export function folderFileTest(stat: (p: string) => Promise<boolean> = isRegularFileAsync, deadline?: PathWalkDeadline): (p: string) => Promise<boolean> {
+  let outstanding = folderTests.get(stat)
+  if (!outstanding) {
+    outstanding = new Map<string, FolderState>()
+    folderTests.set(stat, outstanding)
+  }
+  const tests = outstanding
+  /** Start a test of `p` now: the one a later test in `folder` waits behind. */
+  const begin = (p: string, folder: string, file: string): Promise<boolean> => {
+    const state = tests.get(folder) ?? { held: null, outstanding: 0 }
+    tests.set(folder, state)
+    // The test starts in this turn; one that throws before it has anything
+    // to wait for is a test that failed.
+    const test = new Promise<boolean>((answer) => { answer(stat(p)) })
+    const mine: FolderTest = { file, test }
+    state.held = mine
+    state.outstanding += 1
+    const ended = (): void => {
+      state.outstanding -= 1
+      if (state.held === mine) state.held = null
+      if (state.outstanding === 0 && tests.get(folder) === state) tests.delete(folder)
+    }
+    test.then(ended, ended)
+    return test
+  }
+  const ask = (p: string): Promise<boolean> => {
+    const folder = path.win32.dirname(p).toLowerCase()
+    const file = p.toLowerCase()
+    const state = tests.get(folder)
+    const held = state?.held
+    if (!state || !held) return begin(p, folder, file)
+    // Past this walk's deadline it waits behind no other walk's test: its
+    // own, unless the folder has as many outstanding as it may.
+    if (deadline?.passed && state.outstanding < FOLDER_TESTS_AT_ONCE) return begin(p, folder, file)
+    return new Promise<boolean>((answer, failed) => {
+      let waiting = true
+      let withdraw = (): void => {}
+      const stop = (): void => {
+        waiting = false
+        withdraw()
+      }
+      // The deadline passes while this still waits: ask again, which is
+      // the walk's own test now (or, with the folder at its most, a wait
+      // for the test begun last).
+      if (deadline && !deadline.passed) {
+        withdraw = deadline.onPassed(() => {
+          if (!waiting) return
+          stop()
+          answer(ask(p))
+        })
+      }
+      held.test.then(
+        (found) => {
+          if (!waiting) return
+          stop()
+          answer(held.file === file ? found : ask(p))
+        },
+        (error: unknown) => {
+          if (!waiting) return
+          stop()
+          if (held.file === file || folderCannotBeReached(error)) failed(error)
+          else answer(ask(p))
+        },
+      )
+    })
+  }
+  return ask
+}
+
+/** What one look at a candidate found, for a walk of PATH that keeps a loop
+ *  of its own: a regular file, nothing there, or a folder that could not be
+ *  reached (the walk asks it nothing more). */
+export type SharedFileLook = 'file' | 'none' | 'unreachable'
+
+/** The shared file test (folderFileTest, with the walk's own `deadline`),
+ *  read as a walk that keeps a loop of its own reads it: the Claude Code
+ *  version probe (claude-cli-version.ts) and the other provider's program
+ *  lookup made off the main thread. One copy of the reading for both.
+ *
+ *  `file` for a regular file. `none` for an answer that says the file is not
+ *  there (or is not a file), and for a failure known to be about this one
+ *  file (oneFileCannotBeRead): access to it is denied, or it is in use while
+ *  an update replaces it. That passes the one file, and the walk still asks
+ *  the folder for its next name. `unreachable` for anything else, a share
+ *  that did not answer, whatever reason its file test ends with: the walk
+ *  stops asking that folder, so a share that is down is waited for once, not
+ *  once for each name.
+ *
+ *  The test is one at a time in a folder across every walk of PATH the app
+ *  makes off the event loop, so a share that is down holds one thread for
+ *  all of them. The walk waits behind another walk's test in a folder until
+ *  `deadline`, and then makes its own. */
+export function sharedFileLook(deadline: PathWalkDeadline): (p: string) => Promise<SharedFileLook> {
+  const test = folderFileTest(undefined, deadline)
+  return async (p) => {
+    try {
+      return (await test(p)) ? 'file' : 'none'
+    } catch (error) {
+      return oneFileCannotBeRead(error) ? 'none' : 'unreachable'
+    }
+  }
+}
+
+/** Test seam: no folder has a test outstanding. */
+export function _resetFolderFileTestForTest(): void {
+  folderTests = new WeakMap()
+}
+
+/** A walk of PATH off the event loop that something waits for, with the
+ *  deadline of that wait (withPathWalkDeadline). */
+export interface PathWalkInFlight<T> {
+  /** The walk itself. It ends when every folder it asks has answered, however
+   *  long that takes. */
+  readonly run: Promise<T>
+  /** True once the walk has ended; false once its deadline has passed with
+   *  the walk still not ended, whichever comes first. Never rejects. */
+  readonly answered: Promise<boolean>
+  /** The deadline has passed and the walk has still not ended: a folder PATH
+   *  names has not answered in time. False again once it ends. */
+  readonly overdue: boolean
+  /** Drop the deadline's timer, and let whoever waits go on with no answer
+   *  (a walk forgotten by a test seam). */
+  forget(): void
+}
+
+/** `run`, a walk of PATH under way, with a deadline for whoever waits for
+ *  it: `deadline` when the walk's file tests read one too (pathWalkDeadline,
+ *  begun with the walk), or one a number of milliseconds from now. The
+ *  deadline ends the WAIT, never the walk: nothing is skipped and no answer
+ *  is made up when it passes. A caller that finds the walk `overdue` has no
+ *  answer and says so; the walk's own answer is kept by whoever started it,
+ *  when it ends. One timer for the walk, however many wait, cleared when the
+ *  walk ends. */
+export function withPathWalkDeadline<T>(run: Promise<T>, deadline: PathWalkDeadline | number = WINDOWS_PATH_WALK_WAIT_MS): PathWalkInFlight<T> {
+  const until = typeof deadline === 'number' ? pathWalkDeadline(deadline) : deadline
+  let overdue = false
+  let ended = false
+  let settle: (inTime: boolean) => void = () => {}
+  const answered = new Promise<boolean>((resolve) => { settle = resolve })
+  const late = (): void => {
+    if (ended) return
+    overdue = true
+    settle(false)
+  }
+  if (until.passed) late()
+  else until.onPassed(late)
+  const end = (): void => {
+    ended = true
+    overdue = false
+    until.clear()
+    settle(true)
+  }
+  run.then(end, end)
+  return {
+    run,
+    answered,
+    get overdue() { return overdue },
+    forget: () => {
+      until.clear()
+      settle(false)
+    },
+  }
+}
+
 /** The full path of the first of `names` found IN-PROCESS in the folders
  *  PATH names (windowsPathFolders), in `order`; null when none is. `stat`
- *  answers whether a candidate is a file; a stat that THROWS marks that
- *  folder unreachable, and the walk does not ask it again for another name.
+ *  answers whether a candidate is a file. A stat that THROWS marks that
+ *  folder unreachable, and the walk does not ask it again for another name:
+ *  a share that is down is waited for once. The one exception is a stat that
+ *  throws for a reason known to be about that one file (oneFileCannotBeRead:
+ *  access denied, permission denied, in use). It passes the file only: a
+ *  program file that cannot be read, in use while an update replaces it,
+ *  says nothing about the one beside it, which is still asked for.
+ *
+ *  So a file that cannot be read ranks exactly as a file that is not there,
+ *  in every folder. In `name` order that changes the answer for a file in a
+ *  LATER folder too. With PATH `C:\A;D:\B`, claude.bat alone in A, and in B
+ *  a claude.exe that cannot be read beside a claude.cmd, the answer is
+ *  `D:\B\claude.cmd`: the answer when B has no claude.exe at all. (When any
+ *  failure passed the whole of B, it was `C:\A\claude.bat`.)
+ *
  *  Starts no process; never answers a bare name. */
 export function findOnWindowsPath(
   names: readonly string[],
@@ -163,8 +553,8 @@ export function findOnWindowsPath(
     if (unreachable.has(dir)) continue
     try {
       if (stat(file) === true) return file
-    } catch {
-      unreachable.add(dir)
+    } catch (error) {
+      if (!oneFileCannotBeRead(error)) unreachable.add(dir)
     }
   }
   return null
@@ -172,24 +562,59 @@ export function findOnWindowsPath(
 
 /** findOnWindowsPath, one stat at a time off the event loop: a PATH entry on
  *  a dead share can hold a stat for tens of seconds, which must not be the
- *  main process's. A rejected stat marks that folder unreachable. */
+ *  main process's. A rejected stat is read by the same rule: it marks the
+ *  folder unreachable, unless the reason is known to be about that one file
+ *  (oneFileCannotBeRead), which passes the file only.
+ *
+ *  The one shared lookup for every walk of PATH made off the event loop.
+ *  With no `stat` of the caller's own, the file tests are the shared ones
+ *  (folderFileTest): one at a time in each folder, across every walk that
+ *  asks this way. That is each of the app's walks for a program (git, the
+ *  GitHub CLI, npm, the Node.js tools check, the Claude Code version probe,
+ *  and the look for ssh.exe an SSH start reads, ssh-program.ts) and, through
+ *  the same file test, the walk for Claude Code and the looks for node.exe
+ *  and gsudo.exe (gsudo-lookup.ts). So a folder on a share that is down
+ *  holds one of the few threads file tests share, not one for each walk; a
+ *  walk that asks for a file another walk is asking for takes that answer;
+ *  and a walk that waited there for another file passes the folder without
+ *  a test of its own once the first one says the folder cannot be reached.
+ *  Before, the walks for git, the GitHub CLI, npm, the Node.js tools check
+ *  and the version probe each held a thread of their own there.
+ *
+ *  PATH's order holds as before: the walk waits for each folder's answer,
+ *  however long it takes, and never goes past a folder that has not
+ *  answered. It waits behind ANOTHER walk's test in a folder until a
+ *  deadline of its own (WINDOWS_PATH_WALK_WAIT_MS from its start), and then
+ *  makes its own test there, as the walk for Claude Code does: a test left
+ *  from before a share came back does not hold it for longer.
+ *
+ *  A `stat` the caller hands in is used as it is given, with no sharing. */
 export async function findOnWindowsPathAsync(
   names: readonly string[],
   env: NodeJS.ProcessEnv,
-  stat: (p: string) => Promise<boolean> = isRegularFileAsync,
+  stat?: (p: string) => Promise<boolean>,
   order: WindowsPathOrder = 'folder',
 ): Promise<string | null> {
   assertPlainNames(names)
+  // No file test of the caller's own: the shared one, with this walk's own
+  // deadline for a wait behind another walk's test.
+  const deadline = stat ? null : pathWalkDeadline()
+  const test = stat ?? folderFileTest(undefined, deadline ?? undefined)
   const unreachable = new Set<string>()
-  for (const [dir, file] of candidates(windowsPathFolders(env), names, order)) {
-    if (unreachable.has(dir)) continue
-    try {
-      if ((await stat(file)) === true) return file
-    } catch {
-      unreachable.add(dir)
+  try {
+    for (const [dir, file] of candidates(windowsPathFolders(env), names, order)) {
+      if (unreachable.has(dir)) continue
+      try {
+        if ((await test(file)) === true) return file
+      } catch (error) {
+        if (!oneFileCannotBeRead(error)) unreachable.add(dir)
+      }
     }
+    return null
+  } finally {
+    // The walk has ended: its timer is dropped with it.
+    deadline?.clear()
   }
-  return null
 }
 
 /** How a batch file found by its full path is started: the system cmd.exe,
@@ -329,13 +754,16 @@ export function withFullyQualifiedProgramLookup<T extends Record<string, string 
 // A program only the user's PowerShell profile puts on PATH
 // ---------------------------------------------------------------------------
 
-/** How many times a check the user asked for has brought this process's PATH
+/** The PATH refresh count. It moves each time this process's PATH is brought
  *  up to date (windows-path-refresh.ts refreshWindowsPath calls
- *  noteWindowsPathRefresh for each one, for any provider: Check again on the
+ *  noteWindowsPathRefresh): for the refresh at start (claude-start-lookup.ts),
+ *  for each check the user asked for, for any provider (Check again on the
  *  setup screen or in Settings, a provider's setup page, the check after an
- *  install ends). A lookup that keeps its answer for the run
- *  (claude-cli-probe.ts keeps the PowerShell profile's) asks again once this
- *  count has moved, and never because of a check the app runs by itself. */
+ *  install ends), and once more when such a refresh ends having added
+ *  folders. A lookup that keeps its answer for the run (claude-cli-probe.ts
+ *  keeps the PowerShell profile's) asks again once this count has moved. No
+ *  check the app runs by itself during the run (the CLI check every 30 s, a
+ *  launch) moves it. */
 let pathRefreshes = 0
 
 export function noteWindowsPathRefresh(): void {
@@ -399,15 +827,28 @@ function assertProfileLookupNames(names: readonly string[]): void {
  *  UTF-8 bytes, so no console code page can change a character of it and no
  *  profile banner can be mistaken for it. No double quote anywhere in it, so
  *  Windows PowerShell's command line cannot split it. THROWS for a name
- *  PROFILE_LOOKUP_NAME refuses. */
+ *  PROFILE_LOOKUP_NAME refuses.
+ *
+ *  After the profile, the command loads a module only for a command named
+ *  with its module ($PSModuleAutoLoadingPreference 'ModuleQualified'), and
+ *  names each cmdlet it runs with its module. With no module analysis cache
+ *  yet (a new user profile; the GitHub Windows runner), Windows PowerShell
+ *  5.1 otherwise looks through every module on its module path for a cmdlet
+ *  named bare (Select-Object), and Get-Command does the same for each name
+ *  it does not find, an application included. On a test PC with 600 modules
+ *  on the path, a lookup that found nothing took 3.7 s that way and 0.4 s
+ *  this way. A probe of the old command against this one in Windows
+ *  PowerShell 5.1 gave the same answers: the same path for a program it
+ *  found (cmd.exe), and the same empty answer for a missing name. */
 export function powerShellProfileLookupCommand(names: readonly string[]): string {
   assertProfileLookupNames(names)
   const list = names.map((n) => `'${n}'`).join(',')
   return [
     "$ErrorActionPreference = 'SilentlyContinue'",
-    "$env:PATH = (@($env:PATH -split ';') | Where-Object { $_.Trim() -match '^\\x22?[A-Za-z]:[\\\\/]' -and $_ -notmatch '%' }) -join ';'",
+    "$PSModuleAutoLoadingPreference = 'ModuleQualified'",
+    "$env:PATH = (@($env:PATH -split ';') | Microsoft.PowerShell.Core\\Where-Object { $_.Trim() -match '^\\x22?[A-Za-z]:[\\\\/]' -and $_ -notmatch '%' }) -join ';'",
     "$found = ''",
-    `foreach ($name in @(${list})) { $c = Get-Command -Name $name -CommandType Application | Select-Object -First 1; if ($c) { $found = [string]$c.Source; break } }`,
+    `foreach ($name in @(${list})) { $c = Microsoft.PowerShell.Core\\Get-Command -Name $name -CommandType Application | Microsoft.PowerShell.Utility\\Select-Object -First 1; if ($c) { $found = [string]$c.Source; break } }`,
     `[Console]::Out.Write('${PROFILE_ANSWER_BEGIN}' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($found)) + '${PROFILE_ANSWER_END}')`,
   ].join('; ')
 }

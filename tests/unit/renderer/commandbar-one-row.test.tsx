@@ -5,7 +5,7 @@
  * Why these tests: the bar's shape used to change with the session (rows
  * appeared and vanished) and its labels lied about the session (a Codex
  * session said "Claude", an SSH session never said the partner shell is on
- * this PC). These pin the fixed order Add · Core · Global · Session, the one
+ * this computer). These pin the fixed order Add · Core · Global · Session, the one
  * tab stop per band, sections drawn INSIDE their scope band -- and ONLY in
  * it: a Global section or another config's section never leaks into the
  * Session band or a Session chip's "Move to section" list -- the Core-tool
@@ -48,11 +48,11 @@ let COMMANDS: Array<Record<string, unknown>> = ALL_COMMANDS
 let SECTIONS: Array<Record<string, unknown>> = ALL_SECTIONS
 
 let BAR_STATE: Record<string, unknown> = {
-  collapsedSectionIds: [], barCollapsed: false, overflow: 'fold',
+  collapsedSectionIds: [], barCollapsed: false,
   hiddenCoreTools: { everywhere: [], bySession: {} },
 }
 const barFns = {
-  toggleSection: vi.fn(), setOverflow: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
+  toggleSection: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
 }
 
 // Every store function the bar can call is a vi.fn() so a test can assert calls.
@@ -98,7 +98,6 @@ vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () =
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({
   default: (p: { presetScope?: string }) => React.createElement('div', { 'data-testid': 'dialog-mock', 'data-scope': p.presetScope }),
 }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 
 // The Notes tool is REAL (it is the Core tool under test); its index is empty.
 const notesApi = {
@@ -140,7 +139,8 @@ const remount = async (props: Record<string, unknown> = {}) => {
   await render(props)
 }
 
-const byTestId = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTestId = (id: string, within: ParentNode = document) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const allByTestId = (id: string, within: ParentNode = container) => Array.from(within.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))
 const chipById = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="command-chip"][data-command-id="${id}"]`)
 const click = (el: Element | null | undefined) => { expect(el).not.toBeNull(); act(() => { (el as HTMLElement).click() }) }
@@ -160,7 +160,7 @@ beforeEach(() => {
   SESSIONS = [BASE_SESSION]
   COMMANDS = ALL_COMMANDS
   SECTIONS = ALL_SECTIONS
-  BAR_STATE = { collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} } }
+  BAR_STATE = { collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} } }
   for (const fn of [...Object.values(storeFns), ...Object.values(barFns)]) fn.mockClear()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -182,7 +182,7 @@ describe('the row: Add · Core · Global · Session, in that order (D1)', () => 
     expect(order).toEqual(['command-add', 'command-band-core', 'command-band-global', 'command-band-config'])
   })
 
-  it('each band is a toolbar named for its scope with ONE tab stop: the first chip is tabbable, the rest are not', async () => {
+  it('each band is a toolbar named for its scope with ONE tab stop: Announce in the Global band, the first chip in the Session band', async () => {
     await render()
     const global = byTestId('command-band-global')!
     const session = byTestId('command-band-config')!
@@ -192,7 +192,10 @@ describe('the row: Add · Core · Global · Session, in that order (D1)', () => 
     expect(session.getAttribute('aria-label')).toBe('Session commands')
     const globalChips = allByTestId('command-chip', global)
     expect(globalChips.length).toBe(3)
-    expect(globalChips.map((c) => c.tabIndex)).toEqual([0, -1, -1])
+    // Fix round 1: Announce, the Global band's first
+    // child, is its one stop; the band's arrow keys reach the chips.
+    expect(byTestId('command-announce', global)!.tabIndex).toBe(0)
+    expect(globalChips.map((c) => c.tabIndex)).toEqual([-1, -1, -1])
     const sessionChips = allByTestId('command-chip', session)
     expect(sessionChips.length).toBe(3)
     expect(sessionChips.map((c) => c.tabIndex)).toEqual([0, -1, -1])
@@ -326,7 +329,7 @@ describe('Core tools follow the capabilities matrix and the hide list (D3, D9, D
     expect(byTestId('snap-mock', snap!)).not.toBeNull()
     expect(logsButton()).not.toBeNull()
     expect(byTestId('core-tool-logs')!.querySelector('[data-dimmed]')).toBeNull()
-    expect(logsButton()!.title).toBe('Open session logs')
+    expect(logsButton()!.title).toBe('Open transcripts')
   })
 
   it('the Notes tool is drawn LAST in Core; hidden, it leaves the row and the Add menu loses "Add note…"', async () => {
@@ -382,56 +385,56 @@ describe('Core tools follow the capabilities matrix and the hide list (D3, D9, D
     const status = chipById('c3', session)
     expect(status).not.toBeNull()
     expect(status!.dataset.kind).toBe('shell')
-    expect(byTestId('command-cluster-main-shell', session)?.getAttribute('title')).toBe('These run in this shell')
+    expect(byTestId('command-cluster-main-shell', session)?.getAttribute('title')).toBe('This terminal')
     expect(byTestId('command-more-config')).toBeNull()
   })
 })
 
 describe('the words come from the session, not from a hard-coded "Claude" (D2, D4)', () => {
-  it('a Codex session keeps its two pills, says Codex on the agent mark and the chip, and has Logs live, as a Claude session does', async () => {
+  // 2.1.3-beta.31 (7 and 8): a Codex session's
+  // row is a Claude Code session's: its pills are on the status strip, the
+  // agent cluster has no mark, and a prompt's title names no harness.
+  it('a Codex session draws no pills on the row and no agent mark, its chip names no harness, and Logs is live, as a Claude session\'s', async () => {
     SESSIONS = [{ ...BASE_SESSION, provider: 'codex', codexOptions: { permissionsPreset: 'standard', model: 'gpt-5.5' } }]
     await render()
     const row = byTestId('command-row')!
-    // P3.8 round 1 (row 41): on a live session the model pill opens Codex's
-    // own picker (a button); the permissions pill stays a select.
-    expect(row.querySelectorAll('select')).toHaveLength(1)
-    expect(byTestId('codex-model-pill', row)).not.toBeNull()
-    const agentMarks = allByTestId('command-cluster-agent')
-    expect(agentMarks.length).toBeGreaterThan(0)
-    for (const m of agentMarks) {
-      expect(m.getAttribute('title')).toBe('These run in Codex')
-      expect(m.getAttribute('title')).not.toContain('Claude')
-    }
-    expect(chipById('g1')?.title).toContain('runs in the Codex terminal')
-    expect(chipById('g1')?.title).not.toContain('Claude')
+    expect(row.querySelectorAll('select')).toHaveLength(0)
+    expect(byTestId('codex-model-pill', row)).toBeNull()
+    expect(allByTestId('command-cluster-agent')).toHaveLength(0)
+    // Command buttons v1: a prompt chip has no hover; nothing names a harness.
+    expect(chipById('g1')?.hasAttribute('title')).toBe(false)
+    expect(chipById('g1')?.outerHTML).not.toMatch(/claude|codex/i)
     // P3.12 (d86fd80f, row 31): a local Codex session's conversation is
     // indexed as a Claude session's is, so Logs is live on a Codex tab: not
     // dimmed, no reason in its tooltip (it used to be dimmed as not indexed).
     expect(logsButton()).not.toBeNull()
     expect(dimmedLogs()).toBeNull()
     expect(byTestId('core-tool-logs')!.querySelector('[data-dimmed]')).toBeNull()
-    expect(logsButton()!.title).toBe('Open session logs')
+    expect(logsButton()!.title).toBe('Open transcripts')
   })
 
   // #86 (2.1.1): an SSH session's partner shell runs on the host, so nothing
-  // says "this PC" for it any more; its mark and chips name the host.
-  it('an SSH session names the host on the partner and agent marks, badges nothing "this PC", and dims Logs because the transcript lives on the host', async () => {
+  // says "this PC" for it any more. Command buttons v1: its one shell mark is
+  // Partner terminal, and a command chip's hover is its place, the machine.
+  it('an SSH session: one Partner terminal mark, a chip hovers its machine, nothing says "this PC", and Logs dims, naming its machine and saying it is not read', async () => {
     SESSIONS = [{ ...BASE_SESSION, sessionType: 'ssh', sshConfig: { host: 'box' } }]
     await render({ sessionType: 'ssh', ...PARTNER() })
     const session = byTestId('command-band-config')!
     const partnerMark = byTestId('command-cluster-partner', session)
     expect(partnerMark).not.toBeNull()
     expect(byTestId('command-machine-badge', partnerMark!)).toBeNull()
-    expect(partnerMark!.getAttribute('title')).toBe('These run in the partner shell on box')
-    expect(byTestId('command-cluster-agent', session)?.getAttribute('title')).toBe('These run in Claude on box')
+    expect(partnerMark!.getAttribute('title')).toBe('Partner terminal')
+    expect(byTestId('command-cluster-agent', session)).toBeNull()
     const partner = byTestId('partner-toggle')!
     expect(byTestId('command-machine-badge', partner)).toBeNull()
     expect(partner.getAttribute('title')).not.toContain('this PC')
-    expect(chipById('c1')?.title).toContain('runs in the partner shell on box')
+    expect(chipById('c1')?.title).toBe('box')
+    expect(byTestId('command-row')!.innerHTML.toLowerCase()).not.toContain('this pc')
     const logs = dimmedLogs()
     expect(logs).not.toBeNull()
-    // The reason names the host (ADR-018 D3 / canvas: "lives on build-box").
-    expect(logs!.getAttribute('title')).toContain('the transcript lives on box')
+    // LG1 (2.1.3-beta.39): the machine, then Not read. This machine was never added,
+    // so its name is its host, as the chip's hover above says it.
+    expect(logs!.getAttribute('title')).toBe('box: not read')
   })
 })
 

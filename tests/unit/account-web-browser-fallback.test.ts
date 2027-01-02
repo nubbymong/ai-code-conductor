@@ -58,6 +58,8 @@ vi.mock('node:fs', () => ({
   readdirSync: () => [],
   rmSync: vi.fn(),
 }))
+// The browser's port file, as devtools-port-file.ts reads it.
+vi.mock('node:fs/promises', () => ({ readFile: async () => '51234\n', rm: async () => {} }))
 
 const { runSignIn, resolveBrowserBinary } = await import('../../src/main/account-web/sign-in')
 const { systemTool } = await import('../../src/main/windows-programs')

@@ -7,6 +7,7 @@ import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { ProviderMark } from '../sidebar/Badges'
 import { tkAccountLabel, tkAccountColourKey, tkCostTooltip, TK_PROVIDER_LABEL, TK_NOT_RECORDED, TK_THIS_COMPUTER } from './tk-labels'
 import { IdentityChip } from '../ui/IdentityChip'
+import { WaitEdge } from '../ui/Waiting'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
 import { useResolvedTheme } from '../../hooks/useThemeController'
 
@@ -61,7 +62,7 @@ const SessionRow = memo(function SessionRow({
     <tr
       className="border-b cursor-pointer hover:bg-surface1/30 transition-colors"
       style={{ borderColor: 'var(--border-subtle)' }}
-      onClick={() => onSelect(row.sessionId)}
+      onClick={() => onSelect(row.key ?? row.sessionId)}
     >
       {/* Config */}
       <td
@@ -167,6 +168,7 @@ export const SessionsTable = memo(function SessionsTable() {
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const nextCursor = useTokenomicsStore((s) => s.nextCursor)
   const loadingSessions = useTokenomicsStore((s) => s.loadingSessions)
+  const loadingMore = useTokenomicsStore((s) => s.loadingMore)
   const loadMore = useTokenomicsStore((s) => s.loadMore)
   const selectSession = useTokenomicsStore((s) => s.selectSession)
 
@@ -212,7 +214,7 @@ export const SessionsTable = memo(function SessionsTable() {
               </tr>
             ) : (
               sessions.map((row) => (
-                <SessionRow key={row.sessionId} row={row} onSelect={selectSession} snapshot={snapshot} theme={theme} />
+                <SessionRow key={row.key ?? row.sessionId} row={row} onSelect={selectSession} snapshot={snapshot} theme={theme} />
               ))
             )}
           </tbody>
@@ -221,19 +223,23 @@ export const SessionsTable = memo(function SessionsTable() {
 
       {/* Load more */}
       {nextCursor !== null && (
-        <div className="mt-3 flex justify-center">
-          <button
-            onClick={() => loadMore()}
-            disabled={loadingSessions}
-            className="px-4 py-1.5 text-xs rounded-lg transition-colors disabled:opacity-40"
-            style={{
-              background: 'var(--surface-stage)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            {loadingSessions ? 'Loading…' : 'Load more'}
-          </button>
+        <div className="relative mt-3 flex h-[30px] items-center justify-center">
+          {loadingSessions || loadingMore ? (
+            // The button's place while its own read runs: the waiting line on the edge, the word it had.
+            <WaitEdge word="Loading" testId="sessions-wait" />
+          ) : (
+            <button
+              onClick={() => loadMore()}
+              className="px-4 py-1.5 text-xs rounded-lg transition-colors"
+              style={{
+                background: 'var(--surface-stage)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              Load more
+            </button>
+          )}
         </div>
       )}
     </div>

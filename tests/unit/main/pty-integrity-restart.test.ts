@@ -46,7 +46,6 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
     getResourcesDirectory: () => h.dir,
     getDataDirectory: () => h.dir,
     registerSetupHandlers: () => {},
-    writeCliSetupPty: () => {},
   }
 })
 
@@ -69,13 +68,15 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
   unregisterCodexReviewSession: () => {},
   releaseMcpSessionProvider: () => {},
 }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({
     resolveBinary: () => ({ cmd: 'claude', source: 'system' }), // WP2 PR 4: the local launch resolves Claude through the provider
     buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }),
     ingestSessionTelemetry: () => ({ stop: () => {} }),
   }),
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({
   resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }),
   resolveHostColorScheme: () => 'dark',
@@ -131,10 +132,17 @@ const fakeWin = {
 } as unknown as Parameters<typeof spawnPty>[0]
 
 let monitor: InstanceType<typeof PtyIntegrityMonitor>
+/** The lines the monitor wrote, and each session end that found a record (the id). */
+let said: string[] = []
+let sessionEnds: string[] = []
 beforeEach(() => {
   try { killPty(SID) } catch { /* none */ }
   try { killPty(PID) } catch { /* none */ }
-  monitor = new PtyIntegrityMonitor({ emit: () => {}, emitDebounceMs: 0 })
+  said = []
+  sessionEnds = []
+  monitor = new PtyIntegrityMonitor({ say: (level, line) => said.push(`${level} ${line}`) })
+  const end = monitor.endSession.bind(monitor)
+  monitor.endSession = (id) => { if (monitor.countsForTest(id)) sessionEnds.push(id); end(id) }
   setPtyIntegrityMonitor(monitor)
   h.procs.length = 0
 })
@@ -162,8 +170,9 @@ function spawn(id = SID, start: () => void = () => spawnPty(fakeWin, id, spawnOp
   return { data: (d) => { for (const cb of proc.data) cb(d) } }
 }
 const report = (bytesReceived: number, id = SID) =>
-  monitor.recordRendererReport({ sessionId: id, bytesReceived, bytesWritten: 0, strippedBytes: 0, cols: 80, rows: 24, resizeCount: 0 })
-const row = (id = SID) => monitor.snapshot().sessions.find((s) => s.sessionId === id)
+  monitor.recordRendererReport({ sessionId: id, bytesReceived, cols: 80 })
+const row = (id = SID) => monitor.countsForTest(id)
+const gapLines = () => said.filter((l) => /\d bytes unaccounted \(/.test(l))
 
 describe('the PTY byte count across a Restart (P3.16, M5)', () => {
   it('a Restart (kill, then spawn the id again) starts the count with the new process: no gap of the bytes before it', () => {
@@ -180,9 +189,9 @@ describe('the PTY byte count across a Restart (P3.16, M5)', () => {
     report(3_000)
     expect(row()?.bytesFromPty).toBe(3_000)
     expect(row()?.byteGap).toBe(0)
-    expect(monitor.diagnostics().logs.filter((l) => l.code === 'pty-byte-gap')).toEqual([])
-    // P3.16 round 1 (N8): a Restart is not the session's end: no "session ended" event.
-    expect(monitor.snapshot().recentEvents.some((e) => e.kind === 'end')).toBe(false)
+    expect(gapLines()).toEqual([])
+    // P3.16 round 1 (N8): a Restart is not the session's end: the record is kept.
+    expect(sessionEnds).toEqual([])
   })
 
   it('a respawn of the id without a kill first (spawnPty ends the PTY it replaces) does the same', () => {
@@ -200,8 +209,9 @@ describe('the PTY byte count across a Restart (P3.16, M5)', () => {
     const first = spawn()
     first.data('x'.repeat(10_000))
     report(2_000)
+    report(2_000) // a loss is said at the report after it
     expect(row()?.byteGap).toBe(8_000)
-    expect(monitor.diagnostics().logs.map((l) => l.code)).toContain('pty-byte-gap')
+    expect(gapLines()).toHaveLength(1)
   })
 })
 
@@ -211,8 +221,8 @@ describe('the PTY byte count across a Restart (P3.16, M5)', () => {
 // after it. The renderer says the kill is a Restart's: the exit then restarts
 // the count quietly, with no "session ended" event. A close is the session's
 // end: one event, whether its process ends then or had ended before.
-describe('a Restart is not the session\'s end on the Services page (P3.16a round 2, Q5)', () => {
-  const ends = (id = SID) => monitor.snapshot().recentEvents.filter((e) => e.kind === 'end' && e.sessionId === id)
+describe('a Restart is not the session\'s end for the terminal watch (P3.16a round 2, Q5)', () => {
+  const ends = (id = SID) => sessionEnds.filter((e) => e === id)
   const exitOf = (i: number) => { for (const cb of [...h.procs[i].exit]) cb({ exitCode: 0 }) }
 
   it('a Restart whose next process has not started yet (the partner view): the exit logs no "session ended", and the count waits at 0', () => {
@@ -285,8 +295,6 @@ describe('a Restart is not the session\'s end on the Services page (P3.16a round
     report(6_553)
     resizePty(SID, 100, 30)
     expect(row()).toBeUndefined()
-    const events = monitor.snapshot().recentEvents.filter((e) => e.sessionId === SID)
-    expect(events.slice(events.findIndex((e) => e.kind === 'end')).map((e) => e.kind)).toEqual(['end'])
     killPty(SID, { reason: 'close' })
     expect(ends()).toHaveLength(1)
     expect(row()).toBeUndefined()
@@ -370,5 +378,170 @@ describe('a Restart is not the session\'s end on the Services page (P3.16a round
     } finally {
       g.window = before
     }
+  })
+
+  // A Restart whose next launch is refused before it starts anything (its
+  // assistant is not one the app can start) is followed by no process, and
+  // the session ends on the Services page: one "session ended", and it is
+  // listed no more. Which of the two is the end depends on the order they
+  // come in. The refusal first: the exit of the process the Restart ended.
+  // That exit first (it starts the count again, for the launch that may
+  // follow): the refusal. Each way a local launch starts refuses in the same
+  // place, so each is held here, in each order; and the close of the tab
+  // after it logs no second end.
+  // Mutations to prove these can fail: leave the Restart's mark in place when
+  // the launch is refused; end nothing at a refusal that finds no mark; end
+  // the session at every refusal, mark or not; end it at a refusal that finds
+  // a process running, or another launch of the session being prepared.
+  describe('a Restart whose next launch is refused', () => {
+    const refused = () => ({ ...spawnOptions(), provider: 'elsewhere' }) as unknown as Parameters<typeof spawnPty>[2]
+    const NOT_STARTED = /is not one this app can start/
+    /** The tab is closed: whatever came before, no further "session ended". */
+    const closedLogsNoSecondEnd = (): void => {
+      killPty(SID, { reason: 'close' })
+      expect(ends(), 'one end, the close included').toHaveLength(1)
+      expect(row()).toBeUndefined()
+    }
+
+    it('a launch asked for directly: the ended process\'s exit is the session\'s end', () => {
+      spawn()
+      report(0)
+      killPty(SID, { reason: 'restart' })
+      expect(() => spawnPty(fakeWin, SID, refused())).toThrow(NOT_STARTED)
+      expect(h.procs, 'nothing new started').toHaveLength(1)
+      expect(ends(), 'the session ends when its process does').toEqual([])
+      exitOf(0)
+      expect(ends()).toHaveLength(1)
+      expect(row()).toBeUndefined()
+      closedLogsNoSecondEnd()
+    })
+
+    it('a launch asked for directly, the ended process having reported its end first: the refusal is the session\'s end', () => {
+      spawn()
+      report(0)
+      killPty(SID, { reason: 'restart' })
+      // A launch may follow: the count starts again, quietly.
+      exitOf(0)
+      expect(ends()).toEqual([])
+      expect(row()).toMatchObject({ bytesFromPty: 0, bytesReceived: 0, byteGap: 0 })
+      expect(() => spawnPty(fakeWin, SID, refused())).toThrow(NOT_STARTED)
+      expect(h.procs, 'nothing new started').toHaveLength(1)
+      expect(ends()).toHaveLength(1)
+      expect(row()).toBeUndefined()
+      // The terminal's late report lists it no more, and a launch refused
+      // again logs no second end.
+      report(0)
+      expect(row()).toBeUndefined()
+      expect(() => spawnPty(fakeWin, SID, refused())).toThrow(NOT_STARTED)
+      expect(ends()).toHaveLength(1)
+      closedLogsNoSecondEnd()
+    })
+
+    it('a launch prepared first: the same, when the ended process reports its end after the refusal', () => {
+      spawn()
+      report(0)
+      killPty(SID, { reason: 'restart' })
+      const prep = beginSpawnPreparation(fakeWin, SID, null)
+      expect(() => prep.spawn(refused())).toThrow(NOT_STARTED)
+      expect(h.procs, 'nothing new started').toHaveLength(1)
+      expect(ends(), 'the session ends when its process does').toEqual([])
+      exitOf(0)
+      expect(ends()).toHaveLength(1)
+      expect(row()).toBeUndefined()
+      closedLogsNoSecondEnd()
+    })
+
+    it('a launch prepared first: the same, when the ended process reported its end while the launch was prepared', () => {
+      spawn()
+      report(0)
+      killPty(SID, { reason: 'restart' })
+      const prep = beginSpawnPreparation(fakeWin, SID, null)
+      // Handed to the preparation: not the session's end while a launch may follow.
+      exitOf(0)
+      expect(ends()).toEqual([])
+      expect(() => prep.spawn(refused())).toThrow(NOT_STARTED)
+      expect(h.procs, 'nothing new started').toHaveLength(1)
+      expect(ends()).toHaveLength(1)
+      expect(row()).toBeUndefined()
+      closedLogsNoSecondEnd()
+    })
+
+    it('a launch prepared first: the same, when the ended process had reported its end before the launch was prepared', () => {
+      spawn()
+      report(0)
+      killPty(SID, { reason: 'restart' })
+      exitOf(0)
+      expect(ends()).toEqual([])
+      const prep = beginSpawnPreparation(fakeWin, SID, null)
+      expect(ends(), 'a launch being prepared may follow').toEqual([])
+      expect(() => prep.spawn(refused())).toThrow(NOT_STARTED)
+      expect(h.procs, 'nothing new started').toHaveLength(1)
+      expect(ends()).toHaveLength(1)
+      expect(row()).toBeUndefined()
+      closedLogsNoSecondEnd()
+    })
+
+    it('a refused launch while another launch of the tab is being prepared is not the session\'s end: the prepared one is its next process', () => {
+      spawn()
+      report(0)
+      killPty(SID, { reason: 'restart' })
+      exitOf(0)
+      const prep = beginSpawnPreparation(fakeWin, SID, null)
+      expect(() => spawnPty(fakeWin, SID, refused())).toThrow(NOT_STARTED)
+      expect(prep.current, 'the refused launch took no prepared one\'s place').toBe(true)
+      expect(ends()).toEqual([])
+      expect(row()).toMatchObject({ bytesFromPty: 0, bytesReceived: 0, byteGap: 0 })
+      const second = spawn(SID, () => prep.spawn(spawnOptions()))
+      second.data('z'.repeat(40))
+      report(40)
+      expect(ends()).toEqual([])
+      expect(row()).toMatchObject({ bytesFromPty: 40, bytesReceived: 40, byteGap: 0 })
+    })
+
+    it('a refused launch with no Restart before it leaves the running session\'s count as it was', () => {
+      const first = spawn()
+      first.data('x'.repeat(1_200))
+      report(1_200)
+      expect(() => spawnPty(fakeWin, SID, refused())).toThrow(NOT_STARTED)
+      expect(ends()).toEqual([])
+      expect(row()).toMatchObject({ bytesFromPty: 1_200, bytesReceived: 1_200, byteGap: 0 })
+      exitOf(0)
+      expect(ends()).toHaveLength(1)
+    })
+
+    it('a Restart whose next launch starts is still not the session\'s end, after one that was refused', () => {
+      spawn()
+      report(0)
+      killPty(SID, { reason: 'restart' })
+      expect(() => spawnPty(fakeWin, SID, refused())).toThrow(NOT_STARTED)
+      exitOf(0)
+      expect(ends()).toHaveLength(1)
+      // The tab is restarted again, and this time its launch may start.
+      killPty(SID, { reason: 'restart' })
+      const second = spawn()
+      second.data('z'.repeat(40))
+      report(40)
+      expect(ends()).toHaveLength(1)
+      expect(row()).toMatchObject({ bytesFromPty: 40, bytesReceived: 40, byteGap: 0 })
+    })
+
+    it('the same after a refusal that was itself the session\'s end: the tab is listed again from its next process\'s first output', () => {
+      spawn()
+      report(0)
+      killPty(SID, { reason: 'restart' })
+      exitOf(0)
+      expect(() => spawnPty(fakeWin, SID, refused())).toThrow(NOT_STARTED)
+      expect(ends()).toHaveLength(1)
+      expect(row()).toBeUndefined()
+      killPty(SID, { reason: 'restart' })
+      const second = spawn()
+      second.data('z'.repeat(40))
+      report(40)
+      expect(ends()).toHaveLength(1)
+      expect(row()).toMatchObject({ bytesFromPty: 40, bytesReceived: 40, byteGap: 0 })
+      // That process's own end is the session's next end.
+      exitOf(1)
+      expect(ends()).toHaveLength(2)
+    })
   })
 })

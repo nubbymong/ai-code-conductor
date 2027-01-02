@@ -2,9 +2,23 @@ import React, { useCallback, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useGitHubStore } from '../../stores/githubStore'
 import { useSettingsStore } from '../../stores/settingsStore'
-import { selectAiChip, selectUsagePool, formatCredits } from '../../lib/ai-usage-format'
+import { AI_USAGE_NAME, AI_USAGE_NAME_WORDS, selectAiChip, selectUsagePool, formatCredits } from '../../lib/ai-usage-format'
+import {
+  STRIP_CHIP_CLASS,
+  STRIP_CHIP_BUTTON_CLASS,
+  STRIP_CHIP_LABEL_CLASS,
+  STRIP_CHIP_NAME_WRAP_CLASS,
+  STRIP_CHIP_NAME_CLASS,
+  STRIP_CHIP_LINE_CLASS,
+  STRIP_PIECES_CLASS,
+  STRIP_FIGURES_HOLD_CLASS,
+  STRIP_CHIP_FIGURE_CLASS,
+  STRIP_CHIP_BAR_WRAP_CLASS,
+  STRIP_CHIP_BAR_CLASS,
+} from '../session-strip-layout'
 import { formatResetTime } from '../../utils/terminalFormatting'
 import AiUsagePopover from '../AiUsagePopover'
+import { PortalOnScreen } from '../../stores/paneOcclusionStore'
 
 // U+26A0 WARNING SIGN. No \u{...} escapes in JSX (esbuild). Rendered via
 // String.fromCodePoint and interpolated into the label.
@@ -55,16 +69,42 @@ function placeholderTooltip(status: import('../../../shared/github-types').AiUsa
   }
 }
 
+/**
+ * The name before its figure, a word a piece, each whole or not at all: the name
+ * gives way first in a tight strip (session-strip-layout.ts). The line before
+ * the meter is drawn with the first word.
+ */
+function NameAndFigure({ figure }: { figure: string }) {
+  return (
+    <span className={STRIP_CHIP_LABEL_CLASS}>
+      <span className={STRIP_CHIP_NAME_WRAP_CLASS}>
+        <span className={STRIP_PIECES_CLASS} data-chip-name>
+          <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden="true" />
+          {AI_USAGE_NAME_WORDS.map((word, i) => (
+            <span key={word} className={STRIP_CHIP_NAME_CLASS}>
+              {i === 0 && <span data-copilot-line aria-hidden="true" className={STRIP_CHIP_LINE_CLASS} style={{ background: 'var(--border-subtle)' }} />}
+              {`${word} `}
+            </span>
+          ))}
+        </span>
+      </span>
+      <span className={STRIP_CHIP_FIGURE_CLASS}>{figure}</span>
+    </span>
+  )
+}
+
 // Shared compact AI-usage chip. Mirrors github.com's AI-usage card idiom
-// ("Copilot X / Y" + billed budget) condensed to fit a strip. Rendered in the
-// per-session status strip (and reusable elsewhere). Shown only when the meter
-// is enabled. Clicking it toggles the unified usage popover.
+// ("GitHub Copilot X / Y" + billed budget) condensed to fit a strip. Rendered in the
+// per-session status strip, with the strip's classes: where the strip is short of
+// room the name goes first and the figure, bar and warning mark stay
+// (session-strip-layout.ts). Shown only when the meter is enabled. Clicking it
+// toggles the unified usage popover.
 //
 // No-report states render a placeholder so an enabled meter never fails
 // silently (review nit on cd96a71):
 //   - needs-auth (scope-missing / no-auth) -> actionable warning chip:
-//       "Copilot {warn} Fix auth"
-//   - loading / error -> muted "Copilot" placeholder
+//       "GitHub Copilot {warn} Fix auth"
+//   - loading / error -> muted "GitHub Copilot" placeholder
 function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 'statusline') => void }) {
   const enabled = useSettingsStore((s) => s.settings.githubAiUsageEnabled)
   const aiUsage = useGitHubStore((s) => s.aiUsage)
@@ -76,8 +116,9 @@ function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 's
   const chipRef = useRef<HTMLButtonElement>(null)
 
   // P3.16 final-head VM finding D2: the chip sits in the status strip's
-  // overflow-hidden telemetry zone at the bottom of the window, so the popover
-  // is portalled onto document.body and fixed off the chip's on-screen rect,
+  // telemetry zone at the bottom of the window, one line high and clipping what
+  // does not fit on it (STRIP_TELEMETRY_CLASS), so the popover is portalled
+  // onto document.body and fixed off the chip's on-screen rect,
   // opening upward (IdentityOverflow's formula, right-aligned to the chip).
   // Outside the strip it is clipped by nothing, and the strip's region zoom
   // (the Status bars scale) does not scale its offsets. Fixer 8b: `right` is
@@ -130,29 +171,31 @@ function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 's
   if (chip) {
     // The credit count leads; when a cap is set a slim inline progress bar trails
     // it, mirroring the status line's RateLimitBar / context-bar idiom so the
-    // Copilot meter reads as one family with the other meters. The over-allowance
+    // GitHub Copilot meter reads as one family with the other meters. The over-allowance
     // glyph follows the bar (rendered via String.fromCodePoint -- never a \u{...}
     // escape in JSX). The data layer stays ASCII-clean: glyph + bar live here.
     content = (
       <>
-        <span>{chip.label}</span>
+        <NameAndFigure figure={chip.figure} />
         {pool?.capSet && (
-          <span
-            data-copilot-bar
-            role="progressbar"
-            aria-valuenow={Math.round(pool.pct)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="inline-block rounded-sm overflow-hidden shrink-0"
-            style={{ width: '40px', height: '6px', background: 'var(--surface-overlay)' }}
-          >
+          <span className={STRIP_CHIP_BAR_WRAP_CLASS}>
             <span
-              className="block h-full rounded-sm transition-[width] duration-300 ease-out"
-              style={{
-                width: `${pool.pct}%`,
-                background: pool.over ? 'var(--status-warning)' : 'var(--status-success)',
-              }}
-            />
+              data-copilot-bar
+              role="progressbar"
+              aria-valuenow={Math.round(pool.pct)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className={STRIP_CHIP_BAR_CLASS}
+              style={{ height: '6px', background: 'var(--surface-overlay)' }}
+            >
+              <span
+                className="block h-full rounded-sm transition-[width] duration-300 ease-out"
+                style={{
+                  width: `${pool.pct}%`,
+                  background: pool.over ? 'var(--status-warning)' : 'var(--status-success)',
+                }}
+              />
+            </span>
           </span>
         )}
         {chip.tone === 'warning' && <span aria-hidden>{WARN_GLYPH}</span>}
@@ -160,25 +203,26 @@ function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 's
     )
     ariaLabel = chip.ariaLabel
   } else if (needsAuth) {
-    content = `Copilot ${WARN_GLYPH} Fix auth`
-    ariaLabel = 'Copilot usage: re-authentication needed'
+    content = <NameAndFigure figure={`${WARN_GLYPH} Fix auth`} />
+    ariaLabel = `${AI_USAGE_NAME} usage: re-authentication needed`
   } else {
-    content = 'Copilot'
-    ariaLabel = 'Copilot usage: no data yet'
+    content = AI_USAGE_NAME
+    ariaLabel = `${AI_USAGE_NAME} usage: no data yet`
   }
 
   return (
-    <span className="relative flex items-center shrink-0">
+    <span className={STRIP_CHIP_CLASS}>
       <button
         ref={chipRef}
         type="button"
         data-ai-usage-chip
+        data-testid="ai-usage-chip"
         aria-label={ariaLabel}
         aria-haspopup="dialog"
         aria-expanded={popoverOpen}
-        title={chip ? buildAiTooltip(aiUsage!, aiUsageCycle) : placeholderTooltip(aiUsageStatus)}
+        title={`${AI_USAGE_NAME}\n${chip ? buildAiTooltip(aiUsage!, aiUsageCycle) : placeholderTooltip(aiUsageStatus)}`}
         onClick={togglePopover}
-        className="flex items-center gap-1 rounded px-1.5 py-0.5 tabular-nums transition-colors duration-150 focus-ring"
+        className={STRIP_CHIP_BUTTON_CLASS}
         style={{
           color,
           opacity: chip ? 1 : warning ? 1 : 0.6,
@@ -188,13 +232,17 @@ function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 's
       >
         {content}
       </button>
+      {/* PortalOnScreen: on document.body the popover stays on screen when
+          the session area is hidden, so its hold stays with it. */}
       {createPortal(
-        <AiUsagePopover
-          open={popoverOpen}
-          anchor={anchor}
-          onClose={closePopover}
-          onOpenSettings={openSettings}
-        />,
+        <PortalOnScreen>
+          <AiUsagePopover
+            open={popoverOpen}
+            anchor={anchor}
+            onClose={closePopover}
+            onOpenSettings={openSettings}
+          />
+        </PortalOnScreen>,
         document.body,
       )}
     </span>

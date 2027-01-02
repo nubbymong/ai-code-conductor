@@ -1,5 +1,5 @@
-// Redacts secrets from Claude Code hook payloads before the payload is
-// stored in the ring buffer or emitted over IPC.
+// Redacts secrets from Claude Code hook payloads before the payload reaches a
+// reader in the app or is emitted over IPC (nothing stores a payload any more).
 //
 // Raw hook payloads can contain file contents, env values, diffs, API
 // keys, and private keys. DevTools on the renderer can inspect IPC

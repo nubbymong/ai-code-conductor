@@ -15,6 +15,8 @@ const openedExternal: string[] = []
 const permissionHandlers: any[] = []
 /** When set, the window's loadURL rejects with it (as Electron's does, the URL in the message). */
 let loadFails: (Error & { code?: string; errno?: number }) | null = null
+/** Each window's webContents has its own id, as Electron's do. */
+let nextWebContentsId = 5000
 
 class FakeWindow {
   webContents: any
@@ -24,6 +26,7 @@ class FakeWindow {
     const handlers: Record<string, Function> = {}
     const sessionEvents: Record<string, Function> = {}
     this.webContents = {
+      id: nextWebContentsId++,
       handlers,
       on: (ev: string, fn: Function) => { handlers[ev] = fn },
       setWindowOpenHandler: (fn: Function) => { handlers.__open = fn },
@@ -43,24 +46,42 @@ class FakeWindow {
   on(ev: string, fn: () => void) { if (ev === 'closed') this.closedCb = fn }
   // loadURL lives on the WINDOW, not on webContents — matching the real API the
   // code under test calls.
-  async loadURL(_u: string) { if (loadFails) throw loadFails }
+  /** Whether the size was already held when it first loaded. */
+  heldAtLoad?: boolean
+  async loadURL(_u: string) { this.heldAtLoad ??= !!this.webContents.handlers['content-bounds-updated']; if (loadFails) throw loadFails }
 }
 
 vi.mock('electron', () => ({
   BrowserWindow: FakeWindow,
   shell: { openExternal: async (u: string) => { openedExternal.push(u) } },
+  screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }) },
   session: { fromPartition: vi.fn(() => ({ cookies: { set: vi.fn() }, clearStorageData: vi.fn() })) },
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
+/** The accounts whose saved session end was brought up to the live one. */
+const followed: string[] = []
+vi.mock('../../src/main/account-web/web-session-expiry', () => ({ refreshClaudeWebExpiry: async (id: string) => { followed.push(id) } }))
 
 const { openArtifacts, ARTIFACTS_URL } = await import('../../src/main/account-web/artifacts')
 const { webPartitionForProfile } = await import('../../src/shared/account-web-session')
+const { allowPartitionPermissions } = await import('../../src/main/account-web/partition-permissions')
 const { safeExternalHttpsHref } = await import('../../src/shared/safe-url')
 const { logError } = await import('../../src/main/debug-logger')
+const { setWindowsOver } = await import('../../src/main/account-web/window-place')
+
+/** The app's window, as the place helper reads it. */
+const APP_AT = () => ({ isDestroyed: () => false, isMinimized: () => false, getBounds: () => ({ x: 100, y: 100, width: 1200, height: 800 }) }) as never
+/** The engine's content-bounds-updated: whether the change would go ahead. */
+const movesFromInside = (handlers: Record<string, Function>): boolean => {
+  const e = { preventDefault: vi.fn() }
+  handlers['content-bounds-updated']?.(e, { x: 0, y: 0, width: 3000, height: 2000 })
+  return e.preventDefault.mock.calls.length === 0
+}
 
 beforeEach(() => {
   created.length = 0; openedExternal.length = 0; permissionHandlers.length = 0
   loadFails = null
+  setWindowsOver(() => null)
   vi.mocked(logError).mockClear()
 })
 
@@ -94,6 +115,37 @@ describe('every window on an account partition blocks downloads', () => {
 })
 
 describe('the artifacts window', () => {
+  it("brings the saved end of the account's session up to the live one as it closes", () => {
+    followed.length = 0
+    openArtifacts('profile-ends1')
+    expect(followed).toEqual([])
+    created[0].win.close()
+    expect(followed).toEqual(['profile-ends1'])
+  })
+
+  it('opens over the app, may be enlarged by hand, and keeps the size it opened with', () => {
+    setWindowsOver(APP_AT)
+    openArtifacts('profile-over1')
+    const { opts, win } = created[0]
+    expect(opts).toMatchObject({ x: 100, y: 70, width: 1200, height: 860, fullscreenable: false })
+    expect(opts).not.toHaveProperty('maxWidth')
+    expect(opts).not.toHaveProperty('maxHeight')
+    expect(opts).not.toHaveProperty('maximizable')
+    expect(movesFromInside(win.webContents.handlers)).toBe(false)
+    expect(win.heldAtLoad).toBe(true)
+  })
+
+  it('a window opened from it takes the same place and size, and keeps them', () => {
+    setWindowsOver(APP_AT)
+    openArtifacts('profile-over2')
+    const { win } = created[0]
+    const answer = win.webContents.handlers.__open({ url: ARTIFACTS_URL, features: 'width=3000,height=2000' })
+    expect(answer).toEqual({ action: 'allow', overrideBrowserWindowOptions: { x: 100, y: 70, width: 1200, height: 860, fullscreenable: false } })
+    const childHandlers: Record<string, Function> = {}
+    win.webContents.handlers['did-create-window']({ webContents: { on: (ev: string, fn: Function) => { childHandlers[ev] = fn } } })
+    expect(movesFromInside(childHandlers)).toBe(false)
+  })
+
   it('opens on THAT ACCOUNT’S partition — never a shared one', () => {
     openArtifacts('profile-p1a')
     openArtifacts('profile-p1b')
@@ -114,12 +166,74 @@ describe('the artifacts window', () => {
     expect(wp.preload).toBeUndefined()
   })
 
-  it('denies every permission request', () => {
+  it('denies a permission request from a webContents it holds no grant for', () => {
     openArtifacts('profile-p3')
     expect(permissionHandlers).toHaveLength(1)
     const cb = vi.fn()
     permissionHandlers[0](null, 'media', cb)
     expect(cb).toHaveBeenCalledWith(false)
+  })
+
+  // Plan 2.1.3-beta.32 L9: the partition's ONE handler (partition-permissions.ts).
+  // Opened after the account's sign-in link window, this window must not take
+  // away that window's own grant (its code page's Copy), and a webContents
+  // granted nothing gets nothing.
+  it('installs the partition\'s one handler: another window\'s grant holds, and a webContents granted nothing gets nothing', () => {
+    const forget = allowPartitionPermissions(4242, () => true)
+    try {
+      openArtifacts('profile-p3b')
+      const yes = vi.fn()
+      permissionHandlers[0]({ id: 4242 }, 'clipboard-sanitized-write', yes, { requestingUrl: 'https://platform.claude.com/x' })
+      expect(yes).toHaveBeenCalledWith(true)
+      const no = vi.fn()
+      permissionHandlers[0]({ id: 4243 }, 'clipboard-sanitized-write', no, { requestingUrl: 'https://claude.ai/' })
+      expect(no).toHaveBeenCalledWith(false)
+    } finally {
+      forget()
+    }
+  })
+
+  // Plan 2.1.3-beta.33 V4 (finding 1 of the beta.32 review): claude.ai's own
+  // Copy buttons call navigator.clipboard.writeText, which asks the request
+  // handler for `clipboard-sanitized-write`. This window's own webContents is
+  // granted that, from exactly https://claude.ai, and nothing else.
+  it('grants its own webContents a clipboard write from https://claude.ai only, and nothing else', () => {
+    openArtifacts('profile-p3c')
+    const own = created[0].win.webContents
+    const ask = (wc: unknown, permission: string, details: unknown): boolean => {
+      const cb = vi.fn()
+      permissionHandlers[permissionHandlers.length - 1](wc, permission, cb, details)
+      return cb.mock.calls[0][0]
+    }
+    expect(ask(own, 'clipboard-sanitized-write', { requestingUrl: 'https://claude.ai/artifacts', isMainFrame: true })).toBe(true)
+    // Never a read, never another permission.
+    expect(ask(own, 'clipboard-read', { requestingUrl: 'https://claude.ai/artifacts', isMainFrame: true })).toBe(false)
+    expect(ask(own, 'media', { requestingUrl: 'https://claude.ai/', isMainFrame: true })).toBe(false)
+    expect(ask(own, 'notifications', { requestingUrl: 'https://claude.ai/', isMainFrame: true })).toBe(false)
+    // Never another origin: a scheme, a look-alike, a suffix match, the
+    // sign-in code page's host (the sign-in link window's grant, not this one's).
+    for (const url of ['http://claude.ai/', 'https://claude.ai.example/', 'https://xclaude.ai/', 'https://www.claude.ai/', 'https://platform.claude.com/oauth/code/callback?code=x', 'https://example.org/']) {
+      expect(ask(own, 'clipboard-sanitized-write', { requestingUrl: url, isMainFrame: true }), url).toBe(false)
+    }
+    // A sub-frame of another origin inside the claude.ai page, and a request
+    // that names no URL of its own, are refused.
+    expect(ask(own, 'clipboard-sanitized-write', { requestingUrl: 'https://embed.example/frame', isMainFrame: false })).toBe(false)
+    expect(ask({ id: own.id, getURL: () => 'https://claude.ai/artifacts' }, 'clipboard-sanitized-write', { isMainFrame: false })).toBe(false)
+    // Another webContents on the partition: nothing.
+    expect(ask({ id: 4243 }, 'clipboard-sanitized-write', { requestingUrl: 'https://claude.ai/' })).toBe(false)
+  })
+
+  it('ends that grant when the window closes', () => {
+    openArtifacts('profile-p3d')
+    const { win } = created[0]
+    const ask = (): boolean => {
+      const cb = vi.fn()
+      permissionHandlers[permissionHandlers.length - 1](win.webContents, 'clipboard-sanitized-write', cb, { requestingUrl: 'https://claude.ai/' })
+      return cb.mock.calls[0][0]
+    }
+    expect(ask()).toBe(true)
+    win.destroy()
+    expect(ask()).toBe(false)
   })
 
   it('refuses a profile id that is not the expected shape, opening nothing', () => {

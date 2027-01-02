@@ -11,23 +11,26 @@ import type { DetachedRemote } from '../../shared/types'
 import type { Session } from '../stores/sessionStore'
 import type { TerminalConfig } from '../stores/configStore'
 import { detachedDestinationAgrees, effectiveRuntimeOf, normalizeSshPort } from '../../shared/detached-destination'
+import { unavailableAssistantOf, unknownAssistantOf } from '../../shared/providers/ids'
 
 /** The Session fields buildDetachedRemote reads — a narrow view so this module
  *  never depends on the full store record. */
 export type DetachableSession = Pick<
   Session,
   'id' | 'configId' | 'sessionType' | 'sshConfig' | 'sshRemoteAccount' | 'customName' | 'label'
->
+> & Partial<Pick<Session, 'provider' | 'shellOnly' | 'remoteVia' | 'remoteDid' | 'resumeUuid' | 'resumeCwd' | 'fullAccessGiven'>>
 
 /** The TerminalConfig fields the match logic reads. */
-export type LaunchableConfig = Pick<TerminalConfig, 'id' | 'sessionType' | 'sshConfig'>
+export type LaunchableConfig = Pick<TerminalConfig, 'id' | 'sessionType' | 'sshConfig'> & Partial<Pick<TerminalConfig, 'provider' | 'shellOnly'>>
 
 /**
  * Build a registry entry from a session being LEFT RUNNING, or null when the
  * session is not an eligible remote (not SSH, or missing its ssh config). The
- * multiplexer is always 'tmux' for now — psmux (Windows) is not wired yet, so
+ * multiplexer is 'tmux' on the usual path — psmux (Windows) is not wired yet, so
  * the field is recorded as 'tmux' regardless of remoteOs (a Windows remote's
- * reattach is a known upstream gap and degrades to a fresh create either way).
+ * reattach is a known upstream gap and degrades to a fresh create either way);
+ * 'helper', with the machine's device id, for a session the session helper
+ * keeps until it is ended (2.1.3-beta.19 section 1.2: the tab's mark).
  *
  * The entry records the session's COMPLETE destination — host, user, port, path
  * and the runtime it actually ran under (#54) — so a later edit of the config it
@@ -38,6 +41,9 @@ export function buildDetachedRemote(session: DetachableSession | undefined | nul
   if (session.sessionType !== 'ssh') return null
   const ssh = session.sshConfig
   if (!ssh) return null
+  // 2.1.3-beta.42 (REACH41 PR 5): a card of a session its machine keeps carries the conversation the tab has, so an Ended card can carry on.
+  const kept = session.remoteVia === 'helper' && !!session.remoteDid
+  const carries = kept && typeof session.resumeUuid === 'string' && session.resumeUuid !== '' && typeof session.resumeCwd === 'string' && session.resumeCwd !== ''
   return {
     sessionId: session.id,
     configId: session.configId,
@@ -46,10 +52,13 @@ export function buildDetachedRemote(session: DetachableSession | undefined | nul
     remotePath: ssh.remotePath,
     port: normalizeSshPort(ssh.port),
     runtime: effectiveRuntimeOf(ssh),
-    mux: 'tmux',
+    ...(session.remoteVia === 'helper' && session.remoteDid ? { mux: 'helper' as const, did: session.remoteDid } : { mux: 'tmux' as const }),
     accountEmail: session.sshRemoteAccount,
     label: session.customName?.trim() || session.label,
     detachedAt: now,
+    ...(unavailableAssistantOf(session) === undefined ? {} : { assistant: session.provider }),
+    ...(session.fullAccessGiven === undefined ? {} : { fullAccessGiven: session.fullAccessGiven }),
+    ...(carries ? { resumeUuid: session.resumeUuid, resumeCwd: session.resumeCwd } : {}),
   }
 }
 
@@ -73,11 +82,15 @@ export function matchDetachedRemotes(entries: DetachedRemote[], config: Launchab
   if (config.sessionType !== 'ssh') return []
   const ssh = config.sshConfig
   if (!ssh) return []
+  // An entry of an assistant this version does not have is its own config id's alone, and only while that config names the same one.
+  const theirs = (e: DetachedRemote) => unknownAssistantOf(e.assistant)
   const byConfig = config.id
-    ? entries.filter((e) => e.configId === config.id && detachedDestinationAgrees(e, ssh))
+    ? entries.filter((e) => e.configId === config.id && (theirs(e) === undefined || theirs(e) === unavailableAssistantOf(config)) && detachedDestinationAgrees(e, ssh))
     : []
   if (byConfig.length > 0) return byConfig
-  return entries.filter((e) => detachedDestinationAgrees(e, ssh))
+  // Such a config takes only cards of its own config id: by destination it would take another config's session, and it can start none.
+  if (unavailableAssistantOf(config) !== undefined) return []
+  return entries.filter((e) => theirs(e) === undefined && detachedDestinationAgrees(e, ssh))
 }
 
 /**

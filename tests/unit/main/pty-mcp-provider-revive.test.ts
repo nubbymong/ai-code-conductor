@@ -8,6 +8,7 @@
 // Claude is recorded as Claude's, and the other way round. The issuers are the
 // launch writers' stand-ins below (codex/spawn.ts and per-session-settings.ts
 // issue the same way); nothing listens on a port.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import * as os from 'os'
 import * as path from 'path'
@@ -44,7 +45,7 @@ vi.mock('../../../src/main/bundled-conpty', async (importOriginal) => ({
   bundledConptyChoice: () => ({ kind: 'not-windows', options: { useConpty: true } }),
 }))
 const TEST_DATA = await vi.hoisted(async () => (await import('../../helpers/test-data-dir')).useTestDataDirectory())
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {} }))
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), on: () => {}, quit: () => {} },
   ipcMain: { handle: () => {}, on: () => {} },
@@ -59,7 +60,8 @@ vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()),
   getConductorMcpPort: () => 0,
 }))
-vi.mock('../../../src/main/providers', () => ({
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
+  providerCapability: () => ({ enabled: true }),
   getProvider: () => ({
     resolveBinary: () => ({ cmd: 'claude', source: 'system' }),
     buildSpawnCommand: (opts: Record<string, any>) => {
@@ -72,7 +74,8 @@ vi.mock('../../../src/main/providers', () => ({
     runScreen: { open: () => {}, feed: () => {}, resize: () => {}, close: () => {} },
   }),
   tryGetProvider: () => null,
-}))
+}))()))
+await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
