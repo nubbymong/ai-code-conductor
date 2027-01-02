@@ -278,3 +278,21 @@ export function localEvidenceScrub(dataDir: string | undefined, repoRoot: string
     user,
   }
 }
+
+/** The app's own lines on its check that its window hears keys (src/main/window-hears.ts). */
+const WINDOW_CHECK = /\[window\] (?:the page |whether the page hears |the check whether the page hears )/
+/** The line of a page that heard with no second load: how long after its first question. */
+const WINDOW_HEARD = /\[window\] the page hears keys: (\d+) ms after its first question, \d+ sent$/
+/** A page that heard sooner than this is a healthy start and has no line at the close. */
+export const WINDOW_HEARD_SOON_MS = 1_000
+const WINDOW_LINES_MAX = 8
+
+/** From the app's log, what the check that its window hears keys said, where that is anything but a page that heard at once: loaded again, heard
+ *  late, not known, failed. */
+export function windowCheckLines(text: string, scrub: EvidenceScrub): string[] {
+  return text.split(/\r?\n/).filter((line) => {
+    if (!WINDOW_CHECK.test(line)) return false
+    const heard = WINDOW_HEARD.exec(line)
+    return !(heard && Number(heard[1]) < WINDOW_HEARD_SOON_MS)
+  }).slice(0, WINDOW_LINES_MAX).map((line) => scrubEvidence(line, scrub))
+}

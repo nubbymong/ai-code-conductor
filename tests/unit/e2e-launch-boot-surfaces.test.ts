@@ -29,6 +29,7 @@ function deafApp() {
   const held = new Promise<void>((resolve) => { release = resolve })
   const press = vi.fn((_key: string) => held)
   const page = {
+    on: () => {},
     keyboard: { press },
     waitForLoadState: async () => {},
     waitForSelector: async () => {},

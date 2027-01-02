@@ -524,8 +524,9 @@ export async function settleStall(err: LaunchStallError, keep: StallCalls['keep'
  * A click that timed out BEFORE the input was sent (its call log ends at `waiting for element to be visible, enabled and stable`, or at an
  * overlay's `intercepts pointer events` and `retrying click action`) is not the stall: Playwright was still waiting for the element, as it
  * would have with no limit at all, and the limit would otherwise turn a slow start of the relaunched app into a DOM click that skips the
- * wait. It is tried again (each try re-checks the element from the start) until CLICK_ACTIONABLE_MS has passed since the first try, then the
- * last try's own timeout error is thrown as it came. A click that was delivered and then waited on a navigation is thrown at once, never
+ * wait. After the first such try ONE line says what the window shows meanwhile (waitWords), since a test's own limit may end before
+ * CLICK_ACTIONABLE_MS and its error says only which locator was waited for. It is tried again (each try re-checks the element from the start)
+ * until CLICK_ACTIONABLE_MS has passed since the first try, then the last try's own timeout error is thrown as it came. A click that was delivered and then waited on a navigation is thrown at once, never
  * clicked again.
  *
  * The call log is read from the error's message after its colour codes are taken out (stripColour): in a test worker Playwright colours every
@@ -581,6 +582,8 @@ export const CLICK_SIGHTINGS = 'the same input class as the escape-stall sightin
 export interface ClickTarget {
   click(options: { timeout: number }): Promise<unknown>
   evaluate(fn: (el: HTMLElement) => unknown, arg?: undefined, options?: { timeout: number }): Promise<unknown>
+  /** How many elements the locator finds now (a click that still waits). */
+  count(): Promise<number>
   page(): { evaluate(fn: (arg: number) => unknown, arg?: number): Promise<unknown> }
 }
 
@@ -635,6 +638,45 @@ export function clickWords(r: ClickReadings, input: 'click' | 'fill' = 'click'):
   ].join('; ').replace(/[\r\n]+/g, ' ')
 }
 
+/** What the window shows while a click or a fill still waits for its element. */
+export interface WaitReadings {
+  label: string
+  limitMs: number
+  stoppedAt: string
+  /** How many elements the locator finds. */
+  found: Reading<unknown>
+  /** What the page says of itself (readWaitingPage). */
+  renderer: Reading<unknown>
+}
+
+/** What the page says of itself while an input waits (readWaitingPage) in words; '' for an answer of another shape. */
+function waitPageWords(value: unknown): string {
+  const words = clickPageWords(value)
+  const page = value as { ready?: unknown; loadedMs?: unknown; screen?: unknown } | null | undefined
+  if (!words || typeof page?.ready !== 'string' || typeof page.loadedMs !== 'number' || typeof page.screen !== 'string') return words
+  return `${words}, ${page.ready}, loaded ${Math.round(page.loadedMs)} ms ago, shows ${page.screen}`
+}
+
+/** The one line of a click or a fill that still waits for its element after its first try: nothing was sent, and it is tried again. */
+export function waitWords(r: WaitReadings, input: 'click' | 'fill' = 'click'): string {
+  const found = r.found.outcome === 'answered' ? `the locator finds ${String(r.found.value)}` : said('the locator', r.found)
+  return [
+    `[${input}-wait] ${r.label}: still waiting for its element after ${r.limitMs} ms (stopped at: ${r.stoppedAt})`,
+    found,
+    said('renderer', r.renderer, r.renderer.outcome === 'answered' ? waitPageWords(r.renderer.value) : ''),
+    'tried again',
+  ].join('; ').replace(/[\r\n]+/g, ' ')
+}
+
+/** Reads what the window shows while an input waits, READING_LIMIT_MS at most. */
+async function waitReadings(target: Pick<ClickTarget, 'page' | 'count'>, label: string, limitMs: number, stoppedAt: string, scrub?: (text: string) => string): Promise<WaitReadings> {
+  const [found, renderer] = await Promise.all([
+    bounded(() => target.count(), READING_LIMIT_MS, scrub),
+    bounded(() => target.page().evaluate(readWaitingPage), READING_LIMIT_MS, scrub),
+  ])
+  return { label, limitMs, stoppedAt, found, renderer }
+}
+
 /** Playwright's click timeout (its TimeoutError), as the fake locators of the unit test throw it too. */
 function isClickTimeout(err: unknown): boolean {
   const e = err as { name?: unknown; message?: unknown } | null | undefined
@@ -687,6 +729,7 @@ export async function clickOrRead(target: ClickTarget, label: string, effect: ()
   const actionableMs = opts.actionableMs ?? CLICK_ACTIONABLE_MS
   const t0 = Date.now()
   let stoppedAt = ''
+  let waitSaid = false
   for (;;) {
     const tried = await tryInput(() => target.click({ timeout: limitMs }), limitMs)
     if (tried.kind === 'answered') {
@@ -699,6 +742,10 @@ export async function clickOrRead(target: ClickTarget, label: string, effect: ()
     if (tried.stoppedAt === CLICK_SENT || tried.stoppedAt === 'no call log') { stoppedAt = tried.stoppedAt; break }
     // Still waiting for the element, or past the click and waiting on a navigation: not the stall. Try again, or give the timeout as it came.
     if (tried.delivered || Date.now() - t0 >= actionableMs) throw tried.error
+    if (!waitSaid) {
+      waitSaid = true
+      ;(opts.log ?? console.log)(clean(waitWords(await waitReadings(target, label, limitMs, tried.stoppedAt, scrub))))
+    }
   }
   const readings = await stallReadings(target, label, limitMs, stoppedAt, scrub)
   ;(opts.log ?? console.log)(clean(clickWords(readings)))
@@ -730,7 +777,7 @@ async function stallReadings(target: Pick<ClickTarget, 'page'>, label: string, l
 const FILL_SENT = 'waiting for element to be visible, enabled and editable'
 
 /** What fillOrRead uses of a Playwright Locator. */
-export interface FillTarget extends Pick<ClickTarget, 'page'> {
+export interface FillTarget extends Pick<ClickTarget, 'page' | 'count'> {
   fill(value: string, options: { timeout: number }): Promise<unknown>
   evaluate(fn: (el: HTMLElement, value: string) => unknown, value: string, options?: { timeout: number }): Promise<unknown>
 }
@@ -738,7 +785,8 @@ export interface FillTarget extends Pick<ClickTarget, 'page'> {
 /**
  * clickOrRead's way for a field (2.1.3-beta.44): typing goes the input path a click goes, so a window that answers no click answers no fill
  * either. A fill that is not answered is read once and the value set through the DOM, and `effect` must then fail unless it stands. A fill that
- * answers is left as it is, and one still waiting for its field is tried again and its timeout thrown as it came. The line never holds the value.
+ * answers is left as it is, and one still waiting for its field is tried again, after one line of what the window shows, and its timeout thrown
+ * as it came. No line holds the value.
  */
 export async function fillOrRead(target: FillTarget, value: string, label: string, effect: () => Promise<unknown> | unknown, opts: ClickOptions = {}): Promise<'fill' | 'dom fill'> {
   const limitMs = opts.limitMs ?? CLICK_LIMIT_MS
@@ -750,12 +798,17 @@ export async function fillOrRead(target: FillTarget, value: string, label: strin
   }
   const t0 = Date.now()
   let stoppedAt = ''
+  let waitSaid = false
   for (;;) {
     const tried = await tryInput(() => target.fill(value, { timeout: limitMs }), limitMs)
     if (tried.kind === 'answered') return 'fill'
     if (tried.kind === 'no answer') { stoppedAt = 'no answer'; break }
     if (tried.stoppedAt === FILL_SENT || tried.stoppedAt === 'no call log') { stoppedAt = tried.stoppedAt; break }
     if (Date.now() - t0 >= actionableMs) throw tried.error
+    if (!waitSaid) {
+      waitSaid = true
+      ;(opts.log ?? console.log)(clean(waitWords(await waitReadings(target, label, limitMs, tried.stoppedAt, scrub), 'fill')))
+    }
   }
   const readings = await stallReadings(target, label, limitMs, stoppedAt, scrub)
   ;(opts.log ?? console.log)(clean(clickWords(readings, 'fill')))
@@ -898,6 +951,26 @@ export function readClickPage(): { visibility: string; hasFocus: boolean; dialog
     .slice(0, 3)
     .map((e) => ((e as HTMLElement).innerText ?? e.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160))
   return { visibility: document.visibilityState, hasFocus: document.hasFocus(), dialogs }
+}
+
+/** In the page, while a click or a fill still waits for its element: what readClickPage says, whether the document is complete, how long ago this
+ *  page was loaded (a page loaded again counts from its own load), and which of the app's own screens stands: its shell, its loading screen, or
+ *  neither. */
+export function readWaitingPage(): { visibility: string; hasFocus: boolean; dialogs: string[]; ready: string; loadedMs: number; screen: string } {
+  const shown = (e: Element): boolean => {
+    const r = e.getBoundingClientRect()
+    const s = window.getComputedStyle(e)
+    return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden'
+  }
+  const dialogs = Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]'))
+    .filter(shown)
+    .slice(0, 3)
+    .map((e) => ((e as HTMLElement).innerText ?? e.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160))
+  const has = (id: string): boolean => document.querySelector('[data-testid="' + id + '"]') !== null
+  return {
+    visibility: document.visibilityState, hasFocus: document.hasFocus(), dialogs, ready: document.readyState, loadedMs: performance.now(),
+    screen: has('app-behind') ? 'the app' : has('app-loading') ? 'the loading screen' : 'none of its screens',
+  }
 }
 
 /** In the page (fillOrRead): a field's value set through the DOM, past the DevTools input path. A field that takes no text throws. */

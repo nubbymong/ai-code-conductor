@@ -23,7 +23,7 @@ import { endToolsLeftovers } from './tools-leftover'
 import { emptyGitHubConfig } from '../../../src/shared/github-constants'
 import { isolatedLaunchEnv } from './isolated-env'
 import { closeBootSurfaces } from './boot-surfaces'
-import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
+import { localEvidenceScrub, scrubEvidence, windowCheckLines } from './launch-evidence'
 import { listRunning, listRunningNow, noEndLines, quitApp, quitHoldLines, QUIT_LINE, readAppEnd, survivors, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, waitAppGone, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
 import { alive } from './running-app'
 import { appLogFromQuit, quitOwnPart, quitOwnPartLine } from './quit-reading'
@@ -358,6 +358,7 @@ export async function launchIsolatedApp(opts?: {
     reach('window')
     await page.waitForLoadState('domcontentloaded')
     reach('loaded')
+    keepPageEvents(app, page)
     // Diagnostics only (2.1.3-beta.38, lane SD38; launch-stall.ts): from load,
     // the page keeps the keys its window sees, its visibility changes and its
     // long tasks, so a press that is not answered says whether its key ever
@@ -528,10 +529,12 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   // The app's log from its quit on, while the data dir is there: 'App quitting...' and the teardown's lines after it say the quit ran.
   let log: AppClosed['log'] = { fromQuit: false, lines: [] }
   let part: ReturnType<typeof quitOwnPart> = null
+  let windowSaid: string[] = []
   try {
     const text = fs.readFileSync(path.join(a.dataDir, 'debug', 'app.log'), 'utf8')
     log = appLogFromQuit(text, (s) => scrubEvidence(s, scrub))
     part = quitOwnPart(text)
+    windowSaid = windowCheckLines(text, scrub)
   } catch {
     /* no log to read: the quit's reading stands alone */
   }
@@ -541,6 +544,9 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   }
   // What the will-quit hold did, at every close (app-end.ts quitHoldLines): that it ended because the terminals had, or at its bound, is in the run's log.
   for (const line of quitHoldLines(quitLines.get(a.app)?.lines() ?? null, log)) console.warn(scrubEvidence(line, scrub))
+  // What a start that did not go as usual leaves for a test that failed on it: what the window check said, and what happened to the page after its first load.
+  for (const line of windowSaid) console.warn(`[app-window] ${line}`)
+  for (const line of pageEvents.get(a.app) ?? []) console.warn(`[app-page] ${scrubEvidence(line, scrub)}`)
   // A close nothing ended (neither quit): where the teardown got to, once, so the next run names the step it stopped at.
   if (quit.how === 'no end') for (const line of noEndLines(log)) console.warn(line)
   if (opts.keepDataDir) return { quit, log }
@@ -614,6 +620,20 @@ function keepQuitLines(app: ElectronApplication): void {
   } catch {
     /* no output to read: the close says it was not read, never that the hold was none */
   }
+}
+
+/** What happened to each launched app's page after its first load: it crashed, an error no code caught, or it navigated (a page loaded again). Said at the close. */
+const pageEvents = new WeakMap<ElectronApplication, string[]>()
+const PAGE_EVENTS_MAX = 8
+
+function keepPageEvents(app: ElectronApplication, page: Page): void {
+  const loadedAt = Date.now()
+  const lines: string[] = []
+  const keep = (what: string): void => { if (lines.length < PAGE_EVENTS_MAX) lines.push(`${Date.now() - loadedAt} ms after its first load: ${what}`) }
+  page.on('crash', () => keep('it crashed'))
+  page.on('pageerror', (err) => keep(`an error no code caught: ${String(err?.message ?? err).replace(/\s+/g, ' ').slice(0, 300)}`))
+  page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) keep('it navigated') })
+  pageEvents.set(app, lines)
 }
 
 /** For a spec that launches its app itself (electron.launch): the lines its close reads, kept from its launch on as launchIsolatedApp keeps them.
