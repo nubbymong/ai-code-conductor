@@ -222,7 +222,7 @@ describe('together with the check that the page hears (window-hears.ts)', () => 
         isDestroyed: () => false,
         executeJavaScriptInIsolatedWorld: (_world, scripts) => {
           if (scripts[0].code === DRAWN_CODE) return later(is.answersAfter, () => (painted() ? 'drawn' : Date.now() - loadedAt < YOUNG_PAGE_MS ? 'young' : 'empty'))
-          const say = (): HearingAnswer => ({ heard, drawn: shown && painted(), empty: shown && !painted() })
+          const say = (): HearingAnswer => ({ heard, drawn: shown && painted(), empty: !painted() })
           return heard || scripts[0].code.includes('|| 0 === 0') ? Promise.resolve(say()) : later(ROUND_MS, say)
         },
         sendInputEvent: () => { if (hears && painted()) heard = true },
