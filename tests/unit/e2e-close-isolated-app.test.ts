@@ -49,6 +49,20 @@ describe('closeIsolatedApp for a spec with a launch and a data dir of its own', 
     expect(existsSync(dataDir)).toBe(false)
   })
 
+  it('says what the check that the window hears keys said, where that was not a healthy start, after the quit lines', async () => {
+    writeFileSync(join(dataDir, 'debug', 'app.log'), [
+      '[12:00:00] [WARN] [window] the page is drawn and heard none of 10 keys in 1100 ms: it is loaded again (1 of 2)',
+      '[12:00:01] [INFO] [window] the page hears keys: 8 ms after its first question, 1 sent, loaded again 1 time(s)',
+      '[12:00:02] App quitting...', '',
+    ].join('\n'))
+    await closeIsolatedApp({ app: endedApp().app, dataDir }, { keepDataDir: true })
+    expect(said[0]).toContain('[app-end] quit: ')
+    expect(said.filter((l) => l.startsWith('[app-window] '))).toEqual([
+      '[app-window] [12:00:00] [WARN] [window] the page is drawn and heard none of 10 keys in 1100 ms: it is loaded again (1 of 2)',
+      '[app-window] [12:00:01] [INFO] [window] the page hears keys: 8 ms after its first question, 1 sent, loaded again 1 time(s)',
+    ])
+  })
+
   it('reads the will-quit hold of an app whose lines were kept from its launch', async () => {
     const { app, print } = endedApp()
     keepAppLines(app)

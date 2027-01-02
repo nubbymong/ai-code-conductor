@@ -21,7 +21,7 @@ import { readFileSync, readdirSync } from 'fs'
 import { join, resolve } from 'path'
 import {
   CLICK_ACTIONABLE_MS, CLICK_LIMIT_MS, FRAME_WINDOW_MS, READING_LIMIT_MS,
-  PLAYWRIGHT_WORDING, bounded, clickKept, clickOrRead, clickWords, countFrames, domClick, playwrightWordingMissing, readClickPage, readWaitingPage, stripColour,
+  PLAYWRIGHT_WORDING, bounded, clickKept, clickOrRead, clickWords, countFrames, domClick, fillOrRead, playwrightWordingMissing, readClickPage, readWaitingPage, stripColour,
   type ClickKeep, type ClickReadings, type ClickTarget,
 } from '../e2e/helpers/launch-stall'
 import { CAPTURED, ELECTRON_VERSION, PLAYWRIGHT_VERSION, WORKER_ENV } from './fixtures/playwright-click-errors'
@@ -655,6 +655,47 @@ describe('domClick and readClickPage: run in the page (here against stand-in glo
     vi.stubGlobal('window', { getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) })
     vi.stubGlobal('document', { visibilityState: 'visible', hasFocus: () => false, querySelectorAll: (sel: string) => (/dialog/.test(sel) ? dialogs : []) })
     expect(readClickPage()).toEqual({ visibility: 'visible', hasFocus: false, dialogs: ['Resume sessions', 'y'.repeat(160)] })
+  })
+})
+
+describe('readWaitingPage and the line of an input that still waits', () => {
+  beforeEach(() => { fakeClock() })
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+  it('readWaitingPage answers what readClickPage does, the document\'s state, the age of this load and which of the app\'s screens stands', () => {
+    stubPage(() => undefined)
+    vi.stubGlobal('performance', { now: () => 812.4 })
+    const screens = (ids: string[]): string => {
+      ;(document as unknown as { readyState: string }).readyState = 'complete'
+      ;(document as unknown as { querySelector: (s: string) => unknown }).querySelector = (s) => (ids.some((id) => s === `[data-testid="${id}"]`) ? {} : null)
+      const said = readWaitingPage()
+      expect(said).toMatchObject({ visibility: 'visible', hasFocus: true, dialogs: [], ready: 'complete', loadedMs: 812.4 })
+      return said.screen
+    }
+    expect(screens(['app-behind'])).toBe('the app')
+    expect(screens(['app-loading'])).toBe('the loading screen')
+    expect(screens([])).toBe('none of its screens')
+  })
+
+  it('the app\'s two screens carry the test ids it looks for', () => {
+    const read = (file: string): string => readFileSync(join(__dirname, '../../src/renderer', file), 'utf8')
+    expect(read('App.tsx')).toContain('data-testid="app-behind"')
+    expect(read('components/AppLoadingScreen.tsx')).toContain('data-testid="app-loading"')
+  })
+
+  it('a fill that waits for its field says the same once, and never its value', async () => {
+    const log = vi.fn()
+    let tries = 0
+    const out = await fillOrRead({
+      fill: async (_value, options) => { tries++; tookTheLimit(options.timeout); if (tries < 3) throw realError('noSuchElement') },
+      evaluate: async () => undefined, count: async () => 1,
+      page: () => ({ evaluate: async () => ({ ...WAITING, screen: 'the app' }) }),
+    }, 'a made-up value', 'config editor: Name', async () => undefined, { log })
+    expect(out).toBe('fill')
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(log.mock.calls[0][0]).toContain('[fill-wait] config editor: Name: still waiting for its element after 10000 ms')
+    expect(log.mock.calls[0][0]).toContain('; the locator finds 1; renderer answered in 0 ms (page visible, hasFocus true, no dialog open, complete, loaded 15205 ms ago, shows the app); tried again')
+    expect(log.mock.calls[0][0]).not.toContain('made-up')
   })
 })
 
