@@ -32,8 +32,6 @@
     "src/main/sentinel/sentinel-machines.ts": 1,
     "src/main/sentinel/sentinel-state.ts": 4,
     "src/main/service-status.ts": 1,
-    "src/main/session-helper/app-wiring.ts": 7,
-    "src/main/session-helper/manager.ts": 4,
     "src/main/tokenomics/tk-db.ts": 1,
     "src/main/tokenomics/tk-summary.ts": 2,
     "src/main/tokenomics/tk-types.ts": 4,

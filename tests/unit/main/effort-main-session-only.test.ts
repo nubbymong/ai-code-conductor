@@ -38,7 +38,7 @@ vi.mock('../../../src/main/model-registry-service', () => ({
 }))
 vi.mock('../../../src/main/sentinel/index', () => ({ sentinelObserve: () => {} }))
 vi.mock('../../../src/main/account-color', () => ({ decorateStatuslineWithColour: (d: unknown) => d }))
-vi.mock('../../../src/main/providers', () => ({ tryGetProvider: () => undefined }))
+vi.mock('../../../src/main/providers', () => ({ tryGetProvider: () => undefined, providerMembers: () => [] }))
 
 const { _emitForTest, _resetEffort, _setEffortObserverForTest } = await import('../../../src/main/effort-tracker')
 const { _resetBackgroundContextForTest } = await import('../../../src/main/background-context')

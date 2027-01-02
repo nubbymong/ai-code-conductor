@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { getConductorMcpPort, issueMcpSessionToken } from '../conductor-mcp-server'
-import { getProvider } from '../providers'
-import type { HeldToolRelay } from '../providers/types'
+import { providerMembers, tryGetProvider } from '../providers'
+import type { HeldToolRelay, HelperMcpConfigResult } from '../providers/types'
 import { logWarn } from '../debug-logger'
 import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
@@ -186,12 +186,14 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // delivery — never a fallback that would put the URL back on the command line.
   let statusLine: Record<string, unknown> | undefined
   if (opts.resourcesDir) {
-    // The Claude package's statusline helpers, through the registered
-    // provider (WP2 PR 4: no deep import into the package).
-    const claude = getProvider('claude')
+    // The statusline helpers of the package that has them (Claude Code's, whose
+    // launch writes this file), through the registry (WP2 PR 4: no deep import
+    // into the package).
+    const [has] = providerMembers(['statuslineSetting'])
+    const line = has ? tryGetProvider(has.id) : null
     let statusUrl = ''
     try {
-      statusUrl = claude.statusPostUrl?.(sessionId, getConductorMcpPort(), true) ?? ''
+      statusUrl = line?.statusPostUrl?.(sessionId, getConductorMcpPort(), true) ?? ''
     } catch {
       statusUrl = ''
     }
@@ -201,7 +203,7 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
     } else {
       removeLocalSessionStatusUrl(sessionId)
     }
-    const setting = claude.statuslineSetting?.(opts.resourcesDir, sessionId, urlFile || undefined)
+    const setting = line?.statuslineSetting?.(opts.resourcesDir, sessionId, urlFile || undefined)
     if (setting) {
       statusLine = setting as Record<string, unknown>
       appStatusLine = true
@@ -281,19 +283,9 @@ export function writeLocalSessionMcpConfig(sessionId: string, includeConductor =
   return atomicJsonWrite(cfgPath, cfg, 'conductor' in mcpServers, sessionId)
 }
 
-/** What switchMcpConfigToHelper did (2.1.3-beta.11, plan section B2). */
-export type HelperMcpConfigResult =
-  /** The file's `conductor` entry now starts the helper's relay. */
-  | 'switched'
-  /** The file holds no `conductor` entry in the loopback form
-   *  writeLocalSessionMcpConfig writes for this session (the built-in tools
-   *  are off, the server was not started at the spawn, or the file was not
-   *  written): nothing to switch. */
-  | 'no-conductor'
-  /** A path the relay needs cannot be written into the file exactly. */
-  | 'unsafe-path'
-  /** The file could not be written; it was left as it was. */
-  | 'not-written'
+/** What switchMcpConfigToHelper did (2.1.3-beta.11, plan section B2; the
+ *  provider contract's, where its member answers it). */
+export type { HelperMcpConfigResult }
 
 /** Whether `entry` is the `conductor` entry writeLocalSessionMcpConfig writes
  *  for `sessionId`: its two fields alone, the SSE type, and a loopback URL

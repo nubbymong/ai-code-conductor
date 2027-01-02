@@ -6,8 +6,6 @@
     "registered-window": "an assistant's id is any short lower-case word, and the window's registry takes any descriptor that holds to the contract",
     "start-request-account": "the account fields of a start are checked by what the assistant's package does, not by whether it is Codex",
     "accounts-page": "a package says how its accounts' folders work; today the kinds of folder are a table of two",
-    "needs-you": "a package says what its own events mean; today the event words read are Claude Code's",
-    "start-held": "the session helper is handed the hooks, tools, screen and take-over of every registered package",
     "start-tab-options": "a start is sent a tab's own options of any assistant, by the one slot, and main hands them to its package",
     "start-on-machine": "a start on a machine carries an assistant's own options to its remote launch, and asks no assistant by name",
     "tools-server-review": "the app's tools offer a review by every assistant whose package reviews, each with its own row",

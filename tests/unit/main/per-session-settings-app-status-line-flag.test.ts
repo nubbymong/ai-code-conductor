@@ -36,12 +36,17 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
   issueMcpSessionToken: () => 'tok',
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: vi.fn(), logInfo: vi.fn(), logError: vi.fn() }))
-vi.mock('../../../src/main/providers', () => ({
-  getProvider: () => ({
+vi.mock('../../../src/main/providers', () => {
+  const provider = {
     statusPostUrl: () => '',
     statuslineSetting: () => h.setting,
-  }),
-}))
+  }
+  return {
+    getProvider: () => provider,
+    tryGetProvider: () => provider,
+    providerMembers: (members: readonly string[]) => (members.includes('statuslineSetting') ? [{ id: 'claude', member: 'statuslineSetting', call: provider.statuslineSetting }] : []),
+  }
+})
 
 const { writeLocalSessionSettings, removeLocalSessionSettings, getLocalSessionSettingsPath, sessionLaunchedWithoutAppStatusLine, noteKeptLaunchStatusLine } =
   await import('../../../src/main/hooks/per-session-settings')

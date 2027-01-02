@@ -10,13 +10,13 @@ import { migrateConfigToProviderShape } from '../config-manager'
 import { logInfo } from '../debug-logger'
 import { setMachinesSource } from '../ipc/machines-handlers'
 import { peekSessionState } from '../session-state'
-import { getLocalSessionMcpConfigPath, getLocalSessionSettingsPath, switchMcpConfigToHelper } from '../hooks/per-session-settings'
-import { switchHooksToHelper } from '../hooks/session-hooks-writer'
+import { getLocalSessionSettingsPath } from '../hooks/per-session-settings'
 import { beginHelperHooks, endHelperHooks, helperHookEvent, helperHooksTaken } from '../session-signals/hooks'
 import { getConductorMcpPort, serveToolStream } from '../conductor-mcp-server'
 import { tryGetProvider } from '../providers'
+import type { SessionProvider } from '../providers/types'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
-import type { ProviderId } from '../../shared/providers/ids'
+import { PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { noKeptTabs, type UpdateKeepTabs } from '../../shared/update-keep'
 import type { LocalHandover } from '../../shared/update-handover'
 import type { SavedSession, SessionState } from '../../shared/types'
@@ -26,7 +26,7 @@ import { noteSavedCards } from '../remote-helper/cards-note'
 import { killedEndsWait } from '../sessions/process-gone'
 import { letGoAtKeptEnd } from '../sessions/release-table'
 import { providerOfSession } from '../session-input'
-import { SessionHelperManager, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperToolDeps, type SessionHelperServiceState } from './manager'
+import { SessionHelperManager, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, setSessionHelper, type ByAssistant, type HelperHookDeps, type HelperInboxDeps, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
 let notify: (() => void) | null = null
 
@@ -39,7 +39,9 @@ const bundledPath = (): string => bundledHelperPath({ isPackaged: app.isPackaged
  * (index.ts, which already reads that version), so this file names no harness
  * code outside its package. It answers at once from what the app has read so
  * far and never waits or probes; null is unknown, and unknown (or nothing
- * handed over) is the shell form, which every Claude Code starts.
+ * handed over) is the shell form, which every Claude Code starts. Its answer
+ * goes only to the package that says the reading is of its CLI
+ * (SessionProvider.versionReadByApp).
  */
 let claudeVersionSource: () => string | null = () => null
 
@@ -48,28 +50,25 @@ export function setClaudeVersionSource(peek: () => string | null): void {
 }
 
 /**
- * A held session's hooks through its holder, for `provider`: while the hooks
- * gateway takes hook events (the signals module's live answer), its hooks are
- * switched to the helper's hook mode, and each event the holder passes on
- * goes to the session signals module under the tab's id, of the kinds its
- * package declares (SessionProvider.heldHookKinds) only. `how` is how its
- * hooks reach the holder:
- *  - 'settings' (Claude Code, 2.1.3-beta.8, plan section A4): the tab's
- *    per-session settings file (the one the PTY manager wrote just after the
- *    spawn call) is switched to the hook mode.
- *  - 'launch' (2.1.3-beta.18, ADR-030 S12: a CLI that runs one hook command
- *    for every session of this install, Codex's forwarder, whose trust Codex
- *    keys on the command's text): the declared kinds go in the launch its
- *    holder runs, with the hook mode's variables in its environment, which
- *    the forwarder runs the hook mode from; each event waits in its holder
- *    while no app takes it. keptOnGateway is true because that provider's
- *    take-over writes its hook file again (Codex: providers/codex/lifecycle.ts
- *    codexTakeOver), so a session of it whose hook events stay on the hooks
- *    gateway is still kept at an app update. A provider added here with
- *    'launch' must have such a take-over, or its kept sessions lose their
- *    hook events.
+ * A held session's hooks through its holder, for the assistant `provider`:
+ * while the hooks gateway takes hook events (the signals module's live
+ * answer), its hooks are switched to the helper's hook mode, and each event the
+ * holder passes on goes to the session signals module under the tab's id, of
+ * the kinds its package declares (SessionProvider.heldHookKinds) only. How its
+ * hooks reach the holder is the package's to say:
+ *  - by a file of the session's (SessionProvider.useHelperHooks; Claude Code's
+ *    per-session settings file, the one the PTY manager wrote just after the
+ *    spawn call), which is switched to the hook mode;
+ *  - else by its launch (ADR-030 S12: a CLI that runs one hook command for
+ *    every session of this install, Codex's forwarder, whose trust Codex keys
+ *    on the command's text): the declared kinds go in the launch its holder
+ *    runs, with the hook mode's variables in its environment, which the
+ *    forwarder runs the hook mode from; each event waits in its holder while no
+ *    app takes it. A session of one whose take-over writes its hook files again
+ *    (SessionProvider.rewriteSessionHooks) is still kept at an app update with
+ *    its hook events on the hooks gateway (keptOnGateway).
  */
-function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookDeps {
+function hookDeps(provider: ProviderId, p: SessionProvider): HelperHookDeps {
   const common: HelperHookDeps = {
     taking: () => helperHooksTaken(),
     kinds: () => tryGetProvider(provider)?.heldHookKinds,
@@ -78,21 +77,31 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
     ended: (appPtyId) => endHelperHooks(appPtyId),
     // 2.1.3-beta.31: a provider whose CLI reads a hook's
     // reply keeps its sessions' canvas decisions with their holder.
-    ...(readsHookReply(tryGetProvider(provider)) ? { inbox: helperInboxDeps } : {}),
+    ...(readsHookReply(p) ? { inbox: helperInboxDeps } : {}),
   }
-  if (how === 'launch') return { ...common, byLaunch: true, keptOnGateway: true }
+  if (p.useHelperHooks === undefined) return { ...common, byLaunch: true, ...(p.rewriteSessionHooks !== undefined ? { keptOnGateway: true } : {}) }
   return {
     ...common,
     // 2.1.3-beta.40 (OPT40 PR 8): the Claude Code version the app has read so
     // far (setClaudeVersionSource), at once, never waited for, null while it
     // has none: the entries are a program and its arguments only for one known
-    // to be at HOOK_ARGS_MIN_CLAUDE (helper-hook-commands.ts) or later.
-    claudeVersion: () => claudeVersionSource(),
+    // to be at HOOK_ARGS_MIN_CLAUDE (helper-hook-commands.ts) or later. It is
+    // no other CLI's version: a package that does not say it is its own is
+    // handed null.
+    ...(p.versionReadByApp ? { claudeVersion: () => claudeVersionSource() } : {}),
     // 2.1.3-beta.43 (ADR-061): whether this launch's two tool events may go by
     // http is the package's answer (SessionProvider.heldToolPost), asked of
     // the settings file the switch writes.
     toolPostRefusal: (appPtyId, launch) => tryGetProvider(provider)?.heldToolPost?.refusal({ settingsPath: getLocalSessionSettingsPath(appPtyId), ...launch }) ?? Promise.resolve('its package sends no tool event by http'),
-    useHelperHooks: (appPtyId, target, onSwitched, claudeVersion) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(claudeVersion !== undefined ? { claudeVersion } : {}), ...(onSwitched ? { onSwitched } : {}) }),
+    // The switch itself is the package's: one that throws writes nothing.
+    useHelperHooks: (appPtyId, target, onSwitched, claudeVersion) => {
+      try {
+        return tryGetProvider(provider)?.useHelperHooks?.(appPtyId, target, onSwitched, claudeVersion) ?? 'no-gateway-hooks'
+      } catch (err) {
+        logInfo(`[session-helper] ${appPtyId}: its hooks could not be switched (${err instanceof Error ? err.name : 'error'})`)
+        return 'not-written'
+      }
+    },
   }
 }
 
@@ -109,31 +118,43 @@ const helperInboxDeps: HelperInboxDeps = {
  * A held session's Conductor tools through its holder (2.1.3-beta.11, plan
  * section B2): each tool stream its holder opens is served by the tool host
  * (conductor-mcp-server.ts serveToolStream) for the tab's session, while the
- * Conductor tools' server is started. A Claude Code session's per-session MCP
- * config file (the one the PTY manager wrote just after the spawn call) is
- * switched to the helper's relay; a Codex session's launch is given its relay
- * form by the Codex package (heldToolLaunch). 2.1.3-beta.17 (S16 step 6): a
- * stream given back to a take-over is served with `toolsChanged` for Claude
- * Code, which lists its tools again on being told (probe P20); Codex does not.
+ * Conductor tools' server is started. 2.1.3-beta.17 (S16 step 6): a stream
+ * given back to a take-over is served with `toolsChanged` for a CLI that lists
+ * its tools again on being told (probe P20: Claude Code does; Codex does not).
  */
 const toolHost: Pick<HelperToolDeps, 'serve' | 'serving'> = {
   serve: (appPtyId, link, opts) => (opts ? serveToolStream(appPtyId, link, opts) : serveToolStream(appPtyId, link)),
   serving: () => getConductorMcpPort() > 0,
 }
-const helperToolDeps: Partial<Record<ProviderId, HelperToolDeps>> = {
-  claude: { ...toolHost, useRelayConfig: (appPtyId, relay, onSwitched) => switchMcpConfigToHelper({ configPath: getLocalSessionMcpConfigPath(appPtyId), sessionId: appPtyId, relay, ...(onSwitched ? { onSwitched } : {}) }) },
-  codex: { ...toolHost, relayLaunch: (appPtyId, launch, relay) => tryGetProvider('codex')?.heldToolLaunch?.(appPtyId, launch, relay) ?? { refused: 'no-tools' } },
+
+/** How the assistant's CLI is pointed at the helper's relay is its package's
+ *  to say: by its launch (SessionProvider.heldToolLaunch), or by a tool file of
+ *  the session's switched just after the spawn (SessionProvider.useHelperTools).
+ *  A package with neither has no tools through a holder. That it lists its
+ *  tools again on being told is declared once, on its package
+ *  (ProviderRemoteLaunch.listsToolsAgain, 2.1.3-beta.42, PARI42 PR 6), the one
+ *  word a tab on a machine asks too (remote-helper/signals.ts). */
+function toolDeps(provider: ProviderId, p: SessionProvider): HelperToolDeps | undefined {
+  if (p.heldToolLaunch === undefined && p.useHelperTools === undefined) return undefined
+  return {
+    ...toolHost,
+    ...(p.heldToolLaunch !== undefined
+      ? { relayLaunch: (appPtyId, launch, relay) => tryGetProvider(provider)?.heldToolLaunch?.(appPtyId, launch, relay) ?? { refused: 'no-tools' as const } }
+      : {}),
+    ...(p.useHelperTools !== undefined
+      ? { useRelayConfig: (appPtyId, relay, onSwitched) => tryGetProvider(provider)?.useHelperTools?.(appPtyId, relay, onSwitched) ?? 'no-conductor' }
+      : {}),
+    get listsAgain() { return tryGetProvider(provider)?.remoteLaunch?.listsToolsAgain === true ? true : undefined },
+  }
 }
 
-/** Each provider's tool deps with `listsAgain` read from the provider's own package when it is asked
- *  (ProviderRemoteLaunch.listsToolsAgain), the one word a tab on a machine asks too (remote-helper/signals.ts): a CLI that lists its
- *  tools again on being told is declared once, on its package (2.1.3-beta.42, PARI42 PR 6). Read at each use, so a package registered
- *  later is seen. */
-function withListsAgainOfPackage(deps: Partial<Record<ProviderId, HelperToolDeps>>): Partial<Record<ProviderId, HelperToolDeps>> {
-  const out: Partial<Record<ProviderId, HelperToolDeps>> = {}
-  for (const id of Object.keys(deps) as ProviderId[]) {
-    const one = deps[id]
-    if (one) out[id] = { ...one, get listsAgain() { return tryGetProvider(id)?.remoteLaunch?.listsToolsAgain === true ? true : undefined } }
+/** One entry an assistant, made from its registered package each time it is
+ *  asked for, so a package registered later is seen: nothing where no package
+ *  is registered, or the package has nothing of the kind. */
+function byAssistant<T>(of: (provider: ProviderId, p: SessionProvider) => T | undefined): ByAssistant<T> {
+  const out: { [assistant: string]: T | undefined } = {}
+  for (const id of PROVIDER_IDS) {
+    Object.defineProperty(out, id, { enumerable: true, get: () => { const p = tryGetProvider(id); return p ? of(id, p) : undefined } })
   }
   return out
 }
@@ -145,20 +166,21 @@ function ensureManager(): SessionHelperManager {
     root: rootDir(),
     bundled: bundledPath(),
     log: (message) => logInfo(message),
-    // Claude Code's sessions by their settings file; Codex's by their launch
-    // (2.1.3-beta.18). Another provider's session keeps its hooks as they are.
-    hooks: { claude: hookDeps('claude', 'settings'), codex: hookDeps('codex', 'launch') },
-    tools: withListsAgainOfPackage(helperToolDeps),
-    // 2.1.3-beta.14 B2: Codex's composer rule reads a held session's screen
-    // and title from its holder (providers/codex/session-screen.ts).
-    // 2.1.3-beta.31 (plan section 3.4): Claude Code's too: a
-    // held tab's paste placeholder and canvas markers read its holder's
-    // screen (session-input typingFor), not the renderer's view.
-    screens: { claude: true, codex: true },
-    // 2.1.3-beta.17 (S16 step 5): a Claude Code or Codex session an update
-    // kept running is taken over by its restored tab, when that tab is in the
-    // saved file the start restores from (launch-bindings.ts takeOverKeptLaunch).
-    takeOver: { claude: true, codex: true },
+    // What each assistant's package declares. A session whose package
+    // declares no held hook kinds keeps its hooks as they are.
+    hooks: byAssistant((id, p) => (p.heldHookKinds !== undefined ? hookDeps(id, p) : undefined)),
+    tools: byAssistant(toolDeps),
+    // A package with run-screen rules reads its held session's screen and
+    // title from the holder (2.1.3-beta.14 B2: Codex's composer rule,
+    // providers/codex/session-screen.ts; 2.1.3-beta.31, plan section 3.4: a
+    // held Claude Code tab's paste placeholder and canvas markers too,
+    // session-input typingFor, not the renderer's view).
+    screens: byAssistant((_id, p) => (p.runScreen !== undefined ? true as const : undefined)),
+    // 2.1.3-beta.17 (S16 step 5): a session an update kept running is taken
+    // over by its restored tab where its package can take one over, when that
+    // tab is in the saved file the start restores from (launch-bindings.ts
+    // takeOverKeptLaunch).
+    takeOver: byAssistant((_id, p) => (p.lifecycle?.takeOver !== undefined ? true as const : undefined)),
     // 2.1.3-beta.38: null when the saved file is missing or does not read,
     // so the records decide (savedStateFromHelperRecords answers the load).
     savedTabs: savedTabIdsAtStart,

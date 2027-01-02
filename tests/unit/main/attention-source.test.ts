@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { attentionForEvent } from '../../../src/main/attention-source'
+import { composeProviders } from '../../../src/main/providers/compose'
 import type { HookEvent } from '../../../src/shared/hook-types'
+
+// An event's meaning is its package's word (SessionProvider.eventMeaning).
+composeProviders()
 
 const ev = (over: Partial<HookEvent>): HookEvent => ({ sessionId: 's', event: 'Stop', payload: {}, ts: 0, ...over })
 

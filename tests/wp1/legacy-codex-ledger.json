@@ -4686,13 +4686,11 @@
     {
       "path": "src/main/session-helper/app-wiring.ts",
       "predicates": [
-        "P08",
         "P14"
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "2.1.3-beta.11 section B2: the session helper is given tool functions for Claude Code and Codex (the tool host's serveToolStream, the Claude Code MCP config switch, and the Codex package's heldToolLaunch through the provider registry); 2.1.3-beta.14 section B2: it is given the screen reads, with the title, for Codex sessions only (screens: { codex: true }) (WP1.68); tests/unit/main/session-helper-app-wiring.test.ts; 2.1.3-beta.18 section 5 (ADR-030 S12): a held Codex session's hook events through its holder (WP1.68); tests/unit/main/session-helper-codex-hooks.test.ts, tests/unit/scripts/codex-hook-forwarder-helper.test.ts",
-      "note": "the P08 hit is the codex key of the tool functions' map, not a preload or renderer surface"
+      "evidence": "the session helper is given its hook, tool, screen and take-over lists from the registered packages, read at each use; it names no assistant, and Codex is named in its comments only (WP1.68); tests/unit/main/session-helper-app-wiring.test.ts; a held Codex session's hook events go through its holder (ADR-030 S12) (WP1.68); tests/unit/main/session-helper-codex-hooks.test.ts, tests/unit/scripts/codex-hook-forwarder-helper.test.ts"
     },
     {
       "path": "src/main/session-helper/connection.ts",
@@ -9026,6 +9024,26 @@
       "note": ""
     },
     {
+      "path": "tests/fixtures/event-answers-record.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new record: what every hook event of every assistant answers for Needs you, and what the rule leaves waiting and pushes, as the three routes deliver it, read by tests/unit/main/event-answers-record.test.ts (WP1.68)",
+      "note": "made-up names and ids"
+    },
+    {
+      "path": "tests/fixtures/held-tab-record.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new record: what a tab the session helper holds on this computer is given by the assistant that runs in it, read by tests/unit/main/held-tab-record.test.ts (WP1.68)",
+      "note": "paths normalised to <base>"
+    },
+    {
       "path": "tests/fixtures/local-launch-characterisation.json",
       "predicates": [
         "P04",
@@ -9036,6 +9054,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.19 section 2 record: the 2.1.1 characterisation's values at cc36c7f3, read by tests/unit/main/local-launch-characterisation.test.ts (WP1.68)",
       "note": "created by 2.1.3-beta.19 section 2; paths normalised to <root>, <home> and <sid>"
+    },
+    {
+      "path": "tests/fixtures/session-hooks-record.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new record: the hook files of a Claude Code and a Codex session on this computer as written, switched, rewritten and removed, read by tests/unit/hooks/session-hooks-record.test.ts (WP1.68)",
+      "note": "paths normalised to <base>"
     },
     {
       "path": "tests/fixtures/tab-start-characterisation.json",
@@ -10179,6 +10207,16 @@
       "note": "created by WP2 PR 3 P3.10"
     },
     {
+      "path": "tests/unit/hooks/hooks-removed-by-package.test.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: the app's hooks are taken out by each package that writes such a file, and a package that throws never stops the others; Codex names the stand-in that throws; tests/unit/hooks/hooks-removed-by-package.test.ts (WP1.68)"
+    },
+    {
       "path": "tests/unit/hooks/permission-hold-gone.test.ts",
       "predicates": [
         "P13"
@@ -10187,6 +10225,15 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.14 (the code half: the dormant permission hold deleted) test (tests/unit/hooks/permission-hold-gone.test.ts): a whole-word check that no name of the deleted hold is left in src or in the Codex hook forwarder, the marker header and its two constants included (WP1.68); tests/unit/hooks/permission-hold-gone.test.ts",
       "note": "created by 2.1.3-beta.14 (plan section C4)"
+    },
+    {
+      "path": "tests/unit/hooks/session-hooks-record.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: the hook files of a Claude Code and a Codex session on this computer against tests/fixtures/session-hooks-record.json; it names Codex to record its hook file (WP1.68)"
     },
     {
       "path": "tests/unit/insights-first-start.test.ts",
@@ -10525,6 +10572,15 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/assistant-install-folder.test.ts): the installer's folder a package declares, asked after the login shell and never before it, and what a session and Codex's lookup then run, on stand-ins (WP1.2)",
       "note": "created by SET45 PR 2"
+    },
+    {
+      "path": "tests/unit/main/attention-event-meaning.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: each package's word for a hook event (SessionProvider.eventMeaning) and how the one Needs you rule reads it; it names Codex to pin its own words; tests/unit/main/attention-event-meaning.test.ts (WP1.68)"
     },
     {
       "path": "tests/unit/main/attention-rule.test.ts",
@@ -11508,6 +11564,15 @@
       "note": "created by WP2 PR 3 P3.7; pure, fake timers only"
     },
     {
+      "path": "tests/unit/main/event-answers-record.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: every assistant's hook events through the real packages, intake, cuts and Needs you rule against tests/fixtures/event-answers-record.json (WP1.68)"
+    },
+    {
       "path": "tests/unit/main/first-run-folder-links.test.ts",
       "predicates": [
         "P13"
@@ -11591,6 +11656,16 @@
       "disposition": "added",
       "evidence": "new ADR-025 test (tests/unit/main/first-start-worker.test.ts): the worker thread starts a harmless node -e stand-in in a temp folder with only the variables given, caps its output, ends it at its time limit, answers a start error with its code, refuses a bad request, and a quit stop ends a running program or one not yet started (WP1.68)",
       "note": "created by the first-start warm-up change (ADR-025); the P13 hit is a comment saying the stand-in is never Claude Code or Codex"
+    },
+    {
+      "path": "tests/unit/main/held-tab-record.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: a held tab of each assistant through the real helper wiring and session manager against tests/fixtures/held-tab-record.json; it names Codex's launch entries to record their relay form (WP1.68)"
     },
     {
       "path": "tests/unit/main/help-workspace-rebuild-links.test.ts",
@@ -12618,6 +12693,7 @@
       "path": "tests/unit/main/session-helper-app-wiring.test.ts",
       "predicates": [
         "P04",
+        "P08",
         "P13"
       ],
       "category": "TEST",
@@ -12810,6 +12886,16 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP2 PR 3 P3.5: its cases unchanged, with new cases for a Codex session's kept conversation (WP1.33); tests/unit/main/session-resume-enrich.test.ts; WP2 PR 3 P3.7 (row 36): the conversations' running times are written from main's own list at every save, and none is written when main cannot give one (WP1.33, WP1.38); tests/unit/main/session-resume-enrich.test.ts; WP2 PR 3 fixer 9 A3 (row 36): the comment and its test say what the code does, the running-time list dropped when main's getter throws while the uncertain list keeps the state's copy, no change in behaviour (WP1.33); tests/unit/main/session-resume-enrich.test.ts",
       "note": "P3.5 added cases (replace)"
+    },
+    {
+      "path": "tests/unit/main/session-signals-status.test.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "test of the status fan-out: a status goes to the tab's own package, else to each that takes one, and the boot heal to each that has one; Codex names the second stand-in; tests/unit/main/session-signals-status.test.ts (WP1.68)"
     },
     {
       "path": "tests/unit/main/sign-in-tab-held-counts-as-claude.test.ts",

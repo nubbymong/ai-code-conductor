@@ -25,9 +25,6 @@
     "src/main/github/session/codex-rollout-loader.ts": {
       "comparisons": 1
     },
-    "src/main/hooks/per-session-settings.ts": {
-      "lookups": 1
-    },
     "src/main/index.ts": {
       "comparisons": 1
     },
@@ -70,15 +67,6 @@
     "src/main/sentinel/sentinel-analysis.ts": {
       "comparisons": 2,
       "rederivations": 4,
-      "lookups": 1
-    },
-    "src/main/session-helper/app-wiring.ts": {
-      "lookups": 1
-    },
-    "src/main/session-signals/status-file.ts": {
-      "lookups": 1
-    },
-    "src/main/session-signals/status.ts": {
       "lookups": 1
     },
     "src/main/tokenomics/tk-db.ts": {

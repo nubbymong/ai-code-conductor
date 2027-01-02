@@ -35,6 +35,10 @@ const { routeAttentionEvent, _resetAttentionSourceForTest } = await import('../.
 const { _emitForTest: trackEffort, _resetEffort } = await import('../../../src/main/effort-tracker')
 const { _resetBackgroundContextForTest, backgroundStoresForTest, workAtWork } = await import('../../../src/main/background-context')
 const { CanvasMarkerQueue } = await import('../../../src/main/canvas/canvas-marker-queue')
+const { composeProviders } = await import('../../../src/main/providers/compose')
+
+// The packages' own words say what a hook event means (attention-source.ts).
+composeProviders()
 
 const SID = 'abcdef0123456789abcdef01'
 const TRANSCRIPT = 'C:\\Users\\someone\\.claude\\projects\\C--work-app\\8f0c2b1e-5d4a-4c3b-9a2f-1e0d9c8b7a65.jsonl'

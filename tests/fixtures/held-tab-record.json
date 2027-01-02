@@ -1,0 +1,1170 @@
+{
+ "Claude Code": {
+  "spawned": {
+   "provider": "claude",
+   "launch": {
+    "t": "term.launch",
+    "argv": [
+     "C:\\made-up\\bin\\assistant.exe",
+     "--settings",
+     "<base>\\.claude\\settings-abcdef0123456789abcdee31.json",
+     "--mcp-config",
+     "<base>\\.claude\\mcp-abcdef0123456789abcdee31.json"
+    ],
+    "cwd": "<base>\\project",
+    "env": {},
+    "cols": 120,
+    "rows": 30,
+    "inbox": true,
+    "id": 4
+   },
+   "acked": [
+    [
+     "core",
+     "local",
+     "hooks",
+     "mcp",
+     "screen",
+     "title",
+     "inbox",
+     "hook-http"
+    ],
+    [
+     "core",
+     "local"
+    ],
+    [
+     "core",
+     "local",
+     "hooks",
+     "mcp",
+     "screen",
+     "title",
+     "inbox"
+    ]
+   ],
+   "listenAsked": 1,
+   "screenReads": false,
+   "settingsFile": {
+    "hooks": {
+     "PreToolUse": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "http",
+         "url": "http://127.0.0.1:50123/event",
+         "headers": {
+          "X-CCC-Hook-Token": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+         },
+         "timeout": 5
+        }
+       ]
+      }
+     ],
+     "PostToolUse": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "http",
+         "url": "http://127.0.0.1:50123/event",
+         "headers": {
+          "X-CCC-Hook-Token": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+         },
+         "timeout": 5
+        }
+       ]
+      }
+     ],
+     "Notification": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "SessionStart": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "Stop": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "UserPromptSubmit": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "SubagentStart": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10,
+         "async": true
+        }
+       ]
+      }
+     ],
+     "SubagentStop": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "StopFailure": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "PermissionRequest": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "PermissionDenied": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "PostToolUseFailure": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "Elicitation": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "ElicitationResult": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "Interrupt": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "toolFile": {
+    "mcpServers": {
+     "conductor": {
+      "type": "stdio",
+      "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+      "args": [
+       "mcp",
+       "--store",
+       "<base>\\user\\helper\\store",
+       "--session",
+       "ag67ec5e83920c2b2dad5ed0266ffa19"
+      ]
+     }
+    }
+   },
+   "log": [
+    "[session-helper] abcdef0123456789abcdee31: its Conductor tools go through its holder",
+    "[session-helper] abcdef0123456789abcdee31: its hook events go through its holder, PreToolUse included",
+    "[session-helper] abcdef0123456789abcdee31: its tool events go to its holder by http, with no process started for them"
+   ]
+  },
+  "running": {
+   "hookEvents": [
+    {
+     "id": "abcdef0123456789abcdee31",
+     "event": "Stop"
+    }
+   ],
+   "toolStream": "opened",
+   "served": [
+    {
+     "id": "abcdef0123456789abcdee31",
+     "opts": null
+    }
+   ],
+   "log": []
+  },
+  "update": {
+   "counted": [
+    "abcdef0123456789abcdee31"
+   ],
+   "released": 1,
+   "records": [
+    [
+     "ag67ec5e83920c2b2dad5ed0266ffa19.json",
+     {
+      "v": 1,
+      "session": "ag67ec5e83920c2b2dad5ed0266ffa19",
+      "label": "abcdef0123456789abcdee31",
+      "provider": "claude",
+      "conversation": "00000000-0000-4000-8000-00000000c0de",
+      "account": "made-up-account",
+      "hookFolder": null,
+      "folder": "<base>\\project",
+      "hooks": "holder",
+      "tab": {
+       "id": "abcdef0123456789abcdee31",
+       "label": "made up"
+      },
+      "at": "<x>"
+     }
+    ]
+   ],
+   "log": [
+    "[session-helper] ag67ec5e83920c2b2dad5ed0266ffa19: an app update lets go of this claude session of tab abcdef0123456789abcdee31 with its CLI running, and records it for the next start (conversation 00000000-0000-4000-8000-00000000c0de, account made-up-account, hook folder none)",
+    "[session-helper] an app update: 0 held terminal(s) are let go of, for the new version to show again, and 1 agent session(s) are let go of with their CLIs running, recorded for the next start; 0 kept terminal(s) are left running"
+   ]
+  },
+  "next start": {
+   "takenOver": {
+    "kept": {
+     "session": "ag67ec5e83920c2b2dad5ed0266ffa19",
+     "label": "abcdef0123456789abcdee31",
+     "provider": "claude",
+     "conversation": "00000000-0000-4000-8000-00000000c0de",
+     "account": "made-up-account",
+     "hookFolder": null,
+     "folder": "<base>\\project",
+     "hooks": "holder",
+     "tab": {
+      "id": "abcdef0123456789abcdee31",
+      "label": "made up"
+     },
+     "at": "<x>"
+    },
+    "afterCrash": false
+   },
+   "holderAsked": {
+    "ended": false,
+    "attached": true,
+    "holdersStarted": 1
+   },
+   "acked": [
+    [
+     "core",
+     "local",
+     "hooks",
+     "mcp",
+     "screen",
+     "title",
+     "inbox",
+     "hook-http"
+    ],
+    [
+     "core",
+     "local"
+    ],
+    [
+     "core",
+     "local",
+     "hooks",
+     "mcp",
+     "screen",
+     "title",
+     "inbox"
+    ]
+   ],
+   "screenReads": true,
+   "hookEvents": [
+    {
+     "id": "abcdef0123456789abcdee31",
+     "event": "PreToolUse"
+    }
+   ],
+   "served": [
+    {
+     "id": "abcdef0123456789abcdee31",
+     "opts": {
+      "toolsChanged": true
+     }
+    }
+   ],
+   "settingsFile": {
+    "hooks": {
+     "PreToolUse": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "http",
+         "url": "http://127.0.0.1:50123/event",
+         "headers": {
+          "X-CCC-Hook-Token": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+         },
+         "timeout": 5
+        }
+       ]
+      }
+     ],
+     "PostToolUse": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "http",
+         "url": "http://127.0.0.1:50123/event",
+         "headers": {
+          "X-CCC-Hook-Token": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+         },
+         "timeout": 5
+        }
+       ]
+      }
+     ],
+     "Notification": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "SessionStart": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "Stop": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "UserPromptSubmit": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "SubagentStart": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10,
+         "async": true
+        }
+       ]
+      }
+     ],
+     "SubagentStop": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "StopFailure": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "PermissionRequest": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "PermissionDenied": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "PostToolUseFailure": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "Elicitation": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "ElicitationResult": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ],
+     "Interrupt": [
+      {
+       "matcher": "",
+       "hooks": [
+        {
+         "type": "command",
+         "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+         "args": [
+          "hook",
+          "--store",
+          "<base>\\user\\helper\\store",
+          "--session",
+          "ag67ec5e83920c2b2dad5ed0266ffa19"
+         ],
+         "timeout": 10
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "toolFile": {
+    "mcpServers": {
+     "conductor": {
+      "type": "stdio",
+      "command": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+      "args": [
+       "mcp",
+       "--store",
+       "<base>\\user\\helper\\store",
+       "--session",
+       "ag67ec5e83920c2b2dad5ed0266ffa19"
+      ]
+     }
+    }
+   },
+   "bindings": [],
+   "records": [
+    [
+     "ag67ec5e83920c2b2dad5ed0266ffa19.json",
+     {
+      "v": 1,
+      "session": "ag67ec5e83920c2b2dad5ed0266ffa19",
+      "label": "abcdef0123456789abcdee31",
+      "provider": "claude",
+      "conversation": "00000000-0000-4000-8000-00000000c0de",
+      "account": "made-up-account",
+      "hookFolder": null,
+      "folder": "<base>\\project",
+      "hooks": "holder",
+      "tab": {
+       "id": "abcdef0123456789abcdee31",
+       "label": "made up"
+      },
+      "at": "<x>"
+     }
+    ]
+   ],
+   "log": [
+    "[session-helper] abcdef0123456789abcdee31: a tool stream is served on the take-over's connection, and its CLI is told its tool list may have changed",
+    "[session-helper] abcdef0123456789abcdee31: its Conductor tools go through its holder from the take-over",
+    "[session-helper] abcdef0123456789abcdee31: its hook events go through its holder from the take-over, PreToolUse included",
+    "[session-helper] ag67ec5e83920c2b2dad5ed0266ffa19 (tab abcdef0123456789abcdee31): the tab is at its holder's size 120x30",
+    "[session-helper] ag67ec5e83920c2b2dad5ed0266ffa19: tab abcdef0123456789abcdee31 takes over the claude session the last run's update kept running, with no launch (conversation 00000000-0000-4000-8000-00000000c0de, account made-up-account, hook folder none)",
+    "[session-helper] ag67ec5e83920c2b2dad5ed0266ffa19: the last run's update kept this claude session of tab abcdef0123456789abcdee31 running (conversation 00000000-0000-4000-8000-00000000c0de, account made-up-account, hook folder none); it is kept for its tab to take over",
+    "[session-helper] the app was updated; 0 held terminal(s) may be shown again, 1 agent session(s) are kept for their tabs to take over, and 0 agent session(s) it held are ended"
+   ]
+  }
+ },
+ "Codex": {
+  "spawned": {
+   "provider": "codex",
+   "launch": {
+    "t": "term.launch",
+    "argv": [
+     "C:\\made-up\\bin\\assistant.exe",
+     "-c",
+     "mcp_servers.conductor.command='<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe'",
+     "-c",
+     "mcp_servers.conductor.args=['mcp','--store','<base>\\user\\helper\\store','--session','ag55d8356369af8d166b5ea405e68770']",
+     "-c",
+     "mcp_servers.conductor.tool_timeout_sec=600"
+    ],
+    "cwd": "<base>\\project",
+    "env": {
+     "AICC_HELPER_PATH": "<base>\\user\\helper\\0.1.0-0e8f84593770\\aicc-helper.exe",
+     "AICC_HELPER_STORE": "<base>\\user\\helper\\store",
+     "AICC_HELPER_SESSION": "ag55d8356369af8d166b5ea405e68770"
+    },
+    "cols": 120,
+    "rows": 30,
+    "hookKinds": [
+     "SessionStart",
+     "UserPromptSubmit",
+     "PreToolUse",
+     "PostToolUse",
+     "PermissionRequest",
+     "Stop"
+    ],
+    "id": 2
+   },
+   "acked": [
+    [
+     "core",
+     "local",
+     "hooks",
+     "mcp",
+     "screen",
+     "title"
+    ],
+    [
+     "core",
+     "local"
+    ],
+    [
+     "core",
+     "local",
+     "hooks",
+     "mcp",
+     "screen",
+     "title"
+    ]
+   ],
+   "listenAsked": 0,
+   "screenReads": false,
+   "settingsFile": "unchanged",
+   "toolFile": "unchanged",
+   "log": [
+    "[session-helper] abcdef0123456789abcdee31: its Conductor tools go through its holder",
+    "[session-helper] abcdef0123456789abcdee31: its hook events go through its holder, from its launch's environment",
+    "[session-helper] ag67ec5e83920c2b2dad5ed0266ffa19: its holder did not answer the update's let-go, so its connection is closed; a hook event it makes before the app exits may not reach the next start"
+   ]
+  },
+  "running": {
+   "hookEvents": [
+    {
+     "id": "abcdef0123456789abcdee31",
+     "event": "Stop"
+    }
+   ],
+   "toolStream": "opened",
+   "served": [
+    {
+     "id": "abcdef0123456789abcdee31",
+     "opts": null
+    }
+   ],
+   "log": []
+  },
+  "update": {
+   "counted": [
+    "abcdef0123456789abcdee31"
+   ],
+   "released": 1,
+   "records": [
+    [
+     "ag55d8356369af8d166b5ea405e68770.json",
+     {
+      "v": 1,
+      "session": "ag55d8356369af8d166b5ea405e68770",
+      "label": "abcdef0123456789abcdee31",
+      "provider": "codex",
+      "conversation": "00000000-0000-4000-8000-00000000c0de",
+      "account": "made-up-account",
+      "hookFolder": null,
+      "folder": "<base>\\project",
+      "hooks": "holder",
+      "tab": {
+       "id": "abcdef0123456789abcdee31",
+       "label": "made up"
+      },
+      "at": "<x>"
+     }
+    ]
+   ],
+   "log": [
+    "[session-helper] ag55d8356369af8d166b5ea405e68770: an app update lets go of this codex session of tab abcdef0123456789abcdee31 with its CLI running, and records it for the next start (conversation 00000000-0000-4000-8000-00000000c0de, account made-up-account, hook folder none)",
+    "[session-helper] an app update: 0 held terminal(s) are let go of, for the new version to show again, and 1 agent session(s) are let go of with their CLIs running, recorded for the next start; 0 kept terminal(s) are left running"
+   ]
+  },
+  "next start": {
+   "takenOver": {
+    "kept": {
+     "session": "ag55d8356369af8d166b5ea405e68770",
+     "label": "abcdef0123456789abcdee31",
+     "provider": "codex",
+     "conversation": "00000000-0000-4000-8000-00000000c0de",
+     "account": "made-up-account",
+     "hookFolder": null,
+     "folder": "<base>\\project",
+     "hooks": "holder",
+     "tab": {
+      "id": "abcdef0123456789abcdee31",
+      "label": "made up"
+     },
+     "at": "<x>"
+    },
+    "afterCrash": false
+   },
+   "holderAsked": {
+    "ended": false,
+    "attached": true,
+    "holdersStarted": 1
+   },
+   "acked": [
+    [
+     "core",
+     "local",
+     "hooks",
+     "mcp",
+     "screen",
+     "title"
+    ],
+    [
+     "core",
+     "local"
+    ],
+    [
+     "core",
+     "local",
+     "hooks",
+     "mcp",
+     "screen",
+     "title"
+    ]
+   ],
+   "screenReads": true,
+   "hookEvents": [
+    {
+     "id": "abcdef0123456789abcdee31",
+     "event": "PreToolUse"
+    }
+   ],
+   "served": [
+    {
+     "id": "abcdef0123456789abcdee31",
+     "opts": null
+    }
+   ],
+   "settingsFile": "unchanged",
+   "toolFile": "unchanged",
+   "bindings": [],
+   "records": [
+    [
+     "ag55d8356369af8d166b5ea405e68770.json",
+     {
+      "v": 1,
+      "session": "ag55d8356369af8d166b5ea405e68770",
+      "label": "abcdef0123456789abcdee31",
+      "provider": "codex",
+      "conversation": "00000000-0000-4000-8000-00000000c0de",
+      "account": "made-up-account",
+      "hookFolder": null,
+      "folder": "<base>\\project",
+      "hooks": "holder",
+      "tab": {
+       "id": "abcdef0123456789abcdee31",
+       "label": "made up"
+      },
+      "at": "<x>"
+     }
+    ]
+   ],
+   "log": [
+    "[session-helper] abcdef0123456789abcdee31: its Conductor tools go through its holder from the take-over",
+    "[session-helper] abcdef0123456789abcdee31: its hook events go through its holder from the take-over, PreToolUse included",
+    "[session-helper] ag55d8356369af8d166b5ea405e68770 (tab abcdef0123456789abcdee31): the tab is at its holder's size 120x30",
+    "[session-helper] ag55d8356369af8d166b5ea405e68770: tab abcdef0123456789abcdee31 takes over the codex session the last run's update kept running, with no launch (conversation 00000000-0000-4000-8000-00000000c0de, account made-up-account, hook folder none)",
+    "[session-helper] ag55d8356369af8d166b5ea405e68770: the last run's update kept this codex session of tab abcdef0123456789abcdee31 running (conversation 00000000-0000-4000-8000-00000000c0de, account made-up-account, hook folder none); it is kept for its tab to take over",
+    "[session-helper] the app was updated; 0 held terminal(s) may be shown again, 1 agent session(s) are kept for their tabs to take over, and 0 agent session(s) it held are ended"
+   ]
+  }
+ },
+ "an assistant the app has not": {
+  "spawned": {
+   "provider": "made-up",
+   "launch": {
+    "t": "term.launch",
+    "argv": [
+     "C:\\made-up\\bin\\assistant.exe",
+     "-c",
+     "mcp_servers.conductor.url=http://localhost:19333/mcp?cccSessionId=abcdef0123456789abcdee31",
+     "-c",
+     "mcp_servers.conductor.enabled=true",
+     "-c",
+     "mcp_servers.conductor.bearer_token_env_var=CONDUCTOR_MCP_TOKEN",
+     "-c",
+     "mcp_servers.conductor.tool_timeout_sec=600"
+    ],
+    "cwd": "<base>\\project",
+    "env": {},
+    "cols": 120,
+    "rows": 30,
+    "id": 2
+   },
+   "acked": [
+    [
+     "core",
+     "local"
+    ],
+    [
+     "core",
+     "local"
+    ]
+   ],
+   "listenAsked": 0,
+   "screenReads": false,
+   "settingsFile": "unchanged",
+   "toolFile": "unchanged",
+   "log": [
+    "[session-helper] ag55d8356369af8d166b5ea405e68770: its holder did not answer the update's let-go, so its connection is closed; a hook event it makes before the app exits may not reach the next start"
+   ]
+  },
+  "running": {
+   "hookEvents": [],
+   "toolStream": "opened",
+   "served": [],
+   "log": []
+  },
+  "update": {
+   "counted": [],
+   "released": 0,
+   "records": [],
+   "log": [
+    "[session-helper] an app update: 0 held terminal(s) are let go of, for the new version to show again; 0 kept terminal(s) are left running"
+   ]
+  },
+  "next start": {
+   "takenOver": null,
+   "holderAsked": {
+    "ended": true,
+    "attached": false,
+    "holdersStarted": 1
+   },
+   "acked": [
+    [
+     "core",
+     "local"
+    ],
+    [
+     "core",
+     "local"
+    ]
+   ],
+   "screenReads": false,
+   "hookEvents": [],
+   "served": [],
+   "settingsFile": "unchanged",
+   "toolFile": "unchanged",
+   "bindings": [],
+   "records": [],
+   "log": [
+    "[session-helper] ag3641d5eec6e8cfeaf3e0f659691bc9: ended the agent session's earlier holder",
+    "[session-helper] ag3641d5eec6e8cfeaf3e0f659691bc9: the last run held this agent session (abcdef0123456789abcdee31) with no record of it, so it was not kept for a take-over; it is ended (a run of the app's own is never kept; a session whose routes did not go through its holder, or whose record was not written, is not)",
+    "[session-helper] the app was updated; 0 held terminal(s) may be shown again, and 1 agent session(s) it held are ended"
+   ]
+  }
+ },
+ "a plain terminal": {
+  "spawned": {
+   "provider": null,
+   "launch": {
+    "t": "term.launch",
+    "argv": [
+     "C:\\made-up\\bin\\assistant.exe"
+    ],
+    "cwd": "<base>\\project",
+    "env": {},
+    "cols": 120,
+    "rows": 30,
+    "usualEnd": true,
+    "id": 2
+   },
+   "acked": [
+    [
+     "core",
+     "local",
+     "screen"
+    ],
+    [
+     "core",
+     "local"
+    ],
+    [
+     "core",
+     "local",
+     "screen"
+    ]
+   ],
+   "listenAsked": 0,
+   "screenReads": false,
+   "settingsFile": "unchanged",
+   "toolFile": "unchanged",
+   "log": []
+  },
+  "running": {
+   "hookEvents": [],
+   "toolStream": "opened",
+   "served": [],
+   "log": []
+  },
+  "update": {
+   "counted": [
+    "abcdef0123456789abcdee31"
+   ],
+   "released": 1,
+   "records": [],
+   "log": [
+    "[session-helper] an app update: 1 held terminal(s) are let go of, for the new version to show again; 0 kept terminal(s) are left running"
+   ]
+  },
+  "next start": {
+   "takenOver": null,
+   "holderAsked": {
+    "ended": false,
+    "attached": true,
+    "holdersStarted": 1
+   },
+   "acked": [
+    [
+     "core",
+     "local",
+     "screen"
+    ],
+    [
+     "core",
+     "local"
+    ],
+    [
+     "core",
+     "local",
+     "screen"
+    ]
+   ],
+   "screenReads": true,
+   "hookEvents": [],
+   "served": [],
+   "settingsFile": "unchanged",
+   "toolFile": "unchanged",
+   "bindings": [],
+   "records": [],
+   "log": [
+    "[session-helper] pt6e6ddd6430a55921495c9f8ed5087a (tab abcdef0123456789abcdee31): the tab is at its holder's size 120x30",
+    "[session-helper] the app was updated; 1 held terminal(s) may be shown again, and 0 agent session(s) it held are ended"
+   ]
+  }
+ }
+}

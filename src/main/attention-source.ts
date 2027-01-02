@@ -24,8 +24,9 @@
 //  - the session's run ending (the release table's row idleMarks).
 // One question no event tells of is drawn above a free composer after a call was
 // refused (#882): a turn's end then looks for it, on the screen.
-// What only one CLI needs it declares in its package (SessionProvider
-// questionTools and attentionHooks); nothing here asks which CLI a session runs.
+// What an event means, and what only one CLI needs, each package declares
+// (SessionProvider eventMeaning, questionTools and attentionHooks); nothing
+// here asks which CLI a session runs.
 import { createHash } from 'node:crypto'
 import { onHookEvent } from './session-signals/hooks'
 import { pushAttention } from './ipc/channel-handlers'
@@ -33,57 +34,66 @@ import { emitInternal } from './internal-events'
 import { idleMarks, pendingQuestions, openCalls, clearAttentionState, _clearAllAttentionStateForTest, PENDING_MAX } from './attention-state'
 import type { PendingQuestion, OpenCall } from './attention-state'
 import { TASKS_MAY_BE_CUT, runningReadingOf, type HookEvent } from '../shared/hook-types'
-import type { SessionProvider, ScreenQuestionReading } from './providers/types'
+import type { SessionProvider, ScreenQuestionReading, EventMeaning } from './providers/types'
+import { providerMembers } from './providers'
 import { hold } from './sessions/release-table'
 import { isOpenTab } from './sessions/session-directory'
 import { watchQuestionScreen, stopQuestionWatch, forgetQuestionWatch, questionHooksHeard, questionWatchState, setKeptScreenDoor, _clearQuestionWatchesForTest } from './question-watch'
 import type { QuestionWatchDeps, QuestionWatchState, QuestionVerdict } from './question-watch'
-import { logInfo } from './debug-logger'
+import { logInfo, logWarn } from './debug-logger'
 
 // The re-export stays for the tests.
 export { clearAttentionState }
 
-// Notification types that mean "the assistant is blocked waiting on the USER" --
-// each raises the sidebar attention pulse (#274). The original set was just the
-// idle and permission prompts, but Claude Code has since added more
-// user-blocking notifications, and a session sitting on ANY of them is the same
-// state: it waits, silently, until the user acts.
-//   - permission_prompt      a tool use is awaiting the user's Yes/No
-//   - idle_prompt            Claude finished ~60s ago; awaiting the next prompt
-//   - agent_needs_input      a (sub)agent escalated a decision to the user,
-//                            e.g. a subagent that cannot self-approve a command
-//   - elicitation_dialog     an MCP tool is asking the user a structured question
-//   - elicitation_url_dialog ...via a URL / OAuth-style prompt
-// Informational notifications (auth_success, agent_completed,
-// elicitation_complete, elicitation_response) are NOT here: they do not block
-// the user, so they neither raise nor clear. An unknown type is ignored rather
-// than spuriously pulsing.
-// Exported for the test that pins them.
-export const ATTENTION_NOTIFICATIONS: ReadonlySet<string> = new Set([
-  'permission_prompt', 'idle_prompt', 'agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog',
-])
-/** The events that are themselves a question to the user. */
-export const ATTENTION_RAISE_EVENTS: ReadonlySet<string> = new Set(['PermissionRequest', 'Elicitation'])
-/** The events that show someone is acting again, or that a question was answered
- *  or called off: each ends the questions it is about, never another agent's. */
-export const ATTENTION_CLEAR_EVENTS: ReadonlySet<string> = new Set([
-  'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionDenied', 'ElicitationResult', 'Interrupt',
-])
+/** The packages that threw when asked what an event means: each is said once. */
+const threwOnMeaning = new Set<string>()
 
-// true = a question, or a turn waiting for its user; false = someone is acting;
-// null = the event says neither.
-export function attentionForEvent(e: HookEvent): boolean | null {
-  if (e.event === 'Notification') {
-    const t = (e.payload as { notification_type?: string }).notification_type
-    return typeof t === 'string' && ATTENTION_NOTIFICATIONS.has(t) ? true : null
+function sayThrew(who: string): void {
+  if (threwOnMeaning.has(who)) return
+  threwOnMeaning.add(who)
+  logWarn(`[attention] ${who} could not say what a hook event means, so such an event means nothing`)
+}
+
+/** One of the three words a package may answer: any other answer says nothing
+ *  (a table read by the event's name answers a function for `constructor`). */
+const isWord = (m: unknown): m is EventMeaning => m === 'asks' || m === 'waits' || m === 'acting'
+
+/** What an event means (SessionProvider.eventMeaning): the session's own
+ *  package's word; where that says nothing, or the session runs no assistant
+ *  the app knows, the word of any package the app carries, so one rule reads
+ *  every session's events. A package that throws says nothing, and where it is
+ *  the session's own, no other is asked. */
+function meaningOf(e: HookEvent, facts: AttentionFacts | undefined): EventMeaning | null {
+  if (facts?.eventMeaning) {
+    try {
+      const own = facts.eventMeaning(e)
+      if (isWord(own)) return own
+    } catch {
+      sayThrew(`the assistant of session ${e.sessionId}`)
+      return null
+    }
   }
-  if (ATTENTION_RAISE_EVENTS.has(e.event)) return true
-  if (ATTENTION_CLEAR_EVENTS.has(e.event)) return false
+  for (const { id, call } of providerMembers(['eventMeaning'])) {
+    try {
+      const said = call(e)
+      if (isWord(said)) return said
+    } catch {
+      sayThrew(id)
+    }
+  }
   return null
 }
 
+const verdictOf = (meaning: EventMeaning | null): boolean | null => (meaning === null ? null : meaning !== 'acting')
+
+// true = a question, or a turn waiting for its user; false = someone is acting;
+// null = the event says neither.
+export function attentionForEvent(e: HookEvent, facts?: AttentionFacts): boolean | null {
+  return verdictOf(meaningOf(e, facts))
+}
+
 /** What the rule asks of a session's assistant (its package's SessionProvider). */
-export type AttentionFacts = Pick<SessionProvider, 'questionTools' | 'attentionHooks'>
+export type AttentionFacts = Pick<SessionProvider, 'questionTools' | 'attentionHooks' | 'eventMeaning'>
 
 export interface AttentionSourceOptions {
   /** The assistant a session runs. Absent, or none known: the neutral rule. */
@@ -335,12 +345,13 @@ function screenWatch(sid: string, read: NonNullable<AttentionSourceOptions['read
 
 /** Route one hook event to the attention flasher. Exported for tests. */
 export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions = {}): void {
-  const verdict = attentionForEvent(e)
+  const sid = e.sessionId
+  const facts = opts.assistantOf?.(sid)
+  const meaning = meaningOf(e, facts)
+  const verdict = verdictOf(meaning)
   const turnEnd = e.event === 'Stop' || e.event === 'StopFailure'
   if (verdict === null && !turnEnd && e.event !== 'SubagentStop') return
   const push = opts.push ?? pushAttention
-  const sid = e.sessionId
-  const facts = opts.assistantOf?.(sid)
   const by = of(e)
   // Something happened after a finished turn: its mark is not wanted now. (A
   // sub-agent finishing says nothing of the main agent's turn.)
@@ -351,8 +362,12 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
   let asks: PendingQuestion | undefined
   // #882: the user's own prompt, which ends a box above the composer.
   let userSent = false
+  // A finished turn waiting for the next prompt is no question.
+  if (meaning === 'waits') { push(sid, true, before.length > 0); return }
 
-  switch (e.event) {
+  // These three names ask only where the word says so: a package may give one of them another meaning.
+  const asksByName = e.event === 'PermissionRequest' || e.event === 'Elicitation' || e.event === 'Notification'
+  switch (asksByName && meaning !== 'asks' ? undefined : e.event) {
     case 'PermissionRequest':
       asks = approvalFor(sid, by, e, facts)
       break
@@ -360,11 +375,6 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
       asks = { kind: 'elicitation', ...by }
       break
     case 'Notification':
-      // A finished turn waiting for the next prompt is no question.
-      if ((e.payload as { notification_type?: string }).notification_type === 'idle_prompt') {
-        push(sid, true, before.length > 0)
-        return
-      }
       // It names no call, and repeats a question already kept: not a box above the composer (#882), which no hook tells of.
       if (before.some((q) => !q.aboveComposer)) { push(sid, true, true); return }
       asks = { kind: 'notice', ...by }
@@ -461,6 +471,12 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
       if (wait !== undefined && e.event === 'Stop') armWaitingMark(sid, wait, opts)
       break
     }
+    default:
+      // An event of a CLI's own name (or one of the three above given another
+      // meaning), by what its package says: a question of its tool's call, or
+      // its asker acting again, which answers nothing asked for another call.
+      if (meaning === 'asks') asks = approvalFor(sid, by, e, facts)
+      else if (meaning === 'acting') over = (q) => q.agent === by.agent && !(q.callId && by.callId && q.callId !== by.callId)
   }
 
   // A question on the screen is answered by the screen alone (a box above the composer by the user's prompt too); an event that

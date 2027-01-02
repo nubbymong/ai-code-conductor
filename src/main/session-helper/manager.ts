@@ -58,13 +58,14 @@
  * stream its holder opens is handed to the tool host under the tab's id
  * (toolRoute).
  *
- * 2.1.3-beta.11 (plan section B2): app-wiring.ts gives them for Claude Code
- * and Codex, so a held session's CLI
+ * 2.1.3-beta.11 (plan section B2): app-wiring.ts gives them for each package
+ * with useHelperTools or heldToolLaunch, so a held session's CLI
  * starts the helper's relay as its Conductor tool server in place of the
- * loopback server: a Claude Code session's MCP config file is switched once
- * its holder launched it and before its launch line is typed, and a Codex
- * session's launch is given the relay form (toolRoute). One that cannot be
- * switched keeps the loopback route, with one log line.
+ * loopback server: a tool file of the session's (useRelayConfig; Claude Code's
+ * MCP config, for one) is switched once its holder launched it and before its
+ * launch line is typed, or its launch is given the relay form (relayLaunch;
+ * Codex's, for one) (toolRoute). One that cannot be switched keeps the
+ * loopback route, with one log line.
  *
  * 2.1.3-beta.12 (plan section B2): when the link to a switched session's
  * holder drops and the terminal attaches again, the holder gives back the
@@ -107,21 +108,22 @@
  * `hooks`); the take-over goes on from the last one it took.
  *
  * 2.1.3-beta.14 (plan section B2): an agent session of a
- * provider in deps.screens (app-wiring.ts gives Codex's) asks on its
- * connections for the holder's screen reads with the screen's title, and its
- * terminal hands out the read (HelperPty.screenRead): its composer rule reads
- * the holder's screen, and main opens no pane of its own for it.
+ * provider in deps.screens (app-wiring.ts gives each package with run-screen
+ * rules) asks on its connections for the holder's screen reads with the
+ * screen's title, and its terminal hands out the read (HelperPty.screenRead):
+ * its screen rules (Codex's composer rule, for one) read the holder's screen,
+ * and main opens no pane of its own for it.
  *
- * 2.1.3-beta.18 (plan section 5, ADR-030 S12): a held
- * Codex session's hook events go through its holder too (hookRoute, by its
- * launch: deps.hooks' byLaunch). Its hook command stays the same for every
- * session, so the launch its holder runs is given the hook mode's variables
- * (HOOK_MODE_ENV) and the kinds the Codex package declares (`hookKinds`); its
- * forwarder runs the hook mode from them. An update's release marks the kept
- * record of a session whose hook events went through its holder (`hooks`),
- * and only such a Codex session's take-over takes them there; one kept with
- * its hooks on the Hooks gateway (keptOnGateway) has its hook file written
- * again by its take-over, as before.
+ * 2.1.3-beta.18 (plan section 5, ADR-030 S12): a held session of a package
+ * with no useHelperHooks (Codex's, for one) sends its hook events through its
+ * holder too (hookRoute, by its launch: deps.hooks' byLaunch). Its hook command
+ * stays the same for every session, so the launch its holder runs is given the
+ * hook mode's variables (HOOK_MODE_ENV) and the kinds its package declares
+ * (`hookKinds`); its forwarder runs the hook mode from them. An update's
+ * release marks the kept record of a session whose hook events went through
+ * its holder (`hooks`), and only such a session's take-over takes them there;
+ * one kept with its hooks on the Hooks gateway (keptOnGateway) has its hook
+ * file written again by its take-over, as before.
  */
 import { execFile } from 'child_process'
 import * as fs from 'fs'
@@ -243,25 +245,26 @@ export interface SessionHelperDeps {
   /** Whether no process has this id (process-alive.ts; tests answer for a fake holder). */
   processGone?: (pid: number) => boolean
   /** Agent sessions' hooks through their holders, by provider (app-wiring.ts
-   *  gives Claude Code's, and from 2.1.3-beta.18 Codex's). A provider with
-   *  none keeps its hooks on the hooks gateway. */
-  hooks?: Partial<Record<ProviderId, HelperHookDeps>>
+   *  gives each whose package declares the kinds its holder takes). A provider
+   *  with none keeps its hooks on the hooks gateway. */
+  hooks?: ByAssistant<HelperHookDeps>
   /** Agent sessions' tool calls through their holders, by provider
-   *  (2.1.3-beta.11, plan sections B1 and B2). app-wiring.ts gives Claude
-   *  Code's and Codex's. A provider with none keeps its tools on the loopback
-   *  route, and its connections ask for no `mcp`. */
-  tools?: Partial<Record<ProviderId, HelperToolDeps>>
+   *  (2.1.3-beta.11, plan sections B1 and B2). app-wiring.ts gives each whose
+   *  package says how its CLI is pointed at the relay. A provider with none
+   *  keeps its tools on the loopback route, and its connections ask for no
+   *  `mcp`. */
+  tools?: ByAssistant<HelperToolDeps>
   /** Agent sessions whose connections ask for the holder's screen reads with
    *  the screen's title, by provider (2.1.3-beta.14, plan section B2).
-   *  app-wiring.ts gives Codex's: its composer rule
-   *  reads a held session's screen from the holder (HelperPty.screenRead). A
-   *  provider with none asks for neither, as before. */
-  screens?: Partial<Record<ProviderId, true>>
+   *  app-wiring.ts gives each whose package has run-screen rules: they read a
+   *  held session's screen from the holder (HelperPty.screenRead). A provider
+   *  with none asks for neither. */
+  screens?: ByAssistant<true>
   /** Providers whose agent session an app update kept running is taken over
    *  by its restored tab at the next start (2.1.3-beta.17, S16 step 5;
-   *  app-wiring.ts gives Claude Code's and Codex's). A kept session of any
-   *  other is ended at that start, as before. */
-  takeOver?: Partial<Record<ProviderId, true>>
+   *  app-wiring.ts gives each whose package takes one over). A kept session of
+   *  any other is ended at that start. */
+  takeOver?: ByAssistant<true>
   /** The tab ids in the saved file this start restores from (app-wiring.ts
    *  reads it): a kept session whose tab is not among them is not kept for
    *  it. Asked once, only when a kept session would be kept; absent: every
@@ -289,6 +292,9 @@ export interface SessionHelperDeps {
   tray?: { appPid: number; open: string | null }
 }
 
+/** One entry an assistant, by its id: none for one with nothing of the kind. */
+export type ByAssistant<T> = { readonly [assistant: string]: T | undefined }
+
 /** What a session's tool calls through its holder need of the app
  *  (2.1.3-beta.11, plan sections B1 and B2). */
 export interface HelperToolDeps {
@@ -307,16 +313,17 @@ export interface HelperToolDeps {
   /** Whether the tool host serves tool streams now (the Conductor tools'
    *  server is started). A session is switched to its holder only then. */
   serving(): boolean
-  /** Claude Code: point the tab's per-session MCP config at the helper's
-   *  relay (per-session-settings.ts switchMcpConfigToHelper), once its holder
+  /** SessionProvider.useHelperTools (Claude Code's, for one): point the tab's
+   *  per-session tool file at the helper's relay (for Claude Code,
+   *  per-session-settings.ts switchMcpConfigToHelper), once its holder
    *  launches it (2.1.3-beta.34: helper-pty.ts beforeLaunch; before, once it
    *  had launched it, which a direct start's CLI can outrun). A provider gives
    *  this or relayLaunch; given both, only relayLaunch is used. `onSwitched`
    *  is handed the way back of a switch made, for a launch the holder then
    *  does not take. */
   useRelayConfig?(appPtyId: string, relay: HeldToolRelay, onSwitched?: (back: () => boolean) => void): HelperMcpConfigResult
-  /** Codex: the launch's arguments with its tool server started as the
-   *  helper's relay (the Codex package's heldToolLaunch), asked for the launch
+  /** SessionProvider.heldToolLaunch (Codex's, for one): the launch's arguments
+   *  with its tool server started as the helper's relay, asked for the launch
    *  a holder runs only: the usual start keeps the spawn's own arguments. */
   relayLaunch?(appPtyId: string, launch: HeldToolLaunch, relay: HeldToolRelay): HeldToolLaunchAnswer
 }
@@ -330,29 +337,29 @@ interface ToolRoute {
   /** The CLI was pointed at its holder: its tool calls go through it. */
   isOn(): boolean
   connected(conn: HolderConnection): void
-  /** 2.1.3-beta.34, Claude Code: its config file is switched, just before
-   *  its holder's launch (helper-pty.ts beforeLaunch). */
+  /** 2.1.3-beta.34, with useRelayConfig: the session's tool file is switched,
+   *  just before its holder's launch (helper-pty.ts beforeLaunch). */
   beforeLaunch?(conn: HolderConnection): void
-  /** Claude Code: its holder did not take that launch; the switch is taken
-   *  back. */
+  /** With useRelayConfig: its holder did not take that launch; the switch is
+   *  taken back. */
   launchRefused?(conn: HolderConnection): void
-  /** Its holder took the launch; its launch line is not typed yet. Claude
-   *  Code: the switch made before the launch counts. Codex: a relay form
-   *  sent counts. */
+  /** Its holder took the launch; its launch line is not typed yet. With
+   *  useRelayConfig, the switch made before the launch counts; with
+   *  relayLaunch, a relay form sent counts. */
   launched?(conn: HolderConnection): void
-  /** Codex: what its holder launches, the connection's hello read. */
+  /** With relayLaunch: what its holder launches, the connection's hello read. */
   launchArgs?(conn: HolderConnection): Pick<LaunchSpec, 'argv' | 'line'> | undefined
 }
 
 /** Why a session's tools stay on the loopback route, for its one log line:
- *  what the Claude Code config switch answered. */
+ *  what the tool file switch answered. */
 const MCP_CONFIG_STAYS_BECAUSE: Record<Exclude<HelperMcpConfigResult, 'switched'>, string> = {
   'no-conductor': 'its MCP config file holds no conductor entry of the app\'s (the built-in tools are off, the tool host was not started when it started, or the file was not written)',
   'unsafe-path': 'the helper\'s path or its store\'s path cannot be written into its MCP config exactly',
   'not-written': 'its MCP config file could not be written',
 }
 
-/** The same, for what a Codex launch's relay form answered. */
+/** The same, for what a launch's relay form answered. */
 const RELAY_LAUNCH_STAYS_BECAUSE: Record<Extract<HeldToolLaunchAnswer, { refused: string }>['refused'], string> = {
   'no-tools': 'its launch names no conductor tool server of the app\'s (the built-in tools are off, or the tool host was not started when it was built)',
   'unsafe-path': 'the helper\'s path or its store\'s path cannot be given on its launch exactly',
@@ -366,10 +373,11 @@ export interface HelperHookDeps {
    *  listening (session-signals/hooks.ts helperHooksTaken). A session is
    *  switched to the helper only then. */
   taking(): boolean
-  /** Claude Code: point the tab's per-session settings file at the helper's
-   *  hook mode, for every injected event (session-hooks-writer.ts
-   *  switchHooksToHelper). Its holder takes its defaults (HELPER_HOOK_KINDS),
-   *  with no `hookKinds` in its launch. Not used with byLaunch.
+  /** SessionProvider.useHelperHooks (Claude Code's, for one): point the tab's
+   *  per-session settings file at the helper's hook mode, for every injected
+   *  event (for Claude Code, session-hooks-writer.ts switchHooksToHelper). Its
+   *  holder takes its defaults (HELPER_HOOK_KINDS), with no `hookKinds` in its
+   *  launch. Not used with byLaunch.
    *  2.1.3-beta.34: asked just before the holder's launch (helper-pty.ts
    *  beforeLaunch); `onSwitched` is handed the way back of a switch made,
    *  for a launch the holder then does not take.
@@ -379,9 +387,11 @@ export interface HelperHookDeps {
   useHelperHooks?(appPtyId: string, target: HelperHookTarget, onSwitched?: (back: () => boolean) => void, claudeVersion?: string | null): HelperHooksResult
   /** 2.1.3-beta.40 (OPT40 PR 8): the version of the Claude Code a launch now
    *  will run, as the app already knows it (read at once: it never waits for a
-   *  probe), null when it does not. The manager asks at each launch, passes
-   *  what reads as a version to useHelperHooks and null for anything else, and
-   *  logs once a run that it did not know it. Absent: always null, no line. */
+   *  probe), null when it does not. Given only for the package that says the
+   *  app's reading is of its CLI (SessionProvider.versionReadByApp). The manager
+   *  asks at each launch, passes what reads as a version to useHelperHooks and
+   *  null for anything else, and logs once a run that it did not know it.
+   *  Absent: always null, no line. */
   claudeVersion?(): string | null
   /** 2.1.3-beta.43 (ADR-061): why this launch's two tool events stay commands
    *  (SessionProvider.heldToolPost), null when they may go by http to its
@@ -405,11 +415,11 @@ export interface HelperHookDeps {
   byLaunch?: true
   /** 2.1.3-beta.18: a session of this provider whose hook events stay on the
    *  hooks gateway may still be kept at an app update (keepable), because its
-   *  take-over writes its hook file again (Codex: providers/codex/lifecycle.ts
-   *  codexTakeOver); its hook events go through its holder after a take-over
-   *  only when its kept record says its launch sent them there (KeptRecord
-   *  `hooks`). Absent (Claude Code): kept only with its hook events through
-   *  its holder, as before. */
+   *  take-over writes its hook file again (rewriteSessionHooks; Codex's, for
+   *  one: providers/codex/lifecycle.ts codexTakeOver); its hook events go
+   *  through its holder after a take-over only when its kept record says its
+   *  launch sent them there (KeptRecord `hooks`). Absent: kept only with its
+   *  hook events through its holder, as before. */
   keptOnGateway?: true
   /** The tab's hook events come through its holder from now on, before the
    *  first of them (session-signals/hooks.ts beginHelperHooks). */
@@ -540,16 +550,17 @@ interface HookRoute {
    *  (helper-pty.ts prepareHooks): the address of its holder's tool events
    *  port, or why there is none. It never rejects and changes only the route. */
   prepare?(conn: HolderConnection): Promise<void>
-  /** Its hooks were switched to its holder (Claude Code: its settings file;
-   *  Codex: its launch): its hook events go through its holder. */
+  /** Its hooks were switched to its holder (by a file of the session's,
+   *  useHelperHooks, or by its launch, byLaunch): its hook events go through
+   *  its holder. */
   isOn(): boolean
   /** The last `seq` it took (B1e: where a take-over after a keeper's goes on). */
   lastSeq(): number
-  /** 2.1.3-beta.34, Claude Code: its settings file is switched, just before
-   *  its holder's launch (helper-pty.ts beforeLaunch). */
+  /** 2.1.3-beta.34, with useHelperHooks: the session's settings file is
+   *  switched, just before its holder's launch (helper-pty.ts beforeLaunch). */
   beforeLaunch?(conn: HolderConnection): void
-  /** Claude Code: its holder did not take that launch; the switch is taken
-   *  back. */
+  /** With useHelperHooks: its holder did not take that launch; the switch is
+   *  taken back. */
   launchRefused?(conn: HolderConnection): void
   /** Its holder took the launch: what was switched for it counts. */
   launched(conn: HolderConnection): void
@@ -1972,13 +1983,13 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
-   * A Claude Code session's hooks through its holder (2.1.3-beta.8, plan
-   * section A4), when the app wires them for its provider (deps.hooks: Claude
-   * Code's, and Codex's by its launch, below; none for another provider's
-   * session). Its connections
-   * ack `hooks` when the holder offers it. Its per-session settings file is
-   * written for the hooks gateway by the PTY manager in the same synchronous
-   * run as the spawn call (pty-manager.ts: spawnAgentPty, then
+   * A session's hooks through its holder (2.1.3-beta.8, plan section A4), when
+   * the app wires them for its provider (deps.hooks: each package that declares
+   * the held hook kinds; by a file of the session's, useHelperHooks, as Claude
+   * Code's are, or by its launch, below). Its connections
+   * ack `hooks` when the holder offers it. Claude Code's per-session settings
+   * file is written for the hooks gateway by the PTY manager in the same
+   * synchronous run as the spawn call (pty-manager.ts: spawnAgentPty, then
    * writeLocalSessionSettings and injectHooks), so always before its holder
    * is reached. Just before the holder's launch (2.1.3-beta.34: helper-pty.ts
    * beforeLaunch; before, once the holder had launched it, which a direct
@@ -2014,8 +2025,8 @@ export class SessionHelperManager implements MachinesSource {
    * one to one attach only, and one whose send failed again to the next).
    *
    * 2.1.3-beta.18 (ADR-030 S12): a provider whose CLI reports its hook events
-   * through the hook mode named in its own environment (deps.byLaunch: a held
-   * Codex session, whose hook command, its forwarder, stays the same for
+   * through the hook mode named in its own environment (deps.byLaunch: Codex's,
+   * for one, whose hook command, its forwarder, stays the same for
    * every session so that the trust Codex records for it holds) is switched
    * by its launch instead, with the kinds its package declares (deps.kinds):
    * before term.launch (`launchHooks`, with `spec`, the launch's own), when its
@@ -2030,8 +2041,8 @@ export class SessionHelperManager implements MachinesSource {
    * keeps the spawn's own environment, so its forwarder posts to the gateway
    * as before. Every session's connections report an event only of a kind
    * its package declares (ConnectionOptions.hookKinds; a take-over's, the
-   * kinds its provider declares now): a Codex session's, the kinds its launch
-   * declared; a Claude Code session's, the ones its settings file injects.
+   * kinds its provider declares now): by its launch, the kinds that launch
+   * declared; by a settings file, the ones the file injects.
    */
   private hookRoute(ctx: AgentSpawnContext, sid: string, takenOver = false, unseen = false, after?: HookRoute, spec?: LaunchSpec): HookRoute | undefined {
     if (ctx.run) return undefined
@@ -2285,20 +2296,22 @@ export class SessionHelperManager implements MachinesSource {
   /**
    * A session's tool calls through its holder (2.1.3-beta.11, plan sections
    * B1 and B2), when the app gives the tool functions for its provider
-   * (deps.tools: Claude Code's and Codex's). Its connections ack `mcp` when
-   * the holder offers it.
+   * (deps.tools: each package with useHelperTools or heldToolLaunch). Its
+   * connections ack `mcp` when the holder offers it.
    *
    * The switch (B2), once per launch: the session's CLI is pointed at the
    * helper's relay (`<helper copy> mcp --store <store> --session <sid>`) in
    * place of the loopback server, only when its holder offers `mcp` (the
    * app's own copy has the relay mode), the helper copy is known, and the
-   * tool host is serving. Claude Code reads its MCP config file when it
-   * starts, so the file is switched just before the holder's launch
+   * tool host is serving. A CLI that reads a tool file of the session's
+   * (useRelayConfig; Claude Code's MCP config) reads it when it starts, so the
+   * file is switched just before the holder's launch
    * (2.1.3-beta.34, `beforeLaunch`: a direct start's CLI reads it as the
    * holder starts it), as its hooks are; the switch counts once the holder
    * took the launch (`launched`), and a launch it did not take has it taken
-   * back (`launchRefused`). Codex names its tool server in the launch itself, built before the holder
-   * existed, so the launch the holder runs gets the relay form, its hello
+   * back (`launchRefused`). One that names its tool server in the launch itself
+   * (relayLaunch; Codex's), built before the holder
+   * existed, has the launch the holder runs given the relay form, its hello
    * read (`launchArgs`), and counts as switched once the holder took it
    * (`launched`); the usual start it falls back to keeps the spawn's own
    * arguments. A session that cannot be switched keeps the loopback
@@ -2977,8 +2990,9 @@ export class SessionHelperManager implements MachinesSource {
    * An agent session (2.1.3-beta.14, plan section A1, S16 step 4): one whose
    * tab is saved the same way is let go of too, with its CLI running, when its
    * tool calls go through its holder
-   * and, for a provider whose hook events can go through one (deps.hooks:
-   * Claude Code), its hook events too. Its release is recorded first, in the
+   * and, for a provider whose hook events can go through one (deps.hooks),
+   * its hook events too, unless its take-over writes its hook files again
+   * (keptOnGateway). Its release is recorded first, in the
    * helper's folder (`kept/<session id>.json`): the provider, the conversation
    * it is on, the account and its Codex hook folder (describeKeptLaunch), and
    * its kill keeps what its launch put on disk (keepsLaunchOf). The next

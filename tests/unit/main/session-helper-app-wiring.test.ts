@@ -83,6 +83,16 @@ import {
   QUIT_WAIT_MS, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, setClaudeVersionSource, noteSessionHelperWindow, savedStateFromHelperRecords,
   UPDATE_END_WAIT_MS, keptThroughThisUpdate, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
 } from '../../../src/main/session-helper/app-wiring'
+import { claudeUseHelperHooks } from '../../../src/main/providers/claude/hooks'
+import { claudeUseHelperTools } from '../../../src/main/providers/claude/held-tools'
+
+/** The members of the two packages the wiring reads, as stand-ins: Claude
+ *  Code's own switches (over the writers mocked above), and what Codex's
+ *  package declares (the real packages: held-tab-record.test.ts). */
+const packages = (): Record<string, unknown> => ({
+  claude: { heldHookKinds: ['Stop'], useHelperHooks: claudeUseHelperHooks, versionReadByApp: true, useHelperTools: claudeUseHelperTools, runScreen: {}, lifecycle: { takeOver: () => undefined }, remoteLaunch: { listsToolsAgain: true } },
+  codex: { heldHookKinds: ['SessionStart'], heldToolLaunch: () => ({ refused: 'no-tools' }), rewriteSessionHooks: () => null, runScreen: {}, lifecycle: { takeOver: () => undefined }, remoteLaunch: {} },
+})
 
 beforeEach(() => {
   h.quitAnswer = null
@@ -95,6 +105,7 @@ beforeEach(() => {
   h.cliVersion = null
   h.peekCli.mockClear()
   setClaudeVersionSource(h.peekCli)
+  h.providers = packages()
 })
 
 describe('session helper wiring', () => {
@@ -462,6 +473,17 @@ describe("Claude Code sessions' hooks: the version of Claude Code the form of th
     expect(h.switchHooks).toHaveBeenLastCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef04.json', sessionId: 'abcdef0123456789abcdef04', target, claudeVersion: '2.1.150', onSwitched })
   })
 
+  it('the version is handed to the package whose CLI it is of, and no other: one with a switch of its own is handed none', () => {
+    // MUTATION: the app's version handed to every package that switches a file.
+    h.providers = { claude: packages().claude, codex: { heldHookKinds: ['SessionStart'], useHelperHooks: () => 'switched' } }
+    h.cliVersion = '2.1.139'
+    initSessionHelper(() => {})
+    const hooks = h.made[0].deps.hooks as Record<string, Claude>
+    expect(hooks.claude.claudeVersion!()).toBe('2.1.139')
+    expect(hooks.codex.useHelperHooks).toBeTypeOf('function')
+    expect(hooks.codex.claudeVersion).toBeUndefined()
+  })
+
   it('with no source handed over the version is unknown (the shell form), and main hands over the one it reads, before the helper starts', async () => {
     const c = claude()
     setClaudeVersionSource(() => null)
@@ -502,60 +524,71 @@ describe("Claude Code sessions' hooks: the version of Claude Code the form of th
 })
 
 describe("Claude Code sessions' hooks through the holder (2.1.3-beta.8, plan section A4)", () => {
+  it('a package that throws while it switches a tab\'s hooks writes nothing: the switch says so', () => {
+    // MUTATION: the wiring's try around the package's switch removed.
+    initSessionHelper(() => {})
+    const claude = (h.made[0].deps.hooks as Record<string, { useHelperHooks: (id: string, t: unknown) => unknown }>).claude
+    h.providers.claude = { useHelperHooks: () => { throw new Error('made up') } }
+    expect(claude.useHelperHooks('abcdef0123456789abcdef01', {})).toBe('not-written')
+    expect(h.switchHooks).not.toHaveBeenCalledWith(expect.objectContaining({ target: {} }))
+    h.providers = {}
+  })
+
   it('the manager gets hooks for Claude Code sessions by their settings file and (2.1.3-beta.18) Codex sessions by their launch, each with the kinds its own package declares and wired to the session signals module', () => {
     initSessionHelper(() => {})
     const hooks = h.made[0].deps.hooks as Record<string, { taking: () => boolean; useHelperHooks?: (id: string, t: unknown) => unknown; kinds?: () => readonly string[] | undefined; byLaunch?: true; keptOnGateway?: true; event: (id: string, e: unknown) => void; ended: (id: string) => void }>
     expect(Object.keys(hooks).sort()).toEqual(['claude', 'codex'])
+    const { claude, codex } = hooks
     // Whether hook events are taken now is the session signals module's live answer.
     h.helperTaking.mockReturnValueOnce(false)
-    expect(hooks.claude.taking()).toBe(false)
-    expect(hooks.claude.taking()).toBe(true)
+    expect(claude.taking()).toBe(false)
+    expect(claude.taking()).toBe(true)
     expect(h.helperTaking).toHaveBeenCalledTimes(2)
     const target = { helperPath: 'C:/h/aicc-helper.exe', store: 'C:/h/store', sid: 'ag0123456789abcdef0123456789abcd', launcher: 'git-bash' }
-    expect(hooks.claude.useHelperHooks!('abcdef0123456789abcdef01', target)).toBe('switched')
+    expect(claude.useHelperHooks!('abcdef0123456789abcdef01', target)).toBe('switched')
     // No version given: the call as it was before 2.1.3-beta.40 (the shell form).
     expect(h.switchHooks).toHaveBeenCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef01.json', sessionId: 'abcdef0123456789abcdef01', target })
     const e = { seq: 1, kind: 'Stop', payload: { hook_event_name: 'Stop' } }
-    hooks.claude.event('abcdef0123456789abcdef01', e)
+    claude.event('abcdef0123456789abcdef01', e)
     expect(h.helperEvent).toHaveBeenCalledWith('abcdef0123456789abcdef01', e)
-    hooks.claude.ended('abcdef0123456789abcdef01')
+    claude.ended('abcdef0123456789abcdef01')
     expect(h.helperEnded).toHaveBeenCalledWith('abcdef0123456789abcdef01')
     // By its settings file, not its launch; kept at an update only with its
     // hook events through its holder.
-    expect(hooks.claude.byLaunch).toBeUndefined()
-    expect(hooks.claude.keptOnGateway).toBeUndefined()
+    expect(claude.byLaunch).toBeUndefined()
+    expect(claude.keptOnGateway).toBeUndefined()
     // Its kinds are the ones the Claude Code package declares, read from the
     // registered package at each call (none registered: none).
     h.providers = {}
-    expect(hooks.claude.kinds!()).toBeUndefined()
+    expect(claude.kinds!()).toBeUndefined()
     h.providers = { claude: { heldHookKinds: ['Stop', 'PreToolUse'] }, codex: { heldHookKinds: ['SessionStart'] } }
-    expect(hooks.claude.kinds!()).toEqual(['Stop', 'PreToolUse'])
+    expect(claude.kinds!()).toEqual(['Stop', 'PreToolUse'])
     h.providers = {}
 
     // Codex: no settings file to switch; the kinds its package declares go in
     // its launch, and one kept with its hooks on the gateway is still kept.
-    expect(hooks.codex.useHelperHooks).toBeUndefined()
-    expect(hooks.codex.byLaunch).toBe(true)
-    expect(hooks.codex.keptOnGateway).toBe(true)
+    expect(codex.useHelperHooks).toBeUndefined()
+    expect(codex.byLaunch).toBe(true)
+    expect(codex.keptOnGateway).toBe(true)
     h.providers = {}
-    expect(hooks.codex.kinds!()).toBeUndefined()
+    expect(codex.kinds!()).toBeUndefined()
     h.providers = { codex: {} }
-    expect(hooks.codex.kinds!()).toBeUndefined()
+    expect(codex.kinds!()).toBeUndefined()
     h.providers = { claude: { heldHookKinds: ['Stop'] }, codex: { heldHookKinds: ['SessionStart', 'PermissionRequest'] } }
-    expect(hooks.codex.kinds!()).toEqual(['SessionStart', 'PermissionRequest'])
+    expect(codex.kinds!()).toEqual(['SessionStart', 'PermissionRequest'])
     h.providers = {}
     h.helperTaking.mockReturnValueOnce(false)
-    expect(hooks.codex.taking()).toBe(false)
+    expect(codex.taking()).toBe(false)
     const ce = { seq: 2, kind: 'PermissionRequest', payload: { hook_event_name: 'PermissionRequest' } }
-    hooks.codex.event('abcdef0123456789abcdef02', ce)
+    codex.event('abcdef0123456789abcdef02', ce)
     expect(h.helperEvent).toHaveBeenCalledWith('abcdef0123456789abcdef02', ce)
-    hooks.codex.ended('abcdef0123456789abcdef02')
+    codex.ended('abcdef0123456789abcdef02')
     expect(h.helperEnded).toHaveBeenCalledWith('abcdef0123456789abcdef02')
   })
 })
 
 describe('the Conductor tools through the holder (2.1.3-beta.11, plan section B2)', () => {
-  type Tools = { serve: (id: string, link: unknown) => boolean; serving: () => boolean; useRelayConfig?: (id: string, r: unknown) => unknown; relayLaunch?: (id: string, l: unknown, r: unknown) => unknown }
+  type Tools = { serve: (id: string, link: unknown) => boolean; serving: () => boolean; useRelayConfig?: (id: string, r: unknown, onSwitched?: (back: () => boolean) => void) => unknown; relayLaunch?: (id: string, l: unknown, r: unknown) => unknown }
   const relay = { helperPath: 'C:/h/aicc-helper.exe', store: 'C:/h/store', sid: 'ag0123456789abcdef0123456789abcd' }
 
   it('the manager gets the tool functions for Claude Code and Codex: the tool host serves the streams while it is started; Claude Code switches its MCP config file, Codex its launch, through its package', () => {
@@ -573,20 +606,26 @@ describe('the Conductor tools through the holder (2.1.3-beta.11, plan section B2
       expect(t.serve('abcdef0123456789abcdef01', link)).toBe(false)
       expect(h.serveStream).toHaveBeenLastCalledWith('abcdef0123456789abcdef01', link)
     }
+    const codex = tools.codex
     // Claude Code: its own file, through the writer; no launch form.
     expect(tools.claude.relayLaunch).toBeUndefined()
     expect(tools.claude.useRelayConfig!('abcdef0123456789abcdef01', relay)).toBe('switched')
     expect(h.switchMcp).toHaveBeenCalledWith({ configPath: 'C:/Users/u/.claude/mcp-abcdef0123456789abcdef01.json', sessionId: 'abcdef0123456789abcdef01', relay })
+    // Whoever asks for the way back of the switch is handed it, for a launch the holder then does not take.
+    // MUTATION: claudeUseHelperTools hands no way back (onSwitched) to the switch.
+    const onSwitched = vi.fn()
+    tools.claude.useRelayConfig!('abcdef0123456789abcdef04', relay, onSwitched)
+    expect(h.switchMcp).toHaveBeenLastCalledWith({ configPath: 'C:/Users/u/.claude/mcp-abcdef0123456789abcdef04.json', sessionId: 'abcdef0123456789abcdef04', relay, onSwitched })
     // Codex: its package's relay form; no package, or none offered, keeps the loopback route.
-    expect(tools.codex.useRelayConfig).toBeUndefined()
+    expect(codex.useRelayConfig).toBeUndefined()
     const launch = { file: 'C:/c/codex.exe', args: ['-m', 'x'], env: {} }
     h.providers = {}
-    expect(tools.codex.relayLaunch!('abcdef0123456789abcdef02', launch, relay)).toEqual({ refused: 'no-tools' })
+    expect(codex.relayLaunch!('abcdef0123456789abcdef02', launch, relay)).toEqual({ refused: 'no-tools' })
     h.providers = { codex: {} }
-    expect(tools.codex.relayLaunch!('abcdef0123456789abcdef02', launch, relay)).toEqual({ refused: 'no-tools' })
+    expect(codex.relayLaunch!('abcdef0123456789abcdef02', launch, relay)).toEqual({ refused: 'no-tools' })
     const heldToolLaunch = vi.fn(() => ({ args: ['-m', 'x', '--relay'] }))
     h.providers = { codex: { heldToolLaunch } }
-    expect(tools.codex.relayLaunch!('abcdef0123456789abcdef02', launch, relay)).toEqual({ args: ['-m', 'x', '--relay'] })
+    expect(codex.relayLaunch!('abcdef0123456789abcdef02', launch, relay)).toEqual({ args: ['-m', 'x', '--relay'] })
     expect(heldToolLaunch).toHaveBeenCalledWith('abcdef0123456789abcdef02', launch, relay)
     h.providers = {}
   })
@@ -638,13 +677,14 @@ describe('the take-over of a session an update kept running (2.1.3-beta.17, plan
     expect(deps.savedTabs!()).toBeNull()
     // P20 (c): Claude Code lists its tools again on being told; Codex does not. The word is the provider package's own
     // (ProviderRemoteLaunch.listsToolsAgain), the one a tab on a machine asks too.
+    const { claude, codex } = deps.tools
     h.providers = { claude: { remoteLaunch: { listsToolsAgain: true } }, codex: { remoteLaunch: {} } }
-    expect(deps.tools.claude.listsAgain).toBe(true)
-    expect(deps.tools.codex.listsAgain).toBeUndefined()
+    expect(claude.listsAgain).toBe(true)
+    expect(codex.listsAgain).toBeUndefined()
     const link = { send() {}, take() {}, close() {} }
-    deps.tools.claude.serve('abcdef0123456789abcdef01', link, { toolsChanged: true })
+    claude.serve('abcdef0123456789abcdef01', link, { toolsChanged: true })
     expect(h.serveStream).toHaveBeenLastCalledWith('abcdef0123456789abcdef01', link, { toolsChanged: true })
-    deps.tools.claude.serve('abcdef0123456789abcdef01', link)
+    claude.serve('abcdef0123456789abcdef01', link)
     expect(h.serveStream).toHaveBeenLastCalledWith('abcdef0123456789abcdef01', link)
   })
 
@@ -652,11 +692,64 @@ describe('the take-over of a session an update kept running (2.1.3-beta.17, plan
   it('whether a CLI lists its tools again is read from the provider package, not written here: a package that does not say so is not told', () => {
     initSessionHelper(() => {})
     const deps = h.made[0].deps as { tools: Record<string, { listsAgain?: boolean }> }
+    const { claude, codex } = deps.tools
     h.providers = { claude: { remoteLaunch: {} }, codex: { remoteLaunch: { listsToolsAgain: true } } }
-    expect(deps.tools.claude.listsAgain, 'no word on the package: not told').toBeUndefined()
-    expect(deps.tools.codex.listsAgain, 'the word on the package: told').toBe(true)
+    expect(claude.listsAgain, 'no word on the package: not told').toBeUndefined()
+    expect(codex.listsAgain, 'the word on the package: told').toBe(true)
     h.providers = {}
-    expect(deps.tools.claude.listsAgain, 'a provider that is not registered: not told').toBeUndefined()
+    expect(claude.listsAgain, 'a provider that is not registered: not told').toBeUndefined()
+  })
+})
+
+describe('what goes through a holder is read from the registered packages, at each use', () => {
+  type Lists = Record<'hooks' | 'tools' | 'screens' | 'takeOver', Record<string, unknown>>
+  const each = (deps: Lists, id: string): unknown[] => [deps.hooks[id], deps.tools[id], deps.screens[id], deps.takeOver[id]]
+  const none = [undefined, undefined, undefined, undefined]
+
+  it('a package gone between the list being read and the call: nothing is switched, and each answer says so', () => {
+    // MUTATION: either answer for a package that is gone changed to 'switched'.
+    initSessionHelper(() => {})
+    const deps = h.made[0].deps as unknown as { hooks: Record<string, { useHelperHooks: (id: string, t: unknown) => unknown }>; tools: Record<string, { useRelayConfig: (id: string, r: unknown) => unknown }> }
+    const hooks = deps.hooks.claude
+    const tools = deps.tools.claude
+    h.providers = {}
+    h.switchHooks.mockClear()
+    h.switchMcp.mockClear()
+    expect(tools.useRelayConfig('abcdef0123456789abcdef01', {})).toBe('no-conductor')
+    expect(hooks.useHelperHooks('abcdef0123456789abcdef01', {})).toBe('no-gateway-hooks')
+    expect(h.switchMcp).not.toHaveBeenCalled()
+    expect(h.switchHooks).not.toHaveBeenCalled()
+  })
+
+  it('a package switched by its launch that writes no hook files again is not kept on the gateway at an update', () => {
+    // MUTATION: keptOnGateway set for every package switched by its launch.
+    h.providers = { codex: { heldHookKinds: ['SessionStart'] } }
+    initSessionHelper(() => {})
+    const codex = (h.made[0].deps.hooks as Record<string, { byLaunch?: true; keptOnGateway?: true }>).codex
+    expect(codex.byLaunch).toBe(true)
+    expect(codex.keptOnGateway).toBeUndefined()
+  })
+
+  it('a package registered after the helper was made is seen, and one taken out is seen no more', () => {
+    // MUTATION: the lists built once, when the manager is made.
+    h.providers = {}
+    initSessionHelper(() => {})
+    const deps = h.made[0].deps as unknown as Lists
+    expect(each(deps, 'claude')).toEqual(none)
+    h.providers = packages()
+    expect(each(deps, 'claude')).toEqual([expect.any(Object), expect.any(Object), true, true])
+    h.providers = {}
+    expect(each(deps, 'claude')).toEqual(none)
+  })
+
+  it('a package that declares nothing of a kind has no entry in that list', () => {
+    // MUTATION: an entry for every registered package.
+    initSessionHelper(() => {})
+    const deps = h.made[0].deps as unknown as Lists
+    h.providers = { claude: {}, codex: { lifecycle: {} } }
+    expect(each(deps, 'claude')).toEqual(none)
+    expect(each(deps, 'codex')).toEqual(none)
+    h.providers = {}
   })
 })
 

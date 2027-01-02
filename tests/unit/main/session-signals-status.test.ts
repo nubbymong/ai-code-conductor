@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
   providerAsked: [] as unknown[],
   providerThrows: false,
   warns: [] as string[],
+  /** The packages' boot heals, as the registry answers them. */
+  heals: [] as Array<{ id: string; call: () => void }>,
 }))
 
 vi.mock('electron', () => ({ BrowserWindow: class {} }))
@@ -60,9 +62,12 @@ vi.mock('../../../src/main/providers', () => {
     },
     healGlobalStatusline: () => {},
   }
+  // The packages that take a status, as the registry answers them: two stand-ins, each noting that it was asked.
+  const takes = (id: string) => ({ id, member: 'deliverStatusline', call: (d: Record<string, unknown>) => { h.providerAsked.push(id); if (id === 'claude') provider.deliverStatusline(d) } })
   return {
     getProvider: () => provider,
-    tryGetProvider: (id: unknown) => { h.providerAsked.push(id); return provider },
+    tryGetProvider: () => provider,
+    providerMembers: (members: readonly string[]) => (members.includes('deliverStatusline') ? [takes('claude'), takes('codex')] : members.includes('healGlobalStatusline') ? h.heals : []),
   }
 })
 // The logger's warnings are kept, so a case can count the fan-out's own lines.
@@ -72,9 +77,10 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const { deliverStatusPost } = await import('../../../src/main/session-signals/status-post')
-const { startStatuslineWatcher } = await import('../../../src/main/session-signals/status-file')
+const { startStatuslineWatcher, healGlobalStatusline } = await import('../../../src/main/session-signals/status-file')
 const { setTranscriptPathSink, setStatuslineUsageSink } = await import('../../../src/main/session-signals/status')
 const { deliverStatus, _resetStatusThrowLogForTest } = await import('../../../src/main/session-signals/status')
+const { setLaunchProvider } = await import('../../../src/main/sessions/session-directory')
 
 const TP = '/profiles/p1/projects/x/00000000-0000-4000-8000-000000000000.jsonl'
 const BUCKETS = [{ key: 'session:', label: '5h', group: 'session', percent: 33, resetsAt: '', severity: 'normal' }]
@@ -135,7 +141,32 @@ describe('the status line fan-out (characterisation, kept across the move into t
     })
     expect(h.delivered).toHaveLength(1)
     expect(h.delivered[0]).toBe(sent[0].payload)
-    expect(h.providerAsked).toEqual(['claude'])
+    // A tab with no launch of record: each package that takes a status.
+    expect(h.providerAsked).toEqual(['claude', 'codex'])
+  })
+
+  it('the status of a tab with a launch of record goes to that launch\'s own package alone', () => {
+    // MUTATION: every package that takes a status is asked, whatever the tab launched.
+    setLaunchProvider('sess-1', 'codex')
+    try {
+      dispatch(full())
+      expect(h.providerAsked).toEqual(['codex'])
+      expect(h.delivered).toHaveLength(0)
+    } finally {
+      setLaunchProvider('sess-1', null)
+    }
+  })
+
+  it('the boot heal asks each package that has one: one that throws never stops the next, and its error reaches the caller', () => {
+    // MUTATION: the heal's per-package try removed.
+    const healed: string[] = []
+    h.heals = [{ id: 'codex', call: () => { throw new Error('made up') } }, { id: 'claude', call: () => { healed.push('claude') } }]
+    try {
+      expect(() => healGlobalStatusline()).toThrow('made up')
+      expect(healed).toEqual(['claude'])
+    } finally {
+      h.heals = []
+    }
   })
 
   it('the subagent check is asked about the raw session and transcript', () => {
@@ -261,6 +292,13 @@ describe('the status line fan-out (characterisation, kept across the move into t
     expect(transcripts).toEqual([['sess-1', TP]])
     expect(usage).toEqual([{ sessionId: 'sess-1', buckets: BUCKETS, hasCredits: false, transcriptPath: TP }])
     expect(h.observed).toEqual([{ kind: 'model', value: 'model-id-raw', source: 'statusline' }])
+  })
+
+  it('a package whose deliverStatusline throws never stops the next package: a tab with no launch of record still reaches each', () => {
+    // MUTATION: the try around each package's own call removed.
+    h.providerThrows = true
+    deliver(full())
+    expect(h.providerAsked).toEqual(['claude', 'codex'])
   })
 
   it('with both throwing, the transcript sink, the usage sink and Sentinel still run, in order', () => {

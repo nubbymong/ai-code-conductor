@@ -13,8 +13,13 @@ import { routeAttentionEvent, noteScreenQuestion, _resetAttentionSourceForTest, 
 import { walkCleanup } from '../../../src/main/sessions/release-table'
 import { ClaudeProvider } from '../../../src/main/providers/claude'
 import { CodexProvider } from '../../../src/main/providers/codex'
+import { composeProviders } from '../../../src/main/providers/compose'
 import { CODEX_OWN_PRE_WINDOW_MS } from '../../../src/main/providers/codex/hooks'
 import type { HookEvent } from '../../../src/shared/hook-types'
+
+// The packages, as the app composes them: an event one session's package says
+// nothing of is read by another's word (attention-source.ts).
+composeProviders()
 
 const SID = 'ask-1'
 const TURN = 't-1'

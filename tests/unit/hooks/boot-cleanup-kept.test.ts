@@ -31,6 +31,10 @@ vi.mock('node-pty', () => ({ spawn: () => { throw new Error('node-pty is not use
 import { cleanupStaleHookEntries, cleanupStaleMcpConfigs } from '../../../src/main/hooks/boot-cleanup'
 import { keptSessionIdsIn } from '../../../src/main/session-helper/manager'
 import { heldAgentSessionId } from '../../../src/main/session-helper/protocol'
+import { composeProviders } from '../../../src/main/providers/compose'
+
+// The sweep takes hooks out by each package that writes such a file (SessionProvider.removeSessionHooks).
+composeProviders()
 
 const KEPT_TAB = 'abcdef0123456789abcdee11'
 const GONE_TAB = 'abcdef0123456789abcdee12'

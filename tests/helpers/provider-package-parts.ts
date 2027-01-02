@@ -25,7 +25,7 @@
 // is the test's own and reads flat fields, is handed the flat view of the
 // launch (flatLaunchView): what it records is what it always recorded.
 import { vi } from 'vitest'
-import type { ProviderLifecycle, ProviderLocalLaunch, ProviderSignInTab, SpawnOptions, SpawnPartContract } from '../../src/main/providers/types'
+import type { ProviderLifecycle, ProviderLocalLaunch, ProviderSignInTab, SessionProvider, SpawnOptions, SpawnPartContract } from '../../src/main/providers/types'
 import { flatLaunchView } from './flat-launch'
 
 const loaded: {
@@ -36,7 +36,9 @@ const loaded: {
   terminalTabEnv?: (settings: Readonly<Record<string, unknown>> | null, tab?: { readonly disableAutoMemory?: boolean }) => Record<string, string>
   terminalTabKeeps?: (env: Readonly<Record<string, string | undefined>>) => string[]
   claudeStart?: typeof import('../../src/main/providers/claude/start')
-} = { lifecycle: {}, spawnPart: {} }
+  /** Each package's own word for what a hook event means (SessionProvider.eventMeaning). */
+  eventMeaning: Record<string, SessionProvider['eventMeaning']>
+} = { lifecycle: {}, spawnPart: {}, eventMeaning: {} }
 
 /** Load the packages' parts; at the test's top level, after its mocks. */
 export async function loadProviderPackageParts(): Promise<void> {
@@ -56,6 +58,8 @@ export async function loadProviderPackageParts(): Promise<void> {
   loaded.terminalTabEnv = claudeSpawn.claudeTerminalTabEnv
   loaded.terminalTabKeeps = claudeSpawn.elevatedKeptVariables
   loaded.claudeStart = await import('../../src/main/providers/claude/start')
+  loaded.eventMeaning.claude = (await import('../../src/main/providers/claude/events')).claudeEventMeaning
+  loaded.eventMeaning.codex = (await import('../../src/main/providers/codex/events')).codexEventMeaning
 }
 
 function need<T>(part: T | undefined): T {
@@ -109,9 +113,10 @@ const claudeStart = {
   startWaits: (start: { resumeList: boolean }) => need(loaded.claudeStart).claudeStartWaits(start),
   startsWithoutShell: (settings: () => Readonly<Record<string, unknown>> | null) => need(loaded.claudeStart).claudeStartsWithoutShell(settings),
 }
+const eventMeaningOf = (id: string): NonNullable<SessionProvider['eventMeaning']> => (e) => need(loaded.eventMeaning[id])(e)
 const PARTS: Record<string, Record<string, unknown>> = {
-  codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex'), recordedByRolloutBinder: true },
-  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude'), recordedByTranscriptBinder: true, primaryAccountByDefault: true, writesTokenFiles: true, takesAskMod: true, ...claudeStart },
+  codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex'), recordedByRolloutBinder: true, eventMeaning: eventMeaningOf('codex') },
+  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude'), recordedByTranscriptBinder: true, primaryAccountByDefault: true, writesTokenFiles: true, takesAskMod: true, eventMeaning: eventMeaningOf('claude'), ...claudeStart },
 }
 
 /** The registry mock `mod`, with each package's parts on the provider it
@@ -139,6 +144,10 @@ export function withProviderPackageParts<M extends object>(mod: M): M {
     return part ? [[id, part] as const] : []
   })
   if (typeof out.harnessOptionsParts !== 'function') out.harnessOptionsParts = optionsParts
+  // Every package's word for an event, for the Needs you rule (an event the session's own says nothing of).
+  if (typeof out.providerMembers !== 'function') {
+    out.providerMembers = (members: readonly string[]) => (members.includes('eventMeaning') ? ['claude', 'codex'].map((id) => ({ id, member: 'eventMeaning', call: eventMeaningOf(id) })) : [])
+  }
   if (typeof out.earlierOptionFields !== 'function') out.earlierOptionFields = () => optionsParts().flatMap(([, part]) => part.earlierFields ?? [])
   // What a terminal tab carries and keeps through sudo (terminalTabEnvOf, terminalTabKeepsOf): a mock that names none
   // gets the Claude Code package's.
