@@ -63,8 +63,8 @@ ipcMain.handle = (channel, fn) => handle(channel, (event, ...args) => {
 
 /**
  * A PowerShell that is ready before the app starts and stops (suspends) the process whose id it is told, and the module that tells it: the app's
- * graphics process, as soon as there is one. The app's page is loaded only once that process is stopped: a page that has drawn before it is another
- * case, which the app leaves as it is.
+ * graphics process, as soon as there is one. No page of the app, the splash's neither, is loaded before that process is stopped: a window that is on
+ * screen by then holds up the app itself, which waits for the process that draws it.
  */
 async function stopsGraphics(dir: string): Promise<{ module: string; stopped: () => boolean; end: () => void }> {
   const [told, ready, done] = ['told.txt', 'ready.txt', 'done.txt'].map((f) => path.join(dir, f))
@@ -89,7 +89,7 @@ const t = setInterval(() => {
 }, 5)
 const load = BrowserWindow.prototype.loadFile
 BrowserWindow.prototype.loadFile = async function (file, ...rest) {
-  if (/renderer[\\\\/]index\\.html$/.test(file)) for (let i = 0; i < 2000 && !fs.existsSync(${JSON.stringify(done)}); i++) await new Promise((r) => setTimeout(r, 10))
+  for (let i = 0; i < 2000 && !fs.existsSync(${JSON.stringify(done)}); i++) await new Promise((r) => setTimeout(r, 10))
   return load.call(this, file, ...rest)
 }
 `)
