@@ -3,11 +3,11 @@
 // 2.1.3-beta.25 plan phase 4: Codex accounts sign in on a
 // machine too, as Claude Code's account profiles have since 2.1.3-beta.20.
 // Which provider's accounts are which is the provider's own word (its
-// renderer descriptor's `remoteAccounts`), never its name: a provider whose
-// accounts sign in on machines as registry accounts (Codex) names a tab's
-// account by `providerAccountId`, and lists its accounts from the accounts
-// registry; the default provider's are this computer's account profiles,
-// named by `profileId`, as before. Main asks its own package the same
+// renderer descriptor's `accountProfiles`), never its name: a provider that
+// does not say it (Codex) names a tab's account by `providerAccountId`, and
+// its accounts sign in on machines as registry accounts; the profiles of one
+// that does (Claude Code) are this computer's account profiles, named by
+// `profileId`. Main asks its own package the same
 // (RemoteAccounts.accountOption).
 import type { ProviderId } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
@@ -33,15 +33,16 @@ export interface HostListedAccount {
 }
 
 /** True when provider `p`'s accounts sign in on machines as registry
- *  accounts (its descriptor's `remoteAccounts`). */
+ *  accounts: a registered one whose accounts are not account profiles. */
 export function signsInByRegistry(p: ProviderId | undefined): boolean {
-  return !!p && tryGetRendererProvider(p)?.remoteAccounts === 'registry'
+  const own = p ? tryGetRendererProvider(p) : undefined
+  return !!own && !own.accountProfiles
 }
 
 /** The providers whose accounts sign in on machines as registry accounts, in
  *  the registry's order. */
 export function registryHostProviders(): ProviderId[] {
-  return listRendererProviders().filter((d) => d.remoteAccounts === 'registry').map((d) => d.id)
+  return listRendererProviders().filter((d) => !d.accountProfiles).map((d) => d.id)
 }
 
 /** The account a tab is on, as main binds it on its machine: its
@@ -78,9 +79,8 @@ export function remoteSpawnAccount(s: { providerAccountId?: string } | null | un
 }
 
 /** 2.1.3-beta.34 (Restart session v2): the version of provider `p`'s CLI a
- *  machine's last Check found (Claude Code's, or Codex's); a tab with no
- *  provider runs Claude Code. */
-export function machineCliVersion(m: { claudeVersion?: string; codexVersion?: string }, p: ProviderId | undefined): string | undefined {
-  const byProvider: Partial<Record<ProviderId, string | undefined>> = { claude: m.claudeVersion, codex: m.codexVersion }
-  return byProvider[p ?? DEFAULT_PROVIDER_ID]
+ *  machine's last Check found, as its package reads it from the machine's
+ *  record; a tab with no provider runs Claude Code. */
+export function machineCliVersion(m: object, p: ProviderId | undefined): string | undefined {
+  return tryGetRendererProvider(p ?? DEFAULT_PROVIDER_ID)?.machineCliVersion?.(m)
 }

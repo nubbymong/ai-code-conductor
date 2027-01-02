@@ -10,6 +10,7 @@
  *     no PTY teardown).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import '../../helpers/window-providers'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'

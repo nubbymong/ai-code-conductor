@@ -167,7 +167,7 @@ export function useRestartInput(session: Session, viaHelper: boolean) {
   // has a list to open. The plain Restart carries no pick: it resumes the
   // conversation by its id.
   // Whether a harness lists its conversations on a machine is its descriptor's word, never its name (remoteConversationList): on a tab
-  // on a machine that word alone decides, so the name check that decides it on this computer (restartPicksConversation) lets no
+  // on a machine that word alone decides, so the package's word that decides it on this computer (restartPicksConversation) lets no
   // harness through there whatever its descriptor says.
   const listsOnMachine = tryGetRendererProvider(provider)?.remoteConversationList === true
   const offerPick = harness && session.kind !== 'ask' && (kind === 'remote' ? listsOnMachine : !restartPicksConversation(session.provider))

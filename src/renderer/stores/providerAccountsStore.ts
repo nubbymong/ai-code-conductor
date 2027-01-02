@@ -16,6 +16,7 @@ import type {
 import { SIGN_IN_METHODS, sentinelCodexAccountOffered } from '../../shared/providers'
 import { useSettingsStore, type AppSettings } from './settingsStore'
 import { tryGetRendererProvider } from '../providers/core'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { usesClaude, type ProviderChoiceView } from '../onboarding/provider-choice'
 
 interface ProviderAccountsState {
@@ -260,13 +261,14 @@ export function selectAccountsInAddedOrder(snapshot: AccountsSnapshot | null, pr
   return (snapshot?.accounts ?? []).filter((a) => a.providerId === providerId && a.lifecycle !== 'archived')
 }
 
-/** The providers whose own accounts the Accounts page lists beside
- *  Claude's: each one whose accounts this app manages, once the account
- *  registry is ready. Claude's list is its profiles. The page's lines and its
- *  Settings-side callers both read this, so they list the same accounts. */
+/** The providers whose own accounts the Accounts page lists beside the
+ *  account profiles: each one whose accounts this app manages and are not
+ *  profiles (Claude Code's are), once the account registry is ready. The
+ *  page's lines and its Settings-side callers both read this, so they list the
+ *  same accounts. */
 export function managedListProviders(snapshot: AccountsSnapshot | null): ProviderInstallationView[] {
   if (snapshot?.registry.mode !== 'ready') return []
-  return snapshot.providers.filter((p) => p.managedAccounts && p.providerId !== 'claude')
+  return snapshot.providers.filter((p) => p.managedAccounts && !tryGetRendererProvider(p.providerId)?.accountProfiles)
 }
 
 /** A provider's archived accounts ("Archived (N)", design 5.3), in the
@@ -347,7 +349,7 @@ export function sessionTitle(s: Pick<AccountSessionFacts, 'label' | 'customName'
  *  sessions hold no account lease, so this is the "N running" for a Claude
  *  row. */
 export function claudeSessionsOnProfile(sessions: readonly AccountSessionFacts[], profileId: string, primaryId: string | undefined): AccountSessionFacts[] {
-  return sessions.filter((s) => (s.provider ?? 'claude') === 'claude' && s.sessionType === 'local' && !s.shellOnly && !s.ptyExited && !s.neverStarted
+  return sessions.filter((s) => !!tryGetRendererProvider(s.provider ?? DEFAULT_PROVIDER_ID)?.accountProfiles && s.sessionType === 'local' && !s.shellOnly && !s.ptyExited && !s.neverStarted
     && (s.profileId ?? primaryId) === profileId)
 }
 
@@ -538,18 +540,25 @@ export function showsReviewerBadge(account: AccountView): boolean {
   return account.isReviewerDefault && !account.reviewRefusal && !account.unverified && !account.external
 }
 
+/** What a reviewer sentence calls an assistant: one whose accounts are
+ *  account profiles by its short name ("Claude"), any other by the name main's
+ *  view gives it, else its id. */
+export function reviewerAssistantName(snapshot: AccountsSnapshot | null, providerId: ProviderId): string {
+  const own = tryGetRendererProvider(providerId)
+  return own?.accountProfiles ? own.shortName : (providerView(snapshot, providerId)?.displayName ?? providerId)
+}
+
 /** The one notice shown under a provider's reviewer line when the app
- *  cleared an earlier reviewer choice. Claude on macOS has its own sentence
- *  (the platform rule behind the clearing); anything else says the choice
- *  was cleared and gives the main process's reason. */
+ *  cleared an earlier reviewer choice. Where its accounts share one sign-in of
+ *  the system (the platform rule behind the clearing: Claude Code on macOS) the
+ *  package has its own sentence; anything else says the choice was cleared and
+ *  gives the main process's reason. */
 export function reviewerNotice(snapshot: AccountsSnapshot | null, providerId: ProviderId, platform: string): string | null {
   const notice = snapshot?.reviewerNotices.find((n) => n.providerId === providerId)
   if (!notice) return null
-  if (providerId === 'claude' && platform === 'darwin') {
-    return 'Your earlier Claude reviewer was cleared: on macOS only the normal Claude sign-in can be the Claude reviewer.'
-  }
-  const name = providerId === 'claude' ? 'Claude' : (providerView(snapshot, providerId)?.displayName ?? providerId)
-  return `Your earlier ${name} reviewer was cleared. ${notice.message}`.trim()
+  const shared = tryGetRendererProvider(providerId)?.sharedSystemSignIn
+  if (shared?.platforms.includes(platform)) return shared.reviewerCleared
+  return `Your earlier ${reviewerAssistantName(snapshot, providerId)} reviewer was cleared. ${notice.message}`.trim()
 }
 
 /** "This account is in use (3)." The count is everything holding the
@@ -605,7 +614,7 @@ export function externalHomeWhere(snapshot: AccountsSnapshot | null, p: Pick<Pro
  *  it is the provider's own external home. */
 export function signInMethodLabel(account: Pick<AccountView, 'authMethod'>, p: Pick<ProviderInstallationView, 'providerId' | 'displayName'>): string | null {
   switch (account.authMethod) {
-    case 'browser': return p.providerId === 'codex' ? 'ChatGPT sign-in' : 'Browser sign-in'
+    case 'browser': return `${tryGetRendererProvider(p.providerId)?.browserSignInName ?? 'Browser'} sign-in`
     case 'device': return 'Device code'
     case 'apiKey': return 'API key'
     // The external home is named by the row's title; its method says nothing more.
@@ -706,11 +715,6 @@ export function externalSignInRetired(p: Pick<ProviderInstallationView, 'display
   return `This app no longer uses the ${p.displayName} sign-in already on this computer, so this account cannot be restored.`
 }
 
-/** The command that signs in to a provider's own home on this computer, where
- *  the provider has one; the app never signs in there itself (external
- *  realms refuse sign-in). */
-const EXTERNAL_SIGN_IN_COMMAND: Readonly<Partial<Record<ProviderId, string>>> = Object.freeze({ codex: 'codex login' })
-
 /** What a signed-out or expired row for the provider's own home on this
  *  computer says to do, or null when there is nothing to say. */
 export function externalSignInHint(account: Pick<AccountView, 'external' | 'lastKnownAuthState' | 'operationalState' | 'signingIn'>, provider: Pick<ProviderInstallationView, 'providerId'>): string | null {
@@ -718,7 +722,10 @@ export function externalSignInHint(account: Pick<AccountView, 'external' | 'last
   // one on this computer's own sign-in now (retired, O5): kept as a guard.
   if (!account.external || account.operationalState === 'blocked' || account.signingIn) return null
   if (account.lastKnownAuthState !== 'signed-out' && account.lastKnownAuthState !== 'expired') return null
-  const command = EXTERNAL_SIGN_IN_COMMAND[provider.providerId]
+  // The command that signs in to the program's own home on this computer,
+  // where its package has one; the app never signs in there itself (external
+  // realms refuse sign-in).
+  const command = tryGetRendererProvider(provider.providerId)?.homeSignInCommand
   return command ? `Run ${command} in a terminal, then Check sign-in.` : null
 }
 

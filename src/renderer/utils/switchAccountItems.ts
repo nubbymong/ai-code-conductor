@@ -2,10 +2,10 @@
 //
 // P3.6 (row 22): which accounts the Switch account list offers, and what its
 // doors say of them, for every provider, from one rule, so they can never
-// disagree. Claude's reads exactly as it always has (its profiles:
-// the current one marked, inactive ones greyed). A provider whose sessions
-// run under a registry account (Codex) lists that provider's accounts the
-// same way, archived ones left out, plus the two states its launch picker
+// disagree. A provider whose accounts are account profiles (Claude Code)
+// lists the profiles: the current one marked, inactive ones greyed. A provider
+// whose sessions run under a registry account (Codex) lists that provider's
+// accounts the same way, archived ones left out, plus the two states its launch picker
 // already names: an account that needs attention (blocked) is greyed like
 // an inactive one, and one launched only with that launch's confirmation
 // (this computer's own sign-in, any unverified sign-in) is marked
@@ -18,6 +18,8 @@ import { accountDisplayName, selectProviderAccounts } from '../stores/providerAc
 import { launchNeedsAcknowledgement } from './launchAccount'
 import { sessionProviderAccount } from './accountChip'
 import type { HostMachineAccounts } from '../../shared/host-accounts'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { tryGetRendererProvider } from '../providers/core'
 
 export type SwitchAccountState = 'inactive' | 'needs attention' | 'confirm at launch'
 
@@ -60,8 +62,8 @@ export function switchAccountItems(
   host?: SwitchHostSource,
 ): SwitchAccountItem[] {
   if (!session) return []
-  const provider = session.provider ?? 'claude'
-  if (provider === 'claude') {
+  const provider = session.provider ?? DEFAULT_PROVIDER_ID
+  if (tryGetRendererProvider(provider)?.accountProfiles) {
     return sources.profiles.map((p) => {
       const current = p.id === session.profileId
       const inactive = !isAccountActive(p as AccountProfile)

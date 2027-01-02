@@ -4,6 +4,7 @@ import type { CardModelReading, RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
 import type { Session } from '../../stores/sessionStore'
 import type { ModelRegistry } from '../../../shared/model-registry'
+import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { shortModelName } from './cli-options'
 import { setupClaudeMarkerHost, typeAtClaudePrompt } from './prompt'
 import { claudeRunningOnScreen, claudeTurnOnScreen, claudeUpdateInstalled } from '../../../shared/claude-screen'
@@ -79,6 +80,18 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   screenCountsRunning: true,
   // QWARN40: a turn running on its screen, which the close dialog lists and the Restart warning says.
   turnOnScreen: (lines, _title, silentAtLimit) => claudeTurnOnScreen(lines, silentAtLimit),
+  // Its accounts are the app's account profiles, each told by the email its status line reports, and typed /login signs a
+  // running tab in.
+  accountProfiles: true,
+  sessionSignInCommand: '/login',
+  // On macOS its sign-in is the system's Keychain's one, whatever folder an account has.
+  sharedSystemSignIn: {
+    platforms: ['darwin'],
+    reviewsUse: 'Claude reviews on macOS use your normal Claude sign-in.',
+    reviewerCleared: 'Your earlier Claude reviewer was cleared: on macOS only the normal Claude sign-in can be the Claude reviewer.',
+  },
+  restartOpensConversationList: true,
+  machineCliVersion: (machine) => (machine as Partial<RemoteMachineView>).claudeVersion,
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort: the
   // registry's models and levels, each pick typed as /model or /effort at
   // Claude Code's ready prompt, as the Model pill typed them.

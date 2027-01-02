@@ -10,7 +10,7 @@ import { joinNames, type HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
 import type { ModeControl } from '../../../shared/providers/mode-control'
 import type { ScreenRunning } from '../../../shared/hook-types'
-import type { PlanModeWhy } from '../../../shared/types'
+import type { PlanModeWhy, RemoteUsageNotShown } from '../../../shared/types'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import type { HarnessIcon } from '../../../shared/providers/harness'
 import type { RendererConfigForm } from './config-form'
@@ -195,6 +195,16 @@ export type ConversationRights = (record: object, list: boolean) => {
   readonly keep: object
 }
 
+/** A sign-in of the system that all of an assistant's accounts share. */
+export interface SharedSystemSignIn {
+  /** The systems (`window.electronPlatform`) it is so on. */
+  readonly platforms: readonly string[]
+  /** What the Accounts page says under its reviewer line there. */
+  readonly reviewsUse: string
+  /** What is said there once an earlier reviewer choice has been cleared. */
+  readonly reviewerCleared: string
+}
+
 export interface RendererProviderDescriptor {
   readonly id: ProviderId
   readonly displayName: string
@@ -258,16 +268,46 @@ export interface RendererProviderDescriptor {
    *  harness that says so, whether or not its machine keeps the session (a Restart ends the CLI there first). Absent: none is
    *  offered there. */
   readonly remoteConversationList?: true
-  /** 2.1.3-beta.25 plan phase 4: its accounts sign in on
-   *  other machines as registry accounts, and a tab names its account by
-   *  `providerAccountId` (main's package says the same:
-   *  RemoteAccounts.accountOption). Absent: the accounts machines sign in
-   *  are this computer's account profiles (`profileId`). */
-  readonly remoteAccounts?: 'registry'
   /** 2.1.3-beta.25 plan phase 4, fix round 1: how a sentence says a sign-in
    *  of its accounts on another machine (shared/host-accounts.ts). Absent:
    *  Claude Code's words (utils/hostAccounts.ts DEFAULT_HOST_SIGN_IN_WORDS). */
   readonly remoteSignInWords?: HostSignInWords
+  // -- How a tab is tied to its account. Every member is absent for an
+  // assistant whose accounts are in the app's account list, with no name of
+  // its own for a sign-in, no command, no sign-in shared with the system and
+  // a Restart that goes on with the conversation.
+  /** Its accounts are this computer's account profiles: a tab names the one
+   *  it runs on by the profile's id (`profileId`), told by the email its
+   *  status line reports, here and on a machine (main's package says the
+   *  same of machines: RemoteAccounts.accountOption). Absent: a tab names an
+   *  account of the app's account list (`providerAccountId`). There is one list
+   *  of account profiles and a profile names no assistant, so one package alone
+   *  may say this. Another package that keeps its accounts itself (main's
+   *  accountsManagedBy 'package') has no answer here yet: the window reads its
+   *  accounts as the app's list. */
+  readonly accountProfiles?: true
+  /** What its sign-in in a browser is called, where it has a name of its own. */
+  readonly browserSignInName?: string
+  /** The command that signs in to the program's own home in a terminal. */
+  readonly homeSignInCommand?: string
+  /** The command typed into a running tab of it to sign it in. */
+  readonly sessionSignInCommand?: string
+  /** Where all its accounts share one sign-in of the system, so no second one
+   *  can be added or reviewed with there. */
+  readonly sharedSystemSignIn?: SharedSystemSignIn
+  /** A plain Restart of a tab of it opens its list of conversations. */
+  readonly restartOpensConversationList?: true
+  /** A tab of it carries the account's own report of its usage
+   *  (`allowanceReported`, `allowanceCredits`): once that has come, a window
+   *  it left out is not coming, and the account's credits are shown. */
+  readonly accountUsageReport?: true
+  /** Its own words for the note a tab on another machine shows in place of the
+   *  limits it cannot show, where the shared ones do not hold for it. */
+  readonly remoteUsageWords?: Readonly<Record<RemoteUsageNotShown, { label: string; title: string }>>
+  /** The version of its CLI a machine's last Check found, read from the
+   *  machine's record (shared/remote-machines.ts RemoteMachineView), which is
+   *  left open here. */
+  readonly machineCliVersion?: (machine: object) => string | undefined
   /** The harness's rule for its own notice that it installed
    *  an update which applies once it is started again, read from the tab's
    *  live screen (Claude Code's footer "Update installed ... restart to

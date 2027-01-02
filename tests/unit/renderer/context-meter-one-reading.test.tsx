@@ -35,6 +35,7 @@
  */
 import React, { createElement } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import '../../helpers/window-providers'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { mergeRegistry, type ModelRegistry } from '../../../src/shared/model-registry'

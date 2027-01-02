@@ -11,6 +11,9 @@ import { CANCEL_SWITCH, goesToWords, useSwitchNowEnds, useSwitchWaitsFor, waitin
 import { addressWhereNamedAlike } from '../switch-account/useSwitchNext'
 import { SWITCH_ACCOUNT, SWITCH_NOW } from '../accounts/words'
 import { pinMenuLabel, WATCHDOG_CHECK_ITEMS, WATCHDOG_UNAVAILABLE_HINT } from './sessionsPanelState'
+import { DEFAULT_PROVIDER_ID } from '../../../shared/providers/ids'
+import { tryGetRendererProvider } from '../../providers/core'
+import { assistantName } from '../../provider-names'
 
 export type WatchdogCheckKey = 'rateLimit' | 'overload' | 'safeguard'
 
@@ -99,10 +102,12 @@ export function sessionMenu(v: SessionMenuView): MenuEntry[] {
   // has no Codex replacement until the artifacts record (completion plan,
   // P4.6, a section 19 record the owner signs) decides one: Codex has no
   // artifacts equivalent on either supported version (P3.1 answer 11).
-  const claudeAccountItems = (v.provider ?? 'claude') === 'claude'
-  const openArtifacts = claudeAccountItems ? v.onOpenArtifacts : undefined
-  const signInWeb = claudeAccountItems ? v.onAuthenticateWeb : undefined
-  const signInCode = claudeAccountItems ? v.onSignInCode : undefined
+  const claudeWebItems = (v.provider ?? 'claude') === 'claude'
+  const openArtifacts = claudeWebItems ? v.onOpenArtifacts : undefined
+  const signInWeb = claudeWebItems ? v.onAuthenticateWeb : undefined
+  // The sign-in typed into the tab, where its assistant's package has a command for it.
+  const signInCommand = tryGetRendererProvider(v.provider ?? DEFAULT_PROVIDER_ID)?.sessionSignInCommand
+  const signInCode = signInCommand ? v.onSignInCode : undefined
   // P4.6 (row 58): a Codex row's own web-session item, its account the one the
   // session runs under. Never on a Claude row, whatever the caller passes.
   const chatgptSignIn = v.provider === 'codex' ? v.onCodexWebSignIn : undefined
@@ -139,10 +144,11 @@ export function sessionMenu(v: SessionMenuView): MenuEntry[] {
     }
     if (signInWeb) out.push({ id: 'web', label: asks(v.hasWebSession ? 'Sign in to claude.ai again' : 'Sign in to claude.ai'), run: signInWeb, testId: 'session-ctx-web' })
     if (signInCode) {
+      const name = assistantName(v.provider ?? DEFAULT_PROVIDER_ID)
       out.push({
-        id: 'code', label: 'Sign in to Claude Code', run: signInCode, testId: 'session-ctx-code',
+        id: 'code', label: `Sign in to ${name}`, run: signInCode, testId: 'session-ctx-code',
         why: v.codeNotChecked ? v.codeNotChecked.label : v.codeSignedIn ? 'Signed in' : null,
-        hover: v.codeNotChecked ? v.codeNotChecked.reason : v.codeSignedIn ? 'Already signed in to Claude Code for this account' : 'Runs /login in this session’s terminal',
+        hover: v.codeNotChecked ? v.codeNotChecked.reason : v.codeSignedIn ? `Already signed in to ${name} for this account` : `Runs ${signInCommand} in this session’s terminal`,
       })
     }
   }

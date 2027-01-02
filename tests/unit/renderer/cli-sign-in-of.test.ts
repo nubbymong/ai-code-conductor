@@ -8,7 +8,7 @@
 // session that runs elsewhere.
 //
 // PURE: utils/accountChip.ts only; the renderer descriptors are composed because the account a tab runs on is named by the
-// provider's own word (its descriptor's remoteAccounts), never by its name.
+// provider's own word (its descriptor's accountProfiles), never by its name.
 import { describe, it, expect } from 'vitest'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { claudeCodeMenuState } from '../../../src/renderer/utils/cliSignIn'

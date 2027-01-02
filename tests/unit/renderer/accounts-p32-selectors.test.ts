@@ -16,6 +16,7 @@
  *     no longer open, or a malformed event, does nothing.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import '../../helpers/window-providers'
 import type { AccountsSnapshot, AccountView } from '../../../src/shared/providers'
 import {
   claudeSessionsOnProfile, blockerSessions, sessionTitle, selectArchivedAccounts, canOfferRestore, linkedAccounts, linkCandidates,

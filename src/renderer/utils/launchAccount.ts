@@ -14,6 +14,8 @@ import type { AccountsSnapshot, AccountView, Compatibility, ProviderId } from '.
 import { accountDisplayName, providerStatus, providerUnanswered, providerView, useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { formatSpawnError } from './sessionLaunch'
 import { isConfigLaunchBlocked } from '../hooks/useLaunchConfig'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { tryGetRendererProvider } from '../providers/core'
 
 /**
  * Something the user has to do in Accounts, as a sentence whose own words
@@ -62,14 +64,16 @@ export function openNotice(n: AccountNotice): void {
 export const NEEDS_ATTENTION_TEXT = noticeText(NEEDS_ATTENTION)
 export const SIGNED_IN_ELSEWHERE_TEXT = noticeText(SIGNED_IN_ELSEWHERE)
 
-/** Whether a provider's plain "Restart" opens the resume picker (canvas F7).
- *  A Claude restart always has (main resumes the conversation the tab is on
- *  instead, when it knows it). A Codex session has two restarts: "Restart"
+/** Whether a provider's plain "Restart" opens the resume picker (canvas F7):
+ *  its package says so (Claude Code: main resumes the conversation the tab is
+ *  on instead, when it knows it). Any other (Codex) has two restarts: "Restart"
  *  carries on with the conversation the tab is on (P3.5: main resumes the
  *  one it kept; a new one when there is none), "Restart and pick a
- *  conversation" opens the picker (useRestartSession's `pickConversation`). */
+ *  conversation" opens the picker (useRestartSession's `pickConversation`).
+ *  An assistant this version does not know is read as Claude Code's. */
 export function restartPicksConversation(provider: ProviderId | undefined): boolean {
-  return (provider ?? 'claude') !== 'codex'
+  const own = tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)
+  return !own || !!own.restartOpensConversationList
 }
 
 /** WP2: whether a launch of this provider is one main refuses because the

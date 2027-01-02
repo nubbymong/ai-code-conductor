@@ -3,6 +3,7 @@
 // (5h/7d, like RateLimitBar) next to each account, and show the FULL email
 // un-truncated -- not "5h X% · 7d Y%" text with a clipped email.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import '../../helpers/window-providers'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'

@@ -20,6 +20,7 @@
  *    that the account has room, and nobody has measured it.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import '../../helpers/window-providers'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'

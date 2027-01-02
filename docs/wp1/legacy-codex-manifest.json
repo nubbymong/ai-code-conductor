@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-02T03:51:04.550Z",
-  "head": "eb89a39e3256931376fe0778792d203aafa32c59",
-  "tree": "5456c78966c7f451e0ebf5c82ae3b46db937e3ac",
+  "generatedAt": "2027-01-02T04:44:49.545Z",
+  "head": "8798af3d2c51dea4872a4b799ba35352f5f003bc",
+  "tree": "b3483e8d433307f0ce109f30a253d8f2fd6d3aa9",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7211,
-  "excludedFileCount": 1298,
-  "scannedFileCount": 5913,
+  "trackedFileCount": 7218,
+  "excludedFileCount": 1299,
+  "scannedFileCount": 5919,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1623,
-  "pathDigest": "c2e02c8d8df9f43c72303f0735ee7f268c326ee13af4327cd7bb0ca9951273d6",
+  "matchedPathCount": 1629,
+  "pathDigest": "08e3bb26475437a046339ef34ee80f878909a787d12a851ab11046747cb43873",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3187,10 +3187,9 @@
     {
       "path": "src/renderer/components/AiUsagePopover.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 18
+      "lineCount": 4
     },
     {
       "path": "src/renderer/components/CanvasCompleteButton.tsx",
@@ -3271,7 +3270,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 12
+      "lineCount": 7
     },
     {
       "path": "src/renderer/components/NewAgentDialog.tsx",
@@ -3302,7 +3301,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 39
+      "lineCount": 34
     },
     {
       "path": "src/renderer/components/SessionStatusStrip.tsx",
@@ -3310,22 +3309,21 @@
         "P05",
         "P11"
       ],
-      "lineCount": 41
+      "lineCount": 39
     },
     {
       "path": "src/renderer/components/SettingsPage.tsx",
       "predicates": [
         "P11"
       ],
-      "lineCount": 36
+      "lineCount": 14
     },
     {
       "path": "src/renderer/components/Sidebar.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 18
+      "lineCount": 17
     },
     {
       "path": "src/renderer/components/TerminalView.tsx",
@@ -3420,7 +3418,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 3
+      "lineCount": 2
     },
     {
       "path": "src/renderer/components/agent-hub/AgentHubOnboarding.tsx",
@@ -3535,10 +3533,9 @@
     {
       "path": "src/renderer/components/settings/accounts/accounts-ui.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 3
+      "lineCount": 1
     },
     {
       "path": "src/renderer/components/sidebar/AskConductorDock.tsx",
@@ -3718,7 +3715,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 6
+      "lineCount": 1
     },
     {
       "path": "src/renderer/lib/remoteProgramRestart.ts",
@@ -3790,7 +3787,7 @@
         "P10",
         "P11"
       ],
-      "lineCount": 125
+      "lineCount": 131
     },
     {
       "path": "src/renderer/providers/codex/mode.ts",
@@ -3927,10 +3924,9 @@
       "path": "src/renderer/stores/providerAccountsStore.ts",
       "predicates": [
         "P04",
-        "P05",
         "P11"
       ],
-      "lineCount": 25
+      "lineCount": 18
     },
     {
       "path": "src/renderer/stores/sessionStore.ts",
@@ -3991,10 +3987,9 @@
     {
       "path": "src/renderer/utils/accountChip.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "src/renderer/utils/accountUsageGrid.ts",
@@ -4037,7 +4032,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 6
+      "lineCount": 3
     },
     {
       "path": "src/renderer/utils/hostSignIn.ts",
@@ -4050,10 +4045,9 @@
     {
       "path": "src/renderer/utils/launchAccount.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 20
+      "lineCount": 18
     },
     {
       "path": "src/renderer/utils/logging-consent.ts",
@@ -4065,18 +4059,16 @@
     {
       "path": "src/renderer/utils/sessionLaunch.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 14
+      "lineCount": 10
     },
     {
       "path": "src/renderer/utils/switchAccountItems.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 3
+      "lineCount": 2
     },
     {
       "path": "src/shared/account-memories.ts",
@@ -5846,6 +5838,22 @@
       "lineCount": 376
     },
     {
+      "path": "tests/fixtures/tab-account/answers.json",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "lineCount": 346
+    },
+    {
+      "path": "tests/fixtures/tab-account/drawn.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 354
+    },
+    {
       "path": "tests/fixtures/tab-start-characterisation.json",
       "predicates": [
         "P13"
@@ -6005,6 +6013,14 @@
         "P13"
       ],
       "lineCount": 16
+    },
+    {
+      "path": "tests/helpers/tab-account-world.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 8
     },
     {
       "path": "tests/helpers/tk-folders.ts",
@@ -11801,6 +11817,24 @@
       "lineCount": 23
     },
     {
+      "path": "tests/unit/renderer/tab-account-answers-record.test.tsx",
+      "predicates": [
+        "P05",
+        "P08",
+        "P13"
+      ],
+      "lineCount": 21
+    },
+    {
+      "path": "tests/unit/renderer/tab-account-drawn-record.test.tsx",
+      "predicates": [
+        "P05",
+        "P08",
+        "P13"
+      ],
+      "lineCount": 37
+    },
+    {
       "path": "tests/unit/renderer/tab-on-screen.test.tsx",
       "predicates": [
         "P13"
@@ -11888,6 +11922,15 @@
         "P13"
       ],
       "lineCount": 15
+    },
+    {
+      "path": "tests/unit/renderer/third-harness-accounts.test.tsx",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "lineCount": 23
     },
     {
       "path": "tests/unit/renderer/tip-card-e5.test.tsx",

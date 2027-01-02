@@ -34,6 +34,8 @@ import type { CapState, CapTone } from '../components/ui/Cap'
 import { hostAccountsIn, machineLabel, sessionMachine, type HostMachineRef } from './hostAccounts'
 import { sessionHostAccountId, signsInByRegistry } from './hostProviderAccounts'
 import { sshMappedProfileId } from './sessionLaunch'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { tryGetRendererProvider } from '../providers/core'
 
 /** What a chip's colour is read from. */
 export interface ChipSources {
@@ -164,9 +166,10 @@ function machineSessionAccount(
   return snapshot.accounts.find((a) => a.id === session.providerAccountId && a.providerId === session.provider && !a.external)
 }
 
-/** Whether a session's account is told by its email (Claude Code), not by a registry account of its own. */
+/** Whether a session's account is told by its email (its accounts are account
+ *  profiles: Claude Code), not by a registry account of its own. */
 function namedByEmail(session: { provider?: ProviderId }): boolean {
-  return (session.provider ?? 'claude') === 'claude'
+  return !!tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)?.accountProfiles
 }
 
 /** The chip of a session that runs under a registry account (Codex): its

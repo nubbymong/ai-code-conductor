@@ -32,6 +32,7 @@
 // account's details, its What to do a button that opens each finding whole,
 // and the macOS note is the Feature Guide's alone.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import '../../helpers/window-providers'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
