@@ -98,6 +98,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The Windows installer now also carries the app for a Windows 11 PC with an Arm processor. It has not been tried on such a PC yet.' },
       { type: 'improvement', description: 'The Windows uninstaller asks whether to keep or remove your data. Keep is the default.' },
       { type: 'improvement', description: 'The app runs on Electron 44.13.4, with what Electron has taken over from Chromium since 44.5.1.' },
+      { type: 'fix', description: 'On Windows, a start that left the app without a window, or with an empty one, now mends itself after a few seconds.' },
       { type: 'fix', description: 'On Windows, sessions that open when the app starts find Claude Code by themselves, with no need to press Check again.' },
       { type: 'fix', description: 'Your accounts and your GitHub settings stay as they are when the app cannot read their file for a moment.' },
       { type: 'fix', description: 'After a crash, a tab comes back on the conversation it was on last, also after /clear or /resume. Two tabs no longer come back on one conversation.' },

@@ -396,10 +396,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: accessibility.hooks, tests: accessibility.tests, own: accessibility.own }, 'the account view accessibility spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [150_000] })
     expect(accessibility.ms / MIN).toBe(2.5)
 
-    // 2.1.3-beta.44 (#816): the window hears check, three tests with bounds of their own (90, 90 and 120 s) and no hooks.
+    // 2.1.3-beta.44 (#816): the window hears check, three tests with bounds of their own (90, 90 and 120 s) and no hooks; 2.2.0 (#1047) adds a fourth of
+    // 120 s, a window that draws nothing.
     const windowHears = slots('tests/e2e/window-hears.spec.ts')
-    expect({ hooks: windowHears.hooks, tests: windowHears.tests, own: windowHears.own }, 'the window hears spec: three tests, each with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 3, own: [90_000, 90_000, 120_000] })
-    expect(windowHears.ms / MIN).toBe(5)
+    expect({ hooks: windowHears.hooks, tests: windowHears.tests, own: windowHears.own }, 'the window hears spec: four tests, each with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 4, own: [90_000, 90_000, 120_000, 120_000] })
+    expect(windowHears.ms / MIN).toBe(7)
 
     // 2.1.3-beta.45: the Ask in place check, its start hook, two tests and close hook, each with a bound of its own.
     const askInPlace = slots('tests/e2e/ask-in-place.spec.ts')
@@ -413,7 +414,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
     const checks = windowHears.ms + accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + rightPress.ms + startMeasure.ms + accessibility.ms + askInPlace.ms + signInPanel.ms
     // 2.1.3-beta.45: the three specs of the old update pages went with the pages (16.5 minutes); the after-update spec runs in the Test and Windows build jobs.
-    expect(checks / MIN).toBe(243)
+    expect(checks / MIN).toBe(245)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
