@@ -63,7 +63,8 @@ ipcMain.handle = (channel, fn) => handle(channel, (event, ...args) => {
 
 /**
  * A PowerShell that is ready before the app starts and stops (suspends) the process whose id it is told, and the module that tells it: the app's
- * graphics process, as soon as there is one.
+ * graphics process, as soon as there is one. The app's page is loaded only once that process is stopped: a page that has drawn before it is another
+ * case, which the app leaves as it is.
  */
 async function stopsGraphics(dir: string): Promise<{ module: string; stopped: () => boolean; end: () => void }> {
   const [told, ready, done] = ['told.txt', 'ready.txt', 'done.txt'].map((f) => path.join(dir, f))
@@ -77,7 +78,7 @@ $graphics = Get-Process -Id ([int](Get-Content -LiteralPath $told -Raw))
 if ([Native.Process]::NtSuspendProcess($graphics.Handle) -eq 0) { Set-Content -LiteralPath $done 'stopped' }
 `)
   const module = path.join(dir, 'tell.cjs')
-  fs.writeFileSync(module, `const { app } = require('electron')
+  fs.writeFileSync(module, `const { app, BrowserWindow } = require('electron')
 const fs = require('fs')
 const t = setInterval(() => {
   const graphics = app.getAppMetrics().find((m) => m.type === 'GPU')
@@ -86,6 +87,11 @@ const t = setInterval(() => {
   fs.writeFileSync(${JSON.stringify(told + '.tmp')}, String(graphics.pid))
   fs.renameSync(${JSON.stringify(told + '.tmp')}, ${JSON.stringify(told)})
 }, 5)
+const load = BrowserWindow.prototype.loadFile
+BrowserWindow.prototype.loadFile = async function (file, ...rest) {
+  if (/renderer[\\\\/]index\\.html$/.test(file)) for (let i = 0; i < 2000 && !fs.existsSync(${JSON.stringify(done)}); i++) await new Promise((r) => setTimeout(r, 10))
+  return load.call(this, file, ...rest)
+}
 `)
   const ps = spawn('pwsh', ['-NoProfile', '-File', script, told, ready, done], { stdio: 'ignore' })
   await expect.poll(() => fs.existsSync(ready), { timeout: 30_000 }).toBe(true)
