@@ -481,9 +481,9 @@ or OpenAI through those tools, exactly as they would if you ran them yourself in
 a terminal. A code review works the same way: a Codex review asked for from a
 Claude session sends the change under review to OpenAI through Codex, and a
 Claude review asked for from a Codex session sends it to Anthropic through
-Claude Code; each review direction can be switched off in Settings. Signing in
-to a Codex account runs Codex's own sign-in, which talks to OpenAI directly. The
-app does not add to, intercept, or copy that traffic.
+Claude Code; each review direction can be switched off on the Agent tools page.
+Signing in to a Codex account runs Codex's own sign-in, which talks to OpenAI
+directly. The app does not add to, intercept, or copy that traffic.
 See Anthropic's and OpenAI's privacy policies for how they handle it.
 
 ## What we receive
