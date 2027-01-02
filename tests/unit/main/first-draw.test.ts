@@ -295,6 +295,6 @@ describe('the app', () => {
 
   it('ends its own graphics process and no other', () => {
     expect(call).toContain("graphicsProcess: () => app.getAppMetrics().find((m) => m.type === 'GPU')?.pid,")
-    expect(call).toContain('end: (pid) => { process.kill(pid) },')
+    expect(call).toMatch(/\n\s+end: \(pid\) => \{ process\.kill\(pid\) \},\n/)
   })
 })
