@@ -32,7 +32,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { logError, logInfo, logWarn } from '../debug-logger'
 import { AUTH_STATUS_LAUNCH_ID, gateManagedLaunch, peekGateVerdict } from '../managed-launch-diagnostics'
-import { getProfileConfigDir, getProfilesRoot, getPrimaryProfileId, withProfileHome, readProfilesStrict, removeProfileIdentityCredentials, checkProfileCredentialFolders, profileCredentialFoldersChecked, profileLaunchRefusal, MAC_NON_PRIMARY_REFUSAL, MAC_NOT_CHECKABLE, MANAGED_LAUNCH_REFUSAL } from '../account-profiles'
+import { getProfileConfigDir, getProfilesRoot, getPrimaryProfileId, readProfilesStrict, removeProfileIdentityCredentials, checkProfileCredentialFolders, profileCredentialFoldersChecked, profileLaunchRefusal, MAC_NON_PRIMARY_REFUSAL, MAC_NOT_CHECKABLE, MANAGED_LAUNCH_REFUSAL } from '../account-profiles'
+import { withAccountHome } from '../providers/account-start'
 import { acquireProfileConsumer, holdProfileForRun, pendingProfileRefresh } from '../profile-consumers'
 import { isProfileInUseByLiveSession, sessionsOnProfile } from '../claude-account-identity'
 import { DEFAULT_CLI_AUTH_METHOD, PROFILE_ID_RE, isCliAuthMethod, type CliAuthMethod } from '../../shared/account-web-session'
@@ -224,9 +225,9 @@ const STATUS_TIMEOUT_MS = 10_000
 const CLI_HOLD_GRACE_MS = 60_000
 
 // The environment of a CLI auth run in a profile's home, built where the run
-// starts, in one expression: withProfileHome's hardened environment (its
+// starts, in one expression: withAccountHome's hardened environment (its
 // context named in place, as at every managed launch), with HOME pointed at
-// the profile home as well, except on macOS. There withProfileHome leaves HOME
+// the profile home as well, except on macOS. There withAccountHome leaves HOME
 // at the real home on purpose (the login keychain is found through it, #117),
 // so every profile on a Mac runs on the Mac's one Claude Code sign-in (D2), and
 // a check or a sign-out reads and acts on that sign-in, as a session on the
@@ -321,7 +322,7 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
       // gets the same hardening as a session: ambient authority variables
       // removed, the host control applied last. It used to hand-build
       // `{ ...process.env, USERPROFILE, HOME }`, which is the shape
-      // withProfileHome exists to own -- and being the one launch path that
+      // withAccountHome exists to own -- and being the one launch path that
       // built its own env is exactly how it would have kept inheriting an
       // ambient ANTHROPIC_API_KEY and reported the wrong account as signed
       // in. For HOME, see the note on the CLI auth environment above.
@@ -329,7 +330,7 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
       // run, asynchronously) before the CLI first runs in its home, and the
       // environment below reads their verdict.
       if (!profileCredentialFoldersChecked(profileId)) await checkProfileCredentialFolders(profileId)
-      const env = withLoginShellFolders(Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: AUTH_STATUS_LAUNCH_ID, cwd: probeCwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
+      const env = withLoginShellFolders(Object.assign(withAccountHome({ ...process.env } as Record<string, string>, home, { launchId: AUTH_STATUS_LAUNCH_ID, cwd: probeCwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
       if (runner) {
         // Once the before-quit teardown has run, the status is not read, on
         // any platform and for any program (quit-hold.ts): the account hold
@@ -383,7 +384,7 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
   } catch (e) {
     // CLI absent, slow, or erroring — fall through to the file.
     //
-    // But a managed-launch REFUSAL is not that. `withProfileHome` throws when
+    // But a managed-launch REFUSAL is not that. `withAccountHome` throws when
     // the host control could not be applied, and this bare catch swallowed it
     // with no log line at all; the probe then fell back to reading the
     // credential file and answered as if nothing had happened. This call site
@@ -450,7 +451,7 @@ const LOGOUT_TIMEOUT_MS = 30_000
 
 /** Whether signing this profile out reaches this computer's own Claude Code
  *  sign-in, the one the user's Claude Code uses outside the app:
- *  - macOS: every profile. withProfileHome leaves HOME at the real home there,
+ *  - macOS: every profile. withAccountHome leaves HOME at the real home there,
  *    so the login keychain, and with it the Mac's one Claude Code sign-in, is
  *    what every profile's session runs on (D2, #117);
  *  - elsewhere: the primary profile, whose credentials the app keeps on the
@@ -536,7 +537,7 @@ async function runLogout(profileId: string, runner: ClaudeCliAuthRunner): Promis
     if (!profileCredentialFoldersChecked(profileId)) await checkProfileCredentialFolders(profileId)
     let env: Record<string, string>
     try {
-      env = withLoginShellFolders(Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: 'auth-logout', cwd: runner.cwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
+      env = withLoginShellFolders(Object.assign(withAccountHome({ ...process.env } as Record<string, string>, home, { launchId: 'auth-logout', cwd: runner.cwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
     } catch (e) {
       logWarn(`[account-web] profile ${profileId}: the CLI sign-out was refused -- ${(e as Error)?.message ?? String(e)}. Nothing was run.`)
       if (((e as Error)?.message ?? '').includes(MAC_NON_PRIMARY_REFUSAL)) return refusedLogout('mac-not-primary')

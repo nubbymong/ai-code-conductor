@@ -21,7 +21,7 @@ import { writtenPid } from '../helpers/started-processes'
 // The headless run's neighbours that need the app: the run's environment is this
 // process's own, which the cases below build from nothing.
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
-vi.mock('../../src/main/pty-manager', () => ({ withProfileHome: () => ({ ...process.env }) }))
+vi.mock('../../src/main/providers/account-start', () => ({ withAccountHome: () => ({ ...process.env }) }))
 vi.mock('../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
 vi.mock('../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null }))
 vi.mock('../../src/main/profile-id', () => ({ profileIdFromHome: () => null }))

@@ -96,6 +96,7 @@ vi.mock('../../../src/main/config-manager', async (orig) => ({
 }))
 // The project's settings are clean: these cases are about what counts, not the check.
 vi.mock('../../../src/main/managed-launch-diagnostics', async (orig) => ({ ...(await orig<any>()), gateManagedLaunchDirs: async () => ({ status: 'clean' }) }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => ({ ...env }) }))
 vi.mock('../../../src/main/account-profiles', async (orig) => {
   const nodeFs = require('node:fs') as typeof import('node:fs')
   const nodeOs = require('node:os') as typeof import('node:os')
@@ -114,7 +115,6 @@ vi.mock('../../../src/main/account-profiles', async (orig) => {
     // No folder's permissions are checked or changed, and the launch
     // environment is the spawn's own: a running tab reaches the fake PTY.
     checkProfileCredentialFolders: () => Promise.resolve(),
-    withProfileHome: (env: Record<string, string>) => ({ ...env }),
   }
 })
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: async () => ({ ok: true }) }))

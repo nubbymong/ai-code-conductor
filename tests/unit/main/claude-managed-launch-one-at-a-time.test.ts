@@ -70,6 +70,7 @@ vi.mock('../../../src/main/claude-account-identity', () => ({ captureClaudeAccou
 vi.mock('../../../src/main/session-registry', () => ({ updateSessionMeta: () => {}, clearSessionMeta: () => {}, markPtySessionAlive: () => {}, markPtySessionGone: () => {}, isPtySessionLive: () => false }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => null }))
 vi.mock('../../../src/main/config-manager', async (orig) => ({ ...(await orig<any>()), readConfig: (key: string) => (key === 'configs' ? h.configs : {}), getConfigDir: () => os.tmpdir() }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: () => { throw new Error('never reached: the project gate never answers') } }))
 vi.mock('../../../src/main/account-profiles', async (orig) => {
   const nodeFs = require('node:fs') as typeof import('node:fs')
   const nodeOs = require('node:os') as typeof import('node:os')
@@ -83,7 +84,6 @@ vi.mock('../../../src/main/account-profiles', async (orig) => {
     setupProfileLinks: () => {},
     syncPrimaryCredentialsWithGlobal: () => {},
     backupProfileHomeToCanonical: () => {},
-    withProfileHome: () => { throw new Error('never reached: the project gate never answers') },
   }
 })
 vi.mock('../../../src/main/profile-consumers', async (orig) => ({ ...(await orig<any>()), acquireProfileConsumer: () => () => {}, pendingProfileRefresh: () => h.refresh }))

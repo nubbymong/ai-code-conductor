@@ -45,9 +45,9 @@ vi.mock('../../src/main/update-watcher', () => ({
   getInstallPath: () => '',
   getProjectRootPath: () => ''
 }))
+vi.mock('../../src/main/providers/account-start', () => ({ withAccountHome: (env: unknown) => env }))
 vi.mock('../../src/main/pty-manager', () => ({
   resolveClaudeForPty: () => ({ cmd: 'claude' }),
-  withProfileHome: (env: unknown) => env
 }))
 // A PTY that "runs /insights" and exits cleanly straight away. The report.html
 // each run then archives is seeded per-profile in the test setup.

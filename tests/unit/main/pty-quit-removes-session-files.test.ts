@@ -108,12 +108,12 @@ vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
 }))
 // No account: these launches run outside any account's folders, and nothing of
 // a real account is read or changed.
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => ({ ...env }) }))
 vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
   getPrimaryProfileId: () => null,
   setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
   checkProfileCredentialFolders: () => Promise.resolve(),
-  withProfileHome: (env: Record<string, string>) => ({ ...env }),
 }))
 // Main's accounts service: none.
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))

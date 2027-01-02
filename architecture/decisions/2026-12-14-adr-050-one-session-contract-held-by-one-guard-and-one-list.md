@@ -119,6 +119,7 @@ item by item, and one test holds it to the claim. A first-party harness may
 name a built-in row where the app's own code still does an item for it. S2.10
 moved no built-in row. ADR-045's line that S2.10 and the launch move empty the
 built-in list now reads: the launch move empties it.
+*2027-01-02 (#1037): the list is empty and the built-in kind is gone (ADR-045).*
 
 2.1.3-beta.42 (#847) added a tab's mode and its run's version with no new
 store: what the record says is on the window's session record, and when the

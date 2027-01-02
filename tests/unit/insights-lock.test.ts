@@ -42,9 +42,9 @@ vi.mock('../../src/main/update-watcher', () => ({
   getInstallPath: () => '',
   getProjectRootPath: () => '',
 }))
+vi.mock('../../src/main/providers/account-start', () => ({ withAccountHome: (env: unknown) => env }))
 vi.mock('../../src/main/pty-manager', () => ({
   resolveClaudeForPty: () => ({ cmd: 'claude' }),
-  withProfileHome: (env: unknown) => env,
 }))
 // A PTY that never exits, so runInsights stays in flight at step 1 (await).
 vi.mock('node-pty', () => ({

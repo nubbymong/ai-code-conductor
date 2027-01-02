@@ -838,8 +838,10 @@ export class AccountsService {
     return resolveCapability(p.capabilities, key, { providerId: p.id, platform: this.deps.platform, experimentalEnabled: experimental })
   }
 
+  /** Whether this service manages the package's accounts: the package states they are the registry's, and it has what
+   *  the registry needs to manage them. A member alone makes no package managed. */
   private managesAccounts(p: ProviderPackage): boolean {
-    return !!p.auth && !!p.realmFolders && providerRealmKind(p.id) !== null
+    return p.accountsManagedBy === 'registry' && !!p.auth && !!p.realmFolders && providerRealmKind(p.id) !== null
   }
 
   private pkg(providerId: ProviderId): ProviderPackage | null {

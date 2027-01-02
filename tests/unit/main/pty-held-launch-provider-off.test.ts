@@ -110,6 +110,7 @@ vi.mock('../../../src/main/managed-launch-diagnostics', async (importOriginal) =
 }))
 // An account is a folder under the test's root, named by an id of the real
 // shape; nothing of a real account is read or changed.
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => ({ ...env }) }))
 vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/account-profiles')>()
   const nodePath = require('path') as typeof import('path')
@@ -122,7 +123,6 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
     getPrimaryProfileId: () => null,
     setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
     checkProfileCredentialFolders: () => h.folderCheck ?? Promise.resolve(),
-    withProfileHome: (env: Record<string, string>) => ({ ...env }),
   }
 })
 // The accounts service's answer is the only thing scripted; the rule that asks

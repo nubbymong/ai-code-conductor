@@ -127,6 +127,7 @@ vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
 }))
 // A managed account stood in: its home is this test's folder, and nothing is
 // read from or changed on a real account's folders.
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>, home: string | null) => (home ? { ...env, USERPROFILE: home } : env) }))
 vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
   isValidProfileId: (id: string) => id === PROFILE,
@@ -134,7 +135,6 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   getProfileConfigDir: () => h.profileHome,
   setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
   checkProfileCredentialFolders: () => h.credentialCheck ?? Promise.resolve(),
-  withProfileHome: (env: Record<string, string>, home: string | null) => (home ? { ...env, USERPROFILE: home } : env),
 }))
 
 // Main's launch rule says the provider may start: a launch that was held

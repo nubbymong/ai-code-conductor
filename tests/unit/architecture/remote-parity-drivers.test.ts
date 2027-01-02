@@ -114,7 +114,7 @@ describe('the settings a local start of Claude Code writes are read from both fu
 describe('the variables that keep an account apart on a local start are read from the functions that set them', () => {
   /** The four functions of the account's launch, made up, with one more line wherever a test puts it. */
   const accountSource = (inRealmSet = ''): ReturnType<typeof parseSource> => parseSource(`
-    import { realmEnvForProvider } from './providers'
+    import { realmEnvForProvider } from '../index'
     function withProfileHome(env, home) { const next = { ...env, USERPROFILE: home }; if (linux) next.HOME = home; return realmEnvForProvider('x', next, { set: realmSet }) }
     function profileHomeLaunchBase(env, home) { const next = { ...env, ...sharedConfigPins(home) }; const pathKey = Object.keys(next).find((k) => k.toLowerCase() === 'path') ?? 'PATH'; next[pathKey] = 'p'; return next }
     function profileRealmSet(home) { const realmSet = { USERPROFILE: home }; realmSet.ANTHROPIC_CONFIG_DIR = 'a'; ${inRealmSet} return realmSet }

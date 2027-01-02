@@ -77,10 +77,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   listProfiles: () => [],
 }))
 // The agent's environment is not what these cases are about.
-vi.mock('../../../src/main/pty-manager', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/pty-manager')>()),
-  withProfileHome: (env: Record<string, string>) => env,
-}))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => env }))
 // The account hold and the account refresh wait are the real ones, recorded in order.
 vi.mock('../../../src/main/profile-consumers', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/profile-consumers')>()

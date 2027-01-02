@@ -6,8 +6,7 @@
 // assistant's code, so whatever a surface cannot do for it is something the app
 // decides by name.
 //
-// Every item of the harness checklist is claimed by members (no built-in row,
-// no gap). Nothing here starts a program or reads a disk: the operations answer
+// Every item of the harness checklist is claimed by members (no gap). Nothing here starts a program or reads a disk: the operations answer
 // as a made-up CLI would.
 import { z } from 'zod'
 import type { ProviderCapabilities, ProviderId } from '../../../src/shared/providers'
@@ -195,6 +194,7 @@ export const kitePackage: ProviderPackage = {
   harness,
   ambientAuthVariables: ['KITE_API_KEY'],
   ownedLaunchVariables: ['KITE_HOME'],
+  accountsManagedBy: 'registry',
   enablement: { settingsKey: 'kiteEnabled', absent: 'undecided', answeredKey: 'kiteAnswered' },
   settings: {
     file: 'settings.json',

@@ -37,9 +37,9 @@ vi.mock('../../src/main/account-profiles', async (importOriginal) => ({
   listProfiles: () => h.profiles,
 }))
 vi.mock('../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
+vi.mock('../../src/main/providers/account-start', () => ({ withAccountHome: (e: unknown) => e }))
 vi.mock('../../src/main/pty-manager', () => ({
   resolveClaudeForPty: () => ({ cmd: 'claude' }),
-  withProfileHome: (e: unknown) => e,
 }))
 vi.mock('node-pty', () => ({
   spawn: () => {

@@ -40,7 +40,7 @@ vi.mock('child_process', () => ({
   },
   execSync: vi.fn(),
 }))
-vi.mock('../../src/main/pty-manager', () => ({ withProfileHome: (env: Record<string, string>) => env }))
+vi.mock('../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => env }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
 
 const { spawnClaudeHeadless, assertHeadlessOptions } = await import('../../src/main/claude-headless')

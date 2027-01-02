@@ -135,6 +135,7 @@ vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
   readConfigChecked: () => ({ value: {}, outcome: 'ok' }),
   getConfigDir: () => h.root,
 }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: Record<string, string>) => ({ ...env }) }))
 vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
   isValidProfileId: (id: unknown) => id === 'tabacctprofile1' || id === 'tabacctprofile2',
@@ -147,7 +148,6 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   assertSignInTabAccountActive: () => {},
   setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
   checkProfileCredentialFolders: () => Promise.resolve(),
-  withProfileHome: (env: Record<string, string>) => ({ ...env }),
 }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: async () => ({ ok: true }) }))

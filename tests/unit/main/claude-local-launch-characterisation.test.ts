@@ -208,12 +208,14 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   checkProfileCredentialFolders: async () => {},
   assertAccountActive: (id: string) => { if (h.inactive) throw new Error('inactive account ' + id) },
   assertSignInTabAccountActive: (id: string) => { if (h.inactive) throw new Error('inactive account ' + id) },
-  // The account folder's variables, as the profile home puts them (the one door the launch reaches the profile store by).
-  withProfileHome: (env: Record<string, string>, home: string | null, context?: Rec) => {
+  recordManagedLaunchPreflight: () => {},
+}))
+// The account folder's variables, as the profile home puts them (the one door the launch reaches the profile store by).
+vi.mock('../../../src/main/providers/account-start', () => ({
+  withAccountHome: (env: Record<string, string>, home: string | null, context?: Rec) => {
     rec('withProfileHome', { home, launchId: context?.launchId, cwd: context?.cwd, probe: context?.probe, projectGate: context?.projectGate ?? null })
     return home ? { ...env, USERPROFILE: home, HOME: home } : env
   },
-  recordManagedLaunchPreflight: () => {},
 }))
 vi.mock('../../../src/main/managed-launch-diagnostics', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/managed-launch-diagnostics')>()),

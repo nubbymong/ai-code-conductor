@@ -91,13 +91,13 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
     ...real,
     setupProfileLinks: () => {},
     checkProfileCredentialFolders: () => Promise.resolve(),
-    withProfileHome: (...args: Parameters<typeof real.withProfileHome>) => {
-      const [env, home] = args
-      if (!home) return real.withProfileHome(...args)
-      return { ...env }
-    },
   }
 })
+
+// The account's start: its home's variables are not what these cases are about.
+vi.mock('../../../src/main/providers/account-start', () => ({
+  withAccountHome: (env: Record<string, string>, home: string | null) => (home ? { ...env } : env),
+}))
 
 const { _setRootsForTest, getProfileConfigDir } = await import('../../../src/main/account-profiles')
 const { spawnPty, killPty, writePty, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting } = await import('../../../src/main/pty-manager')

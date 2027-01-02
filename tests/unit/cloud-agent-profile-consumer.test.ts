@@ -7,6 +7,11 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 // On Windows a start with a recent answer of the PATH walk (claude-cli-probe.ts) is synchronous, and the
 // cases here are about that path (the hold, the release, the waits), not about the lookup, which
 // windows-program-lookup.test.ts covers: the answer is always recent here.
+// The account's start is the real composition. The door in front of it asks which package keeps the home, and these
+// cases' homes are stand-in folders outside the accounts' root, so it is passed over (account-start.test.ts).
+vi.mock('../../src/main/providers/account-start', async () => ({
+  withAccountHome: (await vi.importActual<typeof import('../../src/main/providers/claude/account-home')>('../../src/main/providers/claude/account-home')).withProfileHome,
+}))
 vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => 'C:\\Tools\\claude.exe',

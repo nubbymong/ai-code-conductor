@@ -2,8 +2,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { withProfileHome } from '../../src/main/pty-manager'
-import { sharedConfigPins, _setRootsForTest, upsertProfile } from '../../src/main/account-profiles'
+import { sharedConfigPins, withProfileHome } from '../../src/main/providers/claude/account-home'
+import { _setRootsForTest, upsertProfile } from '../../src/main/account-profiles'
 import { composeProviders } from '../../src/main/providers/compose'
 
 // withProfileHome takes the Claude package's OWN policy -- the ambient

@@ -25,9 +25,9 @@ vi.mock('../../../src/main/account-profiles', async (orig) => ({
   listProfiles: () => [],
   setupProfileLinks: () => {},
 }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: () => ({ ...h.homeEnv }) }))
 vi.mock('../../../src/main/pty-manager', () => ({
   resolveClaudeForPty: () => ({ cmd: 'claude' }),
-  withProfileHome: () => ({ ...h.homeEnv }),
 }))
 vi.mock('node-pty', () => ({
   spawn: (_cmd: string, _args: string[], opts: { env: Record<string, string> }) => {

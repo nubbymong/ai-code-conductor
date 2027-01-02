@@ -25,9 +25,6 @@
     "src/main/github/session/codex-rollout-loader.ts": {
       "comparisons": 1
     },
-    "src/main/index.ts": {
-      "comparisons": 1
-    },
     "src/main/insights-cross-account.ts": {
       "comparisons": 2
     },

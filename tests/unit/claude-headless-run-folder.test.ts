@@ -40,7 +40,7 @@ vi.mock('child_process', () => ({
   execSync: vi.fn(),
 }))
 // The account's environment: it sets a switch the run's own options override.
-vi.mock('../../src/main/pty-manager', () => ({ withProfileHome: (env: any) => ({ ...env, FROM_PROFILE: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '0' }) }))
+vi.mock('../../src/main/providers/account-start', () => ({ withAccountHome: (env: any) => ({ ...env, FROM_PROFILE: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '0' }) }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
 
 const { spawnClaudeHeadless, assertHeadlessOptions } = await import('../../src/main/claude-headless')

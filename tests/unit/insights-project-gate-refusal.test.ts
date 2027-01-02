@@ -39,11 +39,15 @@ vi.mock('../../src/main/account-profiles', async (importOriginal) => ({
 // The trusted cwd is the INSTALL path when it exists: the test points it at a
 // directory it controls, so the real gate reads real files.
 vi.mock('../../src/main/update-watcher', () => ({ getInstallPath: () => h.installPath, getProjectRootPath: () => '' }))
-// pty-manager pulls in electron; only its two exports the runner uses are
-// provided, and `withProfileHome` is the REAL choke point, not an identity stub.
+// pty-manager pulls in electron; only its one export the runner uses is
+// provided, and the account's start is composed by the REAL choke point.
+// The account's start is the real composition. The door in front of it asks which package keeps the home, and these
+// cases' homes are stand-in folders outside the accounts' root, so it is passed over (account-start.test.ts).
+vi.mock('../../src/main/providers/account-start', async () => ({
+  withAccountHome: (await vi.importActual<typeof import('../../src/main/providers/claude/account-home')>('../../src/main/providers/claude/account-home')).withProfileHome,
+}))
 vi.mock('../../src/main/pty-manager', async () => ({
   resolveClaudeForPty: () => ({ cmd: 'claude' }),
-  withProfileHome: (await vi.importActual<typeof import('../../src/main/account-profiles')>('../../src/main/account-profiles')).withProfileHome,
 }))
 vi.mock('node-pty', () => ({
   spawn: () => {

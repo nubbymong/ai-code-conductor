@@ -682,8 +682,7 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
  *  place: this package's own members (and its window's, `descriptor.<path>`; the
  *  realm folders, the launch and the usage port as the composition root wires
  *  them; Sentinel reads its supported range and its analysis runner from the
- *  package, and the check itself is the app's), a built-in row where the app's
- *  own code still does it (its icon), the seam gap `doneInAppCode` where the
+ *  package, and the check itself is the app's), the seam gap `doneInAppCode` where the
  *  app's own code does an item added to the checklist later and the package has
  *  no member yet (its config options), or a known gap by name where Codex does
  *  not do an item the way Claude Code does (parity = the same as Claude Code;
@@ -729,7 +728,6 @@ export { CODEX_CONVERSATIONS } from './conversations'
 export { CODEX_TOOLS } from './tools'
 export const CODEX_HARNESS: HarnessClaim = {
   level: 'full',
-  firstParty: true,
   items: {
     name: { members: ['displayName', 'session.displayName'] },
     icon: { members: ['descriptor.icon'] },
@@ -840,6 +838,8 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     ambientAuthVariables: codexAmbientAuthVariables,
     ownedLaunchVariables: codexOwnedLaunchVariables,
     enablement: CODEX_ENABLEMENT,
+    // Its accounts are the app's registry's to manage: it signs them in (auth) and makes their folders (realmFolders).
+    accountsManagedBy: 'registry',
     // Where the CLI's own installer puts it, and what the CLI makes in an account's home for one run.
     installFolder: CODEX_INSTALL_FOLDER,
     homeThrowaway: CODEX_THROWAWAY,

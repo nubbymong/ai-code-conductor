@@ -31,6 +31,8 @@ import path from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { KITE_ID, kitePackage } from '../../fixtures/third-harness/main'
+import { kiteKeepingHomes } from '../../fixtures/third-harness/own-homes'
+import type { AccountStartContext } from '../../../src/main/providers/core'
 import { kiteDescriptor } from '../../fixtures/third-harness/window'
 
 const h = vi.hoisted(() => ({
@@ -181,6 +183,23 @@ const { isSentinelProvider } = await import('../../../src/shared/sentinel-types'
 const { WatchdogManager } = await import('../../../src/main/watchdog/watchdog-manager')
 const { askConductorProviderNow } = await import('../../../src/renderer/lib/askConductorGate')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
+const { accountHomeEnv } = await import('../../../src/main/start-preparation')
+const { spawnClaudeHeadless } = await import('../../../src/main/claude-headless')
+const { initCloudAgentManager, dispatchAgent, _resetCloudAgentLatchForTest } = await import('../../../src/main/cloud-agent-manager')
+const { MANAGED_LAUNCH_REFUSAL } = await import('../../../src/main/launch-refusal')
+
+/** The folders the variant of Kite that keeps its own accounts' homes says are its. */
+const ownHomes = (): string => path.join(h.root, 'kite-homes')
+/** `check` with that variant registered where Kite is, and Kite registered again after it. */
+async function keepingItsOwnHomes<T>(check: () => T | Promise<T>): Promise<T> {
+  const before = mainCore.listProviderPackages()
+  const register = (packages: typeof before): void => {
+    mainCore._resetProviderRegistryForTest()
+    for (const p of packages) mainCore.registerProviderPackage(p)
+  }
+  register(before.map((p) => (p.id === KITE_ID ? kiteKeepingHomes(ownHomes()) : p)))
+  try { return await check() } finally { register(before) }
+}
 
 interface Subject {
   id: string
@@ -532,6 +551,57 @@ const SURFACES: readonly Surface[] = [
       h.settings = {}
       return watched ? null : 'no watcher starts for its session'
     },
+  },
+  // For a variant of Kite that keeps its accounts' homes itself (own-homes.ts): the first two starts below take an
+  // account's home from Claude Code's list, or an account from the app's registry. The third is given one of its homes,
+  // and its package composes it (third-harness-own-homes.test.ts); what the run waits for before that, and holds, goes
+  // by Claude Code's account ids.
+  {
+    // The home a plain terminal, a sign-in tab and a session of an account start in (start-preparation.ts).
+    id: 'own-home-terminal', what: 'a terminal started on an account it keeps itself', control: false,
+    check: () => keepingItsOwnHomes(() => {
+      try {
+        const made = accountHomeEnv({ sessionId: 'own-home-terminal', account: 'kite-one', env: { PATH: '' }, options: undefined, cwd: '' })
+        return made.env.KITE_HOME === path.join(ownHomes(), 'kite-one') ? null : 'the start is given a home from Claude Code\'s list of accounts'
+      } catch (e) {
+        const said = (e as Error).message
+        if (!said.startsWith(MANAGED_LAUNCH_REFUSAL)) throw e
+        return said
+      }
+    }),
+  },
+  {
+    // The door a cloud agent's request comes in by; a run itself starts the program.
+    id: 'own-home-agent', what: 'a cloud agent on an account it keeps itself', control: false,
+    check: () => keepingItsOwnHomes(async () => {
+      h.settings = { kiteEnabled: true, kiteAnswered: true }
+      _resetCloudAgentLatchForTest()
+      initCloudAgentManager(() => null)
+      try {
+        const answer = await dispatchAgent({ name: 'Maps', description: 'Draw the maps', projectPath: project, provider: KITE_ID, profileId: 'kite-one' })
+        if ('refused' in answer) return answer.refused.message
+        if ('rejected' in answer) return String(answer.rejected)
+        return answer.status === 'failed' ? String(answer.error) : null
+      } finally { h.settings = {} }
+    }),
+  },
+  {
+    // The settings verdict is what is read here: the hold on the account and the wait for a renewal go by the same id
+    // as it (profileIdFromHome). The composition refuses once asked, so the run starts no program.
+    id: 'own-home-headless', what: 'a headless run on an account it keeps itself', control: false,
+    check: () => keepingItsOwnHomes(async () => {
+      const { accountHome } = mainCore.listProviderPackages().find((p) => p.id === KITE_ID)!
+      const asked: AccountStartContext[] = []
+      const composed = vi.spyOn(accountHome!, 'startEnv').mockImplementation((_env, _home, context) => {
+        asked.push(context)
+        throw new Error(`${MANAGED_LAUNCH_REFUSAL}: asked only what the run is composed with.`)
+      })
+      try {
+        await spawnClaudeHeadless(['-p'], 1000, 'prompt', path.join(ownHomes(), 'kite-one'), undefined, { cwd: project })
+      } finally { composed.mockRestore() }
+      if (asked.length !== 1) return `its package was asked for the run's environment ${asked.length} times`
+      return asked[0].projectGate ? null : 'the run is composed with no verdict of its folder\'s settings check, waits for no renewal and holds no account'
+    }),
   },
   // The window's own rule for which assistant Ask Conductor runs on.
   {

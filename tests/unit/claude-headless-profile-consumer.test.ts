@@ -45,9 +45,9 @@ vi.mock('child_process', () => ({
   // Reached at import by the provider packages this suite now composes.
   execFile: vi.fn(),
 }))
-// withProfileHome pulls in the heavy pty-manager graph (reaches electron); stub it.
-vi.mock('../../src/main/pty-manager', () => ({
-  withProfileHome: (env: any) => {
+// The environment of the account's start is not what these cases are about; stub it.
+vi.mock('../../src/main/providers/account-start', () => ({
+  withAccountHome: (env: any) => {
     if (gate.refuse) throw new Error('[profiles] refusing a managed Claude launch: the project\'s own settings could redirect this account -- settings.json: apiKeyHelper. Remove those keys.')
     return env
   },

@@ -8,9 +8,9 @@
 //  - The rule per OS, a set CLAUDE_CONFIG_DIR first.
 //  - A profile's folder: `<profile home>/.claude` on Windows and Linux, the
 //    real ~/.claude on macOS; never the profile home itself.
-//  - It is the folder the real launch environment names (withProfileHome),
-//    read the same way, so the two cannot drift; an inherited
-//    CLAUDE_CONFIG_DIR is not it.
+//  - It is the folder the real launch environment names (withProfileHome,
+//    providers/claude/account-home.ts), read the same way, on each platform,
+//    so the two cannot drift; an inherited CLAUDE_CONFIG_DIR is not it.
 // This computer's own home is a made-up folder the test sets (os.homedir),
 // and the profile id is made up, so nothing comes from the machine that runs
 // the suite.
@@ -21,8 +21,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  claudeConfigDirOfLaunch, profileClaudeConfigDir, getProfileConfigDir, withProfileHome, _setRootsForTest, upsertProfile,
+  claudeConfigDirOfLaunch, profileClaudeConfigDir, getProfileConfigDir, _setRootsForTest, upsertProfile,
 } from '../../../src/main/account-profiles'
+import { withProfileHome } from '../../../src/main/providers/claude/account-home'
 import { composeProviders } from '../../../src/main/providers/compose'
 
 // withProfileHome takes the Claude package's own policy from the registry,
@@ -46,6 +47,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   Object.defineProperty(process, 'platform', PLATFORM)
   _setRootsForTest(null)
   fs.rmSync(sandbox, { recursive: true, force: true })
@@ -92,5 +94,15 @@ describe('a managed account\'s folder', () => {
     const launch = withProfileHome(inherited, getProfileConfigDir(PROFILE))
     expect(launch.CLAUDE_CONFIG_DIR).toBeUndefined()
     expect(claudeConfigDirOfLaunch(launch)).toBe(profileClaudeConfigDir(PROFILE))
+  })
+
+  // Mutation to prove this can fail: move the platform rule of profileClaudeConfigDir, or the home the composition
+  // redirects, for one of these and not the other.
+  it.each(['win32', 'linux', 'darwin', 'freebsd'] as const)('%s: the two name the same folder', (p) => {
+    runsOn(p)
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
+    const inherited = { PATH: '/x', SystemRoot: 'C:\\Windows', USERPROFILE: ownHome, HOME: ownHome }
+    const launch = withProfileHome(inherited, getProfileConfigDir(PROFILE))
+    expect(claudeConfigDirOfLaunch(launch, p)).toBe(profileClaudeConfigDir(PROFILE))
   })
 })

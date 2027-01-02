@@ -74,7 +74,7 @@ const rel = (abs: string) => abs.replace(/\\/g, '/').slice(ROOT.replace(/\\/g, '
 const lower = (p: string) => p.toLowerCase()
 
 const CORE_DIRS = ['src/shared/providers/', 'src/main/providers/core/', 'src/renderer/providers/core/']
-const CORE_FILES = ['src/main/providers/index.ts', 'src/main/providers/types.ts', 'src/main/providers/host-color-scheme.ts', 'src/main/providers/start.ts']
+const CORE_FILES = ['src/main/providers/account-start.ts', 'src/main/providers/index.ts', 'src/main/providers/types.ts', 'src/main/providers/host-color-scheme.ts', 'src/main/providers/start.ts']
 const ROOTS = { main: 'src/main/providers/compose.ts', renderer: 'src/renderer/providers/index.ts' }
 const ROOT_FILES = [ROOTS.main, ROOTS.renderer, 'src/renderer/providers/compose-at-load.ts']
 // The usage reading's root, and the one file of a package it imports.

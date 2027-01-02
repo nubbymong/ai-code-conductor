@@ -131,6 +131,19 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
       if (typeof rf[fn] !== 'function') return `realmFolders.${fn}() must be a function`
     }
   }
+  const ah = pkg.accountHome
+  if (ah !== undefined) {
+    if (typeof ah !== 'object' || ah === null) return 'accountHome must be an object when present'
+    for (const fn of ['keeps', 'startEnv'] as const) {
+      if (typeof ah[fn] !== 'function') return `accountHome.${fn}() must be a function`
+    }
+  }
+  // Who manages the accounts is stated in words, and the words fit the members.
+  const who: unknown = pkg.accountsManagedBy
+  if (who !== undefined && who !== 'registry' && who !== 'package') return "accountsManagedBy must be 'registry' or 'package' when present"
+  if (rf !== undefined && who !== 'registry') return "a package with realmFolders must state accountsManagedBy 'registry'"
+  if (ah !== undefined && who !== 'package') return "a package with accountHome must state accountsManagedBy 'package'"
+  if (who === 'package' && ah === undefined) return "accountsManagedBy 'package' needs accountHome"
   const pricing = pkg.pricing
   if (pricing !== undefined) {
     if (typeof pricing !== 'object' || pricing === null) return 'pricing must be an object when present'

@@ -148,7 +148,7 @@ function enclosingLiteral(lines: readonly string[], i: number): string {
 }
 
 export function profileHomeEnvOffenders(files: ReadonlyArray<{ path: string; text: string }>): string[] {
-  const ALLOWED = new Set(['src/main/account-profiles.ts'])   // the choke point itself
+  const ALLOWED = new Set(['src/main/providers/claude/account-home.ts'])   // the choke point itself
   /** Lines outside the choke point that may name a home variable as a STRING,
    *  matched on the EXACT source line. A path allowlist would exempt everything
    *  else in the same file; this exempts one known declaration and nothing more,
@@ -314,7 +314,7 @@ export function profileHomeEnvOffenders(files: ReadonlyArray<{ path: string; tex
       // claude-cli-auth re-sets HOME unconditionally for the macOS keychain
       // reason withProfileHome documents. Scoped to THAT line, so a hand-built
       // env elsewhere in the same file still fails.
-      if (line.includes('withProfileHome')) return
+      if (line.includes('withProfileHome') || line.includes('withAccountHome')) return
       if (exempted(f.path, lines, i)) return
       offenders.push(`${f.path}:${i + 1}  ${line.trim()}`)
     })
@@ -361,10 +361,24 @@ export function withProfileHomeCallsWithoutProbeDecision(
   return withProfileHomeCallSites(files).filter((c) => !/\bprobe\s*:/.test(c.args)).map((c) => c.where)
 }
 
-/** Every `withProfileHome(...)` call site in production source, with the text of
- *  its arguments. One scanner, because both guards below ask a question about
- *  the SAME set of calls and a second copy of the alias resolution is a second
- *  thing to keep correct. */
+/** The names a start in an account's home is composed by: the composition in
+ *  Claude Code's package (withProfileHome), the door every caller outside a
+ *  package asks (withAccountHome, providers/account-start.ts) and the package
+ *  member the door calls (startEnv, ProviderPackage.accountHome). A call of any
+ *  of them is held to the same rules. */
+const COMPOSING_NAMES = ['withProfileHome', 'withAccountHome', 'startEnv'] as const
+
+/** The one call that only hands a start on, the door's to the package that keeps
+ *  the home: its arguments are its caller's, which is checked. Exempt on its
+ *  exact line, in its own file, and only while that line is there once. */
+const HANDS_ON = new Map<string, string>([
+  ['src/main/providers/account-start.ts', 'started = keeper.startEnv(env, home, context)'],
+])
+
+/** Every such call site in production source, with the text of its arguments.
+ *  One scanner, because both guards below ask a question about the SAME set of
+ *  calls and a second copy of the alias resolution is a second thing to keep
+ *  correct. */
 export function withProfileHomeCallSites(
   files: ReadonlyArray<{ path: string; text: string }>,
 ): Array<{ where: string; args: string }> {
@@ -387,9 +401,10 @@ export function withProfileHomeCallSites(
   // Fixed-point, because a rebinding can be renamed again (`const a =
   // withProfileHome; const b = a`). Bounded by the number of names found, which
   // only ever grows, so it terminates.
-  const names = new Set(['withProfileHome'])
+  const names = new Set<string>(COMPOSING_NAMES)
+  const renamed = new RegExp(`\\b(?:${COMPOSING_NAMES.join('|')})\\s+as\\s+([A-Za-z_$][\\w$]*)`, 'g')
   for (const f of files) {
-    for (const a of f.text.matchAll(/\bwithProfileHome\s+as\s+([A-Za-z_$][\w$]*)/g)) names.add(a[1])
+    for (const a of f.text.matchAll(renamed)) names.add(a[1])
   }
   // COMMENTS ARE NOT CODE, and here that is load-bearing rather than tidy: this
   // file's own neighbour documents the contract with the line
@@ -401,6 +416,16 @@ export function withProfileHomeCallSites(
     path: f.path,
     text: f.text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1'),
   }))
+  // A DESTRUCTURED rename (`const { startEnv: go } = pkg.accountHome`) has the
+  // composing name on the LEFT of the `:`, where the re-binding below reads it on
+  // the right. Taken from a `{ ... } =` pattern, one level of nesting included.
+  const PATTERN = /\{(?:[^{}]|\{[^{}]*\})*\}\s*(?::[^=;{}]*)?=(?![=>])/g
+  const TAKEN_AS = new RegExp(`\\b(?:${COMPOSING_NAMES.join('|')})\\s*:\\s*([A-Za-z_$][\\w$]*)`, 'g')
+  for (const f of code) {
+    for (const [pattern] of f.text.matchAll(PATTERN)) {
+      for (const a of pattern.matchAll(TAKEN_AS)) names.add(a[1])
+    }
+  }
   for (let grew = true; grew; ) {
     grew = false
     const known = [...names].join('|')
@@ -430,6 +455,12 @@ export function withProfileHomeCallSites(
     while ((m = re.exec(f.text)) !== null) {
       // The declaration is not a call. (The re-export carries no `(` at all.)
       if (/function\s+$/.test(f.text.slice(Math.max(0, m.index - 24), m.index))) continue
+      const handsOn = HANDS_ON.get(f.path)
+      if (handsOn !== undefined) {
+        const lines = f.text.split(/\r?\n/)
+        const at = f.text.slice(0, m.index).split(/\r?\n/).length - 1
+        if (lines[at].trim() === handsOn && lines.filter((l) => l.trim() === handsOn).length === 1) continue
+      }
       const args = callArgumentText(f.text, m.index + m[0].length - 1)
       // An unbalanced call is reported as having NO arguments, so it fails both
       // guards rather than passing either -- fail closed, as before.
@@ -985,10 +1016,12 @@ describe('sanitising the app-owned settings copy', () => {
 describe('the profile settings copy on disk', () => {
   let tmp = ''
   let profiles: typeof import('../../src/main/account-profiles')
+  let composition: typeof import('../../src/main/providers/claude/account-home')
 
   beforeAll(async () => {
     composeProviders()
     profiles = await import('../../src/main/account-profiles')
+    composition = await import('../../src/main/providers/claude/account-home')
   })
 
   beforeEach(() => {
@@ -1110,7 +1143,7 @@ describe('the profile settings copy on disk', () => {
     profiles.setupProfileLinks(p.id)
     const home = profiles.getProfileConfigDir(p.id)
     expect(fs.lstatSync(path.join(home, '.claude')).isSymbolicLink(), '.claude is a link, so nothing under it is private').toBe(false)
-    for (const root of [profiles.profileRealmConfigRoot(home), profiles.profileSecureStorageRoot(home)]) {
+    for (const root of [profiles.profileRealmConfigRoot(home), composition.profileSecureStorageRoot(home)]) {
       if (!root) continue // macOS: not redirected, by design
       expect(fs.existsSync(root), root).toBe(true)
       // Resolves INSIDE the profile home -- not through a link to anywhere else.
@@ -1420,16 +1453,17 @@ describe('the profile settings copy on disk', () => {
 // Layer 3 at the launch paths: every managed launch, and only managed launches.
 // ---------------------------------------------------------------------------
 describe('the launch paths', () => {
-  let withProfileHome: typeof import('../../src/main/account-profiles').withProfileHome
+  let withProfileHome: typeof import('../../src/main/providers/claude/account-home').withProfileHome
   let profileRealmConfigRoot: typeof import('../../src/main/account-profiles').profileRealmConfigRoot
-  let sharedConfigPins: typeof import('../../src/main/account-profiles').sharedConfigPins
+  let sharedConfigPins: typeof import('../../src/main/providers/claude/account-home').sharedConfigPins
 
   beforeAll(async () => {
     composeProviders()
     const m = await import('../../src/main/account-profiles')
-    withProfileHome = m.withProfileHome
+    const composition = await import('../../src/main/providers/claude/account-home')
+    withProfileHome = composition.withProfileHome
     profileRealmConfigRoot = m.profileRealmConfigRoot
-    sharedConfigPins = m.sharedConfigPins
+    sharedConfigPins = composition.sharedConfigPins
   })
 
   // On macOS a launch for a profile home asks which account is the primary one
@@ -3000,7 +3034,8 @@ describe('the launch paths', () => {
       // ...and the paths the user DOES start are not marked probes, or the
       // panel would answer with a stale session.
       for (const p of ['src/main/start-preparation.ts', 'src/main/insights-runner.ts', 'src/main/cloud-agent-manager.ts']) {
-        const call = /withProfileHome\([^;]*?\)/s.exec(byFile(p))?.[0] ?? ''
+        const call = /withAccountHome\([^;]*?\)/s.exec(byFile(p))?.[0] ?? ''
+        expect(call, `${p} asks for its account's home`).toContain('launchId')
         expect(call, `${p} should be a user-started launch`).not.toMatch(/probe:\s*true/)
       }
     })
@@ -3255,6 +3290,35 @@ describe('the launch paths', () => {
     expect(call(' *  - PATH: withProfileHome APPENDS <home>/.local/bin to the inherited PATH\nconst e = PATH(1)')).toEqual([])
   })
 
+  // Mutations to prove this can fail: leave a name out of COMPOSING_NAMES,
+  // exempt the hand-on line in every file, or read no destructured rename.
+  it('...and the guards hold a call of the door, and of the package member, as they hold the composition\'s', () => {
+    const call = (text: string, path = 'src/main/rogue.ts') => withProfileHomeCallsWithoutContext([{ path, text }])
+    expect(call('const e = withAccountHome(base, home)')).toHaveLength(1)
+    expect(call("const e = withAccountHome(base, home, { launchId: 'x' })")).toEqual([])
+    expect(call('const e = pkg.accountHome.startEnv(base, home)')).toHaveLength(1)
+    expect(call('const e = pkg.accountHome?.startEnv(base, home, context)')).toHaveLength(1)
+    expect(call("import { withAccountHome as enter } from './providers/account-start'\nconst e = enter(base, home)")).toHaveLength(1)
+    expect(call('const homes = { startEnv: withProfileHome }\nconst e = homes.startEnv(base, home)')).toHaveLength(1)
+    // A destructured rename, of each of the three names.
+    for (const name of ['withProfileHome', 'withAccountHome', 'startEnv']) {
+      expect(call(`const { ${name}: go } = pkg.accountHome\nconst e = go(base, home)`), name).toHaveLength(1)
+      expect(call(`const { accountHome: { ${name}: go } }: Ops = pkg\nconst e = go(base, home)`), name).toHaveLength(1)
+      // A comment, and an object that only has the name, are no rename.
+      expect(call(`// const { ${name}: go } = pkg.accountHome\nconst e = go(base, home)`), name).toEqual([])
+      expect(call(`const o = { ${name}: go }\nconst e = go(base, home)`), name).toEqual([])
+    }
+    expect(withProfileHomeCallsWithoutProbeDecision([{ path: 'src/main/a.ts', text: "withAccountHome(e, home, { launchId: 'x' })" }])).toEqual(['src/main/a.ts:1'])
+    expect(withProfileHomeCallsWithoutGateDecision([{ path: 'src/main/a.ts', text: "withAccountHome(e, home, { launchId: 'x', cwd })" }])).toEqual(['src/main/a.ts:1'])
+    // The door's own hand-on line: exempt in its file, once; nowhere else.
+    const door = 'src/main/providers/account-start.ts'
+    const handOn = '    started = keeper.startEnv(env, home, context)\n'
+    expect(call(handOn, door)).toEqual([])
+    expect(call(handOn)).toHaveLength(1)
+    expect(call(handOn + handOn, door)).toHaveLength(2)
+    expect(call(handOn + 'const e = keeper.startEnv(env, home, context)', door)).toHaveLength(1)
+  })
+
   it('...and that guard itself goes red on a synthetic violation', () => {
     // Verify-the-verifier. A source-scanning guard that cannot fail is
     // decoration, and the previous version of this one was exactly that: its
@@ -3355,8 +3419,11 @@ describe('the launch paths', () => {
 
     // Legitimate forms stay green: the choke point itself, a re-application on
     // its own result, a remote `%USERPROFILE%` command string, and a log line.
-    expect(profileHomeEnvOffenders([{ path: 'src/main/account-profiles.ts', text: 'USERPROFILE: home' }])).toEqual([])
+    expect(profileHomeEnvOffenders([{ path: 'src/main/providers/claude/account-home.ts', text: 'USERPROFILE: home' }])).toEqual([])
+    // The accounts' list and folders compose nothing: they are judged like any other file.
+    expect(profileHomeEnvOffenders([{ path: 'src/main/account-profiles.ts', text: 'USERPROFILE: home' }])).toHaveLength(1)
     expect(profileHomeEnvOffenders([{ path: 'src/main/x.ts', text: 'Object.assign(withProfileHome(e, home), { HOME: home })' }])).toEqual([])
+    expect(profileHomeEnvOffenders([{ path: 'src/main/x.ts', text: 'Object.assign(withAccountHome(e, home), { HOME: home })' }])).toEqual([])
     expect(profileHomeEnvOffenders([{ path: 'src/main/x.ts', text: 'const s = "%USERPROFILE%\\\\.claude"' }])).toEqual([])
     expect(profileHomeEnvOffenders([{ path: 'src/main/x.ts', text: 'logInfo(`USERPROFILE=${home}`)' }])).toEqual([])
 
@@ -4218,15 +4285,19 @@ describe('a refused managed launch is never silent', () => {
     // and the fault goes back to being invisible -- so assert the linkage on a
     // REAL refusal rather than on the constant alone.
     const profiles = await import('../../src/main/account-profiles')
+    const { withProfileHome } = await import('../../src/main/providers/claude/account-home')
+    const { withAccountHome } = await import('../../src/main/providers/account-start')
     _resetProviderRegistryForTest()   // no package registered -> declares no control
-    let thrown: unknown
-    try {
-      profiles.withProfileHome({ PATH: '/x' }, '/home/a')
-    } catch (e) {
-      thrown = e
+    // The composition's own refusal, and the door's when no package keeps the home.
+    for (const start of [
+      () => withProfileHome({ PATH: '/x' }, '/home/a'),
+      () => withAccountHome({ PATH: '/x' }, '/home/a', { launchId: 'x' }),
+    ]) {
+      let thrown: unknown
+      try { start() } catch (e) { thrown = e }
+      expect(thrown).toBeInstanceOf(Error)
+      expect((thrown as Error).message.startsWith(profiles.MANAGED_LAUNCH_REFUSAL)).toBe(true)
     }
-    expect(thrown).toBeInstanceOf(Error)
-    expect((thrown as Error).message.startsWith(profiles.MANAGED_LAUNCH_REFUSAL)).toBe(true)
     composeProviders()
   })
 

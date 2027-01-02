@@ -8,6 +8,8 @@ import type { ProviderInstallFolder, ProviderPackage } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
 import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
+import { isProfileHome } from '../../account-profiles'
+import { withProfileHome } from './account-home'
 import { resolveClaudeBinary, buildClaudeLocalSpawn, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, elevatedKeptVariables, claudeSignInTabPath } from './spawn'
 import { CLAUDE_LIFECYCLE } from './lifecycle'
 import { CLAUDE_LOCAL_LAUNCH } from './local-launch'
@@ -53,6 +55,10 @@ export {
   claudeManagedCliCompatibility, claudeManagedLaunchPreflight, claudeTransportSettingsEnv,
 } from './managed-launch'
 export type { AuthorityKind, AuthorityEntry } from './managed-launch'
+
+// A reviewer's launch in an account's home (account-home.ts), which the composition root hands back through the ports.
+export { profileRealmLaunch } from './account-home'
+export type { ProfileRealmLaunch } from './account-home'
 
 // profiles.json as the neutral account registry sees it (WP2, design 6.2).
 export { claudeLegacySnapshot, claudeProfilePathRef } from './legacy-accounts'
@@ -360,22 +366,18 @@ export const claudeOwnedLaunchVariables: readonly string[] = [
 /** S2.7.3, the harness contract: what Claude Code owes the app, against the one
  *  checklist (src/shared/providers/harness.ts, 20 items), item by item at each
  *  place: this package's own members (and its window's, `descriptor.<path>`), or
- *  a built-in row where the app's own code still does it for Claude Code (the
- *  prologue of its local tab, its launch line, hooks, account folders and
- *  status, until the launch move brings them here), or
- *  a known gap by name. An item added to the checklist after those rows were
- *  written carries no built-in row: where the app's own code does it and this
- *  package has no member yet, its cell is the one seam gap, `doneInAppCode`
+ *  a known gap by name. Where the app's own code does it and this package has
+ *  no member yet, its cell is the one seam gap, `doneInAppCode`
  *  (the conformance test pins the list, and it only shrinks). Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
-const claudeBuiltIn = (file: string, name: string): HarnessCell => ({ builtIn: { file, export: name } })
 /** The tab on this computer, and the tab this computer's session helper holds: what comes before it (the account it
  *  runs under, what it waits for, the project settings check, its variables) and the start itself are this package's
  *  (prepare.ts, local-launch.ts). */
 const CLAUDE_TAB: HarnessCell = { members: ['session.localLaunch.prepare', 'session.localLaunch.start'] }
 /** The same, and for a held tab the hooks it is told of and how a later run takes it over and serves it. */
 const CLAUDE_HELD_TAB: HarnessCell = { members: ['session.localLaunch.prepare', 'session.localLaunch.start', 'session.heldHookKinds', 'session.lifecycle.takeOver', 'session.lifecycle.serveUnseen'] }
-const CLAUDE_PROFILE_HOME = claudeBuiltIn('src/main/account-profiles.ts', 'withProfileHome')
+// An account's home on this computer and a start in it (account-home.ts), which the app asks for by the home.
+const CLAUDE_PROFILE_HOME: HarnessCell = { members: ['accountHome.keeps', 'accountHome.startEnv'] }
 // What an account's usage is without a request: the figure an open session delivered, and the newest reading (usage.ts).
 const CLAUDE_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
 // The carry of a switched conversation's workflow journals: the lifecycle's doors (journal-carries.ts) and the prompt it hears.
@@ -414,7 +416,6 @@ export { CLAUDE_CONVERSATIONS } from './conversations'
 export { CLAUDE_TOOLS } from './tools'
 export const CLAUDE_HARNESS: HarnessClaim = {
   level: 'full',
-  firstParty: true,
   items: {
     name: { members: ['displayName', 'session.displayName'] },
     icon: { members: ['descriptor.icon'] },
@@ -485,6 +486,9 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     // What an unfinished write of its own leaves in a home (home-leftovers.ts).
     homeLeftovers: CLAUDE_HOME_LEFTOVERS,
     installFolder: CLAUDE_INSTALL_FOLDER,
+    // Its accounts' homes are its own: the profile homes of account-profiles.ts, a start in one composed by account-home.ts.
+    accountsManagedBy: 'package',
+    accountHome: { keeps: (home) => isProfileHome(home), startEnv: withProfileHome },
     ...(deps.legacyAccountsIo ? { legacyAccounts: createClaudeLegacyAccountsPort(deps.legacyAccountsIo) } : {}),
     // A reviewer for Codex sessions: discovery, a review-only launch in the
     // reviewer account's profile home, and the adapter (commit 5b). Claude

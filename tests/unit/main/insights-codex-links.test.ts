@@ -44,7 +44,8 @@ vi.mock('fs', async (orig) => {
 })
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resourcesDir, registerSetupHandlers: () => {} }))
 vi.mock('../../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
-vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }), withProfileHome: (env: unknown) => env }))
+vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }) }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: unknown) => env }))
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('no PTY') } }))
 // The model run is the registered Codex package's Insights port (P4.7 fix
 // pass 1); the module behind the real port is mocked too, so neither starts

@@ -21,8 +21,6 @@ export interface HarnessClaimCell {
 }
 
 const PATH_RE = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/
-const FILE_RE = /^src\/(?:[\w.-]+\/)*[\w.-]+\.tsx?$/
-const EXPORT_RE = /^[A-Za-z_$][\w$]*$/
 const GAP_RE = /^[a-z][A-Za-z0-9]{2,63}$/
 /** Where a member is never looked for: what every object, function, list and string has. */
 const NOT_OWN = new Set<unknown>([Object.prototype, Function.prototype, Array.prototype, String.prototype])
@@ -112,11 +110,12 @@ export function claimCells(claim: unknown): HarnessClaimCell[] {
   return out
 }
 
-function cellProblems(pkg: HarnessJudged, firstParty: boolean, where: string, cell: unknown, descriptor: unknown): string[] {
+function cellProblems(pkg: HarnessJudged, where: string, cell: unknown, descriptor: unknown): string[] {
   if (!isRecord(cell)) return [`${where}: missing`]
-  const kinds = (['members', 'builtIn', 'gap'] as const).filter((k) => Object.hasOwn(cell, k))
-  const extra = Object.keys(cell).filter((k) => k !== 'members' && k !== 'builtIn' && k !== 'gap')
-  if (kinds.length !== 1 || extra.length > 0) return [`${where}: a cell is exactly one of members, built in or a gap`]
+  const unknown = Object.keys(cell).find((k) => k !== 'members' && k !== 'gap')
+  if (unknown !== undefined) return [`${where}: ${JSON.stringify(unknown)} is not a kind of cell; a cell is exactly one of members or a gap`]
+  const kinds = (['members', 'gap'] as const).filter((k) => Object.hasOwn(cell, k))
+  if (kinds.length !== 1) return [`${where}: a cell is exactly one of members or a gap`]
   if (kinds[0] === 'members') {
     const members = cell.members
     if (!Array.isArray(members) || members.length === 0) return [`${where}: members name at least one member`]
@@ -128,29 +127,18 @@ function cellProblems(pkg: HarnessJudged, firstParty: boolean, where: string, ce
     }
     return problems
   }
-  if (kinds[0] === 'builtIn') {
-    const row = cell.builtIn
-    const problems: string[] = []
-    if (!firstParty) problems.push(`${where}: a built-in row, for ${pkg.id}, whose claim is not first-party`)
-    if (!isRecord(row) || typeof row.file !== 'string' || !FILE_RE.test(row.file) || row.file.split('/').includes('..') || typeof row.export !== 'string' || !EXPORT_RE.test(row.export)) {
-      problems.push(`${where}: a built-in row names a source file under src/ and the name it exports`)
-    }
-    return problems
-  }
   return typeof cell.gap === 'string' && GAP_RE.test(cell.gap) ? [] : [`${where}: a gap with no name`]
 }
 
 /**
  * The problems of a package's harness claim, as plain strings; none when the
  * claim holds. A problem is: no claim; a level that is not one of the three;
- * a `firstParty` that is not `true`; an item of the claimed level or a lower one that is missing; an item that is
+ * an item of the claimed level or a lower one that is missing; an item that is
  * not on the checklist; a place missing from an item that has places (or one
- * that is not a place, or places on an item that has none); a cell that is not
- * exactly one of members, built in or a gap; a member path that does not
- * resolve on the package, or resolves to something that does nothing; a
- * built-in row in a claim that does not declare itself first-party (a fact of
- * the claim, which the conformance test pins, not a test of the package's id),
- * or one that names no source file and export; a gap with no name. `descriptor`: the harness's window descriptor,
+ * that is not a place, or places on an item that has none); a cell that holds
+ * any other kind, or is not exactly one of members or a gap; a member path that
+ * does not resolve on the package, or resolves to something that does nothing;
+ * a gap with no name. `descriptor`: the harness's window descriptor,
  * handed by the caller (the test, which has the registered one): a member that names the window's part is
  * read on it, and a descriptor of another id, or one that names no id, is a problem, once, before any cell.
  */
@@ -165,8 +153,6 @@ export function harnessProblems(pkg: HarnessJudged, descriptor?: unknown): strin
     else if (descriptor.id !== pkg.id) problems.push(`the window descriptor handed is for ${JSON.stringify(descriptor.id)}, not ${JSON.stringify(pkg.id)}`)
   }
   if (level < 0) problems.push(`level ${JSON.stringify(claim.level)} is not a harness level`)
-  if (Object.hasOwn(claim, 'firstParty') && claim.firstParty !== true) problems.push('firstParty is true, or not in the claim')
-  const firstParty = claim.firstParty === true
   if (!isRecord(claim.items)) return [...problems, 'the claim names no items']
   const items = claim.items
   for (const key of Object.keys(items)) if (!ITEM_IDS.has(key)) problems.push(`${key}: not on the checklist`)
@@ -178,15 +164,15 @@ export function harnessProblems(pkg: HarnessJudged, descriptor?: unknown): strin
     }
     if (!item.places) {
       if (isRecord(entry) && Object.keys(entry).some((k) => PLACE_IDS.has(k))) problems.push(`${item.id}: has no places`)
-      else problems.push(...cellProblems(pkg, firstParty, item.id, entry, descriptor))
+      else problems.push(...cellProblems(pkg, item.id, entry, descriptor))
       continue
     }
-    if (!isRecord(entry) || Object.keys(entry).some((k) => k === 'members' || k === 'builtIn' || k === 'gap')) {
+    if (!isRecord(entry) || Object.keys(entry).some((k) => k === 'members' || k === 'gap')) {
       problems.push(`${item.id}: is owed at each place (${HARNESS_PLACES.join(', ')})`)
       continue
     }
     for (const key of Object.keys(entry)) if (!PLACE_IDS.has(key)) problems.push(`${item.id}: ${JSON.stringify(key)} is not a place`)
-    for (const place of HARNESS_PLACES) problems.push(...cellProblems(pkg, firstParty, `${item.id} at ${place}`, Object.hasOwn(entry, place) ? entry[place] : undefined, descriptor))
+    for (const place of HARNESS_PLACES) problems.push(...cellProblems(pkg, `${item.id} at ${place}`, Object.hasOwn(entry, place) ? entry[place] : undefined, descriptor))
   }
   return problems
 }

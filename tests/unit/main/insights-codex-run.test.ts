@@ -69,7 +69,8 @@ vi.mock('../../../src/main/debug-logger', async (importOriginal) => ({
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resourcesDir, registerSetupHandlers: () => {} }))
 vi.mock('../../../src/main/update-watcher', () => ({ getInstallPath: () => '', getProjectRootPath: () => '' }))
 vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => () => {}, waitForProfileRefresh: async () => {} }))
-vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }), withProfileHome: (env: unknown) => env }))
+vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude' }) }))
+vi.mock('../../../src/main/providers/account-start', () => ({ withAccountHome: (env: unknown) => env }))
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('no Claude PTY in a Codex run') } }))
 vi.mock('../../../src/main/claude-headless', () => ({ spawnClaudeHeadless: async () => { throw new Error('no Claude run in a Codex run') } }))
 vi.mock('../../../src/main/providers/codex/insights-exec', () => ({

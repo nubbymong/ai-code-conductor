@@ -7830,6 +7830,16 @@
       "note": ""
     },
     {
+      "path": "tests/fixtures/account-home-record/accounts.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: who manages each registered assistant's accounts and what the accounts service answers, held byte for byte (WP1.66); tests/unit/main/accounts-managed-record.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/fixtures/codex-rollouts/malformed.jsonl",
       "predicates": [
         "P01"
@@ -10648,6 +10658,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "2.1.3-beta.45: an assistant's first sign-in on this computer, one door on the accounts service; the cases for a package without a way of its own drive the real Codex package against a fake CLI (tests/unit/main/accounts-first-sign-in.test.ts). No legacy Codex surface (WP1.68)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/accounts-managed-record.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test (tests/unit/main/accounts-managed-record.test.ts): the accounts service's snapshot and every answer that asks who manages an assistant's accounts, against the record; it drives the shared accounts service on the real Codex package against a fake CLI (WP1.66). No legacy Codex surface (WP1.68)",
       "note": ""
     },
     {
@@ -13725,6 +13746,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/providers/account-start.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test (tests/unit/providers/account-start.test.ts): the one door to a start in an account's home asks the package that keeps it and starts nothing otherwise; no provider name compared by the app (WP1.68)",
+      "note": "builds stand-in packages from the Codex package under the two registrable ids; no process, no file"
+    },
+    {
       "path": "tests/unit/providers/claude-cli-auth-runner.test.ts",
       "predicates": [
         "P13"
@@ -14727,6 +14758,18 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP3 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md) test (tests/unit/providers/codex/usage-last-seen.test.ts): ordering, tail bounds, the file cap, links at every level, only rollout files under sessions/YYYY/MM/DD opened (never auth.json), the live figure per realm (WP1.68); WP2 P3 usage track MP3 round-1 review fixes: cases for the asynchronous port, the walk budget and day cap, folder and file identity re-checks, the rollout reported last, the cache and single read, live-figure expiry, and the real port through an injected fs api (WP1.68); tests/unit/providers/codex/usage-last-seen.test.ts; WP2 P3 usage track MP3 round-2 review fixes: cases for the crowded day folder and its entry bound, a rollout that could not be read, a failure inside the read, inode 0, the timeout and the single hung read, and the port handing names to a visitor (WP1.68); tests/unit/providers/codex/usage-last-seen.test.ts",
       "note": "host-safe: in-memory filesystem port"
+    },
+    {
+      "path": "tests/unit/providers/core/account-home.test.ts",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test (tests/unit/providers/core/account-home.test.ts): what registration takes of a package that keeps its accounts' homes, that a harness claim may name its members, and who manages a package's accounts as the package states it; no provider name compared by the app (WP1.68)",
+      "note": "builds the Codex package as a stand-in to register; no process"
     },
     {
       "path": "tests/unit/providers/core/start-members.test.ts",

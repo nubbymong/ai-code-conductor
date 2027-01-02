@@ -91,10 +91,16 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
     ...real,
     setupProfileLinks: () => {},
     checkProfileCredentialFolders: () => Promise.resolve(),
-    withProfileHome: (...args: Parameters<typeof real.withProfileHome>) => {
-      const [env, home, context] = args
-      if (!home) return real.withProfileHome(...args)
-      if (context?.projectGate?.status === 'refused') throw new Error(`${real.MANAGED_LAUNCH_REFUSAL}: the project's own settings could redirect this account`)
+  }
+})
+
+// The account's start: refused on a refused project verdict, as the app's composition refuses it.
+vi.mock('../../../src/main/providers/account-start', async () => {
+  const { MANAGED_LAUNCH_REFUSAL } = await import('../../../src/main/launch-refusal')
+  return {
+    withAccountHome: (env: Record<string, string>, home: string | null, context?: { projectGate?: { status: string } | null }) => {
+      if (!home) return env
+      if (context?.projectGate?.status === 'refused') throw new Error(`${MANAGED_LAUNCH_REFUSAL}: the project's own settings could redirect this account`)
       return { ...env }
     },
   }

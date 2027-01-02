@@ -1,0 +1,523 @@
+{
+ "platform": "win32",
+ "envs": [
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b|<root>/resources/account-profiles/profile-made-up-0/.local/bin",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "ANTHROPIC_API_KEY": "made-up key",
+   "CLAUDE_CONFIG_DIR": "made-up dir",
+   "USERPROFILE": "made-up-profile"
+  },
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b|<root>/resources/account-profiles/profile-made-up-1/.local/bin",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "ANTHROPIC_API_KEY": "made-up key",
+   "CLAUDE_CONFIG_DIR": "made-up dir",
+   "USERPROFILE": "made-up-profile"
+  },
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b|<root>/resources/account-profiles/profile-made-up-1/.local/bin",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "ANTHROPIC_API_KEY": "made-up ANTHROPIC_API_KEY",
+   "CLAUDE_CONFIG_DIR": "made-up CLAUDE_CONFIG_DIR",
+   "USERPROFILE": "made-up USERPROFILE",
+   "AGENT_PROXY_AUTH_TOKEN": "made-up AGENT_PROXY_AUTH_TOKEN",
+   "AGENT_PROXY_URL": "made-up AGENT_PROXY_URL",
+   "ANTHROPIC_API_HOST": "made-up ANTHROPIC_API_HOST",
+   "ANTHROPIC_ASSETS_HOST": "made-up ANTHROPIC_ASSETS_HOST",
+   "ANTHROPIC_AUTH_TOKEN": "made-up ANTHROPIC_AUTH_TOKEN",
+   "ANTHROPIC_AWS_API_KEY": "made-up ANTHROPIC_AWS_API_KEY",
+   "ANTHROPIC_AWS_BASE_URL": "made-up ANTHROPIC_AWS_BASE_URL",
+   "ANTHROPIC_AWS_WORKSPACE_ID": "made-up ANTHROPIC_AWS_WORKSPACE_ID",
+   "ANTHROPIC_BASE_URL": "made-up ANTHROPIC_BASE_URL",
+   "ANTHROPIC_BEDROCK_BASE_URL": "made-up ANTHROPIC_BEDROCK_BASE_URL",
+   "ANTHROPIC_BEDROCK_MANTLE_BASE_URL": "made-up ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
+   "ANTHROPIC_BEDROCK_REGION_PREFIX": "made-up ANTHROPIC_BEDROCK_REGION_PREFIX",
+   "ANTHROPIC_CONFIG_DIR": "made-up ANTHROPIC_CONFIG_DIR",
+   "ANTHROPIC_CUSTOM_HEADERS": "made-up ANTHROPIC_CUSTOM_HEADERS",
+   "ANTHROPIC_ENVIRONMENT_KEY": "made-up ANTHROPIC_ENVIRONMENT_KEY",
+   "ANTHROPIC_FEDERATION_RULE_ID": "made-up ANTHROPIC_FEDERATION_RULE_ID",
+   "ANTHROPIC_FOUNDRY_API_KEY": "made-up ANTHROPIC_FOUNDRY_API_KEY",
+   "ANTHROPIC_FOUNDRY_AUTH_TOKEN": "made-up ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+   "ANTHROPIC_FOUNDRY_BASE_URL": "made-up ANTHROPIC_FOUNDRY_BASE_URL",
+   "ANTHROPIC_FOUNDRY_RESOURCE": "made-up ANTHROPIC_FOUNDRY_RESOURCE",
+   "ANTHROPIC_GOOGLE_CLOUD_BASE_URL": "made-up ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
+   "ANTHROPIC_GOOGLE_CLOUD_LOCATION": "made-up ANTHROPIC_GOOGLE_CLOUD_LOCATION",
+   "ANTHROPIC_GOOGLE_CLOUD_PROJECT": "made-up ANTHROPIC_GOOGLE_CLOUD_PROJECT",
+   "ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID": "made-up ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID",
+   "ANTHROPIC_IDENTITY_TOKEN": "made-up ANTHROPIC_IDENTITY_TOKEN",
+   "ANTHROPIC_IDENTITY_TOKEN_FILE": "made-up ANTHROPIC_IDENTITY_TOKEN_FILE",
+   "ANTHROPIC_ORGANIZATION_ID": "made-up ANTHROPIC_ORGANIZATION_ID",
+   "ANTHROPIC_PROFILE": "made-up ANTHROPIC_PROFILE",
+   "ANTHROPIC_SCOPE": "made-up ANTHROPIC_SCOPE",
+   "ANTHROPIC_SERVICE_ACCOUNT_ID": "made-up ANTHROPIC_SERVICE_ACCOUNT_ID",
+   "ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION": "made-up ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION",
+   "ANTHROPIC_UNIX_SOCKET": "made-up ANTHROPIC_UNIX_SOCKET",
+   "ANTHROPIC_VERTEX_BASE_URL": "made-up ANTHROPIC_VERTEX_BASE_URL",
+   "ANTHROPIC_VERTEX_PROJECT_ID": "made-up ANTHROPIC_VERTEX_PROJECT_ID",
+   "ANTHROPIC_WORKSPACE_ID": "made-up ANTHROPIC_WORKSPACE_ID",
+   "CCR_OAUTH_TOKEN_FILE": "made-up CCR_OAUTH_TOKEN_FILE",
+   "CCR_SESSION_ACCOUNT_EMAIL": "made-up CCR_SESSION_ACCOUNT_EMAIL",
+   "CCR_SESSION_PROFILE": "made-up CCR_SESSION_PROFILE",
+   "CLAUDEAI_SUCCESS_URL": "made-up CLAUDEAI_SUCCESS_URL",
+   "CLAUDE_AI_HOST": "made-up CLAUDE_AI_HOST",
+   "CLAUDE_AI_ORIGIN": "made-up CLAUDE_AI_ORIGIN",
+   "CLAUDE_ARTIFACT_HOST_GRANT": "made-up CLAUDE_ARTIFACT_HOST_GRANT",
+   "CLAUDE_BG_AUTH_SNAPSHOT_PATH": "made-up CLAUDE_BG_AUTH_SNAPSHOT_PATH",
+   "CLAUDE_BG_CLAIM_AUTH": "made-up CLAUDE_BG_CLAIM_AUTH",
+   "CLAUDE_BG_DISPATCHER_RATE_LIMIT_TIER": "made-up CLAUDE_BG_DISPATCHER_RATE_LIMIT_TIER",
+   "CLAUDE_BG_DISPATCHER_SUBSCRIPTION_TYPE": "made-up CLAUDE_BG_DISPATCHER_SUBSCRIPTION_TYPE",
+   "CLAUDE_BG_PTY_AUTH": "made-up CLAUDE_BG_PTY_AUTH",
+   "CLAUDE_BG_RV_AUTH": "made-up CLAUDE_BG_RV_AUTH",
+   "CLAUDE_BG_SOCKET_TOKENS_PATH": "made-up CLAUDE_BG_SOCKET_TOKENS_PATH",
+   "CLAUDE_BRIDGE_BASE_URL": "made-up CLAUDE_BRIDGE_BASE_URL",
+   "CLAUDE_BRIDGE_OAUTH_TOKEN": "made-up CLAUDE_BRIDGE_OAUTH_TOKEN",
+   "CLAUDE_BRIDGE_REATTACH_OWNER_ACCT": "made-up CLAUDE_BRIDGE_REATTACH_OWNER_ACCT",
+   "CLAUDE_BRIDGE_REATTACH_OWNER_ORG": "made-up CLAUDE_BRIDGE_REATTACH_OWNER_ORG",
+   "CLAUDE_BRIDGE_SESSION_INGRESS_URL": "made-up CLAUDE_BRIDGE_SESSION_INGRESS_URL",
+   "CLAUDE_CODE_ACCOUNT_TAGGED_ID": "made-up CLAUDE_CODE_ACCOUNT_TAGGED_ID",
+   "CLAUDE_CODE_ACCOUNT_UUID": "made-up CLAUDE_CODE_ACCOUNT_UUID",
+   "CLAUDE_CODE_API_BASE_URL": "made-up CLAUDE_CODE_API_BASE_URL",
+   "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR": "made-up CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+   "CLAUDE_CODE_ARTIFACTS_API_BASE_URL": "made-up CLAUDE_CODE_ARTIFACTS_API_BASE_URL",
+   "CLAUDE_CODE_ARTIFACTS_API_TOKEN": "made-up CLAUDE_CODE_ARTIFACTS_API_TOKEN",
+   "CLAUDE_CODE_ARTIFACT_ASSET_BASE_URL": "made-up CLAUDE_CODE_ARTIFACT_ASSET_BASE_URL",
+   "CLAUDE_CODE_ARTIFACT_LIVE_BASE_URL": "made-up CLAUDE_CODE_ARTIFACT_LIVE_BASE_URL",
+   "CLAUDE_CODE_ARTIFACT_SYNC_BASE_URL": "made-up CLAUDE_CODE_ARTIFACT_SYNC_BASE_URL",
+   "CLAUDE_CODE_ARTIFACT_VIEWER_BASE_URL": "made-up CLAUDE_CODE_ARTIFACT_VIEWER_BASE_URL",
+   "CLAUDE_CODE_BRIDGE_CHILD_MACHINE_SETTINGS": "made-up CLAUDE_CODE_BRIDGE_CHILD_MACHINE_SETTINGS",
+   "CLAUDE_CODE_BRIDGE_OWNER_ACCOUNT_UUID": "made-up CLAUDE_CODE_BRIDGE_OWNER_ACCOUNT_UUID",
+   "CLAUDE_CODE_BRIDGE_OWNER_ORG_UUID": "made-up CLAUDE_CODE_BRIDGE_OWNER_ORG_UUID",
+   "CLAUDE_CODE_CUSTOM_OAUTH_URL": "made-up CLAUDE_CODE_CUSTOM_OAUTH_URL",
+   "CLAUDE_CODE_DESIGN_OAUTH_CLIENT_ID": "made-up CLAUDE_CODE_DESIGN_OAUTH_CLIENT_ID",
+   "CLAUDE_CODE_DISABLE_ADMIN_ENV_UNION": "made-up CLAUDE_CODE_DISABLE_ADMIN_ENV_UNION",
+   "CLAUDE_CODE_ENTRYPOINT": "made-up CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_ENVIRONMENT_KIND": "made-up CLAUDE_CODE_ENVIRONMENT_KIND",
+   "CLAUDE_CODE_FEDERATION_CACHE_DIR": "made-up CLAUDE_CODE_FEDERATION_CACHE_DIR",
+   "CLAUDE_CODE_FORCE_WINDOWS_CREDMAN": "made-up CLAUDE_CODE_FORCE_WINDOWS_CREDMAN",
+   "CLAUDE_CODE_GATEWAY_HINT_HEADERS": "made-up CLAUDE_CODE_GATEWAY_HINT_HEADERS",
+   "CLAUDE_CODE_GATEWAY_TOKEN": "made-up CLAUDE_CODE_GATEWAY_TOKEN",
+   "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR": "made-up CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR",
+   "CLAUDE_CODE_HFI_BEARER_TOKEN": "made-up CLAUDE_CODE_HFI_BEARER_TOKEN",
+   "CLAUDE_CODE_HOST_AUTH_ENV_VAR": "made-up CLAUDE_CODE_HOST_AUTH_ENV_VAR",
+   "CLAUDE_CODE_HOST_AUTH_REFRESH_TIMEOUT_MS": "made-up CLAUDE_CODE_HOST_AUTH_REFRESH_TIMEOUT_MS",
+   "CLAUDE_CODE_HOST_CREDS_FILE": "made-up CLAUDE_CODE_HOST_CREDS_FILE",
+   "CLAUDE_CODE_MANAGED_SETTINGS_PATH": "made-up CLAUDE_CODE_MANAGED_SETTINGS_PATH",
+   "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "made-up CLAUDE_CODE_MCP_ALLOWLIST_ENV",
+   "CLAUDE_CODE_MCP_SERVE_AUTH_TOKEN": "made-up CLAUDE_CODE_MCP_SERVE_AUTH_TOKEN",
+   "CLAUDE_CODE_MEMORY_API_BASE_URL": "made-up CLAUDE_CODE_MEMORY_API_BASE_URL",
+   "CLAUDE_CODE_MEMORY_API_TOKEN": "made-up CLAUDE_CODE_MEMORY_API_TOKEN",
+   "CLAUDE_CODE_MESSAGING_SOCKET": "made-up CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN": "made-up CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_MOCK_REMOTE_SETTINGS": "made-up CLAUDE_CODE_MOCK_REMOTE_SETTINGS",
+   "CLAUDE_CODE_MODEL_CATALOG_URL": "made-up CLAUDE_CODE_MODEL_CATALOG_URL",
+   "CLAUDE_CODE_OAUTH_CLIENT_ID": "made-up CLAUDE_CODE_OAUTH_CLIENT_ID",
+   "CLAUDE_CODE_OAUTH_REFRESH_TOKEN": "made-up CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+   "CLAUDE_CODE_OAUTH_SCOPES": "made-up CLAUDE_CODE_OAUTH_SCOPES",
+   "CLAUDE_CODE_OAUTH_TOKEN": "made-up CLAUDE_CODE_OAUTH_TOKEN",
+   "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": "made-up CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+   "CLAUDE_CODE_ORGANIZATION_UUID": "made-up CLAUDE_CODE_ORGANIZATION_UUID",
+   "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "made-up CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
+   "CLAUDE_CODE_PROXY_AUTHENTICATE": "made-up CLAUDE_CODE_PROXY_AUTHENTICATE",
+   "CLAUDE_CODE_PROXY_HOST": "made-up CLAUDE_CODE_PROXY_HOST",
+   "CLAUDE_CODE_PROXY_URL": "made-up CLAUDE_CODE_PROXY_URL",
+   "CLAUDE_CODE_RATE_LIMIT_TIER": "made-up CLAUDE_CODE_RATE_LIMIT_TIER",
+   "CLAUDE_CODE_REMOTE_SESSION_ID": "made-up CLAUDE_CODE_REMOTE_SESSION_ID",
+   "CLAUDE_CODE_REMOTE_SETTINGS_PATH": "made-up CLAUDE_CODE_REMOTE_SETTINGS_PATH",
+   "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH": "made-up CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH",
+   "CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH": "made-up CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH",
+   "CLAUDE_CODE_SESSION_ACCESS_TOKEN": "made-up CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+   "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH": "made-up CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
+   "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH": "made-up CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
+   "CLAUDE_CODE_SKIP_BEDROCK_AUTH": "made-up CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+   "CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK": "made-up CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK",
+   "CLAUDE_CODE_SKIP_FOUNDRY_AUTH": "made-up CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+   "CLAUDE_CODE_SKIP_MANTLE_AUTH": "made-up CLAUDE_CODE_SKIP_MANTLE_AUTH",
+   "CLAUDE_CODE_SKIP_VERTEX_AUTH": "made-up CLAUDE_CODE_SKIP_VERTEX_AUTH",
+   "CLAUDE_CODE_SLACK_TAG_TOKEN": "made-up CLAUDE_CODE_SLACK_TAG_TOKEN",
+   "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "made-up CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
+   "CLAUDE_CODE_SUBSCRIPTION_TYPE": "made-up CLAUDE_CODE_SUBSCRIPTION_TYPE",
+   "CLAUDE_CODE_USER_EMAIL": "made-up CLAUDE_CODE_USER_EMAIL",
+   "CLAUDE_CODE_USE_ANTHROPIC_AWS": "made-up CLAUDE_CODE_USE_ANTHROPIC_AWS",
+   "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": "made-up CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+   "CLAUDE_CODE_USE_BEDROCK": "made-up CLAUDE_CODE_USE_BEDROCK",
+   "CLAUDE_CODE_USE_FOUNDRY": "made-up CLAUDE_CODE_USE_FOUNDRY",
+   "CLAUDE_CODE_USE_GATEWAY": "made-up CLAUDE_CODE_USE_GATEWAY",
+   "CLAUDE_CODE_USE_MANTLE": "made-up CLAUDE_CODE_USE_MANTLE",
+   "CLAUDE_CODE_USE_VERTEX": "made-up CLAUDE_CODE_USE_VERTEX",
+   "CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR": "made-up CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR",
+   "CLAUDE_GATEWAY_ALLOW_LOOPBACK": "made-up CLAUDE_GATEWAY_ALLOW_LOOPBACK",
+   "CLAUDE_GATEWAY_PROXY_IS_EGRESS_BOUNDARY": "made-up CLAUDE_GATEWAY_PROXY_IS_EGRESS_BOUNDARY",
+   "CLAUDE_INTERNAL_FC_OVERRIDES": "made-up CLAUDE_INTERNAL_FC_OVERRIDES",
+   "CLAUDE_LOCAL_OAUTH_API_BASE": "made-up CLAUDE_LOCAL_OAUTH_API_BASE",
+   "CLAUDE_LOCAL_OAUTH_APPS_BASE": "made-up CLAUDE_LOCAL_OAUTH_APPS_BASE",
+   "CLAUDE_LOCAL_OAUTH_CONSOLE_BASE": "made-up CLAUDE_LOCAL_OAUTH_CONSOLE_BASE",
+   "CLAUDE_REMOTE_TOOLS_BRIDGE_URL": "made-up CLAUDE_REMOTE_TOOLS_BRIDGE_URL",
+   "CLAUDE_SECURESTORAGE_CONFIG_DIR": "made-up CLAUDE_SECURESTORAGE_CONFIG_DIR",
+   "CLAUDE_SESSION_INGRESS_TOKEN_FILE": "made-up CLAUDE_SESSION_INGRESS_TOKEN_FILE",
+   "CLAUDE_TRUSTED_DEVICE_TOKEN": "made-up CLAUDE_TRUSTED_DEVICE_TOKEN",
+   "ENVIRONMENT_SERVICE_KEY": "made-up ENVIRONMENT_SERVICE_KEY",
+   "SESSION_INGRESS_URL": "made-up SESSION_INGRESS_URL",
+   "USE_LOCAL_OAUTH": "made-up USE_LOCAL_OAUTH",
+   "USE_STAGING_OAUTH": "made-up USE_STAGING_OAUTH",
+   "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL": "made-up _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL",
+   "HOME": "made-up HOME"
+  },
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b|<root>/resources/account-profiles/profile-made-up-0/.local/bin",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "ANTHROPIC_API_KEY": "made-up key",
+   "CLAUDE_CONFIG_DIR": "made-up dir",
+   "USERPROFILE": "made-up-profile",
+   "GIT_CONFIG_GLOBAL": "<root>/home-files/.gitconfig",
+   "npm_config_userconfig": "<root>/home-files/.npmrc"
+  },
+  {
+   "PATH": "made-up-bin-a|made-up-bin-b|<root>/resources/account-profiles/profile-made-up-1/.local/bin",
+   "SystemRoot": "C:\\Windows",
+   "EDITOR": "made-up-editor",
+   "ANTHROPIC_API_KEY": "made-up key",
+   "CLAUDE_CONFIG_DIR": "made-up dir",
+   "USERPROFILE": "made-up-profile",
+   "GIT_CONFIG_GLOBAL": "<root>/home-files/.gitconfig",
+   "npm_config_userconfig": "<root>/home-files/.npmrc"
+  }
+ ],
+ "cases": {
+  "the primary account": {
+   "result": {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "baseEnv": "env 0",
+    "realmEnv": {
+     "set": {
+      "USERPROFILE": "<root>/resources/account-profiles/profile-made-up-0",
+      "ANTHROPIC_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-0/.claude/anthropic",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-0/.claude"
+     }
+    },
+    "sessionsDir": "<root>/resources/account-profiles/profile-made-up-0/.claude/projects"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/profile-made-up-0",
+     [
+      "ANTHROPIC_API_KEY",
+      "CLAUDE_CONFIG_DIR"
+     ]
+    ]
+   ]
+  },
+  "another account": {
+   "result": {
+    "home": "<root>/resources/account-profiles/profile-made-up-1",
+    "baseEnv": "env 1",
+    "realmEnv": {
+     "set": {
+      "USERPROFILE": "<root>/resources/account-profiles/profile-made-up-1",
+      "ANTHROPIC_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-1/.claude/anthropic",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-1/.claude"
+     }
+    },
+    "sessionsDir": "<root>/resources/account-profiles/profile-made-up-1/.claude/projects"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/profile-made-up-1",
+     [
+      "ANTHROPIC_API_KEY",
+      "CLAUDE_CONFIG_DIR"
+     ]
+    ]
+   ]
+  },
+  "not an account id": {
+   "result": {
+    "threw": "invalid profile id"
+   },
+   "told": []
+  },
+  "everything inherited": {
+   "result": {
+    "home": "<root>/resources/account-profiles/profile-made-up-1",
+    "baseEnv": "env 2",
+    "realmEnv": {
+     "set": {
+      "USERPROFILE": "<root>/resources/account-profiles/profile-made-up-1",
+      "ANTHROPIC_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-1/.claude/anthropic",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-1/.claude"
+     }
+    },
+    "sessionsDir": "<root>/resources/account-profiles/profile-made-up-1/.claude/projects"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/profile-made-up-1",
+     [
+      "ANTHROPIC_API_KEY",
+      "CLAUDE_CONFIG_DIR",
+      "AGENT_PROXY_AUTH_TOKEN",
+      "AGENT_PROXY_URL",
+      "ANTHROPIC_API_HOST",
+      "ANTHROPIC_ASSETS_HOST",
+      "ANTHROPIC_AUTH_TOKEN",
+      "ANTHROPIC_AWS_API_KEY",
+      "ANTHROPIC_AWS_BASE_URL",
+      "ANTHROPIC_AWS_WORKSPACE_ID",
+      "ANTHROPIC_BASE_URL",
+      "ANTHROPIC_BEDROCK_BASE_URL",
+      "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
+      "ANTHROPIC_BEDROCK_REGION_PREFIX",
+      "ANTHROPIC_CONFIG_DIR",
+      "ANTHROPIC_CUSTOM_HEADERS",
+      "ANTHROPIC_ENVIRONMENT_KEY",
+      "ANTHROPIC_FEDERATION_RULE_ID",
+      "ANTHROPIC_FOUNDRY_API_KEY",
+      "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+      "ANTHROPIC_FOUNDRY_BASE_URL",
+      "ANTHROPIC_FOUNDRY_RESOURCE",
+      "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
+      "ANTHROPIC_GOOGLE_CLOUD_LOCATION",
+      "ANTHROPIC_GOOGLE_CLOUD_PROJECT",
+      "ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID",
+      "ANTHROPIC_IDENTITY_TOKEN",
+      "ANTHROPIC_IDENTITY_TOKEN_FILE",
+      "ANTHROPIC_ORGANIZATION_ID",
+      "ANTHROPIC_PROFILE",
+      "ANTHROPIC_SCOPE",
+      "ANTHROPIC_SERVICE_ACCOUNT_ID",
+      "ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION",
+      "ANTHROPIC_UNIX_SOCKET",
+      "ANTHROPIC_VERTEX_BASE_URL",
+      "ANTHROPIC_VERTEX_PROJECT_ID",
+      "ANTHROPIC_WORKSPACE_ID",
+      "CCR_OAUTH_TOKEN_FILE",
+      "CCR_SESSION_ACCOUNT_EMAIL",
+      "CCR_SESSION_PROFILE",
+      "CLAUDEAI_SUCCESS_URL",
+      "CLAUDE_AI_HOST",
+      "CLAUDE_AI_ORIGIN",
+      "CLAUDE_ARTIFACT_HOST_GRANT",
+      "CLAUDE_BG_AUTH_SNAPSHOT_PATH",
+      "CLAUDE_BG_CLAIM_AUTH",
+      "CLAUDE_BG_DISPATCHER_RATE_LIMIT_TIER",
+      "CLAUDE_BG_DISPATCHER_SUBSCRIPTION_TYPE",
+      "CLAUDE_BG_PTY_AUTH",
+      "CLAUDE_BG_RV_AUTH",
+      "CLAUDE_BG_SOCKET_TOKENS_PATH",
+      "CLAUDE_BRIDGE_BASE_URL",
+      "CLAUDE_BRIDGE_OAUTH_TOKEN",
+      "CLAUDE_BRIDGE_REATTACH_OWNER_ACCT",
+      "CLAUDE_BRIDGE_REATTACH_OWNER_ORG",
+      "CLAUDE_BRIDGE_SESSION_INGRESS_URL",
+      "CLAUDE_CODE_ACCOUNT_TAGGED_ID",
+      "CLAUDE_CODE_ACCOUNT_UUID",
+      "CLAUDE_CODE_API_BASE_URL",
+      "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+      "CLAUDE_CODE_ARTIFACTS_API_BASE_URL",
+      "CLAUDE_CODE_ARTIFACTS_API_TOKEN",
+      "CLAUDE_CODE_ARTIFACT_ASSET_BASE_URL",
+      "CLAUDE_CODE_ARTIFACT_LIVE_BASE_URL",
+      "CLAUDE_CODE_ARTIFACT_SYNC_BASE_URL",
+      "CLAUDE_CODE_ARTIFACT_VIEWER_BASE_URL",
+      "CLAUDE_CODE_BRIDGE_CHILD_MACHINE_SETTINGS",
+      "CLAUDE_CODE_BRIDGE_OWNER_ACCOUNT_UUID",
+      "CLAUDE_CODE_BRIDGE_OWNER_ORG_UUID",
+      "CLAUDE_CODE_CUSTOM_OAUTH_URL",
+      "CLAUDE_CODE_DESIGN_OAUTH_CLIENT_ID",
+      "CLAUDE_CODE_DISABLE_ADMIN_ENV_UNION",
+      "CLAUDE_CODE_ENTRYPOINT",
+      "CLAUDE_CODE_ENVIRONMENT_KIND",
+      "CLAUDE_CODE_FEDERATION_CACHE_DIR",
+      "CLAUDE_CODE_FORCE_WINDOWS_CREDMAN",
+      "CLAUDE_CODE_GATEWAY_HINT_HEADERS",
+      "CLAUDE_CODE_GATEWAY_TOKEN",
+      "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR",
+      "CLAUDE_CODE_HFI_BEARER_TOKEN",
+      "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
+      "CLAUDE_CODE_HOST_AUTH_REFRESH_TIMEOUT_MS",
+      "CLAUDE_CODE_HOST_CREDS_FILE",
+      "CLAUDE_CODE_MANAGED_SETTINGS_PATH",
+      "CLAUDE_CODE_MCP_ALLOWLIST_ENV",
+      "CLAUDE_CODE_MCP_SERVE_AUTH_TOKEN",
+      "CLAUDE_CODE_MEMORY_API_BASE_URL",
+      "CLAUDE_CODE_MEMORY_API_TOKEN",
+      "CLAUDE_CODE_MESSAGING_SOCKET",
+      "CLAUDE_CODE_MESSAGING_TOKEN",
+      "CLAUDE_CODE_MOCK_REMOTE_SETTINGS",
+      "CLAUDE_CODE_MODEL_CATALOG_URL",
+      "CLAUDE_CODE_OAUTH_CLIENT_ID",
+      "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+      "CLAUDE_CODE_OAUTH_SCOPES",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+      "CLAUDE_CODE_ORGANIZATION_UUID",
+      "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
+      "CLAUDE_CODE_PROXY_AUTHENTICATE",
+      "CLAUDE_CODE_PROXY_HOST",
+      "CLAUDE_CODE_PROXY_URL",
+      "CLAUDE_CODE_RATE_LIMIT_TIER",
+      "CLAUDE_CODE_REMOTE_SESSION_ID",
+      "CLAUDE_CODE_REMOTE_SETTINGS_PATH",
+      "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH",
+      "CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH",
+      "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+      "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
+      "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
+      "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+      "CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK",
+      "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+      "CLAUDE_CODE_SKIP_MANTLE_AUTH",
+      "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+      "CLAUDE_CODE_SLACK_TAG_TOKEN",
+      "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
+      "CLAUDE_CODE_SUBSCRIPTION_TYPE",
+      "CLAUDE_CODE_USER_EMAIL",
+      "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+      "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+      "CLAUDE_CODE_USE_BEDROCK",
+      "CLAUDE_CODE_USE_FOUNDRY",
+      "CLAUDE_CODE_USE_GATEWAY",
+      "CLAUDE_CODE_USE_MANTLE",
+      "CLAUDE_CODE_USE_VERTEX",
+      "CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR",
+      "CLAUDE_GATEWAY_ALLOW_LOOPBACK",
+      "CLAUDE_GATEWAY_PROXY_IS_EGRESS_BOUNDARY",
+      "CLAUDE_INTERNAL_FC_OVERRIDES",
+      "CLAUDE_LOCAL_OAUTH_API_BASE",
+      "CLAUDE_LOCAL_OAUTH_APPS_BASE",
+      "CLAUDE_LOCAL_OAUTH_CONSOLE_BASE",
+      "CLAUDE_REMOTE_TOOLS_BRIDGE_URL",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+      "CLAUDE_SESSION_INGRESS_TOKEN_FILE",
+      "CLAUDE_TRUSTED_DEVICE_TOKEN",
+      "ENVIRONMENT_SERVICE_KEY",
+      "SESSION_INGRESS_URL",
+      "USE_LOCAL_OAUTH",
+      "USE_STAGING_OAUTH",
+      "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"
+     ]
+    ]
+   ]
+  },
+  "own git and npm files": {
+   "result": {
+    "home": "<root>/resources/account-profiles/profile-made-up-0",
+    "baseEnv": "env 3",
+    "realmEnv": {
+     "set": {
+      "USERPROFILE": "<root>/resources/account-profiles/profile-made-up-0",
+      "ANTHROPIC_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-0/.claude/anthropic",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-0/.claude"
+     }
+    },
+    "sessionsDir": "<root>/resources/account-profiles/profile-made-up-0/.claude/projects"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/profile-made-up-0",
+     [
+      "ANTHROPIC_API_KEY",
+      "CLAUDE_CONFIG_DIR"
+     ]
+    ]
+   ]
+  },
+  "own git and npm files, another account": {
+   "result": {
+    "home": "<root>/resources/account-profiles/profile-made-up-1",
+    "baseEnv": "env 4",
+    "realmEnv": {
+     "set": {
+      "USERPROFILE": "<root>/resources/account-profiles/profile-made-up-1",
+      "ANTHROPIC_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-1/.claude/anthropic",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-1/.claude"
+     }
+    },
+    "sessionsDir": "<root>/resources/account-profiles/profile-made-up-1/.claude/projects"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/profile-made-up-1",
+     [
+      "ANTHROPIC_API_KEY",
+      "CLAUDE_CONFIG_DIR"
+     ]
+    ]
+   ]
+  },
+  "the list cannot be read": {
+   "result": {
+    "home": "<root>/resources/account-profiles/profile-made-up-1",
+    "baseEnv": "env 1",
+    "realmEnv": {
+     "set": {
+      "USERPROFILE": "<root>/resources/account-profiles/profile-made-up-1",
+      "ANTHROPIC_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-1/.claude/anthropic",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-1/.claude"
+     }
+    },
+    "sessionsDir": "<root>/resources/account-profiles/profile-made-up-1/.claude/projects"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/profile-made-up-1",
+     [
+      "ANTHROPIC_API_KEY",
+      "CLAUDE_CONFIG_DIR"
+     ]
+    ]
+   ]
+  },
+  "a list with no primary": {
+   "result": {
+    "home": "<root>/resources/account-profiles/profile-made-up-1",
+    "baseEnv": "env 1",
+    "realmEnv": {
+     "set": {
+      "USERPROFILE": "<root>/resources/account-profiles/profile-made-up-1",
+      "ANTHROPIC_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-1/.claude/anthropic",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/resources/account-profiles/profile-made-up-1/.claude"
+     }
+    },
+    "sessionsDir": "<root>/resources/account-profiles/profile-made-up-1/.claude/projects"
+   },
+   "told": [
+    [
+     "ambient-strip",
+     "<root>/resources/account-profiles/profile-made-up-1",
+     [
+      "ANTHROPIC_API_KEY",
+      "CLAUDE_CONFIG_DIR"
+     ]
+    ]
+   ]
+  },
+  "a sign-in folder that is a file": {
+   "result": {
+    "threw": "EEXIST: file already exists, mkdir '<root>/resources/account-profiles/profile-made-up-4/.claude'"
+   },
+   "told": []
+  },
+  "folders not checked yet": {
+   "result": {
+    "refused": "The app is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
+   },
+   "told": []
+  },
+  "through the port": {
+   "result": {
+    "refused": "The app is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
+   }
+  }
+ }
+}

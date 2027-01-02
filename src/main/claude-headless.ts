@@ -7,7 +7,7 @@ import { CLAUDE_NOT_IN_LOGIN_FOLDERS, CLAUDE_NOT_ON_PATH, claudeProgramOffWindow
 import { StringDecoder } from 'string_decoder'
 import { logInfo, logError } from './debug-logger'
 import { optionNames } from './log-clean'
-import { withProfileHome } from './pty-manager'
+import { withAccountHome } from './providers/account-start'
 import { launchRefusalText } from './launch-refusal'
 import { gateManagedLaunch, peekGateVerdict } from './managed-launch-diagnostics'
 import type { ProjectGateResult } from '../shared/providers'
@@ -133,7 +133,7 @@ export { withClaudeFolderOnPath, _setProbeWaitForTest } from './claude-cli-probe
  * @param args        CLI arguments passed to `claude`
  * @param timeoutMs   Kill and resolve with code 1 after this many ms (default 10 min)
  * @param stdinData   Optional data to pipe into stdin
- * @param home        Per-account fake HOME injected via withProfileHome; null = default
+ * @param home        Per-account fake HOME injected via withAccountHome; null = default
  * @param opts        The run's own working folder and Claude Code switches (see HeadlessSpawnOptions)
  */
 export function spawnClaudeHeadless(
@@ -207,7 +207,7 @@ function spawnNow(
   extraEnv: Record<string, string> = {},
   onStdout?: (chunk: string) => void,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  // The environment is composed OUTSIDE the promise executor. withProfileHome
+  // The environment is composed OUTSIDE the promise executor. withAccountHome
   // THROWS to refuse a managed launch (the project gate found an authority key
   // in this directory's own settings), and a throw inside the executor
   // rejected this promise -- the one failure shape every other exit here
@@ -222,7 +222,7 @@ function spawnNow(
     // `headless` is the launch id the Accounts panel shows beside a finding:
     // these runs have no PTY session to name, and a report with no launch on
     // it is a report nobody can place.
-    env = { ...withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: 'headless', cwd, probe: true, projectGate }), ...extraEnv }
+    env = { ...withAccountHome({ ...process.env } as Record<string, string>, home, { launchId: 'headless', cwd, probe: true, projectGate }), ...extraEnv }
   } catch (e) {
     const message = (e as Error)?.message ?? String(e)
     logError(`[claude-headless] Not spawning: ${message}`)

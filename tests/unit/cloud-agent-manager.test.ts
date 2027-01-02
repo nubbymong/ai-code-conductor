@@ -5,6 +5,11 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 // Off Windows the lookup's answer is a stand-in here (claude-full-path-runs.test.ts holds the lookup); null asks the real one.
 const posix = vi.hoisted(() => ({ claude: '/opt/test/bin/claude' as string | null, there: null as string | null }))
 // The one program file a case says is there off Windows; no real file is asked for.
+// The account's start is the real composition. The door in front of it asks which package keeps the home, and these
+// cases' homes are stand-in folders outside the accounts' root, so it is passed over (account-start.test.ts).
+vi.mock('../../src/main/providers/account-start', async () => ({
+  withAccountHome: (await vi.importActual<typeof import('../../src/main/providers/claude/account-home')>('../../src/main/providers/claude/account-home')).withProfileHome,
+}))
 vi.mock('../../src/main/login-shell', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/login-shell')>()
   return { ...real, findOnPosixPathAsync: (name: string, pathValue: string) => real.findOnPosixPathAsync(name, pathValue, async (p) => p === posix.there) }

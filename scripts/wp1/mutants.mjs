@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const MUTANTS = [
-  { id: 'M1', desc: 'withProfileHome also sets CLAUDE_CONFIG_DIR', file: 'src/main/account-profiles.ts',
+  { id: 'M1', desc: 'withProfileHome also sets CLAUDE_CONFIG_DIR', file: 'src/main/providers/claude/account-home.ts',
     from: '    USERPROFILE: home,\n', to: '    USERPROFILE: home,\n    CLAUDE_CONFIG_DIR: home,\n', filter: 'C1' },
   { id: 'M2', desc: 'clobber-proofing removed (interactive default runs on the bare global home)', file: 'src/main/pty-manager.ts',
     from: '    if (!shellOnly && !resolvedProfileId) {\n      const primary = getPrimaryProfileId()', to: '    if (false) {\n      const primary = getPrimaryProfileId()', filter: 'C1' },
@@ -22,9 +22,9 @@ export const MUTANTS = [
   // M4 and M7 mutated src/main/ipc/codex-handlers.ts for the C4
   // characterization. WP2 commit 6g deleted that file with the codex:* IPC,
   // and C4 with it; the ids are not reused.
-  { id: 'M5', desc: 'withProfileHome drops the git/npm real-home pins', file: 'src/main/account-profiles.ts',
+  { id: 'M5', desc: 'withProfileHome drops the git/npm real-home pins', file: 'src/main/providers/claude/account-home.ts',
     from: "    GIT_CONFIG_GLOBAL: path.join(realHome, '.gitconfig'),\n    npm_config_userconfig: path.join(realHome, '.npmrc'),\n", to: '', filter: 'C1' },
-  { id: 'M6', desc: 'PATH dedupe guard removed', file: 'src/main/account-profiles.ts',
+  { id: 'M6', desc: 'PATH dedupe guard removed', file: 'src/main/providers/claude/account-home.ts',
     from: '  if (!already) next[pathKey]', to: '  if (true) next[pathKey]', filter: 'C1' },
   { id: 'M8', desc: 'delete handler id guard removed', file: 'src/main/ipc/account-profiles-handlers.ts',
     from: "    if (!p || !isValidProfileId(p.id)) return { ok: false, error: 'invalid profile id' }", to: "    if (!p) return { ok: false, error: 'invalid profile id' }", filter: 'C5' },

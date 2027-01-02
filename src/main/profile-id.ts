@@ -2,8 +2,8 @@
  * The account-profile id shape, on its own so modules that must stay free of
  * the account-profiles graph (electron, the resources directory, junction
  * management) can still recognise an id. claude-headless recovers the profile a
- * spawn runs under from its HOME path (#48) and is unit-tested against a stub
- * pty-manager with no electron at all; it cannot import account-profiles.
+ * spawn runs under from its HOME path (#48); it stays free of that graph, and
+ * its tests replace providers/account-start.
  *
  * account-profiles re-exports `isValidProfileId` from here, so every existing
  * import keeps working and there is ONE definition of the charset -- a second,

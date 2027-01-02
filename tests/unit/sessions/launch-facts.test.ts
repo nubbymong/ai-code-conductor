@@ -52,6 +52,11 @@ function fakePty(file: string, proto: object | null = null): Record<string, unkn
   return p
 }
 
+// The account's start is the real composition. The door in front of it asks which package keeps the home, and these
+// cases' homes are stand-in folders outside the accounts' root, so it is passed over (account-start.test.ts).
+vi.mock('../../../src/main/providers/account-start', async () => ({
+  withAccountHome: (await vi.importActual<typeof import('../../../src/main/providers/claude/account-home')>('../../../src/main/providers/claude/account-home')).withProfileHome,
+}))
 vi.mock('electron', () => ({
   app: { getPath: () => os.tmpdir(), getAppPath: () => process.cwd(), getVersion: () => '0.0.0-test', on: () => {}, quit: () => {} },
   ipcMain: { handle: () => {}, on: () => {} },
