@@ -39,8 +39,15 @@ const session: SessionProvider = {
   detectUiRunning: (data) => data.includes('kite>'),
   exitKeys: [{ data: '\u0003', atMs: 0 }],
   attentionHooks: { ownCallWindowMs: 2000 },
-  // The words of its own events: the one that asks the user is KiteApprovalRequested.
-  heldHookKinds: ['KiteApprovalRequested'],
+  // The words of its own events: which asks the user, which shows someone acting, and which is a finished turn waiting.
+  eventMeaning: (e) => ({ KiteApprovalRequested: 'asks', KiteToolRan: 'acting', KiteTurnWaiting: 'waits' } as const)[e.event as string as 'KiteToolRan'] ?? null,
+  // Its hooks and a held tab's tools: both go by the launch its holder runs, and its hook files are its own to write again.
+  heldHookKinds: ['KiteApprovalRequested', 'KiteToolRan', 'KiteTurnWaiting'],
+  rewriteSessionHooks: () => null,
+  removeSessionHooks: () => {},
+  heldToolLaunch: (_sessionId, launch, relay) => ({ args: [...(typeof launch.args === 'string' ? [launch.args] : launch.args), '--tools-relay', relay.helperPath] }),
+  // Its screen is its holder's to read: nothing of it is parsed here.
+  runScreen: { open: () => {}, feed: () => {}, resize: () => {}, close: () => {}, has: () => false },
   clipboardPaste: {
     key: () => ({ bytes: '\u0016', chord: 'Ctrl+V', from: 'default' }),
     readsCopiedFile: () => false,
@@ -108,12 +115,12 @@ const harness: HarnessClaim = {
     options: one('session.spawnPart', 'descriptor.configForm'),
     tab: { local: one('session.lifecycle.describe'), helperHere: one('session.lifecycle.bind'), helperThere: one('session.remoteLaunch.launch') },
     restartClose: everywhere('session.exitKeys'),
-    status: everywhere('session.detectUiRunning'),
-    events: everywhere('session.attentionHooks'),
+    status: { local: one('session.eventMeaning', 'session.detectUiRunning'), helperHere: one('session.eventMeaning', 'session.heldHookKinds'), helperThere: one('session.eventMeaning', 'session.remoteLaunch.launch') },
+    events: { local: one('session.removeSessionHooks'), helperHere: one('session.heldHookKinds', 'session.rewriteSessionHooks'), helperThere: one('session.remoteLaunch.launch') },
     statusLine: everywhere('session.ingestSessionTelemetry'),
     modelEffort: everywhere('descriptor.modelControl'),
     imagePaste: everywhere('session.clipboardPaste'),
-    agentTools: everywhere('session.configureMcpServer'),
+    agentTools: { local: one('session.configureMcpServer'), helperHere: one('session.heldToolLaunch'), helperThere: one('session.remoteLaunch.launch') },
     accountIsolation: everywhere('realmFolders.prepare'),
     settings: everywhere('settings.compose'),
     mode: everywhere('descriptor.modeControl'),

@@ -119,7 +119,7 @@ describe('the provider operations are the package helpers they replaced [host]',
 describe('each consumer asks the registered provider [host]', () => {
   beforeEach(() => { _resetProviderRegistryForTest() })
 
-  it('statusline dispatch hands every payload to the registered Claude provider; the boot heal is that provider\'s', () => {
+  it('statusline dispatch hands every payload of a tab with no launch of record to the registered package that takes one; the boot heal is that package\'s', () => {
     const delivered: unknown[] = []
     let healed = 0
     registerProvider(Object.assign(Object.create(ClaudeProvider.prototype) as object, {
@@ -134,12 +134,13 @@ describe('each consumer asks the registered provider [host]', () => {
       watcher.healGlobalStatusline()
       expect(healed).toBe(1)
       // Nothing registered (a boot-order fault): the dispatch delivers to no
-      // one and never throws; the heal says why (the boot caller logs it).
+      // one and never throws, and the heal asks no one.
       _resetProviderRegistryForTest()
       expect(tryGetProvider('claude')).toBeNull()
       expect(() => watcher.deliverStatusPost(JSON.stringify({ sessionId: 'sid-route-3' }))).not.toThrow()
       expect(delivered).toHaveLength(1)
-      expect(() => watcher.healGlobalStatusline()).toThrow(/not registered/)
+      expect(() => watcher.healGlobalStatusline()).not.toThrow()
+      expect(healed).toBe(1)
     } finally {
       stop()
     }

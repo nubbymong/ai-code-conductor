@@ -131,12 +131,17 @@ describe('the token files one local Claude Code start writes', () => {
     expect(sitesOf('writeJson', 'hooks/session-hooks-writer.ts')).toEqual(HOOKS_JSON.map(([s]) => s).sort())
     expect(sitesOf('writeLocalSessionStatusUrl')).toEqual(STATUS_URL.map(([s]) => s).sort())
     // The writers' own callers: one spawn each, and the helper's two
-    // switches (session-helper/app-wiring.ts, at a holder's launch).
+    // switches, at a holder's launch, both by Claude Code's package: the hooks
+    // (SessionProvider.useHelperHooks, which the helper's wiring and manager
+    // alone call) and the tool file (SessionProvider.useHelperTools, which its
+    // wiring alone calls).
     expect(sitesOf('writeLocalSessionSettings').map((s) => s.split(' :: ')[0])).toEqual(['providers/claude/local-launch.ts'])
     expect(sitesOf('injectHooks').map((s) => s.split(' :: ')[0])).toEqual(['providers/claude/local-launch.ts'])
     expect(sitesOf('writeLocalSessionMcpConfig').map((s) => s.split(' :: ')[0])).toEqual(['providers/claude/local-launch.ts'])
-    expect(sitesOf('switchHooksToHelper').map((s) => s.split(' :: ')[0])).toEqual(['session-helper/app-wiring.ts'])
-    expect(sitesOf('switchMcpConfigToHelper').map((s) => s.split(' :: ')[0])).toEqual(['session-helper/app-wiring.ts'])
+    expect(sitesOf('switchHooksToHelper').map((s) => s.split(' :: ')[0])).toEqual(['providers/claude/hooks.ts'])
+    expect(files.filter(([, src]) => /(?<!'session)\.useHelperHooks\b/.test(src)).map(([rel]) => rel).sort()).toEqual(['session-helper/app-wiring.ts', 'session-helper/manager.ts'])
+    expect(sitesOf('switchMcpConfigToHelper').map((s) => s.split(' :: ')[0])).toEqual(['providers/claude/held-tools.ts'])
+    expect(files.filter(([, src]) => /(?<!'session)\.useHelperTools\b/.test(src)).map(([rel]) => rel).sort()).toEqual(['session-helper/app-wiring.ts'])
   })
 
   it('what the listed calls add up to is what the constants say', () => {

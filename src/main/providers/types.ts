@@ -4,6 +4,7 @@ import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, RunRi
 import type { AccountUsage, AllowanceCredits, CreditsInfo, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership, ProjectGateResult } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
+import type { HookEvent } from '../../shared/hook-types'
 import type { AccountLease, ProviderSettingsPart } from './core'
 
 /** The model names a run's footer may carry, as the screen readers take
@@ -1366,6 +1367,63 @@ export interface ProviderStatusStream {
   subscribe(sessionId: string, sink: StatusStreamSink): { stop(): void }
 }
 
+/** What one hook event of a CLI means for Needs you: it asks the user, a
+ *  finished turn waits for its next prompt (no question), or someone is acting. */
+export type EventMeaning = 'asks' | 'waits' | 'acting'
+
+/** How a CLI starts a command hook: through Git for Windows' bash, or through
+ *  /bin/sh (hooks/helper-hook-commands.ts). */
+export type HookLauncher = 'git-bash' | 'sh'
+
+/** The address of a holder's tool events port, as hook.listen answered it. */
+export interface HelperToolPost {
+  port: number
+  token: string
+}
+
+/** The session helper's hook mode for one held session. */
+export interface HelperHookTarget {
+  /** The per-user helper copy's absolute path. */
+  helperPath: string
+  /** The helper's store folder. */
+  store: string
+  /** The holder's session id. */
+  sid: string
+  launcher: HookLauncher
+  /** 2.1.3-beta.43 (ADR-061): the address of its holder's tool events port,
+   *  for a session on this computer whose two tool events go by http; absent,
+   *  every kind is a command. */
+  post?: HelperToolPost
+}
+
+/** What switching a held session's hooks to the session helper's hook mode did
+ *  (SessionProvider.useHelperHooks). */
+export type HelperHooksResult =
+  /** The settings file now sends every injected event through the helper. */
+  | 'switched'
+  /** The file holds no gateway hooks of this session (the gateway was down
+   *  or switched off at the spawn, or the file was not written): nothing to
+   *  switch. */
+  | 'no-gateway-hooks'
+  /** A path the launcher cannot take safely (helperHookCommand). */
+  | 'unsafe-path'
+  /** The file could not be written; it was left as it was. */
+  | 'not-written'
+
+/** What switching a held session's tool file to the session helper's relay did
+ *  (SessionProvider.useHelperTools). */
+export type HelperMcpConfigResult =
+  /** The file's `conductor` entry now starts the helper's relay. */
+  | 'switched'
+  /** The file holds no `conductor` entry in the loopback form the launch wrote
+   *  for this session (the built-in tools are off, the server was not started
+   *  at the spawn, or the file was not written): nothing to switch. */
+  | 'no-conductor'
+  /** A path the relay needs cannot be written into the file exactly. */
+  | 'unsafe-path'
+  /** The file could not be written; it was left as it was. */
+  | 'not-written'
+
 /** #861: how a CLI's hooks differ for the one rule that says when a session
  *  waits on the user (attention-source.ts). Each is left out where it does not
  *  hold. */
@@ -1482,14 +1540,15 @@ export interface SessionProvider {
 
   /** Optional -- Claude only; Codex has no statusline shim. */
   deployStatuslineScript?(resourcesDir: string): Promise<void>
-  /** Optional -- Claude only (WP2 PR 4: offered here so no module outside the
-   *  package imports its statusline code). Strip the global statusLine stanza
-   *  and planted script an older build left in the user's own settings; the
-   *  boot heal, best-effort. */
+  /** Optional (Claude Code's, for one; WP2 PR 4: offered here so no module
+   *  outside the package imports its statusline code): strip the global
+   *  statusLine stanza and planted script an older build left in the user's
+   *  own settings; the boot heal asks each package that has one, best-effort. */
   healGlobalStatusline?(): void
-  /** Optional -- Claude only: hand one parsed statusline payload to the
-   *  session's telemetry subscribers (ingestSessionTelemetry). The app's
-   *  statusline dispatcher calls it for every payload. */
+  /** Optional (Claude Code's, for one): hand one parsed statusline payload to
+   *  the session's telemetry subscribers (ingestSessionTelemetry). The app's
+   *  statusline dispatcher calls it for each payload of a tab launched with
+   *  this assistant, and for one of a tab with no launch of record. */
   deliverStatusline?(data: StatuslineData): void
   /** Optional -- Claude only: the `statusLine` value of a local session's
    *  settings file, running the bundled bridge script with the session id and
@@ -1530,10 +1589,10 @@ export interface SessionProvider {
   readonly lifecycle?: ProviderLifecycle
   /** Optional -- both packages declare it (2.1.3-beta.18, ADR-030 S12): the
    *  kinds a held session's holder takes and its connections report; how
-   *  they reach the holder is the app's hook route (Claude Code: its settings
-   *  file; Codex: its launch, as `hookKinds`). At most 16 plain words (ASCII
-   *  letters and digits) of at most 64 characters, none twice. Absent, a
-   *  session switched by its launch keeps its hooks as they are. */
+   *  they reach the holder is the app's hook route (a file of the session's
+   *  switched by useHelperHooks, else its launch, as `hookKinds`). At most 16
+   *  plain words (ASCII letters and digits) of at most 64 characters, none
+   *  twice. Absent, its held sessions keep their hooks as they are. */
   readonly heldHookKinds?: readonly string[]
   /** Optional -- Claude only (2.1.3-beta.43, ADR-061): a CLI that can send a
    *  held session's two tool events to its holder by http, with no process
@@ -1551,6 +1610,40 @@ export interface SessionProvider {
    *  itself when a finished turn waits, and it may send a prompt event by
    *  itself. */
   readonly attentionHooks?: AttentionHookTraits
+  /** Optional: what one hook event of this CLI means for Needs you; null when
+   *  it means nothing here (so does any answer that is not one of the three
+   *  words). The one rule (attention-source.ts) asks the session's own package
+   *  first, and any package for an event its own says nothing of. A package
+   *  that throws: the event means nothing. Of the app's own event names, those
+   *  of a call, a prompt, an answer, a turn's end and an interrupt are handled
+   *  by name: 'asks' for one of them raises no question by itself. 'waits' is
+   *  taken before that and only marks the session, so 'waits' for a turn's end
+   *  would leave its questions and its calls as they are: answer null for it. */
+  eventMeaning?(e: HookEvent): EventMeaning | null
+  /** Optional: switch the hooks a session of this CLI on this computer was
+   *  started with to the session helper's hook mode, for a CLI that reads them
+   *  from a file of the session's, written just after its spawn. `onSwitched`
+   *  is handed the way back of a switch made; `cliVersion` is the version of
+   *  this CLI the tab will run, null where it is not known: the app has a
+   *  reading for one CLI only (versionReadByApp). Absent: a held session's
+   *  hooks go by its launch (heldHookKinds). */
+  useHelperHooks?(sessionId: string, target: HelperHookTarget, onSwitched?: (back: () => boolean) => void, cliVersion?: string | null): HelperHooksResult
+  /** Optional: the CLI version the app reads at its start and hands the
+   *  session helper's wiring (app-wiring.ts setClaudeVersionSource) is this
+   *  CLI's. Only then is a held launch of it given that version
+   *  (useHelperHooks `cliVersion`, and what heldToolPost is asked about).
+   *  Absent: it is given null, since no other reading is of its CLI. */
+  readonly versionReadByApp?: true
+  /** Optional: take the app's hooks out of one settings file of this CLI's
+   *  sessions on this computer (the hooks switched off, or a start-up sweep).
+   *  A file with none is left as it is. */
+  removeSessionHooks?(settingsPath: string): void
+  /** Optional: switch the Conductor tools of a session of this CLI on this
+   *  computer to the session helper's relay, for a CLI that reads them from a
+   *  file of the session's, written just after its spawn. `onSwitched` is
+   *  handed the way back of a switch made. A CLI whose launch names its tool
+   *  server answers with heldToolLaunch instead. */
+  useHelperTools?(sessionId: string, relay: HeldToolRelay, onSwitched?: (back: () => boolean) => void): HelperMcpConfigResult
   /**
    * Optional -- copy the provider's resume-picker script into
    * `<resourcesDir>/scripts/`. Both providers implement this in P4. The

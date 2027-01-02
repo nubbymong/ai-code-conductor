@@ -540,13 +540,8 @@ describe('the harness contract: each registered package claims a level, and is h
    *  number in review. The tab and the launch line have no row: Claude Code's
    *  start, what comes before it and what is waited for are asked of its
    *  package (providers/claude/prepare.ts, local-launch.ts, start.ts). */
-  const BUILT_IN_CEILING = 7
+  const BUILT_IN_CEILING = 2
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
-    ['claude', 'status', 'local', 'src/main/attention-source.ts', 'attentionForEvent'],
-    ['claude', 'status', 'helperHere', 'src/main/attention-source.ts', 'attentionForEvent'],
-    ['claude', 'status', 'helperThere', 'src/main/attention-source.ts', 'attentionForEvent'],
-    ['claude', 'events', 'local', 'src/main/hooks/session-hooks-writer.ts', 'injectHooks'],
-    ['claude', 'events', 'helperHere', 'src/main/hooks/session-hooks-writer.ts', 'injectHooks'],
     ['claude', 'accountIsolation', 'local', 'src/main/account-profiles.ts', 'withProfileHome'],
     ['claude', 'accountIsolation', 'helperHere', 'src/main/account-profiles.ts', 'withProfileHome'],
   ]
@@ -594,15 +589,10 @@ describe('the harness contract: each registered package claims a level, and is h
    *  - options, both harnesses: the config editor's rows are the harness's
    *    own (its window descriptor), and a config's and a tab's options its
    *    own too; the option fields of a start are still built in the window by
-   *    each harness's name (components/TerminalView.tsx).
-   *  - agentTools, Claude Code at the held place: the tool relay a held tab gets
-   *    is the app's (session-helper/app-wiring.ts useRelayConfig; this package
-   *    has no heldToolLaunch, which only Codex gives). At the local place its
-   *    tool config is written by its own start (providers/claude/local-launch.ts). */
-  const SEAM_GAP_CEILING = 3
+   *    each harness's name (components/TerminalView.tsx). */
+  const SEAM_GAP_CEILING = 2
   const SEAM_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
     ['claude', 'options', null, SEAM],
-    ['claude', 'agentTools', 'helperHere', SEAM],
     ['codex', 'options', null, SEAM],
   ]
 

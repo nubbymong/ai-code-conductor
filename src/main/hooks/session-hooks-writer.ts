@@ -8,6 +8,7 @@ import { decodeSettingsText } from '../settings-text'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { claudeHookKinds, concatHookMaps, helperHooksBlockFor, type HelperHookTarget } from './helper-hook-commands'
 import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
+import type { HelperHooksResult } from '../providers/types'
 
 // Injected hook events. SubagentStart/SubagentStop bracket subagent and
 // dynamic-workflow-agent execution so the status strip can pin its model +
@@ -128,18 +129,8 @@ export function buildHelperHooksBlock(target: HelperHookTarget, claudeVersion?: 
   return helperHooksBlockFor(target, claudeHookKinds(MVP_EVENTS, claudeVersion), claudeVersion)
 }
 
-/** What switchHooksToHelper did. */
-export type HelperHooksResult =
-  /** The settings file now sends every injected event through the helper. */
-  | 'switched'
-  /** The file holds no gateway hooks of this session (the gateway was down
-   *  or switched off at the spawn, or the file was not written): nothing to
-   *  switch. */
-  | 'no-gateway-hooks'
-  /** A path the launcher cannot take safely (helperHookCommand). */
-  | 'unsafe-path'
-  /** The file could not be written; it was left as it was. */
-  | 'not-written'
+/** What switchHooksToHelper did (the provider contract's, where its member answers it). */
+export type { HelperHooksResult }
 
 /** The port and token of this session's gateway hooks in a `hooks` map: read
  *  from its PreToolUse entry, exactly as buildHooksBlock writes it. */

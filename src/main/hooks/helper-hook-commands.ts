@@ -9,6 +9,10 @@
  */
 import { HOOK_HTTP_KINDS, HOOK_HTTP_PATH, HOOK_HTTP_TOKEN_HEADER, SID_RE } from '../session-helper/protocol'
 import { compareVersions } from '../../shared/version-order'
+import type { HelperHookTarget, HelperToolPost, HookLauncher } from '../providers/types'
+
+// The provider contract's own: its useHelperHooks member is given the target.
+export type { HelperHookTarget, HelperToolPost, HookLauncher } from '../providers/types'
 
 /**
  * How Claude Code starts a command hook (2.1.3-beta.8, plan section A4): on
@@ -17,9 +21,9 @@ import { compareVersions } from '../../shared/version-order'
  * `/bin/sh -c "<command>"`. Both read the command as a POSIX shell does. On
  * Windows without Git for Windows, Claude Code uses PowerShell instead (its
  * hooks reference; fact F10), so a `git-bash` command is written in a form
- * PowerShell reads alike where there is one (bothShellsWord).
+ * PowerShell reads alike where there is one (bothShellsWord): HookLauncher's
+ * two forms.
  */
-export type HookLauncher = 'git-bash' | 'sh'
 
 /** A Windows helper path as a machine's record gives it: from a drive's root. */
 const HOST_DRIVE_PATH_RE = /^[A-Za-z]:\\/
@@ -36,27 +40,6 @@ const HOST_DRIVE_PATH_RE = /^[A-Za-z]:\\/
  */
 export function hostHookLauncher(helperPath: string): HookLauncher {
   return HOST_DRIVE_PATH_RE.test(helperPath) ? 'git-bash' : 'sh'
-}
-
-/** The session helper's hook mode for one held session. */
-export interface HelperHookTarget {
-  /** The per-user helper copy's absolute path. */
-  helperPath: string
-  /** The helper's store folder. */
-  store: string
-  /** The holder's session id. */
-  sid: string
-  launcher: HookLauncher
-  /** 2.1.3-beta.43 (ADR-061): the address of its holder's tool events port,
-   *  for a session on this computer whose two tool events go by http; absent,
-   *  every kind is a command. */
-  post?: HelperToolPost
-}
-
-/** The address of a holder's tool events port, as hook.listen answered it. */
-export interface HelperToolPost {
-  port: number
-  token: string
 }
 
 /** A control character anywhere. */

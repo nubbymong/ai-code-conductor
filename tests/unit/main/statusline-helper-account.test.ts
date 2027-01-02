@@ -51,7 +51,8 @@ vi.mock('../../../src/main/background-context', () => ({ isBackgroundContext: ()
 vi.mock('../../../src/main/sentinel/index', () => ({ sentinelObserve: () => {} }))
 vi.mock('../../../src/main/providers', () => {
   const provider = { deliverStatusline: () => {}, healGlobalStatusline: () => {} }
-  return { getProvider: () => provider, tryGetProvider: () => provider }
+  const providerMembers = (members: readonly string[]) => (members.includes('deliverStatusline') ? [{ id: 'claude', member: 'deliverStatusline', call: provider.deliverStatusline }] : [])
+  return { getProvider: () => provider, tryGetProvider: () => provider, providerMembers }
 })
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
 // Claude Code's own account list and usage read on this computer: what its package's usage source asks (providers/claude/remote-launch.ts CLAUDE_ACCOUNT_USAGE), and what core asked for every helper tab before the source was the package's. It holds me@example.com too, so a look-up for a tab handed no source would show its bars.

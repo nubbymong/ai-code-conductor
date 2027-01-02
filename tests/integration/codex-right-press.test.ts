@@ -178,8 +178,8 @@ async function startCodex(label: string, extraEnv: Record<string, string>): Prom
     if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1200); continue } }
     if (/trust the contents|allow Codex to work in this folder|Do you trust|Trust this folder/i.test(text)) { if (answer('trust', '\r')) { await sleep(1200); continue } }
     if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1200); continue } }
-    // Codex draws its composer first and the footer a moment later, and on macOS and Linux the composer moves up for
-    // it: a word whose place was read before that is not there any more when it is selected (#1031).
+    // Codex draws its composer first and the footer a moment later, and the composer moves up for it, on every OS:
+    // a word whose place was read before that can move while it is selected, and no selection shows (#1031).
     const atRest = (rows: ScreenLine[]): boolean => readCodexScreen(rows, null).screen === 'ready' && !codexComposerWithoutFooter(rows, null)
     const rows = await screen()
     if (atRest(rows) && readCodexScreen(rows, null).text === '') {

@@ -32,7 +32,9 @@ import { claudeRemoteLaunch } from './remote-launch'
 import { CLAUDE_START_NEEDS, claudeSignInTabLine, claudeStartAtBoot, claudeStartWaits, claudeStartsWithoutShell } from './start'
 import { CLAUDE_HELD_TOOL_POST } from './tool-post'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
-import { CLAUDE_EVENTS } from './events'
+import { CLAUDE_EVENTS, claudeEventMeaning } from './events'
+import { claudeRemoveSessionHooks, claudeUseHelperHooks } from './hooks'
+import { claudeUseHelperTools } from './held-tools'
 import { classifyUserText } from '../../logging/transcript-normalizer'
 import { CLAUDE_CLIPBOARD_PASTE } from './clipboard-paste'
 import { CLAUDE_HOME_LEFTOVERS } from './home-leftovers'
@@ -224,6 +226,12 @@ export class ClaudeProvider implements SessionProvider {
    *  holder takes with no `hookKinds` in its launch; its connections report
    *  these kinds only. */
   readonly heldHookKinds: readonly string[] = HELPER_HOOK_KINDS
+  readonly eventMeaning = claudeEventMeaning
+  readonly useHelperHooks = claudeUseHelperHooks
+  /** The version the app reads at its start is this CLI's (claude-cli-version.ts). */
+  readonly versionReadByApp = true
+  readonly removeSessionHooks = claudeRemoveSessionHooks
+  readonly useHelperTools = claudeUseHelperTools
   /** 2.1.3-beta.43 (ADR-061): its two tool events may go to the holder by http (tool-post.ts). */
   readonly heldToolPost = CLAUDE_HELD_TOOL_POST
   /** Its local launch: the start of a tab on this computer, in the shell the PTY manager prepared (local-launch.ts). */

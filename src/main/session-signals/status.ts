@@ -7,7 +7,7 @@
 import type { BrowserWindow } from 'electron'
 
 import { decorateStatuslineWithColour } from '../account-color'
-import { tryGetProvider } from '../providers'
+import { providerMembers } from '../providers'
 import { sentinelObserve } from '../sentinel/index'
 import { isBackgroundContext } from '../background-context'
 import { logWarn } from '../debug-logger'
@@ -326,7 +326,15 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
       }
     } catch (error) { noteStepThrew('window send', error) }
   }
-  try { tryGetProvider('claude')?.deliverStatusline?.(forDisplay) } catch (error) { noteStepThrew('provider step', error) }
+  // The provider's step: the session's own package; a status of a tab with no
+  // launch of record goes to each package that takes one.
+  try {
+    const own = data.sessionId ? launchProviderOf(data.sessionId) : null
+    for (const { id, call } of providerMembers(['deliverStatusline'])) {
+      if (own && id !== own) continue
+      try { call(forDisplay) } catch (error) { noteStepThrew('provider step', error) }
+    }
+  } catch (error) { noteStepThrew('provider step', error) }
   // Logs v2 (Task 8): forward the live transcript path to the binder (continuous,
   // exact discovery source). Guarded — the sink may not be registered yet (and
   // isn't in unit tests). A throw here must not break the statusline pipeline.

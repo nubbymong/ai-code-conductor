@@ -1,11 +1,14 @@
 // What raises and what clears a session's attention indicator, from the hook
-// events the gateway delivers (attention-source.ts). Until 2.1.3-beta.40 the
-// two lists lived in ssh-attention.ts, which an SSH session's remote hook was
-// built from too; that path is deleted, and these cases pin the lists where
-// they now live.
+// events the gateway delivers (attention-source.ts). The lists are Claude
+// Code's own words (providers/claude/events.ts), which an assistant's events
+// are read by where its package says nothing of one; these cases pin them.
 import { describe, it, expect, afterEach } from 'vitest'
 import { HOOK_EVENT_KINDS } from '../../../src/shared/hook-types'
-import { attentionForEvent, _resetAttentionSourceForTest, ATTENTION_NOTIFICATIONS, ATTENTION_RAISE_EVENTS, ATTENTION_CLEAR_EVENTS } from '../../../src/main/attention-source'
+import { attentionForEvent, _resetAttentionSourceForTest } from '../../../src/main/attention-source'
+import { ATTENTION_NOTIFICATIONS, ATTENTION_RAISE_EVENTS, ATTENTION_CLEAR_EVENTS } from '../../../src/main/providers/claude/events'
+import { composeProviders } from '../../../src/main/providers/compose'
+
+composeProviders()
 
 const SID = 'attn-vocab-1'
 

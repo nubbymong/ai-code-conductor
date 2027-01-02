@@ -1,10 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { removeHooks } from './session-hooks-writer'
+import { providerMembers } from '../providers'
 import { heldAgentSessionId } from '../session-helper/protocol'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
-import { logInfo } from '../debug-logger'
+import { logInfo, logWarn } from '../debug-logger'
 
 // Non-greedy before `.json` so `settings-foo.json.bak` does not match.
 const SID_FROM_FILENAME = /^settings-([^.]+)\.json$/
@@ -118,13 +118,29 @@ function removeIfWrittenByLocalLaunch(full: string, sid: string, parsed: unknown
   }
 }
 
+/** Take the app's hooks out of `settingsPath`, by each package that writes such
+ *  a file (SessionProvider.removeSessionHooks): one that throws never stops the
+ *  others. True when at least one did it without throwing. */
+function takeHooksOut(settingsPath: string): boolean {
+  let done = false
+  for (const { id, call } of providerMembers(['removeSessionHooks'])) {
+    try {
+      call(settingsPath)
+      done = true
+    } catch (err) {
+      logWarn(`[hooks] ${path.basename(settingsPath)}: ${id} could not take the app's hooks out of it (${err instanceof Error ? err.name : 'error'})`)
+    }
+  }
+  return done
+}
+
 /**
  * Scan ~/.claude/settings-*.json at start-up for files of sessions not in the
  * active set. A file a local launch of this install wrote for its session
  * (writtenByLocalLaunch) is removed: that session is over, and its file is
  * passed to nothing again. Any other file keeps its place;
  * when its hooks name a /hook/ address its whole `hooks` block is taken out
- * (removeHooks), so a crashed previous run can't leave stale hook entries
+ * (takeHooksOut), so a crashed previous run can't leave stale hook entries
  * pointing at our (possibly new) port. Called at gateway startup.
  *
  * Returns the number of files removed or cleaned.
@@ -152,8 +168,7 @@ export function cleanupStaleHookEntries(activeSessionIds: ReadonlySet<string>): 
       if (!parsed.hooks) continue
       const s = JSON.stringify(parsed.hooks)
       if (!s.includes('/hook/')) continue
-      removeHooks({ settingsPath: full })
-      cleaned++
+      if (takeHooksOut(full)) cleaned++
     } catch {
       /* skip unreadable / malformed */
     }

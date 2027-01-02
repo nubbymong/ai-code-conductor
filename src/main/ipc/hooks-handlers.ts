@@ -3,7 +3,8 @@ import { IPC } from '../../shared/ipc-channels'
 import type { HooksGatewayLike } from '../hooks'
 import type { HooksToggleRequest, HooksHeardRequest, HooksGatewayStatus } from '../../shared/hook-types'
 import { getActivePtySessionIds } from '../pty-manager'
-import { removeHooks } from '../hooks/session-hooks-writer'
+import { providerMembers } from '../providers'
+import { logWarn } from '../debug-logger'
 import { getLocalSessionSettingsPath } from '../hooks/per-session-settings'
 import { dropHeardHooks, hooksHeard } from '../session-signals'
 
@@ -35,9 +36,14 @@ export function registerHooksHandlers(gateway: HooksGatewayLike): void {
       // their raises while the setting reads off (remoteAttentionTaken)
       // and still lets their clears through.
       for (const sid of getActivePtySessionIds()) {
-        try {
-          removeHooks({ settingsPath: getLocalSessionSettingsPath(sid) })
-        } catch { /* file may not exist; next call handles missing path */ }
+        // By each package that writes such a file (SessionProvider.removeSessionHooks): one that throws never stops the others.
+        for (const { id, call } of providerMembers(['removeSessionHooks'])) {
+          try {
+            call(getLocalSessionSettingsPath(sid))
+          } catch (err) {
+            logWarn(`[hooks] ${sid}: ${id} could not take the app's hooks out of its settings file (${err instanceof Error ? err.name : 'error'})`)
+          }
+        }
       }
       await gateway.stop()
       // Nothing is taken while the switch is off, so no session counts as having

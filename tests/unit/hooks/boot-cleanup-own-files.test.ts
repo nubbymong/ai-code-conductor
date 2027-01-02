@@ -21,9 +21,10 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logWarn: () => {}, logError: () => {},
 }))
 // A plain write in place of the owner-only one (only this test's folders).
-vi.mock('../../../src/main/account-profiles', async () => {
+vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
   const nodeFs = await import('node:fs')
   return {
+    ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
     mkdirSecure: (dir: string) => { nodeFs.mkdirSync(dir, { recursive: true }) },
     hardenCredentialDir: () => {},
     atomicWriteSecure: (file: string, data: string) => { nodeFs.writeFileSync(file, data) },
@@ -35,6 +36,10 @@ const { buildHooksBlock, buildHelperHooksBlock, MVP_EVENTS } = await import('../
 const { HOOK_ARGS_MIN_CLAUDE } = await import('../../../src/main/hooks/helper-hook-commands')
 const { buildStatuslineSetting } = await import('../../../src/main/providers/claude/statusline-command')
 const { heldAgentSessionId } = await import('../../../src/main/session-helper/protocol')
+const { composeProviders } = await import('../../../src/main/providers/compose')
+
+// The sweep takes hooks out by each package that writes such a file (SessionProvider.removeSessionHooks).
+composeProviders()
 
 /** App session ids: 12 random bytes as hex, as the app makes them. */
 const SID = '181cf10c8af1b95dccecce06'

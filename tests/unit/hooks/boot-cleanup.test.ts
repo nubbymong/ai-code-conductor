@@ -5,6 +5,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { cleanupStaleHookEntries, cleanupStaleMcpConfigs } from '../../../src/main/hooks/boot-cleanup'
+import { composeProviders } from '../../../src/main/providers/compose'
+
+// The sweep takes hooks out by each package that writes such a file (SessionProvider.removeSessionHooks).
+composeProviders()
 
 describe('cleanupStaleHookEntries', () => {
   let fakeHome = ''

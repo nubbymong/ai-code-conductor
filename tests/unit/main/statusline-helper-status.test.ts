@@ -27,7 +27,8 @@ vi.mock('../../../src/main/background-context', () => ({ isBackgroundContext: ()
 vi.mock('../../../src/main/sentinel/index', () => ({ sentinelObserve: () => {} }))
 vi.mock('../../../src/main/providers', () => {
   const provider = { deliverStatusline: () => {}, healGlobalStatusline: () => {} }
-  return { getProvider: () => provider, tryGetProvider: () => provider }
+  const providerMembers = (members: readonly string[]) => (members.includes('deliverStatusline') ? [{ id: 'claude', member: 'deliverStatusline', call: provider.deliverStatusline }] : [])
+  return { getProvider: () => provider, tryGetProvider: () => provider, providerMembers }
 })
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
 

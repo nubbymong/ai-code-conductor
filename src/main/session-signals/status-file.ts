@@ -14,7 +14,7 @@
 // subscribers registered through the Claude provider's ingestSessionTelemetry()).
 //
 // Provider-specific deploy/configure logic lives in providers/claude/statusline.ts
-// and is reached through the registered provider only: the start's deploys call
+// and is reached through the registered packages only: the start's deploys call
 // deployStatuslineScript on each registered provider that offers it
 // (providerMembers, index.ts).
 import type { BrowserWindow } from 'electron'
@@ -22,17 +22,22 @@ import * as fs from 'fs'
 import * as path from 'path'
 
 import { getResourcesDirectory } from '../ipc/setup-handlers'
-import { getProvider } from '../providers'
+import { providerMembers } from '../providers'
 import { logWarn } from '../debug-logger'
 import { keptForItsTab, launchKeptForUpdate } from '../sessions/kept-launches'
 import { deliverStatus, showStatusAgain, takeLastStatus } from './status'
 import { isOwnSession, sanitiseStatusPayload, setStatusWindow } from './status-post'
 
 /** The boot heal of a legacy global statusLine stanza, kept here for its boot
- *  caller and done by the Claude package through the registry. Throws while
- *  the package is not registered (the caller catches and warns). */
+ *  caller and done by each package that has one to heal. A package that throws
+ *  never stops the others; the first error is thrown to the caller, which says
+ *  it. */
 export function healGlobalStatusline(): void {
-  getProvider('claude').healGlobalStatusline?.()
+  let failed: { error: unknown } | undefined
+  for (const { call } of providerMembers(['healGlobalStatusline'])) {
+    try { call() } catch (error) { failed ??= { error } }
+  }
+  if (failed) throw failed.error
 }
 
 // Lazy-initialized: can't call getResourcesDirectory() at module load time

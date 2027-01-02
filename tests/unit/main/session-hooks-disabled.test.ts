@@ -15,12 +15,17 @@ vi.mock('../../../src/main/hooks/session-token-files', () => ({
 vi.mock('../../../src/main/hooks/local-session-files-dir', () => ({ localSessionFilesDir: () => h.dir }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, issueMcpSessionToken: () => 'tok' }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
-vi.mock('../../../src/main/providers', () => ({
-  getProvider: () => ({
+vi.mock('../../../src/main/providers', () => {
+  const provider = {
     statusPostUrl: () => '',
     statuslineSetting: (_res: string, sid: string) => ({ type: 'command', command: `node "/res/scripts/claude-multi-statusline.js" ${sid}` }),
-  }),
-}))
+  }
+  return {
+    getProvider: () => provider,
+    tryGetProvider: () => provider,
+    providerMembers: (members: readonly string[]) => (members.includes('statuslineSetting') ? [{ id: 'claude', member: 'statuslineSetting', call: provider.statuslineSetting }] : []),
+  }
+})
 
 const settings = await import('../../../src/main/hooks/per-session-settings')
 const { injectHooks } = await import('../../../src/main/hooks/session-hooks-writer')

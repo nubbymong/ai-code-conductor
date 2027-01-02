@@ -16,6 +16,9 @@ import { CODEX_IDLE_ATTENTION_MS, CODEX_OWN_PRE_WINDOW_MS } from '../../../src/m
 import { onInternal } from '../../../src/main/internal-events'
 import type { HookEvent } from '../../../src/shared/hook-types'
 import { MAIN_INDEX, block, runCut } from '../../helpers/main-index-cut'
+import { composeProviders } from '../../../src/main/providers/compose'
+
+composeProviders()
 
 const ev = (sessionId: string, event: string, payload: Record<string, unknown> = {}): HookEvent => ({ sessionId, event, payload, ts: 0 })
 

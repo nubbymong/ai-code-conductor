@@ -10,7 +10,7 @@ vi.mock('electron', () => ({ BrowserWindow: class {} }))
 vi.mock('../../../src/main/account-color', () => ({ decorateStatuslineWithColour: (d: unknown) => d }))
 vi.mock('../../../src/main/background-context', () => ({ isBackgroundContext: () => h.background }))
 vi.mock('../../../src/main/sentinel/index', () => ({ sentinelObserve: () => {} }))
-vi.mock('../../../src/main/providers', () => ({ getProvider: () => ({}), tryGetProvider: () => ({}) }))
+vi.mock('../../../src/main/providers', () => ({ getProvider: () => ({}), tryGetProvider: () => ({}), providerMembers: () => [] }))
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
 
 const { deliverStatus, setStatuslineModelSink } = await import('../../../src/main/session-signals/status')

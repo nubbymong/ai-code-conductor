@@ -20,7 +20,11 @@ const { startAttentionSource, _resetAttentionSourceForTest } = await import('../
 const { CodexProvider } = await import('../../../src/main/providers/codex')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { CODEX_REMOTE_HOOK_KEEP, codexRemoteHookFields } = await import('../../../src/main/providers/codex/remote-status')
+const { composeProviders } = await import('../../../src/main/providers/compose')
 import { MAIN_INDEX, block, runCut } from '../../helpers/main-index-cut'
+
+// An event's meaning is its package's word (SessionProvider.eventMeaning).
+composeProviders()
 
 const TAB = 'tab-question'
 const CONVERSATION = '8f0c2b1e-5d4a-4c3b-9a2f-1e0d9c8b7a65'

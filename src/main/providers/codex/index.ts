@@ -11,7 +11,7 @@ import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { CODEX_ENABLEMENT } from './enablement'
 import { CODEX_SETTINGS } from './settings'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
-import { CODEX_EVENTS } from './events'
+import { CODEX_EVENTS, codexEventMeaning } from './events'
 import { CODEX_LIFECYCLE } from './lifecycle'
 import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix, CODEX_INSTALL_FOLDER } from './spawn'
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, readCodexQuestion, onCodexRun } from './session-screen'
@@ -341,6 +341,7 @@ export class CodexProvider implements SessionProvider {
 
   /** #855: a question Codex asks the user raises Needs you (attention-source.ts). */
   readonly questionTools: readonly string[] = CODEX_QUESTION_TOOLS
+  readonly eventMeaning = codexEventMeaning
 
   /** #861: what Needs you's one rule must know of Codex's hooks. Its prompt
    *  events come from its user alone, and an approval on the screen takes the
