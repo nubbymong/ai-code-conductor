@@ -69,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The app runs on Electron 44.13.4, with what Electron has taken over from Chromium since 44.5.1.
 
 ### Fixed
+- On Windows, a start that left the app without a window, or with an empty one, now mends itself after a few seconds.
 - On Windows, sessions that open when the app starts find Claude Code by themselves, with no need to press Check again.
 - Your accounts and your GitHub settings stay as they are when the app cannot read their file for a moment.
 - After a crash, a tab comes back on the conversation it was on last, also after /clear or /resume. Two tabs no longer come back on one conversation.

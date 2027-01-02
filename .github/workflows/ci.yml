@@ -2241,7 +2241,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 335 || inputs.snap_e2e_paste == 'probe' && 321 || 288 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 337 || inputs.snap_e2e_paste == 'probe' && 323 || 290 }}
     permissions:
       contents: read
     strategy:

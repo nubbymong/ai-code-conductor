@@ -11,13 +11,13 @@ vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() } }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn() }))
 
 import {
-  HEARING_KEY, HEARING_WORLD_ID, LIMIT_MS, LISTENER_STAYS_MS, MAX_RELOADS, RELOAD_WAIT_MS, ROUNDS_TO_BE_SURE, ROUND_MS,
+  EMPTY_LIMIT_MS, HEARING_KEY, HEARING_WORLD_ID, LIMIT_MS, LISTENER_STAYS_MS, MAX_RELOADS, RELOAD_WAIT_MS, ROUNDS_TO_BE_SURE, ROUND_MS,
   createWindowHearing, hearingCode, windowHearing, type HearingAnswer, type HearingWindow,
 } from '../../../src/main/window-hears'
 import { DEFAULT_SHORTCUTS } from '../../../src/renderer/utils/shortcuts'
 
-/** A page: whether it hears, from when it is drawn, whether it answers. A page loaded again is the next of `pages`. */
-interface PageIs { hears: boolean; drawnAfterMs?: number; answers?: boolean; throws?: boolean }
+/** A page: whether it hears, from when it is drawn, whether it answers (or until when), whether it is hidden. A page loaded again is the next of `pages`. */
+interface PageIs { hears: boolean; drawnAfterMs?: number; answers?: boolean; silentAfterMs?: number; throws?: boolean; hidden?: boolean }
 
 function standIn(pages: PageIs[], opts: { platform?: NodeJS.Platform; shown?: boolean } = {}) {
   const at = { page: 0, since: Date.now() }
@@ -26,7 +26,8 @@ function standIn(pages: PageIs[], opts: { platform?: NodeJS.Platform; shown?: bo
   let heard = false
   let destroyed = false
   const is = (): PageIs => pages[Math.min(at.page, pages.length - 1)]
-  const drawn = (): boolean => Date.now() - at.since >= (is().drawnAfterMs ?? 0)
+  const painted = (): boolean => Date.now() - at.since >= (is().drawnAfterMs ?? 0)
+  const drawn = (): boolean => !is().hidden && painted()
   const win: HearingWindow = {
     isDestroyed: () => destroyed,
     isVisible: () => opts.shown !== false,
@@ -35,9 +36,9 @@ function standIn(pages: PageIs[], opts: { platform?: NodeJS.Platform; shown?: bo
       executeJavaScriptInIsolatedWorld: (world, scripts) => {
         expect(world).toBe(HEARING_WORLD_ID)
         if (is().throws) return Promise.reject(new Error('the page is gone'))
-        if (is().answers === false) return new Promise(() => { /* never */ })
+        if (is().answers === false || Date.now() - at.since >= (is().silentAfterMs ?? Infinity)) return new Promise(() => { /* never */ })
         const waits = !scripts[0].code.includes('|| 0 === 0')
-        const say = (): HearingAnswer => ({ heard, drawn: drawn() })
+        const say = (): HearingAnswer => ({ heard, drawn: drawn(), empty: !is().hidden && !painted() })
         return waits && !heard ? new Promise((resolve) => setTimeout(() => resolve(say()), ROUND_MS)) : Promise.resolve(say())
       },
       sendInputEvent: (e) => {
@@ -154,13 +155,57 @@ describe('the window is asked whether it hears a key, at the start of its page',
   })
 
   it.each<[string, PageIs, { shown?: boolean }]>([
-    ['a page that never draws', { hears: false, drawnAfterMs: 1e9 }, {}],
+    ['a page that is hidden', { hears: false, hidden: true }, {}],
+    ['a hidden page that never draws', { hears: false, hidden: true, drawnAfterMs: 1e9 }, {}],
     ['a window that is not shown', { hears: false }, { shown: false }],
+    ['a window that is not shown and whose page never draws', { hears: false, drawnAfterMs: 1e9 }, { shown: false }],
     ['a page that does not answer', { hears: false, answers: false }, {}],
   ])('%s is not judged: no load, and the answer comes at the limit', async (_name, page, opts) => {
     const w = standIn([page], opts)
     const q = w.ask()
     await vi.advanceTimersByTimeAsync(LIMIT_MS - ROUND_MS)
+    expect(q.at).toBeNull()
+    await vi.advanceTimersByTimeAsync(ROUND_MS * 2)
+    expect(q.at).not.toBeNull()
+    expect(w.reloaded).toEqual([])
+    expect(w.lines).toHaveLength(1)
+    expect(w.lines[0]).toMatch(/^info \[window\] whether the page hears keys is not known: /)
+  })
+
+  // Mutant: the limit runs on while the shown window is empty.
+  it('a shown page that draws only after the limit still has its keys counted: a deaf one is loaded again', async () => {
+    const w = standIn([{ hears: false, drawnAfterMs: LIMIT_MS + 3_000 }, { hears: true }])
+    const q = w.ask()
+    await vi.advanceTimersByTimeAsync(LIMIT_MS + 3_000)
+    expect(q.at).toBeNull()
+    expect(w.reloaded).toEqual([])
+    await vi.advanceTimersByTimeAsync(ROUND_MS * (ROUNDS_TO_BE_SURE + 1))
+    expect(w.reloaded).toHaveLength(1)
+    expect(q.at).toBeNull()
+    w.ask()
+    await vi.advanceTimersByTimeAsync(ROUND_MS)
+    expect(q.at).not.toBeNull()
+  })
+
+  // Mutant: one empty answer holds the longer limit to its end.
+  it('a shown page that was empty and then does not answer has its answer the usual time after it was last empty', async () => {
+    const w = standIn([{ hears: false, drawnAfterMs: 1e9, silentAfterMs: 4_000 }])
+    const q = w.ask()
+    await vi.advanceTimersByTimeAsync(LIMIT_MS + ROUND_MS * 2)
+    expect(q.at).toBeNull()
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(q.at).not.toBeNull()
+    expect(q.at!).toBeGreaterThan(4_000 + LIMIT_MS - ROUND_MS * 2)
+    expect(q.at!).toBeLessThanOrEqual(4_000 + LIMIT_MS + ROUND_MS)
+    expect(w.reloaded).toEqual([])
+  })
+
+  // Mutant: no limit at all for an empty page.
+  it('a shown page that never draws is not judged, and has its answer at the longer limit', async () => {
+    expect(EMPTY_LIMIT_MS).toBe(20_000)
+    const w = standIn([{ hears: false, drawnAfterMs: 1e9 }])
+    const q = w.ask()
+    await vi.advanceTimersByTimeAsync(EMPTY_LIMIT_MS - ROUND_MS)
     expect(q.at).toBeNull()
     await vi.advanceTimersByTimeAsync(ROUND_MS * 2)
     expect(q.at).not.toBeNull()
@@ -238,9 +283,9 @@ describe('the code the page runs', () => {
 
   it('says at once what it has, and sets its listener once', async () => {
     const p = pageWindow({ drawn: false, visible: true })
-    expect(await p.run(0)).toEqual({ heard: false, drawn: false })
+    expect(await p.run(0)).toEqual({ heard: false, drawn: false, empty: true })
     const n = p.listeners.length
-    expect(await p.run(0)).toEqual({ heard: false, drawn: false })
+    expect(await p.run(0)).toEqual({ heard: false, drawn: false, empty: true })
     expect(p.listeners).toHaveLength(n)
     expect(p.listeners.every((l) => l.capture)).toBe(true)
   })
@@ -250,8 +295,8 @@ describe('the code the page runs', () => {
     await p.run(0)
     const answer = p.run(ROUND_MS) as Promise<unknown>
     expect(p.press({ type: 'keydown', key: HEARING_KEY })).toEqual({ stopped: true, prevented: true })
-    expect(await answer).toEqual({ heard: true, drawn: true })
-    expect(await p.run(ROUND_MS)).toEqual({ heard: true, drawn: true })
+    expect(await answer).toEqual({ heard: true, drawn: true, empty: false })
+    expect(await p.run(ROUND_MS)).toEqual({ heard: true, drawn: true, empty: false })
   })
 
   it('a key or a pointer of the user\'s says so too, and goes on to the app', async () => {
@@ -259,7 +304,7 @@ describe('the code the page runs', () => {
       const p = pageWindow({ drawn: true, visible: true })
       await p.run(0)
       expect(p.press(e)).toEqual({ stopped: false, prevented: false })
-      expect(await p.run(0)).toEqual({ heard: true, drawn: true })
+      expect(await p.run(0)).toEqual({ heard: true, drawn: true, empty: false })
     }
   })
 
@@ -267,15 +312,16 @@ describe('the code the page runs', () => {
     const p = pageWindow({ drawn: true, visible: true })
     await p.run(0)
     p.press({ type: 'keydown', key: 'a', isTrusted: false })
-    expect(await p.run(0)).toEqual({ heard: false, drawn: true })
+    expect(await p.run(0)).toEqual({ heard: false, drawn: true, empty: false })
   })
 
-  it('without a key it answers after its time; a hidden page is not drawn', async () => {
+  it('without a key it answers after its time; a hidden page is neither drawn nor empty', async () => {
     const p = pageWindow({ drawn: true, visible: false })
     await p.run(0)
     const answer = p.run(ROUND_MS) as Promise<unknown>
     await vi.advanceTimersByTimeAsync(ROUND_MS)
-    expect(await answer).toEqual({ heard: false, drawn: false })
+    expect(await answer).toEqual({ heard: false, drawn: false, empty: false })
+    expect(await pageWindow({ drawn: false, visible: false }).run(0)).toEqual({ heard: false, drawn: false, empty: false })
   })
 
   it('its listener is gone a moment after a key was heard: a real F24 is the user\'s', async () => {
@@ -304,8 +350,8 @@ describe('the check as index.ts wires it', () => {
     const mainFrame = {}
     const webContents = {
       mainFrame, isDestroyed: () => false, sendInputEvent: vi.fn(), reload: vi.fn(),
-      // A page that has not drawn: it is never counted, so only the limit ends its check.
-      executeJavaScriptInIsolatedWorld: () => new Promise((r) => setTimeout(() => r({ heard: false, drawn: false }), ROUND_MS)),
+      // A hidden page: it is never counted, so only the limit ends its check.
+      executeJavaScriptInIsolatedWorld: () => new Promise((r) => setTimeout(() => r({ heard: false, drawn: false, empty: false }), ROUND_MS)),
     }
     const win = { isDestroyed: () => false, isVisible: () => true, webContents } as unknown as BrowserWindow
     let answered = false

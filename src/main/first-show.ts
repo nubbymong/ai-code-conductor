@@ -23,6 +23,8 @@ export interface FirstShowDeps {
   show(): void
   /** False while the window is kept off the screen on purpose: it is hidden for a close that is under way. */
   mayShow(): boolean
+  /** Called after a show that did not wait for the word any longer. */
+  shownWithoutWord(): void
   log(message: string): void
 }
 
@@ -40,6 +42,7 @@ export function showWhenReady(win: FirstShowWindow, deps: FirstShowDeps): void {
       shownWithoutIt = true
       deps.log(`[main] no ready-to-show was handled in the ${FIRST_SHOW_WAIT_MS / 1000} s after the window's page had loaded: the window is shown now`)
       deps.show()
+      deps.shownWithoutWord()
     }, FIRST_SHOW_WAIT_MS)
   })
 }

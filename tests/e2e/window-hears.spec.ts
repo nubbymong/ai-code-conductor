@@ -10,10 +10,14 @@
  *  2. A first page that gets no key: loaded again once. Its first question is never answered, so it read no config, saved none and started nothing
  *     (read from what each page asked main for); the second hears, and a press works.
  *  3. A window that never gets one: loaded again twice and no more, and the app still comes up.
+ *  4. A window that draws nothing (src/main/first-draw.ts, #1047), as a user starts the app: Chromium's graphics process is ended, and the page then
+ *     draws and takes a press. What Chromium does now and then is stood in for by a stopped graphics process: it is there, it uses no processor time
+ *     and nothing is drawn.
  *
  * It runs on CI as a step of the dispatched Snap e2e job (ci.yml, the Windows runner); the check is for Windows alone.
  */
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { spawn } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -55,6 +59,43 @@ ipcMain.handle = (channel, fn) => handle(channel, (event, ...args) => {
 })
 `)
   return { module: file, asked }
+}
+
+/**
+ * A PowerShell that is ready before the app starts and stops (suspends) the process whose id it is told, and the module that tells it: the app's
+ * graphics process, as soon as there is one. No page of the app, the splash's neither, is loaded before that process is stopped: a window that is on
+ * screen by then holds up the app itself, which waits for the process that draws it.
+ */
+async function stopsGraphics(dir: string): Promise<{ module: string; stopped: () => boolean; end: () => void }> {
+  const [told, ready, done] = ['told.txt', 'ready.txt', 'done.txt'].map((f) => path.join(dir, f))
+  const script = path.join(dir, 'stop.ps1')
+  fs.writeFileSync(script, `param($told, $ready, $done)
+$ErrorActionPreference = 'Stop'
+Add-Type -Namespace Native -Name Process -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr handle);'
+Set-Content -LiteralPath $ready 'ready'
+for ($i = 0; $i -lt 12000 -and -not (Test-Path -LiteralPath $told); $i++) { Start-Sleep -Milliseconds 5 }
+$graphics = Get-Process -Id ([int](Get-Content -LiteralPath $told -Raw))
+if ([Native.Process]::NtSuspendProcess($graphics.Handle) -eq 0) { Set-Content -LiteralPath $done 'stopped' }
+`)
+  const module = path.join(dir, 'tell.cjs')
+  fs.writeFileSync(module, `const { app, BrowserWindow } = require('electron')
+const fs = require('fs')
+const t = setInterval(() => {
+  const graphics = app.getAppMetrics().find((m) => m.type === 'GPU')
+  if (!graphics) return
+  clearInterval(t)
+  fs.writeFileSync(${JSON.stringify(told + '.tmp')}, String(graphics.pid))
+  fs.renameSync(${JSON.stringify(told + '.tmp')}, ${JSON.stringify(told)})
+}, 5)
+const load = BrowserWindow.prototype.loadFile
+BrowserWindow.prototype.loadFile = async function (file, ...rest) {
+  for (let i = 0; i < 2000 && !fs.existsSync(${JSON.stringify(done)}); i++) await new Promise((r) => setTimeout(r, 10))
+  return load.call(this, file, ...rest)
+}
+`)
+  const ps = spawn('pwsh', ['-NoProfile', '-File', script, told, ready, done], { stdio: 'ignore' })
+  await expect.poll(() => fs.existsSync(ready), { timeout: 30_000 }).toBe(true)
+  return { module, stopped: () => fs.existsSync(done), end: () => { ps.kill() } }
 }
 
 test('as a user starts it, the page hears its key under the splash and is not loaded again', async () => {
@@ -125,6 +166,41 @@ test('a window that never gets a key is loaded again twice and no more, and the 
     await expect(ctx.page.locator('[data-tour="new-config"]')).toBeVisible()
   } finally {
     await closeIsolatedApp(ctx)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a window that draws nothing has its graphics process ended, and the page then draws and takes a press', async () => {
+  test.setTimeout(120_000)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-undrawn-'))
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-hears-'))
+  seedCleanConfig(dataDir)
+  const graphics = await stopsGraphics(dir)
+  let app: ElectronApplication | undefined
+  try {
+    app = await electron.launch({
+      args: ['-r', graphics.module, APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
+      env: isolatedLaunchEnv(dataDir, { CCC_FORCE_SPLASH: '1', E2E_HEADLESS: undefined }),
+    })
+    const appPage = (): Page | undefined => app!.windows().find((p) => /[\\/]renderer[\\/]index\.html/.test(p.url()))
+    await expect.poll(() => appPage() !== undefined, { timeout: 30_000 }).toBe(true)
+    await appPage()!.locator('[data-testid="panel-tab-saved"]').click({ timeout: 30_000 })
+    await expect(appPage()!.locator('[data-tour="new-config"]')).toBeVisible()
+    // The stand-in did what it is for: without the mend nothing was ever drawn in such a start.
+    expect(graphics.stopped(), 'the graphics process was stopped').toBe(true)
+    const lines = (): string[] => appLog(dataDir).split(/\r?\n/).filter((l) => /\[window\] .*(drawn nothing|draws)|\[main\] no ready-to-show/.test(l))
+    // The last line comes two seconds after the end; the press above may well be before it.
+    await expect.poll(() => lines().length, { timeout: 15_000 }).toBeGreaterThanOrEqual(3)
+    const said = lines()
+    console.log(`[window-hears] ${said.join(' | ')}`)
+    expect(said).toHaveLength(3)
+    expect(said[0]).toContain('[main] no ready-to-show was handled in the 3 s')
+    expect(said[1]).toContain('[window] the page is loaded and has drawn nothing: the graphics process is ended and a new one starts by itself')
+    expect(said[2]).toContain('[window] the page draws since the graphics process was ended')
+  } finally {
+    graphics.end()
+    if (app) await closeIsolatedApp({ app, dataDir }).catch(() => {})
+    else fs.rmSync(dataDir, { recursive: true, force: true })
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })

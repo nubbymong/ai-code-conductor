@@ -94,6 +94,10 @@ that is drawn, visible and answering, in a window that is shown, and that got no
 again; twice in a row at most. Anything else (a page that has not drawn, that does not answer, an error) is not judged, and the page
 has its answer five seconds after its question at the latest. The code is src/main/window-hears.ts.
 
+**Amended in 2.2.0 (#1047).** While the window is shown and its page has drawn nothing at all, those five seconds do not run: src/main/first-draw.ts
+brings such a page back by ending Chromium's graphics process, and a page brought back may hear nothing, so its keys have to be counted after that.
+The answer comes twenty seconds after the question at the latest.
+
 Why this is not what point 3 refused:
 
 - **It asks before anything is open.** The first question comes before the page has read its config, so nothing has been saved, no tab is
