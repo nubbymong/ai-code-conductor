@@ -35,6 +35,8 @@ const kill = vi.fn()
 const getResumeTarget = vi.fn(async (_id: string): Promise<{ uuid: string; cwd: string } | null> => null)
 vi.stubGlobal('window', { electronAPI: { pty: { kill, write: vi.fn() }, logsdb: { getResumeTarget } } })
 
+// As the app does at its load: what a Restart opens is said by the tab's package.
+;(await import('../../../src/renderer/providers')).composeRendererProviders()
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { markSpawned, hasSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')

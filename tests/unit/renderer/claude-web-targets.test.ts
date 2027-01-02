@@ -21,6 +21,10 @@ import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useWebviewStore } from '../../../src/renderer/stores/webviewStore'
 import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
+import { composeRendererProviders } from '../../../src/renderer/providers'
+
+// As the app does at its load: which account a tab runs on is said by its package.
+composeRendererProviders()
 
 describe('resolveArtifactsOpenTarget', () => {
   it('defaults to window — absent, and anything unexpected, is the old behaviour', () => {
