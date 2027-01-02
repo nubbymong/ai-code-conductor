@@ -21,7 +21,7 @@ import { readFileSync, readdirSync } from 'fs'
 import { join, resolve } from 'path'
 import {
   CLICK_ACTIONABLE_MS, CLICK_LIMIT_MS, FRAME_WINDOW_MS, READING_LIMIT_MS,
-  PLAYWRIGHT_WORDING, bounded, clickKept, clickOrRead, clickWords, countFrames, domClick, fillOrRead, playwrightWordingMissing, readClickPage, readWaitingPage, stripColour,
+  PLAYWRIGHT_WORDING, bounded, clickKept, clickOrRead, clickWords, countFrames, domClick, playwrightWordingMissing, readClickPage, stripColour,
   type ClickKeep, type ClickReadings, type ClickTarget,
 } from '../e2e/helpers/launch-stall'
 import { CAPTURED, ELECTRON_VERSION, PLAYWRIGHT_VERSION, WORKER_ENV } from './fixtures/playwright-click-errors'
@@ -84,7 +84,6 @@ function fakeEl(over: Partial<FakeEl> = {}): FakeEl {
 
 const PAGE = { visibility: 'visible', hasFocus: true, dialogs: ['Resume sessions Keeper A Keeper B'] }
 const FRAMES = { frames: 62, ms: 1000 }
-const WAITING = { visibility: 'visible', hasFocus: true, dialogs: [], ready: 'complete', loadedMs: 15_204.6, screen: 'the loading screen' }
 
 /** A locator that times out its click; its evaluate runs the function it is given on `el`; its page answers the two readings. */
 function fakeTarget(over: Partial<ClickTarget> = {}, el: FakeEl = fakeEl()): { target: ClickTarget; clicks: unknown[]; evaluates: Array<{ arg: unknown; options: unknown }>; pageReads: unknown[]; el: FakeEl } {
@@ -94,12 +93,10 @@ function fakeTarget(over: Partial<ClickTarget> = {}, el: FakeEl = fakeEl()): { t
   const target: ClickTarget = {
     click: async (options) => { clicks.push(options); tookTheLimit(options.timeout); throw realError('stallAtInput') },
     evaluate: async (fn, arg, options) => { evaluates.push({ arg, options }); return fn(el as unknown as HTMLElement) },
-    count: async () => 0,
     page: () => ({
       evaluate: async (fn, arg) => {
         pageReads.push(fn)
         if (fn === readClickPage) return PAGE
-        if (fn === readWaitingPage) return WAITING
         if (fn === countFrames) return { ...FRAMES, ms: arg }
         return undefined
       },
@@ -411,7 +408,7 @@ describe('clickOrRead: a click that still waits to be allowed to click is not an
   beforeEach(() => { fakeClock(); stubPage((): unknown => undefined) })
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
-  it('is tried again, as Playwright re-checks the element from the start, with ONE line of what the window shows and no DOM click, and clicks when the element is ready', async () => {
+  it('is tried again, as Playwright re-checks the element from the start, with no reading, no line and no DOM click, and clicks when the element is ready', async () => {
     const effect = vi.fn(async () => undefined)
     const log = vi.fn()
     let tries = 0
@@ -420,9 +417,9 @@ describe('clickOrRead: a click that still waits to be allowed to click is not an
     expect(out.via).toBe('click')
     expect(f.clicks).toEqual([{ timeout: CLICK_LIMIT_MS }, { timeout: CLICK_LIMIT_MS }, { timeout: CLICK_LIMIT_MS }])
     expect(effect).toHaveBeenCalledTimes(1)
-    expect(f.pageReads).toEqual([readWaitingPage])
+    expect(f.pageReads).toEqual([])
     expect(f.evaluates).toEqual([])
-    expect(log.mock.calls).toEqual([[expect.stringMatching(/^\[click-wait\] resume: still waiting for its element after 10000 ms \(stopped at: /)]])
+    expect(log).not.toHaveBeenCalled()
   })
 
   it('is tried again when an overlay covers the element (the call log ends at "waiting 500ms" after "retrying click action"), and not read as an input stall', async () => {
@@ -431,8 +428,7 @@ describe('clickOrRead: a click that still waits to be allowed to click is not an
     const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tries++; vi.advanceTimersByTime(CLICK_LIMIT_MS); if (tries < 2) throw realError('coveredByOverlay') } })
     expect((await clickOrRead(f.target, 'x', async () => undefined, { log })).via).toBe('click')
     expect(f.clicks).toHaveLength(2)
-    expect(log).toHaveBeenCalledTimes(1)
-    expect(log.mock.calls[0][0]).toContain('[click-wait] x: ')
+    expect(log).not.toHaveBeenCalled()
     expect(f.evaluates).toEqual([])
   })
 
@@ -446,32 +442,8 @@ describe('clickOrRead: a click that still waits to be allowed to click is not an
     expect(f.clicks).toHaveLength(CLICK_ACTIONABLE_MS / CLICK_LIMIT_MS)
     expect(errors).toHaveLength(CLICK_ACTIONABLE_MS / CLICK_LIMIT_MS)
     expect(f.evaluates).toEqual([])
-    expect(f.pageReads).toEqual([readWaitingPage])
-    expect(log).toHaveBeenCalledTimes(1)
-  })
-
-  // The case it is for (CI runs 53037026527 and 53245124741): a button that was there a moment before is not found again, and the test's own 30 s
-  // end before CLICK_ACTIONABLE_MS. Mutant: the line said only when the click gives up.
-  it('says after the first try what the window shows, how long ago its page was loaded and how many elements the locator finds', async () => {
-    const log = vi.fn()
-    let atLine = 0
-    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tookTheLimit(options.timeout); if (f.clicks.length < 3) throw realError('noSuchElement') } })
-    await clickOrRead(f.target, 'config editor: the Saved tab', async () => undefined, { log: (line) => { atLine = f.clicks.length; log(line) } })
-    expect(atLine).toBe(1)
-    expect(log.mock.calls).toEqual([["[click-wait] config editor: the Saved tab: still waiting for its element after 10000 ms (stopped at: waiting for getByTestId('missing')); the locator finds 0; renderer answered in 0 ms (page visible, hasFocus true, no dialog open, complete, loaded 15205 ms ago, shows the loading screen); tried again"]])
-  })
-
-  it('a window that answers neither read says so, and the click is tried again after the readings\' own limit', async () => {
-    const log = vi.fn()
-    let tries = 0
-    const f = fakeTarget({
-      click: async (options) => { f.clicks.push(options); tries++; tookTheLimit(options.timeout); if (tries < 2) throw realError('noSuchElement') },
-      count: () => never<number>(), page: () => ({ evaluate: () => never<unknown>() }),
-    })
-    const run = clickOrRead(f.target, 'x', async () => undefined, { log })
-    await vi.advanceTimersByTimeAsync(5_000)
-    expect((await run).via).toBe('click')
-    expect(log.mock.calls[0][0]).toContain('; the locator no answer in 5000 ms; renderer no answer in 5000 ms; tried again')
+    expect(f.pageReads).toEqual([])
+    expect(log).not.toHaveBeenCalled()
   })
 
   it('a click that was delivered and then waited on a navigation is thrown at once and never clicked again (a second click would repeat what the first did)', async () => {
@@ -491,7 +463,7 @@ describe('clickOrRead: a click that still waits to be allowed to click is not an
     const out = await clickOrRead(f.target, 'x', async () => undefined, { log })
     expect(out.via).toBe('dom click')
     expect(f.clicks).toHaveLength(2)
-    expect(log.mock.calls.map(([line]) => String(line).slice(0, 12))).toEqual(['[click-wait]', '[click-stall'])
+    expect(log).toHaveBeenCalledTimes(1)
     expect(el.click).toHaveBeenCalledTimes(1)
   })
 })
@@ -655,47 +627,6 @@ describe('domClick and readClickPage: run in the page (here against stand-in glo
     vi.stubGlobal('window', { getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) })
     vi.stubGlobal('document', { visibilityState: 'visible', hasFocus: () => false, querySelectorAll: (sel: string) => (/dialog/.test(sel) ? dialogs : []) })
     expect(readClickPage()).toEqual({ visibility: 'visible', hasFocus: false, dialogs: ['Resume sessions', 'y'.repeat(160)] })
-  })
-})
-
-describe('readWaitingPage and the line of an input that still waits', () => {
-  beforeEach(() => { fakeClock() })
-  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
-
-  it('readWaitingPage answers what readClickPage does, the document\'s state, the age of this load and which of the app\'s screens stands', () => {
-    stubPage(() => undefined)
-    vi.stubGlobal('performance', { now: () => 812.4 })
-    const screens = (ids: string[]): string => {
-      ;(document as unknown as { readyState: string }).readyState = 'complete'
-      ;(document as unknown as { querySelector: (s: string) => unknown }).querySelector = (s) => (ids.some((id) => s === `[data-testid="${id}"]`) ? {} : null)
-      const said = readWaitingPage()
-      expect(said).toMatchObject({ visibility: 'visible', hasFocus: true, dialogs: [], ready: 'complete', loadedMs: 812.4 })
-      return said.screen
-    }
-    expect(screens(['app-behind'])).toBe('the app')
-    expect(screens(['app-loading'])).toBe('the loading screen')
-    expect(screens([])).toBe('none of its screens')
-  })
-
-  it('the app\'s two screens carry the test ids it looks for', () => {
-    const read = (file: string): string => readFileSync(join(__dirname, '../../src/renderer', file), 'utf8')
-    expect(read('App.tsx')).toContain('data-testid="app-behind"')
-    expect(read('components/AppLoadingScreen.tsx')).toContain('data-testid="app-loading"')
-  })
-
-  it('a fill that waits for its field says the same once, and never its value', async () => {
-    const log = vi.fn()
-    let tries = 0
-    const out = await fillOrRead({
-      fill: async (_value, options) => { tries++; tookTheLimit(options.timeout); if (tries < 3) throw realError('noSuchElement') },
-      evaluate: async () => undefined, count: async () => 1,
-      page: () => ({ evaluate: async () => ({ ...WAITING, screen: 'the app' }) }),
-    }, 'a made-up value', 'config editor: Name', async () => undefined, { log })
-    expect(out).toBe('fill')
-    expect(log).toHaveBeenCalledTimes(1)
-    expect(log.mock.calls[0][0]).toContain('[fill-wait] config editor: Name: still waiting for its element after 10000 ms')
-    expect(log.mock.calls[0][0]).toContain('; the locator finds 1; renderer answered in 0 ms (page visible, hasFocus true, no dialog open, complete, loaded 15205 ms ago, shows the app); tried again')
-    expect(log.mock.calls[0][0]).not.toContain('made-up')
   })
 })
 

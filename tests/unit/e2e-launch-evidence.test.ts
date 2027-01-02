@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest'
 import crypto from 'crypto'
 import {
   LAUNCH_PATH_PREFIXES, isLaunchPathMessage, appLogRecord, scrubEvidence, launchPathMainLines, launchPathAppLog,
-  showsPowerShellPrompt, EVIDENCE_LINE_MAX, SCRUB_INPUT_MAX, scrubText, scrubValue, windowCheckLines, type EvidenceScrub,
+  showsPowerShellPrompt, EVIDENCE_LINE_MAX, SCRUB_INPUT_MAX, scrubText, scrubValue, type EvidenceScrub,
 } from '../e2e/helpers/launch-evidence'
 
 const DATA = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\ccc-e2e-AbC123'
@@ -204,23 +204,6 @@ describe('the app log: launch-path records only, main\'s own times kept, scrubbe
 
   it('an empty or missing log keeps nothing', () => {
     expect(launchPathAppLog('', SCRUB)).toEqual([])
-  })
-})
-
-describe('the app log: what the check that the window hears keys said', () => {
-  const soon = '[2026-12-26T10:00:01.000Z] [INFO] [window] the page hears keys: 9 ms after its first question, 1 sent'
-  const late = '[2026-12-26T10:00:01.000Z] [INFO] [window] the page hears keys: 1400 ms after its first question, 9 sent'
-  const again = '[2026-12-26T10:00:01.000Z] [WARN] [window] the page is drawn and heard none of 10 keys in 1100 ms: it is loaded again (1 of 2)'
-  const after = '[2026-12-26T10:00:02.000Z] [INFO] [window] the page hears keys: 8 ms after its first question, 1 sent, loaded again 1 time(s)'
-  const unknown = '[2026-12-26T10:00:05.000Z] [INFO] [window] whether the page hears keys is not known: 5001 ms, 0 sent, 0 of them to a drawn page'
-
-  it('has no line for a page that heard at once', () => {
-    expect(windowCheckLines([soon, '[2026-12-26T10:00:01.000Z] [INFO] [window] the screens changed', ''].join('\r\n'), { folders: [] })).toEqual([])
-  })
-
-  it('keeps a page that heard late, was loaded again or is not known, scrubbed', () => {
-    expect(windowCheckLines([soon, late, again, after, unknown].join('\n'), { folders: [] })).toEqual([late, again, after, unknown])
-    expect(windowCheckLines('[x] [WARN] [window] the check whether the page hears keys failed: C:\\runs\\data\\a', { folders: [{ label: '<data>', dir: 'C:\\runs\\data' }] })[0]).toContain('<data>')
   })
 })
 
