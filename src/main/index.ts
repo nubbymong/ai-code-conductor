@@ -9,6 +9,7 @@ import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, revealAppWindow, splashWord, appPageQuery, withSplashFlag, noteAppPageLoaded } from './splash-window'
 import { APP_WINDOW_MIN_WIDTH, APP_WINDOW_MIN_HEIGHT } from './splash-plan'
 import { showWhenReady } from './first-show'
+import { drawAfterShow } from './first-draw'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
@@ -562,6 +563,16 @@ function createWindow(): void {
   showWhenReady(mainWindow, {
     mayShow: () => !windowHiddenForClose(),
     log: logInfo,
+    // On Windows such a window is asked whether it has drawn anything at all (first-draw.ts).
+    shownWithoutWord: () => {
+      void drawAfterShow(mainWindow!, {
+        platform: process.platform,
+        graphicsProcess: () => app.getAppMetrics().find((m) => m.type === 'GPU')?.pid,
+        end: (pid) => { process.kill(pid) },
+        log: logInfo,
+        warn: logWarn,
+      })
+    },
     show: () => {
       if (process.env.E2E_HEADLESS === '1') {
         mainWindow!.setPosition(-10000, -10000)

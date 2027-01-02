@@ -18,6 +18,7 @@ let win: FakeWindow
 let shows: number
 let closing: boolean
 let lines: string[]
+let withoutWord: number
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -25,7 +26,8 @@ beforeEach(() => {
   shows = 0
   closing = false
   lines = []
-  showWhenReady(win as never, { show: () => { shows++; win.visible = true }, mayShow: () => !closing, log: (m) => { lines.push(m) } })
+  withoutWord = 0
+  showWhenReady(win as never, { show: () => { shows++; win.visible = true }, mayShow: () => !closing, log: (m) => { lines.push(m) }, shownWithoutWord: () => { expect(win.visible).toBe(true); withoutWord++ } })
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -40,6 +42,7 @@ describe('the first show of the app window', () => {
     vi.advanceTimersByTime(60_000)
     expect(shows).toBe(1)
     expect(lines).toEqual([])
+    expect(withoutWord).toBe(0)
   })
 
   it('is at the word that comes inside the limit, not at the limit', () => {
@@ -59,6 +62,8 @@ describe('the first show of the app window', () => {
     expect(shows).toBe(0)
     vi.advanceTimersByTime(1)
     expect(shows).toBe(1)
+    // Mutant: shownWithoutWord called before the show, or at the word.
+    expect(withoutWord).toBe(1)
     expect(lines).toHaveLength(1)
     loaded()
     vi.advanceTimersByTime(60_000)
@@ -83,7 +88,7 @@ describe('the first show of the app window', () => {
 
     const other = new FakeWindow()
     let n = 0
-    showWhenReady(other as never, { show: () => { n++ }, mayShow: () => true, log: () => {} })
+    showWhenReady(other as never, { show: () => { n++ }, mayShow: () => true, log: () => {}, shownWithoutWord: () => {} })
     other.webContents.emit('did-finish-load')
     vi.advanceTimersByTime(FIRST_SHOW_WAIT_MS)
     expect(n).toBe(1)
@@ -101,7 +106,7 @@ describe('the first show of the app window', () => {
     for (const how of ['gone', 'visible', 'closing'] as const) {
       const w = new FakeWindow()
       let n = 0
-      showWhenReady(w as never, { show: () => { n++ }, mayShow: () => how !== 'closing', log: () => {} })
+      showWhenReady(w as never, { show: () => { n++ }, mayShow: () => how !== 'closing', log: () => {}, shownWithoutWord: () => {} })
       w.webContents.emit('did-finish-load')
       if (how === 'gone') w.destroyed = true
       if (how === 'visible') w.visible = true
