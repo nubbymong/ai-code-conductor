@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-01T19:36:01.074Z",
-  "head": "efee9902c5fab0c6b12c232c974e1077ac00356d",
-  "tree": "07775d3b529b51066679911daa0e34719c917250",
+  "generatedAt": "2027-01-02T00:08:21.980Z",
+  "head": "a736d5a62da47c7bf0b22c4bd7c8c0bbcdc645ac",
+  "tree": "8d71aa095ce7eee53e600d4d243eeb7ba2e48f2f",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7142,
-  "excludedFileCount": 1293,
-  "scannedFileCount": 5849,
+  "trackedFileCount": 7154,
+  "excludedFileCount": 1295,
+  "scannedFileCount": 5859,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1586,
-  "pathDigest": "1ade75e6a0485a89bf95b1f1d6dcdf84a6dde3e55a06038260b981e6b6e12f17",
+  "matchedPathCount": 1595,
+  "pathDigest": "857a765acc2173692844592231b44c4d90088ce78e9380b6a71b659804af5872",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2427,7 +2427,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 5
+      "lineCount": 13
     },
     {
       "path": "src/main/providers/codex/figures.ts",
@@ -2463,7 +2463,7 @@
         "P09",
         "P14"
       ],
-      "lineCount": 462,
+      "lineCount": 463,
       "truncated": true
     },
     {
@@ -2814,7 +2814,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 87
+      "lineCount": 86
     },
     {
       "path": "src/main/pty-input-guard.ts",
@@ -2974,10 +2974,9 @@
     {
       "path": "src/main/session-helper/app-wiring.ts",
       "predicates": [
-        "P08",
         "P14"
       ],
-      "lineCount": 17
+      "lineCount": 6
     },
     {
       "path": "src/main/session-helper/connection.ts",
@@ -2998,7 +2997,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 36
+      "lineCount": 21
     },
     {
       "path": "src/main/session-input/enter-delay.ts",
@@ -5725,6 +5724,20 @@
       "lineCount": 104
     },
     {
+      "path": "tests/fixtures/event-answers-record.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "tests/fixtures/held-tab-record.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "tests/fixtures/local-launch-characterisation.json",
       "predicates": [
         "P04",
@@ -5733,6 +5746,13 @@
       ],
       "lineCount": 484,
       "truncated": true
+    },
+    {
+      "path": "tests/fixtures/session-hooks-record.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
     },
     {
       "path": "tests/fixtures/tab-start-characterisation.json",
@@ -5893,7 +5913,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 13
+      "lineCount": 16
     },
     {
       "path": "tests/integration/ask-in-place-lib.ts",
@@ -6062,7 +6082,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 59
+      "lineCount": 60
     },
     {
       "path": "tests/integration/codex-rights-conformance.ts",
@@ -6565,11 +6585,26 @@
       "lineCount": 19
     },
     {
+      "path": "tests/unit/hooks/hooks-removed-by-package.test.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "tests/unit/hooks/permission-hold-gone.test.ts",
       "predicates": [
         "P13"
       ],
       "lineCount": 5
+    },
+    {
+      "path": "tests/unit/hooks/session-hooks-record.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 15
     },
     {
       "path": "tests/unit/insights-first-start.test.ts",
@@ -6803,6 +6838,13 @@
         "P13"
       ],
       "lineCount": 19
+    },
+    {
+      "path": "tests/unit/main/attention-event-meaning.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 10
     },
     {
       "path": "tests/unit/main/attention-rule.test.ts",
@@ -7509,6 +7551,13 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/main/event-answers-record.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "tests/unit/main/first-run-folder-links.test.ts",
       "predicates": [
         "P13"
@@ -7568,6 +7617,14 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/main/held-tab-record.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 5
     },
     {
       "path": "tests/unit/main/help-workspace-rebuild-links.test.ts",
@@ -8315,9 +8372,10 @@
       "path": "tests/unit/main/session-helper-app-wiring.test.ts",
       "predicates": [
         "P04",
+        "P08",
         "P13"
       ],
-      "lineCount": 56
+      "lineCount": 61
     },
     {
       "path": "tests/unit/main/session-helper-codex-hooks.test.ts",
@@ -8450,6 +8508,14 @@
         "P13"
       ],
       "lineCount": 39
+    },
+    {
+      "path": "tests/unit/main/session-signals-status.test.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "lineCount": 7
     },
     {
       "path": "tests/unit/main/sign-in-tab-held-counts-as-claude.test.ts",
