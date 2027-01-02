@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-02T00:08:21.980Z",
-  "head": "a736d5a62da47c7bf0b22c4bd7c8c0bbcdc645ac",
-  "tree": "8d71aa095ce7eee53e600d4d243eeb7ba2e48f2f",
+  "generatedAt": "2027-01-02T01:21:21.324Z",
+  "head": "ae5ed4cda201743682678631d2dfe0a8e7fc97d1",
+  "tree": "42ea79612b72f97adc34221b2dc3695e6406554a",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7154,
-  "excludedFileCount": 1295,
-  "scannedFileCount": 5859,
+  "trackedFileCount": 7180,
+  "excludedFileCount": 1296,
+  "scannedFileCount": 5884,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1595,
-  "pathDigest": "857a765acc2173692844592231b44c4d90088ce78e9380b6a71b659804af5872",
+  "matchedPathCount": 1610,
+  "pathDigest": "ec8c4739ae738926f93440950800dde8c6e60088dfffdd358d814c11ff29332a",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1948,7 +1948,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 120
+      "lineCount": 121
     },
     {
       "path": "src/main/insights-cross-account.ts",
@@ -2103,7 +2103,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 32
+      "lineCount": 33
     },
     {
       "path": "src/main/logging/indexing-gaps.ts",
@@ -2433,9 +2433,11 @@
       "path": "src/main/providers/codex/figures.ts",
       "predicates": [
         "P01",
+        "P04",
+        "P10",
         "P14"
       ],
-      "lineCount": 2
+      "lineCount": 40
     },
     {
       "path": "src/main/providers/codex/held-tool-launch.ts",
@@ -2770,6 +2772,13 @@
       "lineCount": 2
     },
     {
+      "path": "src/main/providers/compose-figures.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "src/main/providers/compose.ts",
       "predicates": [
         "P14"
@@ -3065,17 +3074,16 @@
     {
       "path": "src/main/tokenomics/tk-db.ts",
       "predicates": [
-        "P05",
         "P14"
       ],
-      "lineCount": 61
+      "lineCount": 59
     },
     {
       "path": "src/main/tokenomics/tk-parse.ts",
       "predicates": [
         "P14"
       ],
-      "lineCount": 11
+      "lineCount": 5
     },
     {
       "path": "src/main/tokenomics/tk-pricing.ts",
@@ -3085,18 +3093,11 @@
       "lineCount": 1
     },
     {
-      "path": "src/main/tokenomics/tk-summary.ts",
-      "predicates": [
-        "P14"
-      ],
-      "lineCount": 2
-    },
-    {
       "path": "src/main/tokenomics/tk-supervisor.ts",
       "predicates": [
         "P14"
       ],
-      "lineCount": 12
+      "lineCount": 1
     },
     {
       "path": "src/main/tokenomics/tk-types.ts",
@@ -3104,22 +3105,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 9
-    },
-    {
-      "path": "src/main/tokenomics/tk-worker-transport.ts",
-      "predicates": [
-        "P14"
-      ],
-      "lineCount": 7
-    },
-    {
-      "path": "src/main/tokenomics/tokenomics-service.ts",
-      "predicates": [
-        "P04",
-        "P14"
-      ],
-      "lineCount": 20
+      "lineCount": 6
     },
     {
       "path": "src/main/tokenomics/tokenomics-worker.ts",
@@ -3127,7 +3113,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 75
+      "lineCount": 14
     },
     {
       "path": "src/main/usage/account-usage.ts",
@@ -3627,13 +3613,6 @@
       "lineCount": 1
     },
     {
-      "path": "src/renderer/components/tokenomics/KpiRow.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 3
-    },
-    {
       "path": "src/renderer/components/tokenomics/modelColors.ts",
       "predicates": [
         "P05",
@@ -3644,10 +3623,9 @@
     {
       "path": "src/renderer/components/tokenomics/tk-labels.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 14
+      "lineCount": 3
     },
     {
       "path": "src/renderer/hooks/useCodexReviewUsage.ts",
@@ -4525,7 +4503,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 75
+      "lineCount": 74
     },
     {
       "path": "src/shared/update-keep.ts",
@@ -5731,6 +5709,82 @@
       "lineCount": 3
     },
     {
+      "path": "tests/fixtures/figures-records/codex-rollouts.json",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 74
+    },
+    {
+      "path": "tests/fixtures/figures-records/corpus.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 23
+    },
+    {
+      "path": "tests/fixtures/figures-records/db-answers-later-prices.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 248
+    },
+    {
+      "path": "tests/fixtures/figures-records/db-answers.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 248
+    },
+    {
+      "path": "tests/fixtures/figures-records/db-tables.json",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 144
+    },
+    {
+      "path": "tests/fixtures/figures-records/folders.json",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 48
+    },
+    {
+      "path": "tests/fixtures/figures-records/page.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 307
+    },
+    {
+      "path": "tests/fixtures/figures-records/price-names.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 26
+    },
+    {
+      "path": "tests/fixtures/figures-records/worker-pieces.json",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 138
+    },
+    {
+      "path": "tests/fixtures/figures-records/worker-whole.json",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 121
+    },
+    {
       "path": "tests/fixtures/held-tab-record.json",
       "predicates": [
         "P13"
@@ -5914,6 +5968,14 @@
         "P13"
       ],
       "lineCount": 16
+    },
+    {
+      "path": "tests/helpers/tk-folders.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "lineCount": 5
     },
     {
       "path": "tests/integration/ask-in-place-lib.ts",
@@ -7826,7 +7888,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 1
     },
     {
       "path": "tests/unit/main/log-facts.test.ts",
@@ -8602,7 +8664,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 6
+      "lineCount": 5
     },
     {
       "path": "tests/unit/main/unknown-assistant-saved-files.test.ts",
@@ -8795,6 +8857,29 @@
       "lineCount": 11
     },
     {
+      "path": "tests/unit/native/figures-records.native.test.ts",
+      "predicates": [
+        "P04",
+        "P08",
+        "P13"
+      ],
+      "lineCount": 14
+    },
+    {
+      "path": "tests/unit/native/figures-third-assistant.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "tests/unit/native/tk-db-any-assistant.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "tests/unit/native/tk-db-codex-exact-price.native.test.ts",
       "predicates": [
         "P01",
@@ -8869,9 +8954,10 @@
     {
       "path": "tests/unit/native/tokenomics-reindex-accounts.native.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
-      "lineCount": 49
+      "lineCount": 48
     },
     {
       "path": "tests/unit/native/tokenomics-worker-compact.native.test.ts",
@@ -8891,9 +8977,10 @@
       "path": "tests/unit/native/tokenomics-worker-ingest.native.test.ts",
       "predicates": [
         "P04",
+        "P10",
         "P13"
       ],
-      "lineCount": 43
+      "lineCount": 45
     },
     {
       "path": "tests/unit/pr600-r10-force-ui.test.tsx",
@@ -10724,6 +10811,13 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/renderer/figures-records-page.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 20
+    },
+    {
       "path": "tests/unit/renderer/fixtures/accounts-page-seeds.ts",
       "predicates": [
         "P13"
@@ -11166,13 +11260,6 @@
         "P13"
       ],
       "lineCount": 27
-    },
-    {
-      "path": "tests/unit/renderer/services-panel-reads-while-open.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 1
     },
     {
       "path": "tests/unit/renderer/session-auth-pending.test.tsx",
@@ -11743,7 +11830,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 69
+      "lineCount": 68
     },
     {
       "path": "tests/unit/renderer/tokenomics-page-renders.test.tsx",
@@ -12543,6 +12630,53 @@
       "lineCount": 51
     },
     {
+      "path": "tests/unit/tokenomics/figures-parts.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "tests/unit/tokenomics/figures-reader-fault.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
+      "path": "tests/unit/tokenomics/figures-records-folders.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 28
+    },
+    {
+      "path": "tests/unit/tokenomics/figures-records-reading.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 44
+    },
+    {
+      "path": "tests/unit/tokenomics/figures-worker-parts.test.ts",
+      "predicates": [
+        "P04",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 17
+    },
+    {
+      "path": "tests/unit/tokenomics/tk-any-assistant.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "tests/unit/tokenomics/tk-parse.test.ts",
       "predicates": [
         "P13"
@@ -12579,32 +12713,20 @@
       "lineCount": 13
     },
     {
-      "path": "tests/unit/tokenomics/tk-supervisor-measured.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 2
-    },
-    {
       "path": "tests/unit/tokenomics/tk-supervisor.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
-      "lineCount": 25
-    },
-    {
-      "path": "tests/unit/tokenomics/tk-worker-transport.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 1
+      "lineCount": 33
     },
     {
       "path": "tests/unit/tokenomics/tokenomics-carried-history-once.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 8
     },
     {
       "path": "tests/unit/tokenomics/tokenomics-optional-service.test.ts",
@@ -12612,25 +12734,28 @@
         "P04",
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 7
     },
     {
       "path": "tests/unit/tokenomics/tokenomics-worker-changed-files.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
-      "lineCount": 50
+      "lineCount": 52
     },
     {
       "path": "tests/unit/tokenomics/tokenomics-worker-prune.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 10
     },
     {
       "path": "tests/unit/tokenomics/tokenomics-worker-reread-order.test.ts",
       "predicates": [
+        "P10",
         "P13"
       ],
       "lineCount": 10
