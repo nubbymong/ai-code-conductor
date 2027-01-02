@@ -61,7 +61,7 @@
     "@electron/asar": "3.4.1",
     "@electron/fuses": "^1.8.0",
     "@electron/rebuild": "^4.2.1",
-    "@playwright/test": "^1.63.0",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/better-sqlite3": "^9.6.0",
     "@types/react": "^19.2.0",
