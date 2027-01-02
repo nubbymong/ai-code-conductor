@@ -47,7 +47,7 @@
       "rederivations": 1
     },
     "src/main/ipc/pty-handlers.ts": {
-      "comparisons": 3
+      "comparisons": 1
     },
     "src/main/logging/should-register-run.ts": {
       "comparisons": 3
@@ -56,7 +56,7 @@
       "comparisons": 1
     },
     "src/main/pty-manager.ts": {
-      "comparisons": 3,
+      "comparisons": 2,
       "rederivations": 1,
       "lookups": 1
     },
@@ -113,7 +113,7 @@
       "rederivations": 1
     },
     "src/renderer/components/TerminalView.tsx": {
-      "comparisons": 2
+      "comparisons": 1
     },
     "src/renderer/components/WebviewPane.tsx": {
       "comparisons": 4,

@@ -21,6 +21,12 @@ export function readOptions<T = Record<string, unknown>>(record: object | undefi
   return slot && Object.hasOwn(slot, id) ? (slot[id] as T) : undefined
 }
 
+/** The slot with the entry of the assistant `id` alone, as a start carries it; nothing when `record` holds none for it. */
+export function ownEntry(record: object | undefined, id: string): { harnessOptions?: HarnessOptions } {
+  const entry = readOptions<unknown>(record, id, undefined)
+  return entry === undefined ? {} : { harnessOptions: { [id]: entry } }
+}
+
 /**
  * The change to `record` that makes `options` the options of the assistant
  * `id`. A named field is written as given, so it is present even when it holds

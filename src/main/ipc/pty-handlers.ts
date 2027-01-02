@@ -26,8 +26,9 @@ import { localSignInProvider } from '../local-sign-in-tab'
 import { claimConfigLaunch, settleConfigLaunch, discardConfigLaunch, noteConfigLaunchPreparation, type ConfigLaunchTicket } from '../launch-one-at-a-time'
 import { isPartnerPtyId, isHerePartnerOverSsh, PARTNER_HERE_ONLY_MESSAGE } from '../../shared/multi-spawn-rule'
 import type { AccountLease, AccountsService } from '../providers/core'
-import { providerCapability, requestPartProblems, tryGetProvider, tryGetProviderPackage } from '../providers/core'
+import { harnessOptionsPartOf, providerCapability, requestPartProblems, requestSlot, tryGetProvider, tryGetProviderPackage } from '../providers/core'
 import type { ConversationCarryNotice } from '../../shared/providers'
+import type { HarnessOptions } from '../../shared/providers/options'
 import { DEFAULT_PROVIDER_ID, unavailableAssistantMessage, unavailableAssistantOf, unknownAssistantOf } from '../../shared/providers/ids'
 import { forgetCanvasMarkers } from '../canvas/canvas-marker-delivery'
 import { logInfo } from '../debug-logger'
@@ -54,8 +55,6 @@ import { readDetachedRemotesRegistry } from '../session-state'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
 import { codexSessionGuidance } from '../canvas/codex-guidance'
 import { appWindowSender } from './trusted-sender'
-import { getRegistry } from '../model-registry-service'
-import { codexEffortRuns } from '../../shared/model-registry'
 import {
   sanitizeRestoredSpawnOptions,
   PERMISSION_MODES,
@@ -1145,6 +1144,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       /** P3.11 (row 62): checked by the schema (codexExtraArgsProblem). */
       extraArgs?: string
     }
+    /** The assistant's own options, under its id (the one slot a config keeps them in). */
+    harnessOptions?: HarnessOptions
     providerAccountId?: string
     acknowledgeRealmOnly?: boolean
     /** The account named is the provider default's, for its acknowledgement
@@ -1200,8 +1201,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // each registered harness takes the fields it owns from the request and
       // checks them with its own schema, and the session's own harness is asked
       // for the fields it cannot start without (SessionProvider.spawnPart).
-      const partProblems = requestPartProblems(options, options?.provider ?? DEFAULT_PROVIDER_ID)
+      const sessionProvider = options?.provider ?? DEFAULT_PROVIDER_ID
+      const partProblems = requestPartProblems(options, sessionProvider)
+      // Its entry of the slot, checked by the same harness's package; the start goes on with the package's answer.
+      const slot = requestSlot(options, sessionProvider)
+      if (slot.problem) partProblems.push(slot.problem)
       if (partProblems.length) throw new Error(partProblems.join('; '))
+      if (options?.harnessOptions !== undefined) options = { ...options, harnessOptions: slot.answered }
     } catch (err) {
       claim.why = 'invalid parameters'
       const why = err instanceof z.ZodError ? startRefusalLine(err) : err instanceof Error ? err.message : String(err)
@@ -1213,15 +1219,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // leaves nothing for a later plain Restart to carry on with. It only ever
     // removes what main keeps for the tab (fresh-conversation.ts).
     dropResumeAtFreshStart(sessionId, options)
-    // P3.8 round 1 (J2): a Codex session starts on an effort its model runs.
-    // A saved config launched from the list skips the dialog that drops one
-    // it cannot run, so the launch drops it too: the model's own default then
-    // applies. Only ever removes (the value was allowlisted above).
-    if (options?.provider === 'codex' && options.codexOptions?.reasoningEffort
-        && !codexEffortRuns(getRegistry(), options.codexOptions.model, options.codexOptions.reasoningEffort)) {
-      logInfo(`[pty] ${sessionId}: the Codex effort is not one its model runs; starting on the model default`)
-      options = { ...options, codexOptions: { ...options.codexOptions, reasoningEffort: undefined } }
-    }
+    // A start asks only for what its harness can run (HarnessOptionsPart.runnable). Only ever removes.
+    const ownPart = harnessOptionsPartOf(options?.provider ?? DEFAULT_PROVIDER_ID)
+    if (options && ownPart?.runnable) options = ownPart.runnable(options, (why) => logInfo(`[pty] ${sessionId}: ${why}`))
 
     const win = getWindow()
     if (!win) throw new Error('No window available')
@@ -1934,17 +1934,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
           noteConfigLaunch({ configId: options.configId, providerId: launchProvider, profileId: options.profileId, providerAccountId: chosenAccount, seedOnly: restoredStart, sessionId })
         } catch { /* a launch is never stopped by the record */ }
       }
-      // P3.8 round 3 (PB1): the permissions preset this run launched with,
-      // main's record of what it started, so the renderer's pill compares a
-      // choice for the next start with what is running.
-      // #852: the chosen preset, also where a resumed conversation is given other
-      // rights on top of it, here or on another machine. None for a session this
-      // computer's helper kept for the tab, which launched nothing: the tab keeps
-      // what it had. A start on another machine is answered the chosen preset.
-      const chosen = options?.provider === 'codex' && !options?.shellOnly && claim.keptAtStart !== true ? resolvedOptions?.codexOptions : undefined
+      // What the window notes of the choice this run launched with, in the words of the harness's own options
+      // (HarnessOptionsPart.launchedChoice), here or on another machine. None for a session this computer's helper
+      // kept for the tab, which launched nothing: the tab keeps what it had.
+      const chosen = !options?.shellOnly && claim.keptAtStart !== true && resolvedOptions ? harnessOptionsPartOf(options?.provider ?? DEFAULT_PROVIDER_ID)?.launchedChoice?.(resolvedOptions) : undefined
       // #847: with it, the version of the CLI the launch resolved here (a session on a machine is told by its driver).
       const cliVersion = claim.keptAtStart !== true && !options?.shellOnly ? (partOf(sessionId)?.part as LaunchedRunPart | undefined)?.cliVersion : undefined
-      const launched = chosen || cliVersion !== undefined ? { ...(chosen ? { codexPreset: chosen.permissionsPreset } : {}), ...(cliVersion !== undefined ? { cliVersion } : {}) } : undefined
+      const launched = chosen || cliVersion !== undefined ? { ...chosen, ...(cliVersion !== undefined ? { cliVersion } : {}) } : undefined
       // P3.6: what the terminal says when the conversation did not come
       // along whole, from what the launch actually did (it resumed that
       // conversation, from a copy already in the account, or started anew).
@@ -1980,7 +1976,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       const missing = unavailableAssistantOf(options)
       if (missing !== undefined) { claim.why = 'its assistant is not in this version'; throw new Error(unavailableAssistantMessage(missing)) }
       // A Terminal only entry that names one is a terminal: nothing of that assistant goes with its start.
-      if (unknownAssistantOf(options?.provider) !== undefined) options = { ...options, provider: undefined, providerAccountId: undefined, profileId: undefined }
+      if (unknownAssistantOf(options?.provider) !== undefined) options = { ...options, provider: undefined, providerAccountId: undefined, profileId: undefined, ...(options?.harnessOptions !== undefined && { harnessOptions: undefined }) }
       // S34: only a spawn pty-manager took says
       // its saved arguments were left out.
       const result = await spawnSession(sessionId, claim, options)

@@ -79,7 +79,7 @@ import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launc
 import { stripCursorSequences } from '../utils/terminalFormatting'
 import { markTextPaste } from '../utils/logMarks'
 import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, selectKey, pressGoesToProgram, type ProgramPress, type PressScreen } from '../utils/terminalInput'
-import { tryGetRendererProvider } from '../providers/core'
+import { sentOptions, tryGetRendererProvider } from '../providers/core'
 import { readProgramCopy, programCopyAllowed, isProgramCopyKey } from '../../shared/program-clipboard'
 import TerminalContextMenu from './TerminalContextMenu'
 import { decideFollow } from '../utils/terminalScroll'
@@ -1728,7 +1728,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const { cols, rows } = fitted
             terminalSize.spawned(sessionId, cols, rows)
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshStart ? { freshConversation: freshStart } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request, startMark })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshStart ? { freshConversation: freshStart } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, ...sentOptions(provider, record), profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request, startMark })
               .then((result) => {
                 endWaitingForCli(sessionId)
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
@@ -1813,20 +1813,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // run's, and is dropped. Main starting nothing (a preparation
                 // closed or swept meanwhile) ends the start here instead.
                 if (!nothingStarted) markLive()
-                // P3.8 round 3 (PB1): the preset this run launched with, as
-                // main reports it, for the strip's mode pill.
-                const launchedPreset = !nothingStarted && result && typeof result === 'object' && 'launched' in result
-                  ? result.launched?.codexPreset : undefined
-                // A launch that started nothing (refused, cancelled) has none.
-                // #847: and the version of the CLI this run started, for the
-                // strip's Model, Effort and mode. Main's answer says it for a
-                // launch here, and leaves it out where none was read; a
-                // machine's tab is told by its connection instead.
+                // What this run was started with, as main reports it. A launch
+                // that started nothing (refused, cancelled) has none.
                 const keptAtStart = !nothingStarted && result && typeof result === 'object' && 'keptAtStart' in result && result.keptAtStart === true
-                const ranVersion = !nothingStarted && result && typeof result === 'object' && 'launched' in result ? result.launched?.cliVersion : undefined
+                const launched = !nothingStarted && result && typeof result === 'object' && 'launched' in result ? result.launched : undefined
                 // #852: a session that was kept launched nothing, so the tab keeps
-                // the preset, and the version, it had for that run.
-                if (provider === 'codex' && !shellOnly && !keptAtStart) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, ...(nothingStarted || !ssh ? { launchedCliVersion: ranVersion } : {}) })
+                // what it had for that run.
+                const noted = !shellOnly && !keptAtStart ? tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)?.startedRecord?.({ launched, nothingStarted, onMachine: !!ssh }) : undefined
+                if (noted) updateSession(sessionId, noted)
                 // #877: a kept session launched nothing, so no resume replay is to be settled: it is not nudged to draw again.
                 if (keptAtStart) {
                   resumeNudgesLeft = 0

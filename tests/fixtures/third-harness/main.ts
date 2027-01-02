@@ -14,20 +14,72 @@ import type { ProviderCapabilities, ProviderId } from '../../../src/shared/provi
 import type { HarnessCell, HarnessClaim, HarnessPlacedCells } from '../../../src/shared/providers/harness'
 import type { ProviderPackage } from '../../../src/main/providers/core/package'
 import type { SessionProvider } from '../../../src/main/providers/types'
+import { slotEntryProblem, type HarnessOptionsPart } from '../../../src/main/providers/core'
 import { defineSpawnPart } from '../../../src/main/providers/spawn-part'
+import { readOptions, writeOptions } from '../../../src/shared/providers/options'
 
 /** The one cast of this file: an assistant's id is one of two words today. */
 export const KITE_ID = 'kite' as ProviderId
 
-/** Kite's own options of a start, as the window would send them. */
-export interface KiteSpawnPart {
-  readonly kiteOptions?: { readonly wind?: string }
+/** Kite's own options, kept in the slot under its id (harnessOptions.kite); `chart` is any shape Kite likes. */
+const FIELDS = {
+  wind: z.string().trim().max(100).optional(),
+  course: z.enum(['calm', 'brisk']).optional(),
+  permission: z.enum(['ask', 'free']).optional(),
+  extraArgs: z.string().max(200).optional(),
+  loggingEnabled: z.boolean().optional(),
+  gusts: z.boolean().optional(),
+  tether: z.boolean().optional(),
+  tail: z.boolean().optional(),
+  shelf: z.boolean().optional(),
+  chart: z.unknown().optional(),
+} satisfies Record<string, z.ZodType>
+
+export type KiteOptions = z.infer<z.ZodObject<typeof FIELDS>>
+
+/** The words Kite's program is given for its options. */
+const words = (request: object | undefined): string[] => {
+  const own = readOptions<KiteOptions>(request, KITE_ID, undefined)
+  return [...(own?.wind ? ['--wind', own.wind] : []), ...(own?.course ? ['--course', own.course] : [])]
 }
 
-const spawnPart = defineSpawnPart<KiteSpawnPart>({
+const options: HarnessOptionsPart = {
+  // Kite runs no course in still air: a start that asks for one goes without it. Only ever removes.
+  runnable(request, say) {
+    const own = readOptions<KiteOptions>(request, KITE_ID, undefined)
+    if (own?.wind !== 'still' || own.course === undefined) return request
+    say('Kite runs no course in still air; starting without one')
+    const { course: _course, ...rest } = own
+    return { ...request, ...writeOptions(request, KITE_ID, undefined, rest) }
+  },
+  // The course this run was started on, from the request as launched.
+  launchedChoice(request) {
+    const own = readOptions<KiteOptions>(request, KITE_ID, undefined)
+    return own ? { kiteCourse: own.course ?? 'calm' } : undefined
+  },
+  // A tab brought back: what Kite or the door would refuse is left out, so the
+  // tab still starts. A permission left out is its asking one: nothing widens.
+  restoredOptions(request, own, log) {
+    const held: unknown = readOptions(request, KITE_ID, undefined)
+    if (!own || held === undefined) return
+    const entry: Record<string, unknown> = held !== null && typeof held === 'object' && !Array.isArray(held) ? { ...held } : {}
+    // Field by field, so that one that cannot be kept does not take the others with it.
+    const kept: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(entry)) {
+      const usable = Object.hasOwn(FIELDS, key) && FIELDS[key as keyof typeof FIELDS].safeParse(value).success && slotEntryProblem({ ...kept, [key]: value }) === undefined
+      if (usable) kept[key] = value
+      else log('[pty] leaving out a saved Kite option that is not usable')
+    }
+    Object.assign(request, writeOptions(request, KITE_ID, undefined, Object.keys(kept).length > 0 ? kept : undefined))
+  },
+}
+
+const spawnPart = defineSpawnPart({
   owner: 'Kite',
-  window: z.object({ kiteOptions: z.object({ wind: z.string().max(100).optional() }).strict().optional() }),
+  window: z.object({}),
   mainKeys: [],
+  options,
+  entry: z.object(FIELDS).strict(),
 })
 
 const session: SessionProvider = {
@@ -58,7 +110,7 @@ const session: SessionProvider = {
       ptyProcess: core.spawnAgentPty(
         { sessionId: request.sessionId, kind: request.id },
         '/opt/kite/bin/kite',
-        ['--session', request.sessionId],
+        ['--session', request.sessionId, ...words(request.options)],
         { name: 'xterm-256color', cols: request.cols, rows: request.rows, cwd: request.resolvedCwd, env: { TERM: 'xterm-256color' } },
       ),
       launchedAt: Date.now(),
@@ -67,7 +119,7 @@ const session: SessionProvider = {
   remoteLaunch: {
     helperOnly: true,
     hostReads: () => [],
-    launch: (_options, machine) => ({ program: `${machine.home}/.kite/bin/kite`, args: [], env: {}, files: [], statusKeep: [], hookKeep: ['event'] }),
+    launch: (options, machine) => ({ program: `${machine.home}/.kite/bin/kite`, args: words(options), env: {}, files: [], statusKeep: [], hookKeep: ['event'] }),
   },
   lifecycle: {
     bind: () => {},

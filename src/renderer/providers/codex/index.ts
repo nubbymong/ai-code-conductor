@@ -327,6 +327,13 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // only, as the main package's remote launch says (helperOnly).
   remoteHelperOnly: true,
   conversationRights: codexConversationRights,
+  // P3.8 round 3 (PB1): the preset this run launched with, as main reports it, for the strip's mode pill; none for a
+  // launch that started nothing. #847: and the version of the CLI it started, for the strip's Model, Effort and mode:
+  // main's answer says it for a launch here (none where none was read); a machine's tab is told by its connection.
+  startedRecord: ({ launched, nothingStarted, onMachine }) => ({
+    launchedCodexPreset: launched?.codexPreset as CodexPermissionsPreset | undefined,
+    ...(nothingStarted || !onMachine ? { launchedCliVersion: launched?.cliVersion } : {}),
+  }),
   restoredRights: codexRestoredRights,
   // 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
   remoteConversationList: true,

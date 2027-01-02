@@ -246,6 +246,10 @@ export interface RendererProviderDescriptor {
    *  this at restore). Main asks its own registry the same
    *  (ProviderRemoteLaunch.helperOnly). Absent: the usual path is open to it. */
   readonly remoteHelperOnly?: true
+  /** What the tab's record notes of main's answer to a start: `launched` is what this run was started with (absent:
+   *  nothing was started, or nothing is told), its CLI's version and the words the package's launchedChoice gave.
+   *  Not asked for a session that was kept. Absent: nothing is noted. */
+  readonly startedRecord?: (start: { readonly launched: ({ readonly cliVersion?: string } & Readonly<Record<string, unknown>>) | undefined; readonly nothingStarted: boolean; readonly onMachine: boolean }) => object
   /** #852: absent, its resumed conversations take what the launch names. */
   readonly conversationRights?: ConversationRights
   /** #852: what a tab restored from a saved record comes back with of the above. */

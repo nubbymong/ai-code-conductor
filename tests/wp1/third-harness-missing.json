@@ -6,8 +6,6 @@
     "registered-window": "an assistant's id is any short lower-case word, and the window's registry takes any descriptor that holds to the contract",
     "start-request-account": "the account fields of a start are checked by what the assistant's package does, not by whether it is Codex",
     "accounts-page": "a package says how its accounts' folders work; today the kinds of folder are a table of two",
-    "start-tab-options": "a start is sent a tab's own options of any assistant, by the one slot, and main hands them to its package",
-    "start-on-machine": "a start on a machine carries an assistant's own options to its remote launch, and asks no assistant by name",
     "tokenomics-read": "a package brings the usage worker its reader; today the readers, and the line cuts of a machine's copy, are the app's own two (providers/compose-figures.ts, tokenomics/tk-parse.ts). A cost an assistant's own program states has no place yet (providers/parts/figures.ts), and a session's account is asked for Claude Code alone (tokenomics/tk-attribution.ts), so the usage of another assistant whose files name no account is recorded to none",
     "tools-server-review": "the app's tools offer a review by every assistant whose package reviews, each with its own row",
     "logs": "a package says whether its sessions are logged",
