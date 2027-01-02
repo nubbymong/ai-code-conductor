@@ -496,12 +496,14 @@ describe('a text can never pose as fields', () => {
 })
 
 describe('the cost of a line', () => {
-  it('10,000 lines over 40 tabs take under a second', () => {
+  // Processor time of this process, not the clock: on a busy machine the same work took from 0.25 to 1.3 seconds of the clock.
+  it('10,000 lines over 40 tabs take under a second of processor time', () => {
     const tabs = Array.from({ length: 40 }, () => newTab())
     for (const tab of tabs) begin(tab)
-    const started = performance.now()
+    const before = process.cpuUsage()
     for (let i = 0; i < 10_000; i++) logInfo(`[pty] Session ${tabs[i % 40]} wrote ${i} bytes to dev@build.example.test (${BOX.did.slice(0, 8)}) after a while`)
-    expect(performance.now() - started).toBeLessThan(1000)
+    const { user, system } = process.cpuUsage(before)
+    expect((user + system) / 1000).toBeLessThan(1000)
     expect(writes.length).toBeGreaterThanOrEqual(10_000)
   })
 })

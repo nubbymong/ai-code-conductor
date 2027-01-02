@@ -10,7 +10,9 @@
  * in a world of its own that the app's code cannot see, whether one came. The answer is there within milliseconds of the page's first frame.
  * Only a page that is drawn, visible and answering, and that got none of ROUNDS_TO_BE_SURE keys, each with its own time to come, is loaded again,
  * at most MAX_RELOADS times in a row. In every other case (a page that has not drawn, that does not answer, an error) nothing is judged, and the
- * page has its answer LIMIT_MS after its question at the latest.
+ * page has its answer LIMIT_MS after its question at the latest. Only while the window is shown and its page has drawn nothing at all does that time not
+ * run: first-draw.ts brings such a page back a few seconds after the show, and one brought back may still hear nothing, so its keys are counted then.
+ * The answer comes EMPTY_LIMIT_MS after the question even where the page stays empty.
  *
  * In the page the key goes no further than the check's own listener. One listener of the app is set up before that one and hears the key first, the
  * shortcuts' capture listener on the window (useKeyboardShortcuts): it has no shortcut for F24, and at a start the user's own shortcuts are not read
@@ -30,6 +32,8 @@ export const ROUND_MS = 100
 export const ROUNDS_TO_BE_SURE = 10
 /** The page's first question is held no longer than this for one check. */
 export const LIMIT_MS = 5_000
+/** The same where the window is shown and its page has drawn nothing: longer than first-draw.ts asks and waits. */
+export const EMPTY_LIMIT_MS = 20_000
 /** Loaded again at most so many times in a row. */
 export const MAX_RELOADS = 2
 /** The old page's question waits this long for the new page's, and is then answered: a load that never came must not leave the page waiting. */
@@ -43,6 +47,8 @@ export interface HearingAnswer {
   heard: boolean
   /** The page has drawn and is visible: before that Chromium drops keys in a healthy window too. */
   drawn: boolean
+  /** The page is visible and has drawn nothing since it was loaded. */
+  empty: boolean
 }
 
 /**
@@ -66,7 +72,10 @@ export function hearingCode(waitMs: number): string {
     for (const t of types) w.addEventListener(t, on, true)
   }
   const s = w.__hearing
-  const say = () => ({ heard: s.heard, drawn: document.visibilityState === 'visible' && performance.getEntriesByType('paint').length > 0 })
+  const say = () => {
+    const visible = document.visibilityState === 'visible', painted = performance.getEntriesByType('paint').length > 0
+    return { heard: s.heard, drawn: visible && painted, empty: visible && !painted }
+  }
   if (s.heard || ${waitMs} === 0) return say()
   return new Promise((resolve) => {
     const t = setTimeout(() => { s.told = null; resolve(say()) }, ${waitMs})
@@ -77,8 +86,8 @@ export function hearingCode(waitMs: number): string {
 
 function answerOf(value: unknown): HearingAnswer | null {
   if (!value || typeof value !== 'object') return null
-  const v = value as { heard?: unknown; drawn?: unknown }
-  return typeof v.heard === 'boolean' && typeof v.drawn === 'boolean' ? { heard: v.heard, drawn: v.drawn } : null
+  const v = value as { heard?: unknown; drawn?: unknown; empty?: unknown }
+  return typeof v.heard === 'boolean' && typeof v.drawn === 'boolean' && typeof v.empty === 'boolean' ? { heard: v.heard, drawn: v.drawn, empty: v.empty } : null
 }
 
 /** The part of the app's window the check uses. */
@@ -129,9 +138,13 @@ export function createWindowHearing(deps: HearingDeps): WindowHearing {
     if (!win || win.isDestroyed()) return false
     const page = win.webContents
     const startedAt = deps.now()
-    const left = (): number => LIMIT_MS - (deps.now() - startedAt)
-    const ask = async (waitMs: number): Promise<HearingAnswer | null> =>
-      answerOf(await within(left(), page.executeJavaScriptInIsolatedWorld(HEARING_WORLD_ID, [{ code: hearingCode(waitMs) }])))
+    let until = startedAt + LIMIT_MS
+    const left = (): number => until - deps.now()
+    const ask = async (waitMs: number): Promise<HearingAnswer | null> => {
+      const answer = answerOf(await within(left(), page.executeJavaScriptInIsolatedWorld(HEARING_WORLD_ID, [{ code: hearingCode(waitMs) }])))
+      if (answer?.empty && !win.isDestroyed() && win.isVisible()) until = Math.min(startedAt + EMPTY_LIMIT_MS, deps.now() + LIMIT_MS)
+      return answer
+    }
     let sent = 0
     let sure = 0
     let answer = await ask(0)
