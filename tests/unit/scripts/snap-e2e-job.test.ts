@@ -418,7 +418,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([288, 321, 335])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([290, 323, 337])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
