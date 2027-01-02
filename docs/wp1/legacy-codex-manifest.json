@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-02T01:21:21.324Z",
-  "head": "ae5ed4cda201743682678631d2dfe0a8e7fc97d1",
-  "tree": "42ea79612b72f97adc34221b2dc3695e6406554a",
+  "generatedAt": "2027-01-02T02:02:17.245Z",
+  "head": "6e6b8f02636eea1b830f53310ef0253aed6a06a6",
+  "tree": "ceee154976f9f7fb5b639b7b938987efa6746e2a",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7180,
-  "excludedFileCount": 1296,
-  "scannedFileCount": 5884,
+  "trackedFileCount": 7190,
+  "excludedFileCount": 1297,
+  "scannedFileCount": 5893,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1610,
-  "pathDigest": "ec8c4739ae738926f93440950800dde8c6e60088dfffdd358d814c11ff29332a",
+  "matchedPathCount": 1619,
+  "pathDigest": "720f404077d49ad57d02242027e501d3074657fb1c94dd0b6d9119cb248d64d6",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2050,7 +2050,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 92
+      "lineCount": 78
     },
     {
       "path": "src/main/ipc/registry-handlers.ts",
@@ -2544,7 +2544,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 54
+      "lineCount": 69
     },
     {
       "path": "src/main/providers/codex/over-ssh-env.ts",
@@ -2840,7 +2840,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 149
+      "lineCount": 141
     },
     {
       "path": "src/main/remote-helper/host-accounts.ts",
@@ -3167,7 +3167,7 @@
         "P08",
         "P14"
       ],
-      "lineCount": 42
+      "lineCount": 41
     },
     {
       "path": "src/renderer/App.tsx",
@@ -3335,7 +3335,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 44
+      "lineCount": 41
     },
     {
       "path": "src/renderer/components/TitleBar.tsx",
@@ -3790,7 +3790,7 @@
         "P10",
         "P11"
       ],
-      "lineCount": 124
+      "lineCount": 125
     },
     {
       "path": "src/renderer/providers/codex/mode.ts",
@@ -3986,7 +3986,7 @@
         "P08",
         "P11"
       ],
-      "lineCount": 26
+      "lineCount": 25
     },
     {
       "path": "src/renderer/utils/accountChip.ts",
@@ -5809,6 +5809,36 @@
       "lineCount": 3
     },
     {
+      "path": "tests/fixtures/start-options/logging-switch.txt",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 47
+    },
+    {
+      "path": "tests/fixtures/start-options/main-door.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 245
+    },
+    {
+      "path": "tests/fixtures/start-options/window-answers.txt",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 48
+    },
+    {
+      "path": "tests/fixtures/start-options/window-requests.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 376
+    },
+    {
       "path": "tests/fixtures/tab-start-characterisation.json",
       "predicates": [
         "P13"
@@ -5913,7 +5943,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 6
+      "lineCount": 9
     },
     {
       "path": "tests/helpers/codex-paste-shown.ts",
@@ -6395,6 +6425,14 @@
       "path": "tests/unit/architecture/terminal-feel.test.ts",
       "predicates": [
         "P08",
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "tests/unit/architecture/third-harness-start.test.tsx",
+      "predicates": [
+        "P05",
         "P13"
       ],
       "lineCount": 4
@@ -7353,7 +7391,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 18
+      "lineCount": 25
     },
     {
       "path": "tests/unit/main/codex-review-mcp-tool.test.ts",
@@ -8168,6 +8206,14 @@
       "lineCount": 4
     },
     {
+      "path": "tests/unit/main/pty-spawn-harness-options.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 20
+    },
+    {
       "path": "tests/unit/main/pty-spawn-launch-lookups-held.test.ts",
       "predicates": [
         "P07",
@@ -8615,6 +8661,15 @@
         "P13"
       ],
       "lineCount": 33
+    },
+    {
+      "path": "tests/unit/main/start-request-main-record.test.ts",
+      "predicates": [
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 48
     },
     {
       "path": "tests/unit/main/startup-script-deploys.test.ts",
@@ -11652,6 +11707,15 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/renderer/start-request-window-record.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 31
+    },
+    {
       "path": "tests/unit/renderer/status-strip-review-count-remote.test.tsx",
       "predicates": [
         "P05",
@@ -11784,6 +11848,15 @@
         "P13"
       ],
       "lineCount": 14
+    },
+    {
+      "path": "tests/unit/renderer/terminalview-start-slot.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 15
     },
     {
       "path": "tests/unit/renderer/tip-card-e5.test.tsx",
