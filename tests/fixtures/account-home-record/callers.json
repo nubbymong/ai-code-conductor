@@ -444,7 +444,7 @@
    },
    "removed": [],
    "changed": {
-    "PATH": "/opt/test/bin:/usr/bin:/bin"
+    "PATH": "/opt/test/bin|/usr/bin|/bin"
    }
   },
   "outcome": {
@@ -593,7 +593,7 @@
    },
    "removed": [],
    "changed": {
-    "PATH": "/opt/test/bin:/usr/bin:/bin"
+    "PATH": "/opt/test/bin|/usr/bin|/bin"
    }
   },
   "outcome": {

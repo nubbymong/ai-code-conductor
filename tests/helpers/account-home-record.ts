@@ -10,7 +10,8 @@ const DIR = path.join(__dirname, '..', 'fixtures', 'account-home-record')
 export const RECORDING = process.env.CCC_RECORD_ACCOUNT_HOMES === '1'
 
 /** Writes this machine's folders as their names (`<root>/...`), with `/` between the parts of a path under one, and a
- *  PATH as its entries with `|` between them. Keys keep their order. */
+ *  PATH as its entries with `|` between them. Keys keep their order. A PATH that starts with `/` is a macOS or Linux
+ *  one on every machine: a test that plays one of them on Windows composes it with `:` too. */
 export function placedBy(roots: ReadonlyArray<readonly [folder: string, name: string]>) {
   const word = (text: string): string => {
     let out = text
@@ -20,7 +21,7 @@ export function placedBy(roots: ReadonlyArray<readonly [folder: string, name: st
   const place = (value: unknown, key?: string): unknown => {
     // A list of folders written as one value (JSON) is read back, so that its folders are named too.
     if (typeof value === 'string' && value.startsWith('["')) return { json: place(JSON.parse(value)) }
-    if (typeof value === 'string') return key !== undefined && /^path$/i.test(key) ? value.split(path.delimiter).map(word).join('|') : word(value)
+    if (typeof value === 'string') return key !== undefined && /^path$/i.test(key) ? value.split(value.startsWith('/') ? ':' : path.delimiter).map(word).join('|') : word(value)
     if (Array.isArray(value)) return value.map((v) => place(v))
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [word(k), place(v, k)]))
     return value === undefined ? '<undefined>' : value
