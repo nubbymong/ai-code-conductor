@@ -182,12 +182,15 @@ test('a window that draws nothing has its graphics process ended, and the page t
     await expect(appPage()!.locator('[data-tour="new-config"]')).toBeVisible()
     // The stand-in did what it is for: without the mend nothing was ever drawn in such a start.
     expect(graphics.stopped(), 'the graphics process was stopped').toBe(true)
-    const said = appLog(dataDir).split(/\r?\n/).filter((l) => /\[window\] the page (is loaded and has drawn nothing|draws since|still draws nothing)|\[main\] no ready-to-show/.test(l))
+    const lines = (): string[] => appLog(dataDir).split(/\r?\n/).filter((l) => /\[window\] .*(drawn nothing|draws)|\[main\] no ready-to-show/.test(l))
+    // The last line comes two seconds after the end; the press above may well be before it.
+    await expect.poll(() => lines().length, { timeout: 15_000 }).toBeGreaterThanOrEqual(3)
+    const said = lines()
     console.log(`[window-hears] ${said.join(' | ')}`)
     expect(said).toHaveLength(3)
     expect(said[0]).toContain('[main] no ready-to-show was handled in the 3 s')
-    expect(said[1]).toContain('the graphics process is ended and a new one starts by itself (1 of 2)')
-    expect(said[2]).toContain('[window] the page draws since the graphics process was ended (1 of 2)')
+    expect(said[1]).toContain('[window] the page is loaded and has drawn nothing: the graphics process is ended and a new one starts by itself')
+    expect(said[2]).toContain('[window] the page draws since the graphics process was ended')
   } finally {
     graphics.end()
     if (app) await closeIsolatedApp({ app, dataDir }).catch(() => {})

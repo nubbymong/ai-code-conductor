@@ -564,7 +564,7 @@ function createWindow(): void {
   showWhenReady(mainWindow, {
     mayShow: () => !windowHiddenForClose(),
     log: logInfo,
-    // On Windows such a window is asked whether it has drawn anything at all (first-draw.ts).
+    // On Windows its page is asked whether it has drawn anything at all (first-draw.ts).
     shownWithoutWord: () => {
       void drawAfterShow(mainWindow!, {
         platform: process.platform,

@@ -413,6 +413,9 @@ The Codex sign-in panel check (2.2.0-rc.1, #930: a start hook bound 150 s, five 
 rounded up; 45 + 46.8 + 243 = 334.8, rounded up). It takes a sign-in in the Accounts page's panel through the built app
 with a stand-in for Codex, and writes pictures of each state it reaches, at 1280x800 with a scale of 1.5 and at
 1000x640, into codex-sign-in-pictures in the uploaded folder (artifact snap-e2e-windows-2025).
+The window-hears check has a fourth case since 2.2.0 (#1047: a window that draws nothing, bound 120 s, so the file's own
+checks are 7 min), so the checks make 245, and 290, 323 and 337 (45 + 245 = 290; 45 + 3.5 + 29 + 245 = 322.5, rounded up;
+45 + 46.8 + 245 = 336.8, rounded up).
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
 

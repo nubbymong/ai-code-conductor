@@ -11,15 +11,26 @@
   graphics process: Chromium starts a new one by itself and the page draws.
 - **The mend** (`src/main/first-draw.ts`). Only on Windows, and only where the
   window had to be shown without `ready-to-show` (#921): half a second after its
-  show the page is asked whether it is visible and has drawn nothing. Only a
-  plain yes ends the graphics process, at most twice in a start, and each time
-  the log says so. Every other start does what it did.
+  show the page is asked whether it has drawn. Only a page that says it is
+  visible, was loaded more than two seconds ago and has drawn nothing has the
+  graphics process ended, and that once in a start: Chromium counts the ends and
+  gives up at the third within a few minutes. A page that is hidden, was only
+  just loaded or does not answer in time is asked again, five times in all.
+- **A page brought back may hear nothing.** In two of the three real cases seen
+  with the mend (132 first starts, runs 53251748337, 53253662337 and
+  53254130958) the page drew and got none of ten keys, and the check of #816
+  loaded it again, with 20 and 138 ms of its five seconds left. So that check
+  waits while the window is shown and its page is empty
+  (`src/main/window-hears.ts`): at most twenty seconds from its question
+  instead of five. No other start waits longer.
 - **Lines in app.log**, all with `[window]`: `the page is loaded and has drawn
-  nothing: the graphics process is ended and a new one starts by itself (1 of
-  2)`, then `the page draws since the graphics process was ended (1 of 2)`, or
-  `the page still draws nothing after ...`.
+  nothing: the graphics process is ended and a new one starts by itself`, then
+  `the page draws since the graphics process was ended`, or that it still draws
+  nothing, or that it is not known.
 - **The test** (`tests/e2e/window-hears.spec.ts`, fourth case) stops the
-  graphics process from outside, which gives the same empty window every time.
+  graphics process from outside. Such a window is empty every time; unlike the
+  real fault its page hears its keys once it draws, so the two checks together
+  are held by `tests/unit/main/first-draw.test.ts` with a page played there.
 - `log-facts.test.ts` measures the cost of 10,000 log lines in processor time
   now. By the clock the same work took from 0.25 to 1.3 seconds on GitHub's
   machines, and one run was red for it (53250316083).
