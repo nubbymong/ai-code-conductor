@@ -39,7 +39,8 @@ your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    Claude Code (or a plain shell / SSH / Codex, depending on the config).
 
 **Mental model:** a *config* is a reusable template; a *session* is one running
-instance of it. You can run many sessions from the same config.
+instance of it. With **Multi spawn** on in the config's Session behaviour, you can
+run many sessions from the same config.
 
 ## Working with sessions
 
@@ -644,7 +645,7 @@ helper measured meanwhile.
   on answers, so a freeze the app never comes back from still leaves its
   record. When the app was ended during one, the next start says **Not
   responding** with how long and from when (for example *Not responding 9 min
-  from 01:54. F: did not answer.*) on the tab you are in, with **Copy
+  from 14:05. D: did not answer.*) on the tab you are in, with **Copy
   report**. On every build, This computer's card in Advanced ends with one
   line, *This week*: **Times**,
   the freezes of the last seven days, and **Length**, how long they held the
@@ -859,7 +860,7 @@ real Claude Code, and on which machines.
 ### Naming the work in each window (rename)
 
 Give a session a **work name** so you can tell your windows apart at a glance —
-e.g. `IM-8315 keychain fix`. The name:
+e.g. `PROJ-123 login fix`. The name:
 
 - persists across app restarts, and comes back when a saved session reopens;
 - is cleared when you **close** the session;
@@ -1699,7 +1700,7 @@ which is off while the conversation is live; both Deletes ask first, and delete
 the app's index only, never the conversation's own files. The first start after an update that
 changes how conversations are kept builds them once, in the background, with
 a moving line and the words Building list in the list until it ends, with how far it has come (for example
-339 of 1,380 sessions). If the process that keeps the list stops answering, the list, a session's Transcripts
+120 of 500 sessions). If the process that keeps the list stops answering, the list, a session's Transcripts
 pane and the Size line in Settings say **Transcripts not answering** with **Restart**, and Services says
 **Not answering**; Restart starts it again and the page reads again by itself.
 
@@ -1922,7 +1923,8 @@ prompt** and **Copy output**.
 
 - **Name every long-lived session** (`F2`). It pays off in the tab strip, the
   window picker, and the Transcripts tab weeks later.
-- **One config per project/role**, then spin up sessions as needed — don't create
+- **One config per project/role**, then spin up sessions as needed (with Multi spawn on for
+  more than one at a time) — don't create
   a new config for every run.
 - **Keep configs as stable templates.** Rename the *session* for per-window work;
   rename the *config* only when the template itself changes.
