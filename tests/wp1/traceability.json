@@ -1,7 +1,7 @@
 {
   "schema": "wp1-traceability/1",
   "phase": "gate0",
-  "boundHead": "d1525759a7a42d941beeff601af3415fddd8afdd",
+  "boundHead": "55e120945862467487436ec337965be84418b74f",
   "note": "Gate 0 plan: every WP1.* item maps to the tests/evidence that will prove it and to the CURRENT base tests that protect the behaviour today. `status` flips to `evidenced` (with digest-bound evidenceRecords for docs/wp1/evidence artifacts: artifact, sha256, head (the 40-hex commit the evidence was taken at, which the artifact names in its text; at the candidate phase every head must equal boundHead), actor, at, commands) when the artifact exists. Where a part of the evidence cannot be taken (a second identity, or a consent the owner does not give), one of the eight items ./binding.ts names in UNAVAILABLE_ELIGIBLE may read `unavailable` instead, with `unavailable`: { reason (20 characters or more), decision (docs/wp1/owner-decisions-YYYY-MM-DD.md#<ID>, whose section names the item and says unavailable) }; it keeps every rule of `evidenced`, and one of its docs/wp1/evidence records cites the decision (ADR-026). `evidenced` means every part is recorded (ADR-026, settled point 2). A real-cli or packaged item's parts are taken on every OS its text, or else its release plan, gives it: a part not taken makes a listed item `unavailable` and leaves WP1.71 `planned`. An automated, ci or document item's parts are what its tests prove in CI at boundHead on the three OS runners and what each evidence file it cites records; a release-plan check that no cited file records is a known limitation in docs/wp1/evidence/release-qualification.md section 3, not a part of the item. An item whose own text names a part its tests and records do not prove stays `planned` unless an owner-decision section it cites amends its scope. ./phase.ts derives the candidate phase and traceability.test.ts enforces completeness there: nothing planned. Non-automated items carry the reason automation is not safe or possible (design 16.1).",
   "items": [
     {
@@ -15,9 +15,23 @@
       "evidence": [
         "docs/wp1/evidence/2.2.0/mode-matrix.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "currentTests": [],
-      "baseCoverage": "new capability, none on base"
+      "baseCoverage": "new capability, none on base",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/mode-matrix.md",
+          "sha256": "2729c138d01c4dc533b0f7c9ca31fd9e59ce107c34b0e06ffc3c3b53eb760dc7",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners, read by the coordinating agent",
+          "at": "2027-01-02T09:17:59Z",
+          "commands": [
+            "ci.yml with first_start=walk",
+            "gh workflow run screen-tests.yml --ref release/v2.2.0"
+          ],
+          "runId": "53272092900"
+        }
+      ]
     },
     {
       "id": "WP1.2",
@@ -33,12 +47,32 @@
       ],
       "evidence": [
         "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
-        "docs/wp1/owner-decisions-2026-10-13.md"
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
-      "status": "planned",
+      "status": "unavailable",
       "reason": "launching a genuine Codex session needs the real CLI and a disposable signed-in realm; fakes prove the contract, the real run is a recorded release-qualification gate",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+          "sha256": "dcb186fe6817871fb7fa58aa3a9d1ba5013f634ea7a198422cbd0e2e46c1c14a",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners and, at the sitting, the owner; read by the coordinating agent",
+          "at": "2027-01-02",
+          "commands": [
+            "ci.yml codex-conformance, claude-conformance and first-start",
+            "gh workflow run screen-tests.yml --ref release/v2.2.0",
+            "gh workflow run update-mac-linux.yml --ref release/v2.2.0 -f build_run=53272077833",
+            "the sitting on the Windows test machine"
+          ],
+          "runId": "53272085497"
+        }
+      ],
+      "unavailable": {
+        "reason": "The owner did not give a sign-in for macOS and Linux for 2.2.0, so a Codex session signed in to ChatGPT there was not taken.",
+        "decision": "docs/wp1/owner-decisions-2027-01-02.md#UA1"
+      }
     },
     {
       "id": "WP1.3",
@@ -88,7 +122,7 @@
         "tests/e2e/update-flow.spec.ts"
       ],
       "evidence": [
-        "docs/wp1/owner-decisions-2026-09-26.md"
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
       "status": "evidenced",
       "currentTests": [],
@@ -156,12 +190,33 @@
         "tests/wp1/codex-realm-isolation.test.ts"
       ],
       "evidence": [
-        "docs/wp1/evidence/2.2.0/real-cli-matrix.md"
+        "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
-      "status": "planned",
+      "status": "unavailable",
       "reason": "two genuine logins into distinct homes need real provider credentials; automated with disposable identities where CI can hold them, otherwise a controlled manual gate with evidence",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+          "sha256": "dcb186fe6817871fb7fa58aa3a9d1ba5013f634ea7a198422cbd0e2e46c1c14a",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners and, at the sitting, the owner; read by the coordinating agent",
+          "at": "2027-01-02",
+          "commands": [
+            "ci.yml codex-conformance, claude-conformance and first-start",
+            "gh workflow run screen-tests.yml --ref release/v2.2.0",
+            "gh workflow run update-mac-linux.yml --ref release/v2.2.0 -f build_run=53272077833",
+            "the sitting on the Windows test machine"
+          ],
+          "runId": "53272085497"
+        }
+      ],
+      "unavailable": {
+        "reason": "Two different ChatGPT identities in two folders were not taken on Windows, macOS or Linux: no second login was given for it.",
+        "decision": "docs/wp1/owner-decisions-2027-01-02.md#UA2"
+      }
     },
     {
       "id": "WP1.11",
@@ -172,12 +227,26 @@
         "tests/wp1/fake-keyring.test.ts"
       ],
       "evidence": [
-        "docs/wp1/evidence/2.2.0/keyring-smoke.md"
+        "docs/wp1/evidence/2.2.0/keyring-smoke.md",
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "reason": "OS keyring behaviour is native and per-runner identity; the pinned-source contract test is automated, the native smoke runs on an ephemeral identity",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/keyring-smoke.md",
+          "sha256": "e666dc880446eb4f2f21c32c705742ba5380543cb6590f80867c16da0802cdd7",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners, read by the coordinating agent",
+          "at": "2027-01-02T09:17:59Z",
+          "commands": [
+            "node tests/live/codex-sign-in-file.live.mjs (ci.yml codex-conformance)"
+          ],
+          "runId": "53272085497"
+        }
+      ]
     },
     {
       "id": "WP1.12",
@@ -291,7 +360,7 @@
         "tests/unit/renderer/setup-assistants.test.tsx"
       ],
       "evidence": [
-        "docs/wp1/owner-decisions-2026-10-13.md"
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
       "status": "evidenced",
       "currentTests": [
@@ -306,12 +375,33 @@
         "tests/wp1/codex-auth-adapter.test.ts"
       ],
       "evidence": [
-        "docs/wp1/evidence/2.2.0/real-cli-matrix.md"
+        "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
-      "status": "planned",
+      "status": "unavailable",
       "reason": "browser sign-in requires an interactive provider web flow; controlled manual gate with disposable identity and recorded non-secret result",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+          "sha256": "dcb186fe6817871fb7fa58aa3a9d1ba5013f634ea7a198422cbd0e2e46c1c14a",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners and, at the sitting, the owner; read by the coordinating agent",
+          "at": "2027-01-02",
+          "commands": [
+            "ci.yml codex-conformance, claude-conformance and first-start",
+            "gh workflow run screen-tests.yml --ref release/v2.2.0",
+            "gh workflow run update-mac-linux.yml --ref release/v2.2.0 -f build_run=53272077833",
+            "the sitting on the Windows test machine"
+          ],
+          "runId": "53272085497"
+        }
+      ],
+      "unavailable": {
+        "reason": "The owner did not give a sign-in for macOS and Linux for 2.2.0, so a finished browser sign-in there was not taken; no spare identity was given for any system.",
+        "decision": "docs/wp1/owner-decisions-2027-01-02.md#UA3"
+      }
     },
     {
       "id": "WP1.21",
@@ -455,11 +545,25 @@
       "evidence": [
         "docs/wp1/evidence/2.2.0/ci-matrix.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "reason": "ACL/mode semantics are platform-native; the tests are automated but must execute on each OS runner, so the evidence is the CI matrix run. POSIX: the managed Codex root and each home are owner-only 0700, refused where that cannot be set (codex-realm-folders.test.ts). Windows, since 2.1.1-beta.2: before a home is used, the app's owner-only folder rule makes the managed root and then the home this user's and owner-only and reads them back, and a folder that does not read back so is refused (codex-realm-folders.test.ts, with the rule injected; realm-folders-owner-only-wiring.test.ts, the app's own composition; owner-only-folders-real.test.ts, the real rights on the Windows runner, Constrained Language Mode included; owner-only-folders-native.test.ts, that mode's route against an in-memory fake). Before 2.1.1-beta.2 the Windows half was deferred while the shared ACL primitive was investigated; ADR-026, settled point 5.",
       "currentTests": [
         "tests/unit/harden-dir-acl-windows.test.ts",
         "tests/unit/credential-file-mode-hardening.test.ts"
+      ],
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/ci-matrix.md",
+          "sha256": "913f238af1df4033a99098b62fef7a45f2bfd9ac82cac211e2bc3426a0727f1d",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners, read by the coordinating agent",
+          "at": "2027-01-02T09:17:59Z",
+          "commands": [
+            "gh workflow run ci.yml --ref release/v2.2.0 (the inputs of release-qualification.md 3.6)",
+            "gh workflow run standard-user-tests.yml --ref release/v2.2.0"
+          ],
+          "runId": "53272085497"
+        }
       ]
     },
     {
@@ -472,9 +576,23 @@
       "evidence": [
         "docs/wp1/evidence/2.2.0/rollback.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "currentTests": [],
-      "baseCoverage": "new capability, none on base"
+      "baseCoverage": "new capability, none on base",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/rollback.md",
+          "sha256": "1edc5ce6f434ecfdad70e448fa1a2d4a1ac63652218d9fe96d06ea1f70137515",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners, read by the coordinating agent",
+          "at": "2027-01-02T09:54:32Z",
+          "commands": [
+            "gh workflow run way-back.yml --ref release/v2.2.0 -f build_run=53272077833",
+            "npx vitest run tests/wp1/rollback-reupgrade.test.ts (ci.yml)"
+          ],
+          "runId": "53279977508"
+        }
+      ]
     },
     {
       "id": "WP1.32",
@@ -485,12 +603,33 @@
         "tests/wp1/fake-cli.test.ts"
       ],
       "evidence": [
-        "docs/wp1/evidence/2.2.0/real-cli-matrix.md"
+        "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
-      "status": "planned",
+      "status": "unavailable",
       "reason": "real installer execution touches the machine PATH and provider publisher endpoints; one opt-in real smoke per OS is recorded, fakes cover the rest",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+          "sha256": "dcb186fe6817871fb7fa58aa3a9d1ba5013f634ea7a198422cbd0e2e46c1c14a",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners and, at the sitting, the owner; read by the coordinating agent",
+          "at": "2027-01-02",
+          "commands": [
+            "ci.yml codex-conformance, claude-conformance and first-start",
+            "gh workflow run screen-tests.yml --ref release/v2.2.0",
+            "gh workflow run update-mac-linux.yml --ref release/v2.2.0 -f build_run=53272077833",
+            "the sitting on the Windows test machine"
+          ],
+          "runId": "53272085497"
+        }
+      ],
+      "unavailable": {
+        "reason": "The install half was taken on all three systems. The owner did not give a sign-in for macOS and Linux for 2.2.0, so a sign-in finished there through the app was not taken.",
+        "decision": "docs/wp1/owner-decisions-2027-01-02.md#UA4"
+      }
     },
     {
       "id": "WP1.33",
@@ -566,10 +705,23 @@
       "evidence": [
         "docs/wp1/evidence/2.2.0/release-qualification.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "reason": "the release evidence is a compiled record of runs, not a test",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/release-qualification.md",
+          "sha256": "a2316ad9ebdb32b0088982a613557a07e3f87a78ff47bd9f1e09af23ff6f39c1",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners and, at the sitting, the owner; read by the coordinating agent",
+          "at": "2027-01-02",
+          "commands": [
+            "the runs of release-qualification.md 3.3"
+          ],
+          "runId": "53272077833"
+        }
+      ]
     },
     {
       "id": "WP1.38",
@@ -660,7 +812,7 @@
         "tests/unit/main/codex-unanswered-service.test.ts"
       ],
       "evidence": [
-        "docs/wp1/owner-decisions-2026-09-26.md"
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
       "status": "evidenced",
       "currentTests": [],
@@ -784,12 +936,28 @@
       ],
       "evidence": [
         "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
-        "docs/wp1/owner-decisions-2026-10-13.md"
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "currentTests": [],
       "baseCoverage": "new capability, none on base",
-      "reason": "automated tests cover the staging, the decision, the switch, recovery and in-place re-authentication; the VM proof that signing out a retired realm never invalidates its replacement, with the real-CLI revalidation of the replacement after that sign-out, was taken once at boundHead on Codex 0.155.1 with the file store (docs/wp1/evidence/real-cli-matrix.md); its runs on 0.153.4 and with the keyring store were not run: the owner's short path left them out and the owner ruled the keyring store out of 2.1.1's scope on 2026-10-14; the owner ruled on 2026-10-14 that its 2.1.1 proof is the run taken (docs/wp1/owner-decisions-2026-10-13.md, sections SP1 and KR1); the ADR-009 pass is done"
+      "reason": "automated tests cover the staging, the decision, the switch, recovery and in-place re-authentication; the proof that signing out a retired realm never invalidates its replacement, with an answered prompt from the replacement after that sign-out, needs a real account and was taken once at boundHead, at the owner's sign-in check, on Codex 0.180.0 with the file store (docs/wp1/evidence/2.2.0/real-cli-matrix.md); its runs on other versions and with the keyring store were not run, on the owner's decision (docs/wp1/owner-decisions-2027-01-02.md, sections RA1 and KR1)",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+          "sha256": "dcb186fe6817871fb7fa58aa3a9d1ba5013f634ea7a198422cbd0e2e46c1c14a",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners and, at the sitting, the owner; read by the coordinating agent",
+          "at": "2027-01-02",
+          "commands": [
+            "ci.yml codex-conformance, claude-conformance and first-start",
+            "gh workflow run screen-tests.yml --ref release/v2.2.0",
+            "gh workflow run update-mac-linux.yml --ref release/v2.2.0 -f build_run=53272077833",
+            "the sitting on the Windows test machine"
+          ],
+          "runId": "53272085497"
+        }
+      ]
     },
     {
       "id": "WP1.53",
@@ -902,9 +1070,23 @@
       "evidence": [
         "docs/wp1/evidence/2.2.0/mode-matrix.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "currentTests": [],
-      "baseCoverage": "new capability, none on base"
+      "baseCoverage": "new capability, none on base",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/mode-matrix.md",
+          "sha256": "2729c138d01c4dc533b0f7c9ca31fd9e59ce107c34b0e06ffc3c3b53eb760dc7",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners, read by the coordinating agent",
+          "at": "2027-01-02T09:17:59Z",
+          "commands": [
+            "ci.yml with first_start=walk",
+            "gh workflow run screen-tests.yml --ref release/v2.2.0"
+          ],
+          "runId": "53272092900"
+        }
+      ]
     },
     {
       "id": "WP1.61",
@@ -942,10 +1124,25 @@
       "evidence": [
         "docs/wp1/evidence/2.2.0/packaged-smoke.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "reason": "packaged-app smoke must run the installed artifact outside the checkout on each OS; not reproducible inside the unit runner",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/packaged-smoke.md",
+          "sha256": "49384a144bd8b72918508f1c7aea4510283db0222803b2789d4f9817debba5fb",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners and, at the sitting, the owner; read by the coordinating agent",
+          "at": "2027-01-02",
+          "commands": [
+            "release.yml dry run",
+            "gh workflow run update-mac-linux.yml --ref release/v2.2.0 -f build_run=53272077833",
+            "the sitting on the Windows test machine"
+          ],
+          "runId": "53279983775"
+        }
+      ]
     },
     {
       "id": "WP1.64",
@@ -953,12 +1150,33 @@
       "kind": "real-cli",
       "tests": [],
       "evidence": [
-        "docs/wp1/evidence/2.2.0/real-cli-matrix.md"
+        "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
-      "status": "planned",
+      "status": "unavailable",
       "reason": "credential-bearing login/status/logout needs disposable provider identities and revocation after the run; controlled gate with recorded evidence",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+          "sha256": "dcb186fe6817871fb7fa58aa3a9d1ba5013f634ea7a198422cbd0e2e46c1c14a",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners and, at the sitting, the owner; read by the coordinating agent",
+          "at": "2027-01-02",
+          "commands": [
+            "ci.yml codex-conformance, claude-conformance and first-start",
+            "gh workflow run screen-tests.yml --ref release/v2.2.0",
+            "gh workflow run update-mac-linux.yml --ref release/v2.2.0 -f build_run=53272077833",
+            "the sitting on the Windows test machine"
+          ],
+          "runId": "53272085497"
+        }
+      ],
+      "unavailable": {
+        "reason": "The owner did not give a sign-in for macOS and Linux for 2.2.0; signed-in use there, a spare Codex identity and a real OpenAI key were not taken.",
+        "decision": "docs/wp1/owner-decisions-2027-01-02.md#UA5"
+      }
     },
     {
       "id": "WP1.65",
@@ -968,10 +1186,24 @@
       "evidence": [
         "docs/wp1/evidence/2.2.0/skip-ledger.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "reason": "the skip/flaky ledger is a reviewed record derived from the candidate run",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/skip-ledger.md",
+          "sha256": "56faffb9ffabc4c5e7ef943c9b4e63de993cb0fa2311b5bae149bf72e9208bc6",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners, read by the coordinating agent",
+          "at": "2027-01-02T09:54:32Z",
+          "commands": [
+            "gh run download <run> -p 'vitest-*' -D <folder>",
+            "node scripts/wp1/skip-ledger.mjs <folder> --run <run> --out <file.md>"
+          ],
+          "runId": "53272085497"
+        }
+      ]
     },
     {
       "id": "WP1.66",
@@ -1069,10 +1301,26 @@
         "docs/wp2/evidence/codex-cli-capabilities-2026-09-27.md",
         "docs/wp2/evidence/codex-artifacts-section-19-record.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "reason": "executing three CLI versions per OS needs the binaries installed on each runner; recorded per-OS run",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/real-cli-matrix.md",
+          "sha256": "dcb186fe6817871fb7fa58aa3a9d1ba5013f634ea7a198422cbd0e2e46c1c14a",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners and, at the sitting, the owner; read by the coordinating agent",
+          "at": "2027-01-02",
+          "commands": [
+            "ci.yml codex-conformance, claude-conformance and first-start",
+            "gh workflow run screen-tests.yml --ref release/v2.2.0",
+            "gh workflow run update-mac-linux.yml --ref release/v2.2.0 -f build_run=53272077833",
+            "the sitting on the Windows test machine"
+          ],
+          "runId": "53272085497"
+        }
+      ]
     },
     {
       "id": "WP1.72",
@@ -1082,12 +1330,26 @@
         "tests/wp1/fake-keyring.test.ts"
       ],
       "evidence": [
-        "docs/wp1/evidence/2.2.0/keyring-smoke.md"
+        "docs/wp1/evidence/2.2.0/keyring-smoke.md",
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "reason": "native keyring smoke needs an ephemeral runner identity and a residue check that cannot run against a developer keyring",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/keyring-smoke.md",
+          "sha256": "e666dc880446eb4f2f21c32c705742ba5380543cb6590f80867c16da0802cdd7",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners, read by the coordinating agent",
+          "at": "2027-01-02T09:17:59Z",
+          "commands": [
+            "node tests/live/codex-sign-in-file.live.mjs (ci.yml codex-conformance)"
+          ],
+          "runId": "53272085497"
+        }
+      ]
     },
     {
       "id": "WP1.73",
@@ -1098,12 +1360,25 @@
       ],
       "evidence": [
         "docs/wp1/evidence/2.2.0/release-qualification.md",
-        "docs/wp1/owner-decisions-2026-10-13.md"
+        "docs/wp1/owner-decisions-2027-01-02.md"
       ],
-      "status": "planned",
+      "status": "evidenced",
       "reason": "a merge-policy statement enforced by the traceability test at the candidate phase",
       "currentTests": [],
-      "baseCoverage": "evidence record, no base test"
+      "baseCoverage": "evidence record, no base test",
+      "evidenceRecords": [
+        {
+          "artifact": "docs/wp1/evidence/2.2.0/release-qualification.md",
+          "sha256": "a2316ad9ebdb32b0088982a613557a07e3f87a78ff47bd9f1e09af23ff6f39c1",
+          "head": "55e120945862467487436ec337965be84418b74f",
+          "actor": "GitHub's hosted runners and, at the sitting, the owner; read by the coordinating agent",
+          "at": "2027-01-02",
+          "commands": [
+            "the runs of release-qualification.md 3.3"
+          ],
+          "runId": "53272077833"
+        }
+      ]
     }
   ],
   "designDigest": "e4d5b99a562952694be034ed8e71db6da379d8cb15bb24df6c2ca3f02cd83140"
